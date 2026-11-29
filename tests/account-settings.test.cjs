@@ -13,7 +13,7 @@ function element() {
   };
 }
 
-async function openSettings() {
+async function openSettings(permissions = {}) {
   // Simulate opening an old bookmarked connection link after upgrading the extension.
   const row = {provider:'custom', personalModel:true, modelRevision:4, profiles:{custom:{model:'previous-model'}}};
   const account = {state:'pro', defaultModel:'included-pro-model'};
@@ -23,10 +23,10 @@ async function openSettings() {
   const noEvents = {addListener(){}};
   const chrome = {
     storage:{local:{
-      setAccessLevel:async()=>{},
+      setAccessLevel:async()=>{}, set:async changes=>Object.assign(row,changes),
       get:async keys => Object.fromEntries([keys].flat().map(k=>[k,structuredClone(row[k])])),
     },onChanged:{addListener:f=>changes.push(f)}},
-    permissions:{contains:async()=>false,onAdded:noEvents,onRemoved:noEvents},
+    permissions:{contains:async()=>false,onAdded:noEvents,onRemoved:noEvents,...permissions},
     runtime:{sendMessage:async msg=>{
       calls.push(msg.type);
       assert.equal(msg.type,'accountStatus');
@@ -66,4 +66,40 @@ test('settings refresh the included model when the server entitlement changes',a
   assert.match(status.textContent,/요기 무료.*included-free-model.*월 4,900원.*70건/);
   assert.doesNotMatch(status.textContent,/included-pro-model/);
   assert.deepEqual(app.calls,['accountStatus','accountStatus']);
+});
+
+test('the settings usage meter follows a charge in another tab and clears after logout',async()=>{
+  const app=await openSettings();
+  const summary=app.nodes.get('plan-summary');
+  app.account.usage={used:1200,limit:4500,unit:'krw',resetsAt:'2020-05-01T00:00:00Z'};
+  await app.change({accountBinding:{newValue:{}}});
+  const [amount,share,meter,period]=summary.children;
+  assert.equal(summary.hidden,false);
+  assert.equal(amount.textContent,'AI 예산 3,300원 남음');
+  assert.equal(share.textContent,'73%');
+  assert.equal(meter.value,3300);
+  assert.match(period.textContent,/4,500원.*2020/);
+  app.row.modelRevision++;
+  app.account.state='signed_out';
+  await app.change({modelRevision:{newValue:app.row.modelRevision}});
+  assert.equal(summary.hidden,true);
+  assert.equal(amount.textContent,'');
+});
+
+test('users can grant or revoke access to new sites without enabling the always-visible logo',async()=>{
+  let granted=false, allow=false, requestCount=0;
+  const permissions={contains:async()=>granted,request:async p=>{
+    assert.deepEqual([...p.origins],['http://*/*','https://*/*']);
+    requestCount++; granted=allow; return granted;
+  },remove:async()=>{granted=false;return true;}};
+  const {nodes,row}=await openSettings(permissions), toggle=nodes.get('tab-access');
+  assert.equal(requestCount,0);
+  toggle.checked=true;await toggle.onchange();assert.equal(toggle.checked,false);
+  allow=true;toggle.checked=true;await toggle.onchange();
+  assert.equal(toggle.checked,true);
+  assert.ok(!row.logoEverywhere);
+  toggle.checked=false;await toggle.onchange();
+  assert.equal(toggle.checked,false);
+  assert.equal(granted,false);
+  assert.equal(row.logoEverywhere,false);
 });

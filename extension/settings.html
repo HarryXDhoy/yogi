@@ -16,6 +16,7 @@
       </header>
       <section aria-labelledby="account-title">
         <h1 id="account-title">요기 이용권</h1>
+        <div class="planSummary" id="plan-summary" role="group" aria-label="남은 사용량" hidden></div>
         <div id="account-controls" aria-label="계정 및 결제"></div>
         <p id="settings-error" role="alert" hidden></p>
       </section>
@@ -46,6 +47,11 @@
           <span id="start"></span><button id="sample" type="button">샘플 버튼</button>
         </div>
         <button id="move" class="light">↗ &nbsp;움직여 보기</button>
+      </section>
+      <section class="appearance" aria-labelledby="tab-access-title">
+        <h2 id="tab-access-title">새 탭에서 작업 이어가기</h2>
+        <label class="logo-option"><input type="checkbox" id="tab-access" />작업할 새 탭의 사이트 접근을 미리 허용</label>
+        <p id="tab-access-note" role="status">Chrome에서 일반 웹사이트 접근을 한 번 허용하면 요기가 새 탭에서도 바로 이어가요. 기본 설정에서는 처음 방문하는 사이트에서 요기 아이콘을 눌러 주세요.</p>
       </section>
       <section class="appearance" aria-labelledby="logo-title">
         <h2 id="logo-title">요기 로고</h2>

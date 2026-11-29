@@ -359,6 +359,8 @@
     if (dialog !== undefined) return {actions:dialog ? ['click'] : [],keys:[]};
     const actions = actionsFor(r);
     if (r.scroll || privateElement(r.element) || blocked(r.element,r.name)) return {actions,keys:[]};
+    if (actions.includes('click') && r.issuedNav && r.issuedNav.url!==location.href && r.element.matches('a[href]'))
+      actions.push('open_tab');
     const keys=globalThis.YogiAgentKeys?.keysFor(r.element) || [];
     if (keys.length) actions.push('press');
     if (actions.includes('type') && plainReplace(r.element)) actions.push('replace');
@@ -691,6 +693,7 @@
       if (!r) return null;
       if (manual && action==='click' && r.section && r.element.href!==location.href)
         return {url:r.element.href,newTab:false,fragment:true};
+      if (action==='open_tab') return r.navigation && supported(r).actions.includes('open_tab') ? {...r.navigation,newTab:true} : null;
       if (action==='click') return r.navigation;
       if (action!=='press' || !supported(r).keys.includes(value)) return null;
       const nav=globalThis.YogiAgentKeys.navigationFor(r.element,value);

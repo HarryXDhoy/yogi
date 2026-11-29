@@ -7,6 +7,7 @@ const {webcrypto} = require('node:crypto');
 const source = fs.readFileSync(path.join(__dirname,'../extension/agent-runner.js'),'utf8');
 function harness(choose, change = true) {
   const ctx = vm.createContext({crypto:webcrypto,URL,TextEncoder,AbortController,setTimeout,clearTimeout,location:{origin:'',pathname:''}});
+  vm.runInContext(fs.readFileSync(path.join(__dirname,'../extension/destinations.js'),'utf8'),ctx);
   vm.runInContext(source,ctx);
   let count=0, calls=0, value=false;
   const element={}, callsSeen=[], records=[];
@@ -283,4 +284,76 @@ test('same-document permission is single-use, exact, tied to the current origin 
   route.allow(nav);assert.equal(route.accepts(nav.url),true);
   route.disarm();assert.equal(route.accepts(nav.url),true);
   assert.equal(route.accepts('https://site.example/start'),false);
+});
+
+test('the planner can open a normal link in a separate tab and carry the source evidence without clicking it',async()=>{
+  const h=harness(p=>({action:'open_tab',targetId:p.candidates[0].id}));
+  const link={tagName:'A'}, url='https://example.org/article';
+  h.page.observe=()=>({evidence:['접수 마감 5월 8일'],candidates:[{id:'article',name:'안내문',role:'link',actions:['click','open_tab']}]});
+  h.page.resolve=()=>({element:link});
+  h.page.navigation=(_,action)=>({url,newTab:action==='open_tab'});
+  let request;
+  const result=await h.run({follow:async data=>{request=data;return {opened:true};}});
+  assert.equal(result.status,'handoff');
+  assert.equal(request.openInNewTab,true);
+  assert.equal(request.expectedURL,url);
+  assert.equal(request.runId,'test');
+  assert.match(request.history.at(-1).result,/마감 5월 8일/);
+  assert.equal(h.ops(),0);
+  assert.equal(JSON.stringify(h.callsSeen[0].candidates).includes(url),false);
+});
+
+test('browser candidates carry a single goal across a search and a return without exposing navigation arguments',async()=>{
+  for (const action of ['open_tab','return_tab']) {
+    const h=harness(p=>({action,targetId:p.candidates.find(c=>c.actions.includes(action)).id}));
+    h.ctx.location.href='https://example.org/current';
+    let target;
+    const save=async data=>{target=data;return {opened:true};};
+    const result=await h.run({tabDestinations:[{url:'https://www.google.com/',name:'웹 검색 시작',searchHome:true}],
+      returnTab:{name:'원래 탭 · example.org'},openDestination:save,returnDestination:save});
+    assert.equal(result.status,'handoff');
+    assert.equal(target.runId,'test');
+    assert.equal(target.goal,'test');
+    assert.equal(target.step,1);
+    assert.equal(target.history.at(-1).action,action);
+    assert.equal(target.expectedURL,action==='open_tab'?'https://www.google.com/':undefined);
+    assert.equal(target.searchHome,action==='open_tab'?true:undefined);
+    assert.ok(!Object.hasOwn(target,'tabId'));
+  }
+});
+
+test('guide-only, current-tab-only, denied, and last-step runs do not start a new tab',async()=>{
+  for (const opt of [{mode:'guide'},{allowNewTabs:false},{mode:'ask'},{step:32}]) {
+    const h=harness(p=>{
+      const choice=p.candidates.find(c=>c.role==='browser');
+      if (opt.mode!=='ask') assert.equal(choice,undefined);
+      return choice ? {action:'open_tab',targetId:choice.id} : {action:'done',value:p.observation[0]};
+    });
+    const r=await h.run({...opt,tabDestinations:[{url:'https://example.org/other',name:'요청한 주소'}],
+      authorize:async()=>false,openDestination:()=>assert.fail('unexpected navigation')});
+    assert.equal(r.status,opt.mode==='ask'?'blocked':'done');
+  }
+});
+
+test('returning lookup results are attributed to the visited tab and cannot verify later edits',async()=>{
+  const reference={source:'github.com',evidence:['Open (0)']};
+  const line='다녀온 탭 github.com · Open (0)';
+  const lookup=harness(p=>{assert.ok(p.observation.includes(line));return {action:'done',value:line};});
+  assert.equal((await lookup.run({reference})).evidence,line);
+  const editing=harness((p,n)=>{
+    if(n===1) return {action:'click',targetId:p.candidates[0].id};
+    assert.ok(!p.observation.includes(line));
+    return {action:'done',value:'Open (0)'};
+  });
+  assert.equal((await editing.run({reference})).status,'blocked');
+});
+
+test('handoffs do not copy contact details or private-looking credentials into the next tab',async()=>{
+  const h=harness(p=>({action:'return_tab',targetId:p.candidates.find(c=>c.actions.includes('return_tab')).id}));
+  h.page.observe=()=>({evidence:['person@example.org','비밀번호 입력','Open (0)'],candidates:[]});
+  let ticket;
+  await h.run({returnTab:{name:'원래 탭'},returnDestination:async data=>{ticket=data;return {opened:true};}});
+  assert.deepEqual([...ticket.referenceEvidence],['Open (0)']);
+  assert.match(ticket.history.at(-1).result,/Open \(0\)/);
+  assert.doesNotMatch(JSON.stringify(ticket),/person@example|비밀번호/);
 });

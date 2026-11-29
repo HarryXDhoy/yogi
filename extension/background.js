@@ -176,6 +176,7 @@ async function handle(msg, sender) {
   }
   if (['historyList','historyDelete','historyStart','historyReply','historyOutcome'].includes(msg.type)) {
     const result=await YogiHistory.handle(msg,sender,trusted);
+    if (content && msg.type==='historyOutcome') await YogiAgentSession.finished(sender,msg.runId);
     if (result.deletedThread) void broadcast('chatDeleted',{threadId:result.deletedThread});
     return result;
   }
@@ -220,12 +221,12 @@ async function handle(msg, sender) {
       } catch { throw Object.assign(Error('요기 업데이트를 적용한 뒤 페이지를 새로고침해 주세요.'),{code:'update'}); }
       return {};
     }
-    if (['routeOptions','routeSwitch','agentArm','agentOpen','agentFollow'].includes(msg.type))
+    if (['routeOptions','routeSwitch','agentArm','agentOpen','agentFollow','agentReturn'].includes(msg.type))
       YogiMembership.check(await YogiMembership.read());
     if (msg.type === 'routeOptions') return YogiTabs.options(msg, sender);
     if (msg.type === 'routeSwitch') return YogiTabs.switchTo(msg, sender);
     if (msg.type === 'routeCancel') return YogiTabs.cancel(sender, msg.requestId);
-    if (['agentArm','agentDisarm','agentOpen','agentFollow'].includes(msg.type)) return YogiAgentSession.handle(msg,sender);
+    if (['agentArm','agentDisarm','agentOpen','agentFollow','agentReturn'].includes(msg.type)) return YogiAgentSession.handle(msg,sender);
   }
   if (msg.type === 'cancel' && content) {
     const request = inflight.get(documentKey);

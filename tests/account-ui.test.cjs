@@ -5,6 +5,12 @@ const {join} = require('node:path');
 const vm = require('node:vm');
 
 const source = readFileSync(join(__dirname, '../extension/account-ui.js'), 'utf8');
+test('the compact panel exposes remaining usage before the conversation and the collapsed settings',()=>{
+  const panel=readFileSync(join(__dirname,'../extension/companion.js'),'utf8').split('<section class="panel"')[1];
+  const summary=panel.indexOf('class="planSummary" role="group" aria-label="남은 사용량"');
+  assert.ok(summary>=0 && summary<panel.indexOf('class="chatWorkspace"'));
+  assert.ok(summary<panel.indexOf('<details class="moreOptions">'));
+});
 const settled = () => new Promise(resolve => setImmediate(resolve));
 const snapshot = (state, modelRevision) => ({
   account:{state, usage:{used:0,unit:'tasks',limit:state==='pro' ? 75 : 10,resetsAt:'2099-12-01T00:00:00Z'},proAllowance:{unit:'tasks',limit:75}, defaultModel:state==='pro' ? '유료 모델' : '기본 모델', monthlyPriceKrw:9900},
@@ -48,7 +54,8 @@ function controls(reply,{settings=true}={}) {
     el.onClick({isTrusted:true});
     await settled();
   }
-  return {binding, button, click, status, summary, note, win, calls, states, timers};
+  const [amount,share,meter,period]=summary.children;
+  return {binding, button, click, status, summary, amount, share, meter, period, note, win, calls, states, timers};
 }
 
 test('Google login opens the monthly free tier; checkout leaves it locked until a focus refresh returns Pro', async () => {
@@ -158,7 +165,8 @@ test('authenticated service outage supports retry and logout; lapsed Pro can sub
   view=snapshot('free',2);
   view.account.proEndsAt='2026-01-01T00:00:00Z';
   await ui.click('상태 다시 확인');
-  assert.match(ui.status.textContent,/요기 무료.*10건/);
+  assert.match(ui.status.textContent,/요기 무료/);
+  assert.equal(ui.amount.textContent,'요청 10건 남음');
   assert.equal(ui.button('Pro로 업그레이드').hidden,false);
   await ui.click('Pro로 업그레이드');
   assert.equal(ui.states.at(-1),'free');
@@ -211,16 +219,19 @@ test('same-revision usage updates the balance and reset date for successive mont
   const ui=controls(()=>{throw Error('unneeded refresh');});
   const row=snapshot('free',2);
   row.account.usage.used=9; ui.binding.apply(row);
-  assert.match(ui.status.textContent,/요청 1건 남음 \(월 10건\)/);
-  assert.equal(ui.summary.textContent,'요청 1건 남음');
+  assert.equal(ui.amount.textContent,'요청 1건 남음');
+  assert.equal(ui.share.textContent,'월 10건');
+  assert.equal(ui.meter.value,1);
+  assert.equal(ui.meter.max,10);
   row.account.usage.used=10; ui.binding.apply(row);
-  assert.match(ui.status.textContent,/요청 0건 남음.*추가 요금 없이 멈춰요/);
+  assert.equal(ui.amount.textContent,'요청 0건 남음');
+  assert.match(ui.status.textContent,/추가 요금 없이 멈춰요/);
   const next=snapshot('free',2);next.account.usage.resetsAt='2100-01-01T00:00:00Z';
   ui.binding.apply(next);
-  assert.match(ui.status.textContent,/요청 10건 남음.*2100.*갱신/);
+  assert.match(ui.period.textContent,/2100.*갱신/);
   ui.binding.apply({...next,usageRevision:4});
   ui.binding.apply({...row,usageRevision:3});
-  assert.equal(ui.summary.textContent,'요청 10건 남음');
+  assert.equal(ui.amount.textContent,'요청 10건 남음');
 });
 
 test('paid monetary plans display won reserved for work and quote both the budget and the subscription price',async()=>{
@@ -240,13 +251,19 @@ test('paid monetary plans display won reserved for work and quote both the budge
   await ui.binding.check();
   assert.match(ui.status.textContent,/월 9,900원 \(AI 예산 4,500원/);
   await ui.click('Pro로 업그레이드');
-  assert.match(ui.status.textContent,/GPT-6.2 Sol.*AI 사용량 75% 남음 \(3,375원 \/ 4,500원\).*이번 이용 기간.*2099/);
-  assert.equal(ui.summary.textContent,'AI 사용량 75% 남음');
+  assert.match(ui.status.textContent,/GPT-6.2 Sol/);
+  assert.equal(ui.amount.textContent,'AI 예산 3,375원 남음');
+  assert.equal(ui.share.textContent,'75%');
+  assert.match(ui.period.textContent,/총 4,500원.*이번 이용 기간.*2099/);
+  assert.equal(ui.meter.value,3375);
+  assert.equal(ui.meter.max,4500);
   paid.account.usage.used=4499; ui.binding.apply(paid);
-  assert.equal(ui.summary.textContent,'AI 사용량 1% 미만 남음');
+  assert.equal(ui.amount.textContent,'AI 예산 1원 남음');
+  assert.equal(ui.share.textContent,'1% 미만');
   ui.binding.apply(snapshot('signed_out',3));
   assert.equal(ui.summary.hidden,true);
-  assert.equal(ui.summary.textContent,'');
+  assert.equal(ui.amount.textContent,'');
+  assert.equal(ui.period.textContent,'');
 });
 
 test('a refunded paid period shows zero available budget while preserving Pro status',()=>{
@@ -257,6 +274,8 @@ test('a refunded paid period shows zero available budget while preserving Pro st
   ui.binding.apply(paid);
   assert.match(ui.status.textContent,/Pro 이용 중.*이번 결제 회차에서 사용할 AI 예산이 없어요/);
   assert.doesNotMatch(ui.status.textContent,/준비하고 있어요/);
-  assert.match(ui.status.textContent,/AI 사용량 0% 남음 \(0원 \/ 0원\)/);
+  assert.equal(ui.amount.textContent,'AI 예산 0원 남음');
+  assert.equal(ui.share.textContent,'0%');
+  assert.equal(ui.meter.value,0);
   assert.equal(ui.button('Pro로 업그레이드').hidden,true);
 });

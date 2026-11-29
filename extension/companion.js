@@ -30,7 +30,7 @@
       && !/^(?:현재|지금|이)\s*탭(?:에서|의)|\b(?:this|current) tab only\b/iu.test(q);
   }
   function mustStay(q) {
-    return /(?:새|다른)\s*탭(?:을|은)?\s*(?:열|띄우|만들)지\s*(?:말|마|않)|다른\s*탭(?:은|으로)?\s*말고|(?:현재|지금|이)\s*(?:브라우저\s*)?(?:탭|페이지|화면)(?:에서|안에서)?\s*만|탭(?:을|은)?\s*(?:바꾸|옮기|전환하|이동하|변경하)지\s*(?:말|마|않)|다른\s*탭(?:으로|에)?\s*(?:가|이동하|전환하)지\s*(?:말|마|않)|\bstay (?:on|in) (?:this|the current) tab\b|\b(?:only (?:on|in) (?:this|the current) tab|(?:this|current) tab only)\b|\b(?:do not|don['’]t) (?:switch|change|leave|move to another) tabs?\b/iu.test(q);
+    return /(?:새|다른)\s*탭(?:을|은)?\s*(?:열|띄우|만들)지\s*(?:말|마|않)|다른\s*탭(?:은|으로)?\s*말고|(?:현재|지금|이)\s*(?:브라우저\s*)?(?:탭|페이지|화면)(?:에서|안에서)?\s*만|탭(?:을|은)?\s*(?:바꾸|옮기|전환하|이동하|변경하)지\s*(?:말|마|않)|다른\s*탭(?:으로|에)?\s*(?:가|이동하|전환하)지\s*(?:말|마|않)|\bstay (?:on|in) (?:this|the current) tab\b|\b(?:only (?:on|in) (?:this|the current) tab|(?:this|current) tab only)\b|\b(?:do not|don['’]t) (?:switch|change|leave|move to another|open (?:a )?new) tabs?\b/iu.test(q);
   }
   function asksForPrevious(q) {
     return /원래\s*(?:탭|페이지)|이전\s*탭|처음\s*탭|\b(?:original|previous|starting) tab\b|\bback to (?:the )?(?:first|original)\b/iu.test(q);
@@ -215,9 +215,13 @@
       .composerArea .voiceMic,.composerArea .send{display:grid;place-items:center;flex:none;border:0;border-radius:11px;width:37px;min-width:37px;height:38px;min-height:38px;padding:0}
       .composerArea .voiceMic{background:transparent;color:#695879}.voiceMic svg{width:19px;height:19px}.composerArea .voiceMic[aria-pressed=true]{background:#e4f4ee;color:#20614d}
       .voiceNote,.planStatus,.planNote{font-size:14px}.moreOptions summary{font-size:13px;min-height:32px;padding:6px 0;color:#61556d}
-      .planSummary{margin-inline-start:10px;color:#513675;font-size:14px;font-weight:600}
+      .planSummary{display:grid;grid-template-columns:1fr auto;align-items:baseline;gap:3px 8px;margin:8px 0 10px;color:#473956;font-size:14px;overflow-wrap:anywhere}
+      .planSummary strong{font-size:16px}.planSummary span{font-variant-numeric:tabular-nums}
+      .planSummary progress,.planSummary small{grid-column:1/-1}
+      .planSummary progress{width:100%;height:6px;accent-color:#674ba2}
+      .planSummary small{color:#61586a;font-size:13px}
       .voiceBar button{min-height:32px;font-size:13px;padding:4px 8px}.panel .status{margin:7px 0;color:#594969}
-      .historyOpen>:not(header):not(.chatWorkspace):not(.firstUse){display:none!important}
+      .historyOpen>:not(header):not(.planSummary):not(.chatWorkspace):not(.firstUse){display:none!important}
       .tourOpen .chatNew,.tourOpen .chatHistory{display:none}
       .panel{transform-origin:0 0;transition:transform 360ms cubic-bezier(.2,.78,.22,1),border-radius 360ms ease-out,opacity 90ms ease-out,visibility 0s}
       .panel>*{transition:opacity 155ms ease-out 75ms}
@@ -251,13 +255,14 @@
     <section class="panel" id="yj-panel" aria-label="요기 AI 도우미">
       <header><div class="identity"><span class="anchor" aria-hidden="true"></span><div><b>요기</b></div></div>
       <div class="tools"><button class="icon chatHistory" type="button" title="대화 목록" aria-label="대화 목록" aria-controls="yj-chats" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M4 8a9 9 0 1 1-1 7M3 3v6h6m3-3v6l4 2"/></svg><span>대화 목록</span></button><button class="icon chatNew" type="button" title="새 대화" aria-label="새 대화"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M12 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-6m-9 1 8.5-8.5 2 2L12 15l-3 1z"/></svg></button><button class="icon minimize" type="button" title="로고로 접기 (Esc)" aria-label="로고로 접기" aria-keyshortcuts="Escape">−</button><button class="icon settings" title="설정" aria-label="설정">${gear}</button><button class="icon close" title="닫기" aria-label="닫기">×</button></div></header>
+      <div class="planSummary" role="group" aria-label="남은 사용량" hidden></div>
       <div class="chatWorkspace">
         <div class="chatHome"><h2>무엇을 도와드릴까요?</h2><p class="recentLabel" hidden>최근 대화</p><div class="recentChats"></div></div>
         <section class="chatArchive" aria-label="대화 목록" id="yj-chats" hidden><h2>대화 목록</h2><div class="allChats"></div></section>
         <section class="chatLog" role="region" aria-label="현재 대화" tabindex="0" hidden></section>
       </div>
       <p class="historyWarning" role="status" hidden>이 대화를 기기에 저장하지 못했어요.</p>
-      <details class="moreOptions"><summary>사용 설정<span class="planSummary" hidden></span></summary>
+      <details class="moreOptions"><summary>사용 설정</summary>
         <div class="accountControls" aria-label="요기 이용권"></div>
         <label class="readingOption">안내 글자 크기<select class="guideTextSize"><option value="18">크게</option><option value="22">더 크게</option></select></label>
         <label class="readingOption">읽어주는 속도<select class="speechRate"><option value="0.8">천천히</option><option value="1" selected>보통</option><option value="1.15">조금 빠르게</option></select></label>
@@ -687,8 +692,10 @@
         if (signal.aborted) finish();
       });
     }
-    function invalidate() {
-      stopAgent();
+    function invalidate(handoffRunId) {
+      const continuing = !!handoffRunId && (agent?.id===handoffRunId || delivery?.runId===handoffRunId);
+      stopAgent(continuing);
+      if (continuing) delivery=null;
       lastGuide = '';
       $('.voiceRepeat').hidden = true;
       preparedCode = null;
@@ -729,8 +736,8 @@
       once.disabled = false;
       $('.retry').hidden = true;
     }
-    function reset() {
-      invalidate();
+    function reset(handoffRunId) {
+      invalidate(handoffRunId);
       cursor.idle(anchor);
     }
     function fail(error) {
@@ -1604,7 +1611,7 @@
     }
     function stopAgent(keepHandoff = false) {
       if (!keepHandoff && delivery) {
-        if (!agent && !delivery.terminal) void message('agentDisarm',{runId:delivery.runId}).catch(()=>{});
+        if (!agent && !delivery.terminal) void message('agentDisarm',{runId:delivery.runId,closeRun:true}).catch(()=>{});
         delivery=null;
       }
       const run = agent;
@@ -1615,7 +1622,7 @@
       $('.stopTask').hidden = true;
       run.controller.abort();
       if (run.observationId) void message('cancel', {id:run.observationId}).catch(() => {});
-      if (!keepHandoff) void message('agentDisarm', {runId:run.id}).catch(() => {});
+      if (!keepHandoff) void message('agentDisarm', {runId:run.id,closeRun:true}).catch(() => {});
       motionDecision?.(false);
       stopControl();
     }
@@ -1703,10 +1710,11 @@
       const current = () => !closed && agent===run && !document.hidden && run.revision===modelRevision && run.route.accepts(location.href);
       const checkpoint = async (type,data) => {
         run.transferring = true;
-        if (type==='agentOpen' || data.newTab || type==='agentFollow')
+        if (type==='agentOpen' || type==='agentReturn' || data.newTab || type==='agentFollow')
           delivery={runId:run.id,step:data.step,sourceURL:location.href};
         try {
           const result=await message(type,{...data,sourceURL:location.href,approvalRevision:savedApproval?.revision || 0,expectedModelRevision:run.revision});
+          if (type!=='agentArm' && !result.opened) { run.transferring=false; delivery=null; }
           if (delivery && result.opened)
             deliveryUpdate({runId:run.id,step:data.step,...(result.delivery || {state:result.awaitingAccess ? 'permission' : 'loading'})});
           return result;
@@ -1732,8 +1740,11 @@
       signal.throwIfAborted();
       const log = resume?.history || [];
       traceAgent(log);
-      const destination = !resume && YogiDestinations.explicitURLs(run.goal)[0];
-      if (destination && new URL(destination).href !== location.href) {
+      const explicit = YogiDestinations.explicitURLs(run.goal);
+      const allowNewTabs = !mustStay(run.goal);
+      const destination = allowNewTabs && !resume && explicit.length===1 && explicit[0];
+      const freshTab = /(?:새|새로운)\s*탭|\bnew tab\b/iu.test(run.goal);
+      if (destination && (freshTab || destination!==location.href)) {
         if (approvalMode === 'guide') {
           const guide='요청한 주소를 열어 주세요. ' + destination;
           status(guide); await saveHistory(run,'historyOutcome',{outcome:guide}); return;
@@ -1743,7 +1754,7 @@
         }
         signal.throwIfAborted();
         status('요청한 주소를 새 탭에서 열고 있어요…');
-        await checkpoint('agentOpen',{runId:run.id,goal:run.goal,history:log,step:0,expectedURL:destination});
+        await checkpoint('agentOpen',{runId:run.id,goal:run.goal,history:log,step:0,expectedURL:destination,freshTab});
         return;
       }
       const result = await YogiAgentRunner.run({goal:run.goal,runId:run.id,history:log,step:resume?.step || 0,
@@ -1759,6 +1770,10 @@
         },
         arm:data => checkpoint('agentArm',data),
         follow:data => checkpoint('agentFollow',data),
+        openDestination:data => checkpoint('agentOpen',data),
+        returnDestination:data => checkpoint('agentReturn',data), returnTab:resume?.returnTab,
+        reference:resume?.reference,
+        allowNewTabs, tabDestinations:allowNewTabs ? YogiDestinations.tabDestinations(run.goal,location.href) : [],
         async waitForNavigation(nav, signal) {
           const end = performance.now() + 3500;
           do {
@@ -1779,7 +1794,7 @@
           await message('agentDisarm',{runId});
         },
         async control(action, execute, nav) {
-          const op = beginControl(({type:'type',replace:'type',press:'key',scroll:'scroll'})[action] || 'click');
+          const op = beginControl(({type:'type',replace:'type',press:'key',scroll:'scroll',open_tab:'tab',tab:'tab'})[action] || 'click');
           try {
             if (!await prepareControl(op)) throw Error('조작이 중지됐어요.');
             signal.throwIfAborted();
@@ -1807,7 +1822,7 @@
       if (!resumed && !canUseAI) { status($('.planStatus').textContent || '요기 이용 상태를 확인하고 있어요.'); return false; }
       q = q.trim();
       if (!q) { question.focus(); return false; }
-      reset();
+      reset(resumed?.runId);
       flow = null;
       incoming = null;
       arrival = arrivedId;

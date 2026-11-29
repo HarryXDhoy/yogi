@@ -371,6 +371,7 @@ test('Sol reserves the counted multimodal input plus affordable output, and neve
   assert.ok(bound.url.pathname.endsWith('/yogi_bound_counted_step'));
   assert.ok(model.url.pathname.endsWith('/v1/responses'));
   for (const key of Object.keys(count.body)) assert.deepEqual(count.body[key],model.body[key]);
+  assert.equal(JSON.parse(count.body.input[0].content[0].text).responseFormat,'JSON');
   assert.deepEqual(count.body.input[0].content[1],{type:'input_image',image_url:image,detail:'auto'});
   assert.equal(model.body.model,'gpt-6.2-sol'); assert.equal(model.body.tools,undefined);
   assert.equal(model.body.service_tier,'default'); assert.deepEqual(model.body.prompt_cache_options,{mode:'explicit'});

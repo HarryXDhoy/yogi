@@ -151,3 +151,16 @@ test('auth, quota, malformed data and server failures do not cause a second infe
     assert.equal(count,1);assert(providers.canTryImage(c));
   }
 });
+
+test('a browser decision requires a current candidate and cannot supply a URL or a tab ID as its value',()=>{
+  const {agent}=modules();
+  const payload=agent.checked({...sample,candidates:[
+    {id:'doc',name:'문서',role:'link',actions:['click','open_tab']},
+    {id:'back',name:'원래 탭',role:'browser',actions:['return_tab']}]});
+  const parse=(action,targetId,value='')=>agent.parse(JSON.stringify({...selected,action,targetId,value}),payload);
+  assert.equal(parse('open_tab','doc').action,'open_tab');
+  assert.equal(parse('return_tab','back').action,'return_tab');
+  assert.throws(()=>parse('open_tab','doc','https://example.org/'),{code:'invalid'});
+  assert.throws(()=>parse('return_tab','back','42'),{code:'invalid'});
+  assert.throws(()=>parse('return_tab','doc'),{code:'invalid'});
+});

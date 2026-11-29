@@ -4,6 +4,7 @@
   const state = await C.read();
   const allSites = {origins:['http://*/*', 'https://*/*']};
   const logoSwitch = $('logo-everywhere');
+  const tabAccess = $('tab-access');
   const logoCorner = $('logo-corner');
   logoCorner.value = state.logoCorner;
   logoCorner.onchange = async () => {
@@ -19,12 +20,36 @@
     const [{logoEverywhere}, allowed] = await Promise.all([chrome.storage.local.get('logoEverywhere'),
       chrome.permissions.contains(allSites)]);
     allSitesAllowed = allowed;
+    if (!tabAccess.disabled) tabAccess.checked = allowed;
     if (!changingLogo) logoSwitch.checked = !!logoEverywhere && allowed;
   }
   await syncLogo();
+  tabAccess.onchange = async () => {
+    if (tabAccess.disabled || changingLogo) return;
+    const enable = tabAccess.checked;
+    tabAccess.disabled = logoSwitch.disabled = true;
+    try {
+      if (enable) {
+        const granted = await chrome.permissions.request(allSites);
+        if (granted) await chrome.storage.local.set({logoGrantedAccess:false});
+        $('tab-access-note').textContent = granted ? '요기가 작업을 위해 여는 새 탭에서 바로 이어갈 수 있어요.' :
+          '처음 방문하는 사이트에서는 Chrome 도구 모음의 요기 아이콘을 눌러 이어가세요.';
+      } else {
+        if (await chrome.permissions.remove(allSites)) {
+          await chrome.storage.local.set({logoEverywhere:false,logoGrantedAccess:false});
+          $('tab-access-note').textContent = '사이트별로 권한을 확인해요. 새 사이트에 로고를 자동으로 표시하는 설정도 꺼졌어요.';
+        }
+      }
+    } catch {
+      $('tab-access-note').textContent = 'Chrome의 요기 사이트 접근 설정을 확인해 주세요.';
+    } finally {
+      tabAccess.disabled = logoSwitch.disabled = false;
+      await syncLogo();
+    }
+  };
   logoSwitch.onchange = async () => {
-    if (changingLogo) return;
-    changingLogo = logoSwitch.disabled = true;
+    if (changingLogo || tabAccess.disabled) return;
+    changingLogo = logoSwitch.disabled = tabAccess.disabled = true;
     const enable = logoSwitch.checked, hadAccess = allSitesAllowed;
     try {
       if (enable && !(await chrome.permissions.request(allSites))) {
@@ -43,7 +68,7 @@
     } catch {
       $('logo-note').textContent = 'Chrome의 확장 프로그램 사이트 접근 설정을 확인해 주세요.';
     } finally {
-      changingLogo = logoSwitch.disabled = false;
+      changingLogo = logoSwitch.disabled = tabAccess.disabled = false;
       await syncLogo();
     }
   };
@@ -111,7 +136,7 @@
   window.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') preview.idle($('start'));
   });
-  const accountControls = YogiAccountUI.bind($('account-controls'), {settings:true, send:rpc});
+  const accountControls = YogiAccountUI.bind($('account-controls'), {settings:true, send:rpc, summary:$('plan-summary')});
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== 'local') return;
     if (changes.color?.newValue && changes.color.newValue !== currentColor)
