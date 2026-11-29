@@ -48,10 +48,12 @@ function serializeModel(operation) {
   modelWrite = result.catch(() => {});
   return result;
 }
-function publicSelection(state) {
-  const account=YogiMembership.publicView(state.accountBinding || {state:'signed_out'});
-  const info={provider:'yogi',mode:'hosted',name:account.state==='pro' ? '요기 Pro' : '요기',
-    method:'요기 제공',model:account.defaultModel};
+function publicSelection(state, access) {
+  const stored=YogiMembership.publicView(state.accountBinding || {state:'signed_out'});
+  const info={provider:'yogi',mode:'hosted',name:stored.state==='pro' ? '요기 Pro' : '요기',
+    method:'요기 제공',model:stored.defaultModel};
+  // The document that asked sees a failed check even when the saved plan is kept.
+  const account=access?.state==='unavailable' ? YogiMembership.publicView(access) : stored;
   return {includedAI:true,monthlyQuota:true,info,account,modelRevision:state.modelRevision,
     usageRevision:state.accountBinding?.usageRevision || 0};
 }
@@ -197,7 +199,7 @@ async function handle(msg, sender) {
         await chrome.tabs.create({url,...(Number.isInteger(sender.tab?.windowId) ? {windowId:sender.tab.windowId} : {})});
       }
     }
-    return publicSelection(await modelState());
+    return publicSelection(await modelState(),access);
   }
   if (content) {
     if (msg.type === 'openFromLogo') {
@@ -243,9 +245,9 @@ async function handle(msg, sender) {
     if (content) {
       await chrome.storage.session.set({ [documentKey]:sender.tab.id, ['logo-tab:' + sender.tab.id]:new URL(sender.url).origin });
     }
-    await YogiMembership.read();
+    const access = await YogiMembership.read();
     const state = await configStore.read();
-    return { color: state.color, logoCorner:state.logoCorner, guideTextSize:state.guideTextSize, speechRate:state.speechRate, ...publicSelection(state), ...configStore.approval(state) };
+    return { color: state.color, logoCorner:state.logoCorner, guideTextSize:state.guideTextSize, speechRate:state.speechRate, ...publicSelection(state,access), ...configStore.approval(state) };
   }
   if (msg.type === 'setReadingOption') {
     const valid = (msg.key === 'guideTextSize' && [18, 22].includes(msg.value)) ||
@@ -288,7 +290,7 @@ async function handle(msg, sender) {
     inflight.get(documentKey)?.controller.abort();
     const current={id:agent ? payload.observationId : payload.candidates[0].id, controller:new AbortController()};
     inflight.set(documentKey,current);
-    let modelRequested=false;
+    let modelRequested=false, stopped=false;
     try {
       const options={signal:current.controller.signal,taskId:msg.taskId,taskGoal:payload.goal};
       if (agent && (msg.viewportMap || msg.layoutMap)) {
@@ -311,12 +313,16 @@ async function handle(msg, sender) {
       await modelDocument(sender);
       return {answer:agent ? result.reply : guidanceReply(result.reply,payload,msg.payload.draft===true),
         model:result.model,...(agent ? {usedImage:result.usedImage===true} : {})};
+    } catch (error) {
+      // Keep the reason a request failed. Only a cancelled one is explained by a changed plan.
+      stopped=!current.controller.signal.aborted;
+      throw error;
     } finally {
       if (inflight.get(documentKey) === current) inflight.delete(documentKey);
       // A provider can use part of the allowance even when a step fails. Publish
       // the server balance for both the companion and settings after either outcome.
       if (modelRequested) await YogiMembership.refreshAfterStep().catch(() => {});
-      if (expectedModel !== undefined) await modelState(expectedModel);
+      if (!stopped && expectedModel !== undefined) await modelState(expectedModel);
     }
   }
   throw Error('지원하지 않는 요청이에요.');

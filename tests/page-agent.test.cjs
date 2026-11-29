@@ -62,6 +62,7 @@ function environment() {
     MutationObserver:class {observe(){}disconnect(){}takeRecords(){return [];}},
     getComputedStyle:()=>({display:'block',visibility:'visible',cursor:'default',backgroundImage:'none',maskImage:'none',filter:'none'}),
     YogiElements:elements,YogiTyping:typing,YogiScroll:{move:n=>{n.scrollTop+=20;}}});
+  vm.runInContext(readFileSync(path.join(__dirname,'../extension/destinations.js'),'utf8'),context);
   vm.runInContext(readFileSync(path.join(__dirname,'../extension/agent-keys.js'),'utf8'),context);
   vm.runInContext(readFileSync(path.join(__dirname,'../extension/page-agent.js'),'utf8'), context);
   return {node,document,context,api:context.YogiPageAgent,page:context.YogiPageAgent.create()};
@@ -460,4 +461,14 @@ test('only live navigable anchors can be deliberately opened in another tab',()=
   assert.ok(!rows.find(c=>c.name==='상품 결제')?.actions.includes('open_tab'));
   source.attrs.href='/another/link';
   assert.equal(page.navigation(row.id,'open_tab'),null);
+});
+
+test('accordion IDs and year tables are readable while card fields and card numbers stay private',()=>{
+  const {node,page}=environment();
+  for (const [name,id] of [['배송 안내','acc-1'],['교환 안내','faq-acc-toggle'],['자주 묻는 질문','acc-expand'],['카드 칸','cc-number'],['유효기간','billing-cc-exp']])
+    node('button',name,{id,type:'button','aria-expanded':'false','aria-controls':'p-'+id});
+  for (const text of ['2026 2025 2024 2023','4111 1111 1111 1111']) node('output',text);
+  const text=JSON.stringify(page.observe('안내를 열어줘'));
+  for (const shown of ['배송 안내','교환 안내','자주 묻는 질문','2026 2025 2024 2023']) assert.ok(text.includes(shown),shown);
+  for (const hidden of ['카드 칸','유효기간','4111']) assert.ok(!text.includes(hidden),hidden);
 });

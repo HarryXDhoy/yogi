@@ -45,3 +45,28 @@ test('new tab choices reflect only goal URLs, or a query-free public search when
   assert.deepEqual(tabDestinations('자료 좀 찾아줘',here).map(s=>s.url),[searchHome]);
   assert.deepEqual(tabDestinations('검색해 줘',searchHome+'search?q=hello'),[]);
 });
+
+test('Korean particles never become part of an address, and bare domains open only on request',()=>{
+  const {explicitURLs}=global.YogiDestinations;
+  for (const particle of ['로 이동해줘','에 접속해줘','의 가격 알려줘','이랑 비교해줘','은 어때','에서 찾아줘','을 열어줘','(공식)에서 찾아줘'])
+    assert.deepEqual(explicitURLs('https://example.com'+particle),['https://example.com/'],particle);
+  assert.deepEqual(explicitURLs('https://example.com:8080/a?b=1로 이동해줘'),['https://example.com:8080/a?b=1']);
+  assert.deepEqual(explicitURLs('https://ko.wikipedia.org/wiki/고래를 열어줘'),['https://ko.wikipedia.org/wiki/'+encodeURIComponent('고래')]);
+  assert.deepEqual(explicitURLs('https://ko.wikipedia.org/wiki/한국어 열어줘'),['https://ko.wikipedia.org/wiki/'+encodeURIComponent('한국어')]);
+  assert.deepEqual(explicitURLs('https://a.com한글.kr 열어줘'),[new URL('https://a.com한글.kr').href]);
+  assert.deepEqual(explicitURLs('naver.com 열어줘'),['https://naver.com/']);
+  assert.deepEqual(explicitURLs('naver.com에서 날씨 찾아줘'),['https://naver.com/']);
+  assert.deepEqual(explicitURLs('naver.com 말고 daum.net/news 열어줘'),['https://daum.net/news']);
+  for (const goal of ['report.md 열어줘','main.py에서 오류 찾아줘','me@naver.com 열어줘','naver.com은 어떤 회사야?',
+    'naver.com 열지 말고 설명해줘','메모에 naver.com 열어 보라고 적어줘','주소칸에 https://example.com을 입력해줘'])
+    assert.deepEqual(explicitURLs(goal),[],goal);
+});
+
+test('ordinary rows of years, dates and small numbers are not treated as long identifiers',()=>{
+  const {longNumber}=global.YogiDestinations;
+  for (const text of ['2026 2025 2024 2023','서울 12 15 18 20 22 25 21','2026-11-29 2026-12-01','매출 1,200 1,350 1,480'])
+    assert.equal(longNumber(text),false,text);
+  for (const text of ['4111 1111 1111 1111','4111-1111-1111-1111','4111111111111111','3782 822463 10005','900101-1234567',
+    '110-123-456789 0','1 85 05 78 006 084 36','4 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1','2026 4111 1111 1111 1111'])
+    assert.equal(longNumber(text),true,text);
+});

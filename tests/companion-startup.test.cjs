@@ -202,3 +202,14 @@ test('old worker injection can probe and open update guidance, without accepting
   assert.doesNotMatch(staleNotice.querySelector('[role=status]').textContent,/invalidated|찾기/);
   assert.ok(!calls.some(c=>['ask','agentStep','routeSwitch','selectModel'].includes(c)));
 });
+
+test('"only on this screen" is not read from words that merely start with 만',()=>{
+  const source=require('node:fs').readFileSync(require('node:path').join(__dirname,'../extension/companion.js'),'utf8');
+  const mustStay=Function('q',/function mustStay\(q\) \{\s*(return [\s\S]*?;)\s*\}/.exec(source)[1]);
+  for (const q of ['이 페이지만 요약해줘','이 탭에서만 찾아줘','이 화면 안에서만 찾아줘','현재 페이지만을 봐줘','이 화면만 보고 답해줘',
+    '이 탭 만 사용해','새 탭 열지 말고 찾아줘','이 페이지에서만.'])
+    assert.equal(mustStay(q),true,q);
+  for (const q of ['이 화면에서 만원 이하 상품 찾아줘','현재 페이지에서 만든 사람 찾아줘','이 탭에서 만화 검색해줘',
+    '이 페이지에서 만족도 높은 순으로 정렬','지금 화면에서 만들기 눌러줘','이 페이지에서 만 원 이하 찾아줘'])
+    assert.equal(mustStay(q),false,q);
+});
