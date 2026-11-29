@@ -7,7 +7,13 @@
   const unsupported = '일반 웹사이트 주소를 쓰거나, 주소 없이 할 일을 적어 주세요.';
   const failureKey = chrome.tabs.getCurrent().then(tab => Number.isInteger(tab?.id) ? 'start-failure:' + tab.id : '').catch(() => '');
   let pending = false;
+  let accountGeneration = 0;
   let requestId = '';
+  const attachments = YogiAttachments.bind({
+    button:document.getElementById('add-file'), input:document.getElementById('file-input'),
+    list:document.getElementById('files'), note:document.getElementById('file-note'),
+    onChange() { requestId = ''; update(); }
+  });
 
   function showHandoffFailure(record) {
     if (!requestId || record?.requestId !== requestId || !record.message) return;
@@ -16,25 +22,36 @@
     status.textContent = record.message;
   }
   chrome.storage.onChanged.addListener(async (changes, area) => {
+    if (area === 'local' && changes.yogiCloudSession &&
+        changes.yogiCloudSession.oldValue?.loginKey !== changes.yogiCloudSession.newValue?.loginKey) {
+      accountGeneration++;
+      attachments.clear();
+    }
     if (area === 'session' && requestId) showHandoffFailure(changes[await failureKey]?.newValue);
   });
 
+  function userGoal() {
+    return field.value.trim() || (attachments.files().length ? '첨부한 파일의 내용을 요약해 줘.' : '');
+  }
   function update() {
-    const goal = field.value.trim();
+    const goal = userGoal();
     const url = goal && YogiDestinations.startURL(goal);
     destination.textContent = url ? '시작할 사이트 · ' + new URL(url).hostname : '';
-    start.disabled = pending || !url;
+    start.disabled = pending || attachments.busy() || !url;
     status.textContent = goal && !url ? unsupported : '';
   }
   async function launch() {
-    const goal = field.value.trim();
-    if (pending || !goal || goal.length > field.maxLength) return;
+    const goal = userGoal();
+    if (pending || attachments.busy() || !goal || goal.length > field.maxLength) return;
     const url = YogiDestinations.startURL(goal);
     if (!url) { update(); return; }
     const site = new URL(url);
+    const session = accountGeneration;
+    const files = attachments.files();
     pending = true;
     start.disabled = true;
     field.readOnly = true;
+    attachments.lock(true);
     status.textContent = site.hostname + ' 접근 권한을 확인하고 있어요…';
     requestId = '';
     try {
@@ -46,7 +63,8 @@
         return;
       }
       status.textContent = '작업할 웹페이지를 열고 있어요…';
-      const reply = await chrome.runtime.sendMessage({type:'startWebGoal', goal, url})
+      if (files.length && session !== accountGeneration) throw Error('로그인한 계정이 바뀌었어요. 보낼 파일을 다시 선택해 주세요.');
+      const reply = await chrome.runtime.sendMessage({type:'startWebGoal', goal, url, ...(files.length ? {attachments:files} : {})})
         .catch(() => { throw Error('요기와 다시 연결하려면 이 탭을 새로고침해 주세요.'); });
       if (!reply?.ok || !reply.value?.opened || !reply.value.requestId) throw Error(reply?.message || '작업할 웹페이지를 열지 못했어요.');
       requestId = reply.value.requestId;
@@ -59,6 +77,7 @@
     } finally {
       pending = false;
       field.readOnly = false;
+      attachments.lock(false);
       start.disabled = !!requestId;
     }
   }

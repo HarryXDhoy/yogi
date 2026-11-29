@@ -238,6 +238,14 @@
       paint('이 사이트의 마이크 권한을 확인하고 있어요. Chrome 음성 서비스가 음성을 처리할 수 있어요.');
       listen();
     }
+    function setSound(enabled) {
+      chosenSound = true;
+      const next = enabled === true && canSpeak;
+      if (next === sound) return;
+      sound = next;
+      if (!sound) { cancelSpeech(); listen(); }
+      paint(mic ? waiting() : '');
+    }
     function toggleSound() {
       if (!canSpeak) { paint('이 환경에서는 한국어 읽어주기를 사용할 수 없어요.'); return; }
       chosenSound = true;
@@ -270,13 +278,12 @@
       closed = true;
       stop();
     }
-    return {toggleMic, toggleSound, say, repeat, setRate, waitForWake, question, stop, close};
+    return {toggleMic, toggleSound, setSound, say, repeat, setRate, waitForWake, question, stop, close};
   }
 
   function attach({root, on, ask, maxLength, fold, unfold}) {
     const mic = root.querySelector('.voiceMic');
     const label = root.querySelector('.micLabel');
-    const speaker = root.querySelector('.voiceSound');
     const note = root.querySelector('.voiceNote');
     const foldButton = root.querySelector('.voiceFold');
     const logo = root.querySelector('.yogi-logo');
@@ -286,7 +293,6 @@
       update(state) {
         foldButton.hidden = !state.mic;
         mic.setAttribute('aria-pressed', String(state.mic));
-        speaker.setAttribute('aria-pressed', String(state.sound));
         if (logo) {
           logo.toggleAttribute('data-mic',state.mic);
           logo.setAttribute('aria-label',state.mic ? '요기 펼치기 · 음성 호출 켜짐' : '요기 펼치기');
@@ -297,7 +303,6 @@
       },
     });
     on(mic, 'click', e => { if (e.isTrusted) client.toggleMic(true); });
-    on(speaker, 'click', e => { if (e.isTrusted) client.toggleSound(); });
     on(foldButton, 'click', e => {
       if (e.isTrusted && !foldButton.hidden) { client.waitForWake(); fold(); }
     });

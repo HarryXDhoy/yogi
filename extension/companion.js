@@ -175,13 +175,13 @@
       .panel :is(button,a,summary,select,textarea,[tabindex]):focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
       .panel button:disabled{opacity:.5;cursor:default}
       .panel h2{margin:0 0 14px;font-size:21px;line-height:1.35;letter-spacing:-.045em}
-      .panel header,.identity,.tools,.choices,.quick,.foot,.voiceBar,.chatArchiveTitle,.chatDeleteActions,.readingOption,.taskRow{display:flex;align-items:center;gap:7px}
-      .panel header,.foot,.chatArchiveTitle,.readingOption{justify-content:space-between}
+      .panel header,.identity,.tools,.choices,.foot,.voiceBar,.chatArchiveTitle,.chatDeleteActions,.taskRow{display:flex;align-items:center;gap:7px}
+      .panel header,.foot,.chatArchiveTitle{justify-content:space-between}
       .panel header{flex:none;min-height:48px;padding:3px 8px 3px 12px;background:var(--header);border-bottom:1px solid var(--line)}
       .identity{gap:3px;min-width:0;flex:none}.identity b{font-size:20px;letter-spacing:-.07em}.anchor{width:36px;height:38px;flex:none}
       .tools{gap:1px;min-width:0}.tools .icon{display:inline-flex;align-items:center;justify-content:center;gap:4px;min-width:35px;min-height:40px;border:0;background:transparent;border-radius:6px;padding:0 7px;color:var(--muted);font-size:14px;font-weight:550;white-space:nowrap}
       .tools .minimize,.tools .close{font-size:21px;font-weight:400}
-      .tools .icon:hover,.panel .chatRow:hover,.approvalToggle:hover,.swatchToggle:hover{background:var(--hover);color:var(--ink)}
+      .tools .icon:hover,.panel .chatRow:hover,.approvalToggle:hover{background:var(--hover);color:var(--ink)}
       .tools .icon[aria-expanded=true],.approvalToggle[aria-expanded=true]{color:var(--ink);background:var(--hover)}
       .tools svg,.voiceMic svg{width:18px;height:18px;flex:none}
       .panelBody,.firstUse{flex:0 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
@@ -190,7 +190,7 @@
       .planSummary strong{font-size:14px;font-weight:600}.planSummary span,.planSummary small{color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
       .planSummary small,.planSummary progress{grid-column:1/-1}.planSummary progress{width:100%;height:4px;appearance:none;overflow:hidden;border:0;border-radius:4px;background:var(--line)}
       .planSummary progress::-webkit-progress-bar{background:var(--line)}.planSummary progress::-webkit-progress-value{background:var(--progress);border-radius:4px}
-      .panelBody:has(.moreOptions[hidden]) .planSummary:not(:has(progress[value="0"])) small{display:none}
+      .planSummary:not(:has(progress[value="0"])) small{display:none}
       .planSummary:has(progress[value="0"]) strong{color:var(--danger)}
       .chatWorkspace{min-width:0}.recentLabel,.chatHint{margin:8px 0 4px;color:var(--muted);font-size:14px}
       .pageLocation{display:flex;align-items:center;gap:6px;max-width:100%;margin:0 0 6px;color:var(--muted);font-size:13px}
@@ -213,31 +213,28 @@
       .chatDeleteBox,.result,.writer{margin:9px 0;padding:12px;border:1px solid var(--line);border-radius:7px;overflow-wrap:anywhere}
       .chatDeletePrompt,.chatDeleteNotice{margin:0 0 8px;font-size:15px;overflow-wrap:anywhere}.chatDeleteNotice:empty{margin:0}.chatDeletePrompt{max-height:min(22vh,7em);overflow:auto}
       .chatDeleteActions{justify-content:flex-end}.panel .chatConfirmDelete{background:var(--danger);color:var(--paper)}
-      .voiceBar,.choices,.quick,.foot{flex-wrap:wrap}.voiceBar:has(button:not([hidden])),.choices:has(button:not([hidden])),.quick:not([hidden]){margin:7px 0}
-      .approvalToggle,.swatchToggle,.voiceBar button,.planButtons button,.choices button{min-height:40px;padding:6px 10px;border:1px solid var(--line);border-radius:6px;background:var(--paper);font-weight:550}
+      .voiceBar,.choices,.foot{flex-wrap:wrap}.voiceBar:has(button:not([hidden])),.choices:has(button:not([hidden])){margin:7px 0}
+      .approvalToggle,.voiceBar button,.planButtons button,.choices button{min-height:40px;padding:6px 10px;border:1px solid var(--line);border-radius:6px;background:var(--paper);font-weight:550}
       .panel .choices .cta{background:var(--primary);color:var(--on-primary);border-color:var(--primary)}
       .panel :is(.secondary,.voiceBar button,.planButtons button,.tourBack,.tourSkip):hover{background:var(--hover)}
-      .draft,.readingOption select{border:1px solid var(--edge);border-radius:6px;padding:6px;background:var(--paper)}
+      .draft{border:1px solid var(--edge);border-radius:6px;padding:6px;background:var(--paper)}
       .draft{display:block;width:100%;min-height:64px;margin:5px 0;resize:vertical;white-space:pre;tab-size:4;font:14px/1.5 ui-monospace,monospace}
       .resultItems{padding-left:20px;margin:5px 0}.resultItems:empty{display:none}.download{display:inline-block;margin-top:5px;color:var(--focus);font-weight:600}
-      .moreOptions,.approvalMenu{background:var(--paper);border:1px solid var(--line);border-radius:11px}
-      .moreOptions{padding:12px;margin:6px 0 2px;font-size:14px}
-      .moreTitle{margin:0 0 8px;font-size:15px;outline:0}.planStatus,.planNote,.approvalNotice{margin:5px 0 9px;overflow-wrap:anywhere}
-      .planButtons{display:flex;gap:6px;flex-wrap:wrap}.readingOption{margin:8px 0}.readingOption select{min-height:40px}
-      .moreOptions .settings{display:block;min-height:40px;margin:8px 0 0;padding:4px 0;color:var(--muted);border:0;background:none;font-weight:550}
-      .settings:is(:hover,:focus-visible){color:var(--ink)}
+      .approvalMenu{background:var(--paper);border:1px solid var(--line);border-radius:11px}
+      .panelBody>.accountControls[data-ready=true]{display:none}
+      .planStatus,.planNote,.approvalNotice{margin:5px 0 9px;overflow-wrap:anywhere}
+      .planButtons{display:flex;gap:6px;flex-wrap:wrap}
       .foot{flex:0 1 auto;min-width:0;gap:0}
-      .approvalToggle,.swatchToggle{display:inline-flex;align-items:center;gap:5px}
+      .approvalToggle{display:inline-flex;align-items:center;gap:5px}
       .foot .approvalToggle{min-width:0;max-width:100%;border:0;border-radius:7px;background:transparent;padding:3px 5px;color:var(--muted);font-size:14px}
       .approvalLabel{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
       .approvalToggle svg{width:16px;height:16px;flex:none}.approvalToggle .chevron{width:11px;height:11px}.approvalToggle[aria-expanded=true] .chevron{transform:rotate(180deg)}
       .foot .approvalToggle:is(:hover,[aria-expanded=true]){color:var(--ink);background:var(--hover)}
-      .dot,.taskLabel::before{display:inline-block;width:11px;height:11px;border-radius:50%}.dot{background:var(--cursor);border:1px solid var(--muted)}
+      .taskLabel::before{display:inline-block;border-radius:50%}
       .approvalMenu{display:grid;gap:2px;margin:5px 0;padding:4px;max-height:min(40dvh,270px);overflow:auto;overscroll-behavior:contain}
       .approvalMenu button{position:relative;display:grid;gap:1px;width:100%;min-height:43px;padding:7px 28px 7px 9px;background:none;border:0;border-radius:5px;text-align:left;line-height:1.45}
       .approvalMenu button:is(:hover,[aria-checked=true]){background:var(--surface)}.approvalMenu button[aria-checked=true]::after{content:'';position:absolute;right:12px;top:50%;width:9px;height:5px;border:solid currentColor;border-width:0 0 2px 2px;transform:translateY(-65%) rotate(-45deg)}
-      .approvalMenu small{font-size:14px;color:var(--muted)}.quick{gap:8px}.quick button{width:28px;height:28px;padding:0;border:1px solid var(--muted);border-radius:50%;box-shadow:inset 0 0 0 3px var(--paper)}
-      .quick button[aria-pressed=true]{outline:2px solid var(--ink);outline-offset:1px}
+      .approvalMenu small{font-size:14px;color:var(--muted)}
       .historyWarning,.voiceNote{color:var(--muted);font-size:14px;margin:4px 0 8px;overflow-wrap:anywhere}
       .composerArea{flex:none;max-height:52dvh;overflow:auto;overscroll-behavior:contain;padding:6px 13px 13px;background:var(--paper)}
       .composerArea form{display:grid;gap:4px;padding:8px;border:1px solid var(--edge);border-radius:17px;background:var(--surface)}
@@ -245,11 +242,17 @@
       .composerArea .question{display:block;width:100%;min-width:0;height:auto;min-height:40px;max-height:min(22dvh,132px);resize:none;field-sizing:content;padding:6px 7px;border:0;border-radius:6px;background:transparent;font-size:16px;line-height:1.5}
       .panel .question:focus-visible{outline:none}.composerArea form:has(.question:focus-visible){outline:2px solid var(--focus);outline-offset:1px}
       .question::placeholder{color:var(--muted);opacity:1}
+      .yogi-file-list{display:flex;flex-wrap:wrap;gap:5px;padding:2px 4px;max-height:15vh;overflow:auto}
+      .yogi-file-list:empty,.yogi-file-note:empty{display:none}
+      .yogi-file-chip{display:inline-flex;align-items:center;gap:4px;max-width:100%;min-width:0;padding:1px 4px 1px 9px;border:1px solid var(--line);border-radius:6px;background:var(--paper);font-size:14px}
+      .yogi-file-name{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+      .yogi-file-remove{flex:none;border:0;background:transparent;border-radius:4px;width:29px;min-height:29px;color:var(--muted)}
+      .yogi-file-remove:hover{color:var(--ink);background:var(--hover)}.yogi-file-note{margin:1px 5px;color:var(--muted);font-size:14px}
       .composerTools{display:flex;align-items:center;min-width:0;gap:2px}
-      .composerTools :is(.moreToggle,.voiceMic,.send){display:grid;place-items:center;flex:none;width:38px;height:38px;padding:0;border:0;border-radius:50%;background:transparent;color:var(--muted)}
+      .composerTools :is(.attachFile,.voiceMic,.send){display:grid;place-items:center;flex:none;width:38px;height:38px;padding:0;border:0;border-radius:50%;background:transparent;color:var(--muted)}
       .composerTools .voiceMic{margin-left:auto}
       .composerTools .send{background:var(--primary);color:var(--on-primary)}.composerTools .send:disabled{opacity:.5}
-      .composerTools :is(.moreToggle,.voiceMic):hover,.composerTools .moreToggle[aria-expanded=true]{background:var(--hover);color:var(--ink)}
+      .composerTools :is(.attachFile,.voiceMic):hover{background:var(--hover);color:var(--ink)}
       .composerTools .voiceMic[aria-pressed=true],.voiceBar button[aria-pressed=true]{background:var(--voice-on);color:var(--voice-ink)}
       .visuallyHidden,.micLabel{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
       .taskRow{justify-content:space-between;margin:0 0 8px;gap:10px}
@@ -264,7 +267,7 @@
       .firstUse :is(.tourSkip,.tourBack,.tourNext,.tourExample){min-height:44px;padding:6px 11px;border:0;border-radius:5px;background:var(--surface);font-weight:600}
       .firstUse .tourNext{margin-left:auto;background:var(--primary);color:var(--on-primary)}.tourExample{width:100%;text-align:left}.tourNav{border-top:1px solid var(--line);margin-top:15px;padding-top:8px}
       @media(max-width:380px){.tools .icon{min-width:32px;padding:0 4px}.panel header{padding-inline:7px}.composerTools .foot .approvalToggle>svg:first-child{display:none}}
-      @media(max-width:320px){.tools .chatHistory span,.tools .chatNew span{display:none}.composerTools :is(.moreToggle,.voiceMic,.send){height:36px;width:36px}.panelBody,.firstUse{padding-inline:11px}}
+      @media(max-width:320px){.tools .chatHistory span,.tools .chatNew span{display:none}.composerTools :is(.attachFile,.voiceMic,.send){height:36px;width:36px}.panelBody,.firstUse{padding-inline:11px}}
       @media(max-height:350px){.panel{max-height:calc(100dvh - 20px)}.panel header{min-height:38px;padding-block:0}.panelBody,.firstUse{padding-block:6px}.composerArea{max-height:48dvh;padding-block:4px}.panel .status{max-height:18dvh}}
       @media(max-height:200px){.panel{overflow:auto}.panelBody,.firstUse,.composerArea{flex:none;max-height:none;overflow:visible}}
       @media(forced-colors:active){.composerArea form,.panel,.panel .send,.panel .stopTask{border:1px solid ButtonText}.taskLabel::before{background:CanvasText}}
@@ -296,6 +299,7 @@
         <div class="tools">
           <button class="icon chatNew" type="button" title="새 대화" aria-label="새 대화"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M12 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-6m-9 1 8.5-8.5 2 2L12 15l-3 1z"/></svg><span>새 대화</span></button>
           <button class="icon chatHistory" type="button" title="대화 목록" aria-label="대화 목록" aria-controls="yj-chats" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M4 8a9 9 0 1 1-1 7M3 3v6h6m3-3v6l4 2"/></svg><span>대화 목록</span></button>
+          <button class="icon settings" type="button" title="설정" aria-label="설정 열기"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M3 7h4m5 0h9M3 17h11m5 0h2"/><circle cx="9.5" cy="7" r="2.5"/><circle cx="16.5" cy="17" r="2.5"/></svg></button>
           <button class="icon minimize" type="button" title="로고로 접기 (Esc)" aria-label="로고로 접기" aria-keyshortcuts="Escape">−</button>
           <button class="icon close" type="button" title="닫기" aria-label="닫기">×</button>
         </div>
@@ -334,17 +338,7 @@
           <button class="voiceRepeat" type="button" hidden>다시 듣기</button>
           <button class="voiceFold" type="button" hidden>작게 대기</button>
         </div>
-        <section class="moreOptions" id="yj-more-options" aria-labelledby="yj-more-title" hidden>
-          <h3 class="moreTitle" id="yj-more-title" tabindex="-1">사용 설정</h3>
-          <div class="accountControls" aria-label="요기 이용권"></div>
-          <label class="readingOption">화면 테마<select class="themeChoice"><option value="system">기기 설정</option><option value="light">라이트</option><option value="dark">다크</option></select></label>
-          <label class="readingOption">안내 글자 크기<select class="guideTextSize"><option value="18">크게</option><option value="22">더 크게</option></select></label>
-          <label class="readingOption">읽어주는 속도<select class="speechRate"><option value="0.8">천천히</option><option value="1" selected>보통</option><option value="1.15">조금 빠르게</option></select></label>
-          <div class="voiceBar"><button class="voiceSound" type="button" aria-pressed="false">소리로 듣기</button></div>
-          <button type="button" class="swatchToggle" aria-expanded="false"><span class="dot"></span>커서 색상</button>
-          <div class="quick" hidden></div>
-          <button class="settings" type="button">전체 설정 열기 <span aria-hidden="true">↗</span></button>
-        </section>
+        <div class="accountControls" aria-label="요기 이용권"></div>
         <div class="approvalMenu" id="yj-approval-menu" role="menu" aria-label="조작 방식" hidden></div>
       </div>
       <div class="composerArea">
@@ -357,11 +351,14 @@
         <p class="voiceNote" id="yj-mic-note" role="status" hidden></p>
         <p class="approvalNotice" role="status" hidden></p>
         <form>
+          <input class="fileInput" type="file" multiple hidden>
+          <div class="yogi-file-list" role="group" aria-label="첨부 파일"></div>
+          <p class="yogi-file-note" role="status"></p>
           <label class="questionLabel visuallyHidden" for="yj-question">요기에게 부탁하기</label>
           <textarea class="question" id="yj-question" rows="1" maxlength="1000" placeholder="요기에게 무엇을 부탁할까요?" autocomplete="off" aria-describedby="yj-compose-help"></textarea>
           <span id="yj-compose-help" class="visuallyHidden">Enter로 보내기, Shift와 Enter로 줄 바꾸기</span>
           <div class="composerTools">
-            <button class="moreToggle" type="button" title="사용 설정" aria-label="사용 설정" aria-controls="yj-more-options" aria-expanded="false"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M10 3.5v13m-6.5-6.5h13"/></svg></button>
+            <button class="attachFile" type="button" title="파일 첨부" aria-label="파일 첨부"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M10 3.5v13m-6.5-6.5h13"/></svg></button>
             <div class="foot"><button class="approvalToggle" type="button" aria-haspopup="menu" aria-controls="yj-approval-menu" aria-expanded="false" aria-label="승인 방식: 항상 확인" data-ready="false"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m10 2.3 6.3 2.5v4.1c0 3.6-2.7 6.5-6.3 8.6-3.6-2.1-6.3-5-6.3-8.6V4.8z"/><path d="m7 9.5 2 2.1 4-4"/></svg><span class="approvalLabel">항상 확인</span><svg class="chevron" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m2.5 4.5 3.5 3.3 3.5-3.3"/></svg></button></div>
             <button class="voiceMic" type="button" aria-pressed="false" aria-describedby="yj-mic-note" title="이 탭에서 음성을 듣습니다. Chrome 음성 서비스가 음성을 처리할 수 있어요.">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0m-7 7v4m-4 0h8"/></svg><span class="micLabel">말로 부탁하기</span>
@@ -469,16 +466,6 @@
       question = $('.question'),
       siteAccess = $('.siteAccess'),
       once = $('.once');
-    const moreToggle = $('.moreToggle'), moreOptions = $('.moreOptions'), themeChoice = $('.themeChoice');
-    function showOptions(open, focus = false) {
-      moreOptions.hidden = !open;
-      moreToggle.setAttribute('aria-expanded', String(open));
-      if (open) closeApprovalMenu();
-      if (focus) (open ? $('.moreTitle') : moreToggle).focus();
-    }
-    on(moreToggle, 'click', event => {
-      if (event.isTrusted) showOptions(moreOptions.hidden, true);
-    });
     function resizeQuestion() {
       if (globalThis.CSS?.supports('field-sizing', 'content')) return;
       question.style.height = 'auto';
@@ -498,6 +485,10 @@
       lastQuestion = '',
       closed = false;
     let memberState = 'loading', canUseAI = false;
+    let attachments;
+    const syncSend = () => { $('.send').disabled = !canUseAI || !!attachments?.busy(); };
+    attachments = YogiAttachments.bind({button:$('.attachFile'),input:$('.fileInput'),
+      list:$('.yogi-file-list'),note:$('.yogi-file-note'),onChange:syncSend});
     let modelRevision = -1, needsModelRefresh = false;
     let approvalMode = 'ask';
     let approvalReady = false;
@@ -531,7 +522,7 @@
       read:(type, fields)=>message(type,{...fields,observedURL:location.href,expectedModelRevision:fields.expectedModelRevision ?? modelRevision,
         ...(type==='panelThread' && agent?.id===fields.runId && backgroundAllowed(agent) ? {taskId:agent.id} : {})}),
       pauseWork(){ if (agent) { reset(); status(''); } },
-      resetWork(){ clearModelWork(); traceAgent([]); setQuestion(''); }
+      resetWork(){ clearModelWork(); attachments.clear(); traceAgent([]); setQuestion(''); }
     });
     const accountControls=YogiAccountUI.bind($('.accountControls'),{
       send:(type,fields)=>message(type,{...fields,observedURL:location.href}),summary:$('.planSummary'),signal:listeners.signal,
@@ -541,10 +532,10 @@
         canUseAI=['free','pro'].includes(memberState) && Boolean(value.account.defaultModel) &&
           value.account.usage?.used < value.account.usage?.limit;
         if (previousState!==memberState || wasReady!==canUseAI) {
-          if (!canUseAI) showOptions(true);
           if (memberState==='signed_out') chat.clear();
         }
-        $('.send').disabled=!canUseAI;
+        $('.accountControls').dataset.ready = String(canUseAI);
+        syncSend();
         receiveModel(value);
         if (previousState!==memberState || previousRevision!==modelRevision) chat.refresh();
       }});
@@ -604,42 +595,31 @@
       if (!['system','light','dark'].includes(value)) return;
       lastTheme = value;
       surfaceTheme?.set(value);
-      themeChoice.value = value;
     }
-    on(themeChoice, 'change', async event => {
-      if (!event.isTrusted || themeChoice.disabled) return;
-      const previous = lastTheme, requested = themeChoice.value;
-      themeUpdated = true;
-      receiveTheme(requested);
-      themeChoice.disabled = true;
-      try { await message('setTheme',{theme:requested}); }
-      catch {
-        if (!closed && lastTheme === requested) receiveTheme(previous);
-        if (!closed) status('화면 테마를 저장하지 못했어요. 다시 선택해 주세요.');
-      } finally { themeChoice.disabled = false; }
-    });
-    const readingEdits = new Set();
-    function displayReadingOption(key, value) {
-      $('.' + key).value = String(value);
-      if (key === 'guideTextSize') host.style.setProperty('--yj-guide-size', value + 'px');
-      else voice.setRate(value);
+    let readingUpdated = false, readAloud;
+    function receiveReading(value) {
+      host.style.setProperty('--yj-guide-size', value.guideTextSize === 22 ? '22px' : '18px');
+      voice.setRate([0.8, 1, 1.15].includes(value.speechRate) ? value.speechRate : 1);
+      if (typeof value.readAloud === 'boolean' && value.readAloud !== readAloud) {
+        readAloud = value.readAloud;
+        voice.setSound(readAloud);
+      }
     }
-    for (const key of ['guideTextSize', 'speechRate']) {
-      const field = $('.' + key);
-      on(field, 'change', async event => {
-        if (!event.isTrusted) return;
-        readingEdits.add(key);
-        const value = Number(field.value);
-        displayReadingOption(key, value);
-        try { await message('setReadingOption',{key,value}); }
-        catch { if (!closed) status('이 탭에 적용했어요. 다음에 쓸 설정은 저장하지 못했어요.'); }
-      });
-    }
-    function askFromPanel(text) {
+    function askFromPanel(text, fromComposer = false) {
       if (closed || document.hidden) return;
       setQuestion(text);
-      voice.question(text);
-      if (submit(text)) { setQuestion(''); showOptions(false); }
+      if (attachments.busy()) { status('첨부 파일을 읽고 있어요. 잠시 뒤 보내 주세요.',false); return; }
+      const files = attachments.files();
+      if (files.length && !fromComposer) {
+        status('첨부 파일과 질문을 함께 보내려면 보내기를 눌러 주세요.',false);
+        return;
+      }
+      const goal = text.trim() || (files.length ? '첨부한 파일의 내용을 요약해 줘.' : '');
+      voice.question(goal);
+      if (submit(goal, false, null, null, false, files)) {
+        setQuestion('');
+        attachments.clear();
+      }
     }
     let lastGuide = '';
     function narrate(text) {
@@ -726,9 +706,6 @@
     }
     function openApprovalMenu() {
       if (approvalSaving) return;
-      showOptions(false);
-      $('.quick').hidden = true;
-      $('.swatchToggle').setAttribute('aria-expanded', 'false');
       approvalMenu.hidden = false;
       approvalToggle.setAttribute('aria-expanded', 'true');
       approvalMenu.querySelector('[aria-checked="true"]').focus();
@@ -765,16 +742,8 @@
       YogiDock.color(logo, color);
       indicator.color(color);
       $('.panel').style.setProperty('--cursor', color);
-      for (const b of $('.quick').children)
-        b.setAttribute('aria-pressed', String(b.dataset.hex === color.toUpperCase()));
     }
-    const colors=YogiCursor.colorSelection({
-      render(color) { if (!closed) setColor(color); },
-      save:color=>message('setColor',{color}),
-      onError() {
-        if (!closed) status('커서 색상을 저장하지 못했어요. 원하는 색을 다시 선택해 주세요.');
-      },
-    });
+    const colors=YogiCursor.colorSelection({render:color=>{ if (!closed) setColor(color); }});
     function clearVerify() {
       stopWatchingClick?.();
       stopWatchingClick = null;
@@ -1914,7 +1883,7 @@
           delivery=nextDelivery;
         }
         try {
-          const result=await message(type,{...data,sourceURL:location.href,approvalRevision:savedApproval?.revision || 0,
+          const result=await message(type,{...data,...(run.attachments.length ? {attachments:run.attachments} : {}),sourceURL:location.href,approvalRevision:savedApproval?.revision || 0,
             expectedModelRevision:run.revision,requiresRunGrant:run.backgroundAuthorized});
           if (type!=='agentArm' && !result.opened) {
             run.transferring=false;
@@ -1963,7 +1932,7 @@
       traceAgent(log);
       const explicit = YogiDestinations.explicitURLs(run.goal);
       const allowNewTabs = !mustStay(run.goal);
-      const destination = allowNewTabs && !resume && !run.startedHere && explicit.length===1 && explicit[0];
+      const destination = allowNewTabs && !resume && !run.startedHere && !run.attachments.length && explicit.length===1 && explicit[0];
       const freshTab = /(?:새|새로운)\s*탭|\bnew tab\b/iu.test(run.goal);
       if (destination && (freshTab || destination!==location.href)) {
         if (approvalMode === 'guide') {
@@ -1982,7 +1951,7 @@
         });
         return;
       }
-      const result = await YogiAgentRunner.run({goal:run.goal,runId:run.id,history:log,conversation,step:resume?.step || 0,
+      const result = await YogiAgentRunner.run({goal:run.goal,runId:run.id,history:log,conversation,attachments:run.attachments,step:resume?.step || 0,
         page:YogiPageAgent.create({host,signal,backgroundAllowed:background}), signal,current,mode:approvalMode,guideOnly:approvalMode === 'guide',
         authorize:agentApproval,point:pointAgent,
         expectRoute:nav=>run.route.allow(nav),
@@ -2057,7 +2026,7 @@
       else { status(''); if (result.status!=='guidance') narrate(result.message); }
       if (result.status!=='handoff') await saveHistory(run,'historyOutcome',{outcome:prefix + result.message});
     }
-    function submit(q, localOnly = false, arrivedId = null, resumed = null, startedHere = false) {
+    function submit(q, localOnly = false, arrivedId = null, resumed = null, startedHere = false, files = []) {
       if (!resumed && !canUseAI) {
         status(accountControls.limitMessage || $('.planStatus').textContent || '요기 이용 상태를 확인하고 있어요.');
         return false;
@@ -2071,7 +2040,7 @@
       lastQuestion = q;
       $('.historyWarning').hidden=true;
       currentURL=location.href;
-      const run = {id:resumed?.runId || requestUuid(), goal:q, startedHere, route:YogiAgentRunner.documentRoute(currentURL), controller:new AbortController(),
+      const run = {id:resumed?.runId || requestUuid(), goal:q, attachments:resumed?.attachments ?? files, startedHere, route:YogiAgentRunner.documentRoute(currentURL), controller:new AbortController(),
         revision:resumed?.expectedModelRevision ?? modelRevision,
         approvalRevision:resumed?.approvalRevision ?? savedApproval?.revision,
         backgroundRequested:resumed ? resumed.backgroundAuthorized===true : automaticMode() && modelRevision>=0,
@@ -2111,6 +2080,7 @@
       const pagehide = departedRequestId?.type === 'pagehide';
       stopAgent(pagehide && (agent?.transferring || (delivery && !delivery.terminal)));
       if (pagehide) clearDelivery();
+      attachments.clear();
       voice.close();
       incoming = null;
       if (!replacingPanel) void message('closed', {pagehide, departedRequestId: typeof departedRequestId === 'string' ? departedRequestId : undefined }).catch(() => {});
@@ -2264,7 +2234,6 @@
         e.preventDefault();
         e.stopImmediatePropagation();
         if (!running && !approvalMenu.hidden) { closeApprovalMenu(true); return; }
-        if (!running && !moreOptions.hidden) { showOptions(false, true); return; }
         if (flow) flow.interrupted = true;
         incoming = arrival = null;
         // Leave the question, response and draft in place. Stop browser actions
@@ -2378,12 +2347,12 @@
     on($('form'), 'submit', (e) => {
       e.preventDefault();
       if (!e.isTrusted) return;
-      askFromPanel(question.value);
+      askFromPanel(question.value,true);
     });
     on(question, 'keydown', e => {
       if (!e.isTrusted || e.key !== 'Enter' || e.shiftKey || e.altKey || e.isComposing || e.keyCode === 229) return;
       e.preventDefault();
-      if (!e.repeat && !$('.send').disabled) askFromPanel(question.value);
+      if (!e.repeat && !$('.send').disabled) askFromPanel(question.value,true);
     });
     on(question, 'input', e => {
       resizeQuestion();
@@ -2439,32 +2408,6 @@
         if (!e.composedPath().includes(host)) closeApprovalMenu();
       }, {capture:true});
     }
-    on($('.swatchToggle'), 'click', (e) => {
-      if (!e.isTrusted) return;
-      closeApprovalMenu();
-      const quick = $('.quick');
-      quick.hidden = !quick.hidden;
-      $('.swatchToggle').setAttribute('aria-expanded', String(!quick.hidden));
-    });
-    for (const [hex, name] of [
-      ['#8062E8', '보라'],
-      ['#54DAB8', '민트'],
-      ['#FF8A72', '코랄'],
-      ['#538AE3', '파랑'],
-      ['#FFFFFF', '흰색'],
-      ['#17151E', '먹색'],
-    ]) {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.dataset.hex = hex;
-      b.title = name;
-      b.setAttribute('aria-label', name);
-      b.style.backgroundColor = hex;
-      on(b, 'click', (e) => {
-        if (e.isTrusted) void colors.select(hex);
-      });
-      $('.quick').append(b);
-    }
     async function clickTarget() {
       if (approvalMode === 'guide' || !cursor.isArrived() || !target || once.disabled || document.hidden) return;
       const { el, data, name } = target;
@@ -2505,12 +2448,9 @@
       close,
       showFirstUse() {
         if (!userOpened || !globalThis.YogiFirstUse || !host.isConnected || panel.inert ||
-            document.hidden || agent || arrival || question.value || root.activeElement !== question) return false;
-        firstUse=YogiFirstUse.show({panel,question,closeMenus() {
-          closeApprovalMenu();
-          $('.quick').hidden=true;
-          $('.swatchToggle').setAttribute('aria-expanded','false');
-        }});
+            document.hidden || agent || arrival || question.value || attachments.busy() || attachments.files().length ||
+            root.activeElement !== question) return false;
+        firstUse=YogiFirstUse.show({panel,question,closeMenus:closeApprovalMenu});
         return true;
       },
       contextInvalidated() {
@@ -2526,7 +2466,7 @@
         return {ok:submit(msg.goal,true,msg.runId,msg)};
       },
       deliveryUpdate,
-      clearChat(){ chat.clear(); clearModelWork(); traceAgent([]); setQuestion(''); chat.refresh(); },
+      clearChat(){ chat.clear(); clearModelWork(); attachments.clear(); traceAgent([]); setQuestion(''); chat.refresh(); },
       deletedChat:chat.deleted,
       toggle() { if (panel.inert) unfold(true); else close(); },
       expand() { unfold(true); },
@@ -2568,12 +2508,17 @@
         void preferencesReady.then(() => {
           if (closed || generation !== guard || arrival !== msg.requestId || location.href !== msg.expectedURL) return;
           if (msg.starter) setQuestion(msg.question);
-          const started = submit(msg.question, true, msg.requestId, null, msg.starter === true);
-          if (started && msg.starter) { setQuestion(''); showOptions(false); }
+          const files = msg.attachments || [];
+          const started = submit(msg.question, true, msg.requestId, null, msg.starter === true, files);
+          if (msg.starter) {
+            if (started) { setQuestion(''); attachments.clear(); }
+            else if (files.length) attachments.replace(files);
+          }
         });
       },
       color: colors.receive,
       theme(value) { themeUpdated = true; receiveTheme(value); },
+      reading(value) { readingUpdated = true; receiveReading(value); },
       corner: value => YogiDock.place(root, value),
       approval: receiveApproval,
       model: value => accountControls.apply(value),
@@ -2600,8 +2545,7 @@
           if (!receiveApproval(value) && !approvalReady && !approvalSaving && !approvalSaveFailed)
             approvalNote('승인 방식을 확인하지 못했어요. 사용할 방식을 다시 선택해 주세요.');
           if (!themeUpdated) receiveTheme(value.theme || 'system');
-          if (!readingEdits.has('guideTextSize')) displayReadingOption('guideTextSize',value.guideTextSize === 22 ? 22 : 18);
-          if (!readingEdits.has('speechRate')) displayReadingOption('speechRate',[0.8, 1, 1.15].includes(value.speechRate) ? value.speechRate : 1);
+          if (!readingUpdated) receiveReading(value);
           colors.receive(value.color,true);
           YogiDock.place(root, value.logoCorner);
           accountControls.apply(value);
@@ -2624,7 +2568,7 @@
       return;
     }
     // An old worker may inject the updated companion with its previous scripts list.
-    if (!globalThis.YogiAccountUI) olderWorker=true;
+    if (!globalThis.YogiAccountUI || !globalThis.YogiAttachments) olderWorker=true;
     if (olderWorker || updateNotice) {
       if (msg.type === 'toggle' && updateNotice) updateNotice.close();
       else if (msg.type === 'toggle' || msg.type === 'expandLogo') showUpdateNotice();
@@ -2701,6 +2645,9 @@
         ui?.theme(msg.theme);
         updateNotice?.theme(msg.theme);
       }
+      respond({ok:true});
+    } else if (msg.type === 'readingOptions') {
+      ui?.reading(msg);
       respond({ok:true});
     } else if (msg.type === 'logoCorner') {
       ui?.corner(msg.corner);

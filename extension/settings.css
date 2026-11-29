@@ -275,3 +275,6 @@ summary:focus-visible, .picker:focus-within { outline:2px solid var(--focus); ou
 main > p a { color: var(--focus); text-underline-offset:3px; }
 .light:hover, #sample:hover, .planButtons button:not(:first-child):not(:nth-child(2)):hover { background:var(--hover); }
 @media (max-width:300px) { .theme-section { grid-template-columns:1fr; } }
+
+.reading-row { display:grid; grid-template-columns:1fr minmax(110px,auto); align-items:center; gap:12px; margin-bottom:6px; }
+#reading-note { color:var(--error); font-size:14px; margin:4px 0; }

@@ -245,6 +245,7 @@ function taskPanel(mode, run, grant = async () => {}, verify = async () => {}) {
   const { context } = tab;
   const calls = [], spoken = [], displayed = [], focuses = [], cursorMoves = [];
   let guide, pointedElement, ask, pageOptions, root;
+  const readAloud = [], rates = [];
   class Node extends EventTarget {
     constructor() {
       super();
@@ -269,7 +270,7 @@ function taskPanel(mode, run, grant = async () => {}, verify = async () => {}) {
     }
   }
   const doc = Object.assign(new EventTarget(), { defaultView:{matchMedia:()=>new EventTarget()}, hidden:false, documentElement:new Node(), createElement:()=>new Node(), querySelectorAll:()=>[] });
-  Object.assign(context,{document:doc,window:new EventTarget(),crypto:require('node:crypto').webcrypto,AbortController,DOMException,
+  Object.assign(context,{document:doc,window:new EventTarget(),crypto:require('node:crypto').webcrypto,AbortController,DOMException,TextDecoder,
     requestAnimationFrame:()=>1,clearTimeout,setTimeout,performance});
   tab.inject(files.filter(name=>name!=='companion.js'));
   context.YogiTyping = {...context.YogiTyping,capture:noop,surface:noop};
@@ -279,7 +280,7 @@ function taskPanel(mode, run, grant = async () => {}, verify = async () => {}) {
   context.YogiChatPanel.attach = () => ({begin:id=>({threadId:id}),clear:noop,change:noop,refresh:noop,resume:async()=>[]});
   context.YogiVoice.attach = options => {
     ask = options.ask;
-    return {say:text=>spoken.push(text),setRate:noop,question:noop,stop:noop};
+    return {say:text=>spoken.push(text),setRate:v=>rates.push(v),setSound:v=>readAloud.push(v),question:noop,stop:noop};
   };
   context.YogiControlIndicator = {create:() => ({phase:noop,hide:noop,done:noop,show:kind=>displayed.push(kind)})};
   context.YogiAccountUI = {bind:(_node,{onChange}) => ({apply:onChange,check:noop})};
@@ -305,7 +306,7 @@ function taskPanel(mode, run, grant = async () => {}, verify = async () => {}) {
     doc.hidden=hidden;
     doc.dispatchEvent(new Event('visibilitychange'));
   }
-  return { send, visibility, calls, displayed, spoken, focuses, cursorMoves, doc, context, prefs,
+  return { send, visibility, calls, displayed, spoken, focuses, cursorMoves, doc, context, prefs, readAloud, rates,
     ask:q=>ask(q), guide:()=>guide, pointed:()=>pointedElement, pageOptions:()=>pageOptions, root:()=>root };
 }
 
@@ -377,41 +378,107 @@ test('multiline composer sends once on Enter and preserves Korean composition an
   assert.equal(field.value, '');
 });
 
-test('the plus drawer shares the saved theme with the active panel and rolls back a failed save', async () => {
+test('header settings opens preferences and the panel follows theme and reading changes', async () => {
   const panel = taskPanel('guide');
   panel.prefs.theme = 'dark';
+  panel.prefs.readAloud = false;
   panel.send({type:'toggle'});
   await turn();
-  const root = panel.root(), host = panel.doc.documentElement.children[0];
-  const more = root.querySelector('.moreOptions'), toggle = root.querySelector('.moreToggle');
-  more.hidden = root.querySelector('.approvalMenu').hidden = true;
-  toggle.dispatchEvent(trustedEvent('click'));
-  assert.equal(more.hidden, false);
-  assert.equal(toggle.getAttribute('aria-expanded'), 'true');
-  assert.equal(panel.focuses.at(-1), root.querySelector('.moreTitle'));
-  const select = root.querySelector('.themeChoice');
+  const settings = panel.root().querySelector('.settings'), host = panel.doc.documentElement.children[0];
+  settings.dispatchEvent(new Event('click'));
+  assert.equal(panel.calls.some(msg => msg.type === 'settings'), false);
+  settings.dispatchEvent(trustedEvent('click'));
+  assert.equal(panel.calls.filter(msg => msg.type === 'settings').length, 1);
   assert.equal(host.dataset.themeResolved, 'dark');
-  assert.equal(select.value, 'dark');
   panel.send({type:'theme',theme:'light'});
   assert.equal(host.dataset.themeResolved, 'light');
-  assert.equal(select.value, 'light');
-  select.value = 'system';
-  select.dispatchEvent(trustedEvent('change'));
+  const reading = {type:'readingOptions',guideTextSize:22,speechRate:0.8,readAloud:true};
+  panel.send(reading); panel.send(reading);
+  assert.deepEqual(panel.readAloud,[false,true]);
+  assert.equal(panel.rates.at(-1),0.8);
+});
+
+test('an attachment starts only on explicit submit and reaches the runner without entering the saved goal', async () => {
+  const runs = [];
+  const panel = taskPanel('auto', async run => {
+    runs.push(run);
+    return {status:'answer',message:'파일 내용을 확인했어요.'};
+  });
+  panel.send({type:'toggle'});
   await turn();
-  assert.equal(panel.calls.findLast(msg => msg.type === 'setTheme').theme, 'system');
-  assert.equal(host.dataset.theme, 'system');
-  const send = panel.context.chrome.runtime.sendMessage;
-  panel.context.chrome.runtime.sendMessage = msg => msg.type === 'setTheme' ? Promise.reject(Error('storage unavailable')) : send(msg);
-  select.value = 'dark';
-  select.dispatchEvent(trustedEvent('change'));
+  const root = panel.root(), field = root.querySelector('.question');
+  field.value = '';
+  const file = {kind:'text',name:'일정.txt',text:'문서 안의 예문'};
+  const input = root.querySelector('.fileInput'), add = root.querySelector('.attachFile');
+  let opened = 0, finish;
+  input.click = () => { opened++; };
+  add.dispatchEvent(new Event('click'));
+  add.dispatchEvent(trustedEvent('click'));
+  assert.equal(opened,1);
+  const bytes = new TextEncoder().encode(file.text);
+  input.files = [{name:file.name,type:'text/plain',size:bytes.length,arrayBuffer:()=>new Promise(resolve=>{finish=resolve;})}];
+  input.dispatchEvent(trustedEvent('change'));
+  assert.equal(root.querySelector('.send').disabled,true);
+  field.dispatchEvent(trustedEvent('keydown',{key:'Enter'}));
   await turn();
-  assert.equal(select.disabled, false);
-  assert.equal(select.value, 'system');
-  assert.equal(host.dataset.theme, 'system');
-  toggle.dispatchEvent(trustedEvent('click'));
-  assert.equal(more.hidden, true);
-  assert.equal(toggle.getAttribute('aria-expanded'), 'false');
-  assert.equal(panel.focuses.at(-1), toggle);
+  assert.equal(runs.length,0);
+  finish(bytes.buffer);
+  await turn();
+  assert.equal(input.value,'');
+  assert.equal(root.querySelector('.send').disabled,false);
+  assert.equal(root.querySelector('.yogi-file-list').children[0].children[0].textContent,file.name);
+
+  root.querySelector('form').dispatchEvent(new Event('submit',{cancelable:true}));
+  await turn();
+  assert.equal(runs.length,0);
+  field.dispatchEvent(trustedEvent('keydown',{key:'Enter'}));
+  await turn();
+  assert.deepEqual(JSON.parse(JSON.stringify(runs[0].attachments)),[file]);
+  assert.match(runs[0].goal,/요약/);
+  assert.ok(panel.calls.filter(msg=>msg.type==='historyStart').every(msg=>!JSON.stringify(msg).includes('문서 안의 예문')));
+  field.value = '다른 질문';
+  field.dispatchEvent(trustedEvent('keydown',{key:'Enter'}));
+  await turn();
+  assert.equal(runs[1].attachments.length,0);
+});
+
+test('changing accounts discards a pending file read before another user can submit it',async()=>{
+  const runs = [];
+  const panel = taskPanel('auto',async run=>{runs.push(run);return {status:'done',message:'확인했어요.'};});
+  panel.send({type:'toggle'});
+  await turn();
+  const root = panel.root(), input = root.querySelector('.fileInput');
+  const bytes = new TextEncoder().encode('이전 사용자의 파일');
+  let finish;
+  input.files = [{name:'memo.txt',type:'text/plain',size:bytes.length,arrayBuffer:()=>new Promise(resolve=>{finish=resolve;})}];
+  input.dispatchEvent(trustedEvent('change'));
+  assert.equal(root.querySelector('.send').disabled,true);
+  panel.send({type:'chatAccountChanged'});
+  finish(bytes.buffer);
+  await turn();
+  assert.equal(root.querySelector('.yogi-file-list').children.length,0);
+  assert.equal(root.querySelector('.yogi-file-note').textContent,'');
+  const field = root.querySelector('.question');
+  field.value = '다음 질문';
+  field.dispatchEvent(trustedEvent('keydown',{key:'Enter'}));
+  await turn();
+  assert.equal(runs.length,1);
+  assert.equal(runs[0].attachments.length,0);
+});
+
+test('a starter or resumed run uses the attached file when the goal arrives on a destination tab', async () => {
+  const runs = [];
+  const panel = taskPanel('auto',async run=>{ runs.push(run); return {status:'answer',message:'확인했어요.'}; });
+  const files = [{kind:'text',name:'표.txt',text:'1,2,3'}];
+  const task = {...startTicket(panel,'첨부 파일에서 숫자를 찾아줘'),attachments:files};
+  assert.equal(panel.send({type:'routeReady',...task}).ok,true);
+  assert.equal(panel.send({type:'routeEnter',...task}).ok,true);
+  await turn();
+  assert.deepEqual(runs[0].attachments,files);
+  assert.equal(panel.send({type:'agentResume',runId:'task-id',goal:task.question,attachments:files,step:2,
+    expectedURL:panel.context.location.href,expectedModelRevision:6,approvalRevision:4,backgroundAuthorized:true}).ok,true);
+  await turn();
+  assert.deepEqual(runs[1].attachments,files);
 });
 
 test('one composer submission finds the current target again when the first model choice is stale',async()=>{

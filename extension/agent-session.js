@@ -76,6 +76,7 @@ globalThis.YogiAgentSession = (() => {
   async function stillAuthorized(record, source = true) {
     const state = await revisions();
     if (interrupted.has(record) || !sameSettings(record,state)) throw stale();
+    if (record.attachments && record.fileSession !== await YogiAccount.accountKey()) throw stale();
     if (source && record.grant && !await sourceGrant(record)) throw stale();
   }
   function webURL(value) {
@@ -132,7 +133,9 @@ globalThis.YogiAgentSession = (() => {
       const {action,target,result} = row;
       return row.key ? {action,target,result,key:row.key} : {action,target,result};
     });
+    const attachments = msg.attachments === undefined ? [] : YogiAgentModel.checkedAttachments(msg.attachments);
     return {runId:msg.runId, goal:msg.goal.trim(), history, step:msg.step, expectedURL,
+      ...(attachments.length ? {attachments} : {}),
       sourceTab:sender.tab.id, sourceDocument:sender.documentId, sourceURL,
       windowId:sender.tab.windowId, targetTab:null, expires:Date.now()+lifetime};
   }
@@ -344,6 +347,7 @@ globalThis.YogiAgentSession = (() => {
       await stillAuthorized(record,false);
       reply = await chrome.tabs.sendMessage(tab.id, {type:'agentResume',runId:record.runId,goal:record.goal,
         history,step:record.step,expectedURL:frame.result,expectedModelRevision:record.modelRevision,approvalRevision:record.approvalRevision,
+        ...(record.attachments ? {attachments:record.attachments} : {}),
         ...(record.grant ? {backgroundAuthorized:true} : {}),
         ...(record.returnDocument===frame.documentId && record.evidence?.length
           ? {reference:{source:new URL(record.sourceURL).hostname,evidence:record.evidence}} : {}),
@@ -457,6 +461,10 @@ globalThis.YogiAgentSession = (() => {
     const explicit = msg.type === 'agentOpen', following = msg.type === 'agentFollow';
     const returning = msg.type==='agentReturn';
     const opening = explicit || following || returning, newTab = msg.newTab === true;
+    if (record.attachments) {
+      record.fileSession = await YogiAccount.accountKey();
+      if (!record.fileSession) throw stale();
+    }
     Object.assign(record,await revisions());
     const grant = await sourceGrant(record);
     if (msg.requiresRunGrant && !grant) throw stale();

@@ -2,6 +2,29 @@
   const C = YogiConfig,
     $ = (id) => document.getElementById(id);
   const state = await C.read();
+  for (const key of ['guideTextSize','speechRate','readAloud']) {
+    const field = $(key);
+    function show(value) {
+      if (key === 'readAloud') field.checked = value === true;
+      else field.value = String(value);
+    }
+    show(state[key]);
+    field.onchange = async () => {
+      const value = key === 'readAloud' ? field.checked : Number(field.value);
+      field.disabled = true;
+      try {
+        await chrome.storage.local.set({[key]:value});
+        $('reading-note').hidden = true;
+      } catch {
+        show((await C.read())[key]);
+        $('reading-note').textContent = '설정을 저장하지 못했어요. 다시 선택해 주세요.';
+        $('reading-note').hidden = false;
+      } finally { field.disabled = false; }
+    };
+    chrome.storage.onChanged.addListener((changes, area) => {
+      if (area === 'local' && changes[key]) show(changes[key].newValue ?? {readAloud:false,guideTextSize:18,speechRate:1}[key]);
+    });
+  }
   const allSites = {origins:['http://*/*', 'https://*/*']};
   const logoSwitch = $('logo-everywhere');
   const tabAccess = $('tab-access');

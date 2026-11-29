@@ -88,7 +88,8 @@ function fixture() {
     }},
   };
   const ctx=vm.createContext({chrome,crypto:webcrypto,TextEncoder,URL,setTimeout,clearTimeout,files:['companion.js']});
-  for(const name of ['destinations.js','tab-picker.js','tab-routing.js']){
+  ctx.YogiAccount={accountKey:async()=>state.loginKey || ''};
+  for(const name of ['agent-model.js','destinations.js','tab-picker.js','tab-routing.js']){
     const file=path.join(__dirname,'..','extension',name);
     vm.runInContext(readFileSync(file,'utf8'),ctx,{filename:file});
   }
@@ -162,6 +163,29 @@ test('startup survives a worker wake and simultaneous arrivals on a pinned desti
   assert.equal(f.records['route-arrival:4'],undefined);
   assert.equal(f.records['route-previous:4'],undefined);
 });
+test('starter files reach the pinned destination only while its original login is current',async()=>{
+  const attachments=[{kind:'text',name:'안내.txt',text:'다음 행사는 토요일입니다.'}];
+  for (const switched of [false,true]) {
+    const f=starterFixture(), request={...f.msg,attachments};
+    await assert.rejects(f.router.startWebGoal(request,f.sender),/로그인/);
+    f.state.loginKey='original-login';
+    await f.router.startWebGoal(request,f.sender);
+    const dest=f.tabs.get(4);
+    assert.equal(dest.url,f.msg.url);
+    dest.status='complete';
+    if (switched) f.state.loginKey='new-login';
+    await f.router.resume(4);
+    const delivered=f.sent.filter(e=>e.msg.attachments);
+    assert.equal(delivered.length,switched ? 0 : 1);
+    if (!switched) {
+      assert.equal(delivered[0].msg.type,'routeEnter');
+      assert.equal(delivered[0].id,4);
+      assert.deepEqual(delivered[0].msg.attachments,attachments);
+    }
+    assert.equal(f.records['route-arrival:4'],undefined);
+  }
+});
+
 test('a protected or changed destination preserves the goal in the starter without sending it',async()=>{
   for (const scenario of ['redirect','wrongPath','revoked','viewer']) {
     const f=starterFixture(), started=await f.router.startWebGoal(f.msg,f.sender);

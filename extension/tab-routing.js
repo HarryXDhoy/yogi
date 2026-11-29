@@ -430,6 +430,9 @@ globalThis.YogiTabs = (() => {
         (sender.documentLifecycle && sender.documentLifecycle !== 'active')) throw stale();
     const url = YogiDestinations.startURL(msg.goal);
     if (!url || url !== msg.url) throw Error('시작할 웹사이트 주소를 확인해 주세요.');
+    const attachments = msg.attachments === undefined ? [] : YogiAgentModel.checkedAttachments(msg.attachments);
+    const fileSession = attachments.length ? await YogiAccount.accountKey() : '';
+    if (attachments.length && !fileSession) throw Error('파일을 보내려면 요기 설정에서 로그인해 주세요.');
     if (starting.has(tabId)) throw Error('앞서 요청한 페이지를 열고 있어요.');
     const requireStarter = async () => {
       if (!(await starterExists(starter,windowId)) || !(await active(tabId,windowId))) throw stale();
@@ -442,7 +445,7 @@ globalThis.YogiTabs = (() => {
       target = await chrome.tabs.create({windowId, active:false, openerTabId:tabId, url:'about:blank'});
       const id = crypto.randomUUID();
       await storage.set({[pendingKey(target.id)]:{id, starter, question:msg.goal.trim(), expectedURL:url,
-        windowId, expires:Date.now()+2*60*1000}});
+        windowId, ...(fileSession ? {attachments,fileSession} : {}), expires:Date.now()+2*60*1000}});
       await requireStarter();
       await chrome.tabs.update(target.id,{active:true,url});
       // A cached page can be ready before Chrome dispatches onUpdated.
@@ -531,7 +534,9 @@ globalThis.YogiTabs = (() => {
         return false;
       }
       if (!(await active(tabId, record.windowId)) || (await get(key))?.id !== record.id) return false;
-      const entered = await send(doc, {type:'routeEnter', ...instruction});
+      if (record.attachments && record.fileSession !== await YogiAccount.accountKey())
+        return fail('로그인한 계정이 바뀌었어요. 파일을 다시 선택해 주세요.');
+      const entered = await send(doc, {type:'routeEnter', ...instruction, ...(record.attachments ? {attachments:record.attachments} : {})});
       if (!entered?.ok) {
         if (record.starter && (entered?.pageError || await active(tabId, record.windowId)))
           return fail('이 페이지에서 작업을 시작할 수 없어요. 다른 사이트에서 다시 시도해 주세요.');

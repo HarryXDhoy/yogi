@@ -27,7 +27,7 @@
     let index = 0;
     const positions = new Map();
 
-    // Keep the same account, approval and color controls, including pending
+    // Keep the same account and approval controls, including pending
     // sign-in handlers and their current settings, throughout the walkthrough.
     function restore() {
       closeMenus();
@@ -39,7 +39,7 @@
       count.textContent = '처음 사용 안내 · ' + (index + 1) + ' / ' + steps.length;
       [title.textContent, find('Body').textContent] = steps[index];
       const selectors = index === 0 ? ['.accountControls'] :
-        index === 1 ? ['.foot', '.approvalMenu', '.approvalNotice', '.swatchToggle', '.quick'] : [];
+        index === 1 ? ['.foot', '.approvalMenu', '.approvalNotice'] : [];
       for (const selector of selectors) {
         const node = panel.querySelector(selector);
         const position = document.createComment('요기 설정 위치');

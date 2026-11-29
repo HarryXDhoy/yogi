@@ -10,7 +10,15 @@
 #goal::placeholder { color: var(--muted); }
 #goal:focus-visible { outline: none; }
 .tools { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
-#destination { font-size: 14px; overflow-wrap: anywhere; }
+#add-file { display: grid; place-items: center; flex: none; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--ink); }
+#add-file:hover { background: var(--hover, var(--surface)); }
+.yogi-file-list { display: flex; flex-wrap: wrap; gap: 4px; }
+.yogi-file-list:empty, #file-note:empty { display: none; }
+.yogi-file-chip { display: inline-flex; align-items: center; max-width: 100%; padding-left: 8px; border: 1px solid var(--line); border-radius: 8px; gap: 4px; }
+.yogi-file-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+.yogi-file-remove { padding: 0; flex: none; width: 32px; min-height: 32px; height: 32px; border: 0; background: transparent; color: var(--ink); }
+#file-note { margin: 0; color: var(--muted); font-size: 14px; }
+#destination { flex: 1; font-size: 14px; overflow-wrap: anywhere; }
 #start { display: grid; place-items: center; flex: none; width: 44px; height: 44px; padding: 0; border: 1px solid transparent; border-radius: 50%; background: var(--ink); color: var(--button-ink); }
 #start:disabled { cursor: default; }
 #status { margin: 12px 0 0; }

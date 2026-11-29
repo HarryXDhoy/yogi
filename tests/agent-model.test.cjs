@@ -194,3 +194,23 @@ test('a browser decision requires a current candidate and cannot supply a URL or
   assert.throws(()=>parse('return_tab','back','42'),{code:'invalid'});
   assert.throws(()=>parse('return_tab','doc'),{code:'invalid'});
 });
+
+test('file inputs accept only bounded local text and normalized PNG; file answers are scoped to the supplied file',()=>{
+  const {agent}=modules();
+  const text={kind:'text',name:'회의.md',text:'일정은 5월 8일입니다.',path:'/private/path'};
+  const img={kind:'image',name:'photo.jpg',dataUrl:pngURL};
+  const attachments=agent.checked({...sample,attachments:[text,img]}).attachments;
+  assert.equal(attachments[0].path,undefined);
+  const reply=(targetId,value)=>agent.parse(JSON.stringify({...selected,action:'file_answer',targetId,value}),{...sample,attachments});
+  assert.equal(reply('file_1','5월 8일').action,'file_answer');
+  assert.equal(reply('file_2','').action,'file_answer');
+  for (const [id,quote] of [['file_1','6월'],['file_3',''],['choice',''],['file_2','환상']])
+    assert.throws(()=>reply(id,quote),{code:'unverified'});
+  for (const files of [[{...text,name:'../x'}],[{...text,text:'x'.repeat(24001)}],
+      [{...text,text:'a'.repeat(12001)},{...text,text:'b'.repeat(12000)}],[text,text,text,text],
+      [{...img,dataUrl:'https://example.invalid/private.png'}],[{...img,dataUrl:'data:image/png;base64,'+'AAAA'.repeat(50)}]]) {
+    assert.throws(()=>agent.checkedAttachments(files),{code:'invalid_attachment'});
+  }
+  assert.match(agent.instructionsFor({...sample,attachments}),/파일명·본문·이미지/);
+  assert.doesNotMatch(agent.instructionsFor(sample),/file_answer/);
+});

@@ -7,8 +7,12 @@ const vm = require('node:vm');
 const read = name => readFileSync(join(__dirname, '../extension', name), 'utf8');
 function fixture() {
   const elements = {};
-  for (const id of ['start-form','goal','start','destination','status']) {
-    elements[id] = {value:'',maxLength:1000,addEventListener(type, handle) { this[type] = handle; }};
+  const document = {getElementById:id => elements[id],createElement() {
+    return {ownerDocument:document,value:'',maxLength:1000,children:[],addEventListener(type, handle) { this[type] = handle; },
+      setAttribute() {}, append(...children) { this.children.push(...children); }, replaceChildren(...children) { this.children = children; },focus() {}};
+  }};
+  for (const id of ['start-form','goal','start','destination','status','add-file','file-input','files','file-note']) {
+    elements[id] = document.createElement();
   }
   const field = elements.goal;
   const requests = [], messages = [], stored = {};
@@ -19,12 +23,17 @@ function fixture() {
     permissions:{request(spec) { requests.push(structuredClone(spec)); return browser.grant(); }},
     runtime:{sendMessage(msg) { messages.push(structuredClone(msg)); return browser.result(); }},
   };
-  const context = vm.createContext({URL,chrome:browser,document:{getElementById:id => elements[id]}});
+  const context = vm.createContext({URL,chrome:browser,document,TextDecoder});
   vm.runInContext(read('destinations.js'), context);
+  vm.runInContext(read('attachments.js'), context);
   vm.runInContext(read('start.js'), context);
   return {
     elements, browser, requests, messages, stored,
     type(value) { field.value = value; field.input(); },
+    async attach(files) {
+      elements['file-input'].files = files;
+      await elements['file-input'].change({isTrusted:true});
+    },
     submit() { elements['start-form'].submit({isTrusted:true,preventDefault() {}}); },
     enter(extra={}) {
       let prevented = false;
@@ -104,4 +113,47 @@ test('a destination failure re-enables retry for its own request even if deliver
     assert.equal(f.elements.status.textContent,failure.message);
     assert.equal(f.elements.goal.value,goal);
   }
+});
+
+test('starter sends the chosen file separately and can remove it before retry without exposing text in the URL', async () => {
+  const f = fixture();
+  const file = new Blob(['자료만 있는 example.org 링크를 검색해줘']); file.name = '자료.txt';
+  await f.attach([file]);
+  assert.equal(f.elements.files.children.length,1);
+  assert.match(f.elements['file-note'].textContent,/첨부 내용/);
+  const goal = '질문에 사용할 자료의 키워드를 골라줘';
+  f.type(goal);
+  f.browser.result = async () => ({ok:false,message:'잠시 후 다시 보내 주세요.'});
+  f.submit(); await settle();
+  assert.deepEqual(f.messages[0],{type:'startWebGoal',goal,url:'https://www.google.com/',
+    attachments:[{kind:'text',name:'자료.txt',text:await file.text()}]});
+  f.elements.files.children[0].children[1].click({isTrusted:true});
+  assert.equal(f.elements.files.children.length,0);
+  f.submit(); await settle();
+  assert.equal(f.messages[1].attachments,undefined);
+});
+
+test('starter never sends previously selected files after a login replacement while permission prompt is open', async () => {
+  const f = fixture();
+  const file = new Blob(['old account']); file.name = 'note.txt';
+  await f.attach([file]);
+  f.type('찾아줘');
+  let resolve;
+  f.browser.grant = () => new Promise(r => { resolve = r; });
+  f.submit();
+  await f.browser.storage.onChanged.handle({yogiCloudSession:{oldValue:{loginKey:'old'},newValue:{loginKey:'new'}}},'local');
+  resolve(true); await settle();
+  assert.equal(f.elements.files.children.length,0);
+  assert.equal(f.messages.length,0);
+  assert.match(f.elements.status.textContent,/계정이 바뀌/);
+});
+
+test('an attachment alone can be sent for a summary just like the in-page composer',async () => {
+  const f = fixture();
+  const file = new Blob(['드립 커피']); file.name = '메모.txt';
+  await f.attach([file]);
+  assert.equal(f.elements.start.disabled,false);
+  f.submit(); await settle();
+  assert.equal(f.messages[0].goal,'첨부한 파일의 내용을 요약해 줘.');
+  assert.equal(f.messages[0].attachments[0].text,'드립 커피');
 });

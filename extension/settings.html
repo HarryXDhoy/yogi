@@ -18,7 +18,7 @@
       </header>
       <h1>설정</h1>
       <nav class="sections" aria-label="설정 바로가기">
-        <a href="#account-title">이용권</a><a href="#theme-title">화면</a><a href="#color-title">커서</a><a href="#tab-access-title">탭 접근</a><a href="#logo-title">로고 위치</a>
+        <a href="#account-title">이용권</a><a href="#theme-title">화면</a><a href="#reading-title">읽기</a><a href="#color-title">커서</a><a href="#tab-access-title">탭 접근</a><a href="#logo-title">로고 위치</a>
       </nav>
       <section aria-labelledby="account-title">
         <h2 id="account-title">요기 이용권</h2>
@@ -46,6 +46,19 @@
           <option value="dark">다크 모드</option>
         </select>
         <p id="theme-note" role="status"></p>
+      </section>
+      <section class="appearance" aria-labelledby="reading-title">
+        <h2 id="reading-title">안내 읽기</h2>
+        <div class="reading-row">
+          <label for="guideTextSize">안내 글자 크기</label>
+          <select id="guideTextSize"><option value="18">크게</option><option value="22">더 크게</option></select>
+        </div>
+        <div class="reading-row">
+          <label for="speechRate">읽어주는 속도</label>
+          <select id="speechRate"><option value="0.8">천천히</option><option value="1">보통</option><option value="1.15">조금 빠르게</option></select>
+        </div>
+        <label class="logo-option"><input type="checkbox" id="readAloud">안내를 소리로 듣기</label>
+        <p id="reading-note" role="status" hidden></p>
       </section>
       <section class="appearance" aria-labelledby="color-title">
         <h2 id="color-title">커서 색상</h2>

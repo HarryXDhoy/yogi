@@ -89,7 +89,8 @@ function setup() {
           if (r?.tabId===sender.tab.id && r.documentId===sender.documentId) runGrants.delete(id);
         },
       }});
-    for(const name of ['destinations.js','agent-session.js']){
+    scope.YogiAccount={accountKey:async()=>ctx.fileSession || ''};
+    for(const name of ['agent-model.js','destinations.js','agent-session.js']){
       vm.runInContext(readFileSync(join(__dirname,'../extension',name),'utf8'),scope);
     }
     return scope;
@@ -104,6 +105,25 @@ function setup() {
   }
   return {scope,worker,ctx,chrome,tabs,grants,store,messages,notices,badges,sourceURL,destination,tab,msg,sender,authorize,runGrants};
 }
+
+test('attachment references survive a task handoff, and a replacement login gets no files', async()=>{
+  for (const switched of [false,true]) {
+    const f=setup(), api=f.scope.YogiAgentSession;
+    const attachments=[{kind:'text',name:'note.md',text:'# 금요일'}];
+    f.ctx.fileSession='first-login';
+    f.authorize();
+    await api.handle({...f.msg,attachments,requiresRunGrant:true},f.sender);
+    const dest=f.tabs.get(10);
+    f.grants.add(f.destination);
+    dest.status='complete';
+    if (switched) f.ctx.fileSession='other-login';
+    await api.resume(dest.id).catch(error=>{if (!switched) throw error;});
+    const received=f.messages.filter(({msg})=>msg.attachments);
+    assert.equal(received.length,switched ? 0 : 1);
+    if (!switched) assert.deepEqual(received[0].msg.attachments,attachments);
+    assert.equal(f.notices.some(({msg})=>msg.attachments),false);
+  }
+});
 
 test('the destination offers site access once and carries on in its own tab after approval', async()=>{
   const f=setup(), api=f.scope.YogiAgentSession, added=[], removed=[];

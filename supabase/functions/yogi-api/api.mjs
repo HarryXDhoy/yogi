@@ -12,9 +12,10 @@ const missingModel = (plan) => problem(503, 'setup', plan==='pro'
   ? '요기 Pro 모델을 준비 중이에요. 잠시 뒤 다시 이용해 주세요.'
   : '요기 무료 모델을 준비 중이에요. 잠시 뒤 다시 이용해 주세요.');
 
+const tooLarge = () => problem(413, 'invalid', '한 번에 처리할 수 있는 데이터 크기를 초과했어요.');
+
 // Enforce byte limits on chunked requests as well as requests with Content-Length.
 async function limitedText(message, limit) {
-  const tooLarge = () => problem(413, 'invalid', '한 번에 처리할 수 있는 데이터 크기를 초과했어요.');
   if (Number(message.headers.get('content-length')) > limit) throw tooLarge();
   const reader = message.body?.getReader();
   if (!reader) return '';
@@ -135,12 +136,31 @@ function monthlyLimit(plan, usage) {
   return Object.assign(problem(429,'monthly_limit',quotaMessages[quotaState]),{quotaState});
 }
 
+// Keep image data out of model text, counting requests and generation use the
+// same image parts. Files have their own IDs, separate from on-page candidates.
+function modelContent(payload,pageImage,responses) {
+  const files = payload.attachments || [];
+  const observation = {...payload};
+  if (files.length) observation.attachments = files.map((file,index) => ({
+    id:'file_'+(index+1),name:file.name,kind:file.kind,...(file.kind==='text' ? {text:file.text} : {}),
+  }));
+  if (responses) observation.responseFormat = 'JSON';
+  const description = JSON.stringify(observation);
+  if (!responses && !pageImage && !files.some(file=>file.kind==='image')) return description;
+  const textPart = text => ({type:responses ? 'input_text' : 'text',text});
+  const imagePart = url => responses ? {type:'input_image',image_url:url,detail:'auto'} : {type:'image_url',image_url:{url}};
+  const content = [textPart(description)];
+  if (pageImage) {
+    if (files.length) content.push(textPart('현재 화면의 후보 도식'));
+    content.push(imagePart(pageImage));
+  }
+  files.forEach((file,index) => {
+    if (file.kind==='image') content.push(textPart('첨부 file_'+(index+1)),imagePart(file.dataUrl));
+  });
+  return content;
+}
 function responsesInput(config,payload,image) {
-  // These fields are shared verbatim by counting and generation. There is no
-  // mutable conversation, remote file, prompt template, tool or URL to resolve.
-  // Responses JSON mode checks input messages independently of instructions.
-  const content = [{type:'input_text',text:JSON.stringify({...payload,responseFormat:'JSON'})}];
-  if (image && config.vision) content.push({type:'input_image',image_url:image,detail:'auto'});
+  const content = modelContent(payload, config.vision && image, true);
   return {model:config.model,instructions:protocol.instructionsFor(payload),
     input:[{role:'user',content}],text:{format:{type:'json_object'}}};
 }
@@ -245,7 +265,6 @@ function providerUsage(reply,useResponses) {
 
 async function modelStep(send, config, payload, image, signal,billing,counted) {
   const official = config.url.origin === 'https://api.openai.com';
-  const content = JSON.stringify(payload);
   const picture = image && config.vision;
   const input = counted?.input ?? (countedSol(config) ? responsesInput(config,payload,image) : null);
   // Both plans use the same Sol endpoint. Only KRW-based entitlements count
@@ -256,7 +275,7 @@ async function modelStep(send, config, payload, image, signal,billing,counted) {
     ...(official ? {store:false, max_completion_tokens:MAX_COMPLETION_TOKENS} : {max_tokens:MAX_COMPLETION_TOKENS}),
     messages:[
       {role:'system',content:protocol.instructionsFor(payload)},
-      {role:'user',content:picture ? [{type:'text',text:content},{type:'image_url',image_url:{url:image}}] : content},
+      {role:'user',content:modelContent(payload,picture,false)},
     ],
   };
   const upstreamSignal = AbortSignal.any([signal,AbortSignal.timeout(60_000)]);
@@ -312,8 +331,10 @@ export function createHandler(env, send = fetch) {
     try {
       const userId = await db.googleUser(request.headers.get('authorization'));
       let body;
-      try { body = JSON.parse(await limitedText(request, 384*1024)); }
-      catch (error) { if (error.status===413) throw error; throw invalid(); }
+      const raw = await limitedText(request,1536*1024);
+      const large = raw.length > 96*1024 && new TextEncoder().encode(raw).byteLength > 384*1024;
+      try { body = JSON.parse(raw); } catch { throw large ? tooLarge() : invalid(); }
+      if (large && !(body?.action==='step' && Array.isArray(body.payload?.attachments) && body.payload.attachments.length)) throw tooLarge();
       switch (body?.action) {
         case 'status': {
           if (!matchesKeys(body,['action'])) throw invalid();
@@ -357,6 +378,9 @@ export function createHandler(env, send = fetch) {
           if (typeof body.taskId!=='string' || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(body.taskId) ||
               body.taskGoal!==payload.goal) throw invalid();
           const image = checkedImage(body.image);
+          // Both plans share this operator setting. Reject before quota reservation.
+          if (env('YOGI_MODEL_VISION') === 'false' && payload.attachments?.some(file=>file.kind==='image'))
+            throw problem(400,'image_unsupported','현재 연결에서는 이미지를 읽을 수 없어요. 텍스트 파일로 첨부해 주세요.');
           const limits = offeredAllowance(env), free = modelConfig(env,'free'), pro = modelConfig(env,'pro');
           // The ledger chooses the purchased unit under the same lock as the
           // entitlement. A free request cannot grant itself the Pro budget.

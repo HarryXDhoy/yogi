@@ -11,6 +11,7 @@
     <script src="theme.js"></script>
     <script src="theme-page.js"></script>
     <script defer src="destinations.js"></script>
+    <script defer src="attachments.js"></script>
     <script defer src="start.js"></script>
   </head>
   <body>
@@ -24,9 +25,15 @@
         <p id="intro">할 일을 적으면 요기가 웹페이지를 열어 시작해요. 원래 탭의 내용은 읽지 않아요.</p>
         <form id="start-form">
           <label class="sr-only" for="goal">요기에게 맡길 일</label>
-          <textarea id="goal" maxlength="1000" rows="2" autofocus required aria-describedby="intro"
+          <textarea id="goal" maxlength="1000" rows="2" autofocus aria-describedby="intro"
             placeholder="이번 주말 서울 날씨를 찾아줘"></textarea>
+          <div id="files" class="yogi-file-list"></div>
+          <p id="file-note" role="status"></p>
+          <input id="file-input" type="file" multiple hidden>
           <div class="tools">
+            <button type="button" id="add-file" aria-label="파일 첨부" title="파일 첨부 · 텍스트 또는 PNG·JPG·WebP">
+              <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M10 3.5v13m-6.5-6.5h13"/></svg>
+            </button>
             <span id="destination"></span>
             <button id="start" type="submit" aria-label="작업 시작" title="작업 시작 (Enter)" disabled>
               <svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5m-6 6 6-6 6 6"/></svg>

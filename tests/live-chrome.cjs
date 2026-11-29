@@ -109,8 +109,7 @@ async function checkFirstUse(context, page, skip) {
     await ui.click('.approvalToggle');
     await ui.click('[data-approval-mode="guide"]');
     await waitFor(async () => (await ui.control('.approvalLabel')).text === '안내만', '승인 방식 반영', 4000);
-    await ui.click('.swatchToggle');
-    await ui.click('[data-hex="#54DAB8"]');
+    assert.ok((await ui.control('.settings')).visible);
     await ui.click('.tourBack');
     assert.ok((await ui.control('.tourControls .accountControls')).visible);
     await ui.click('.tourNext');
@@ -129,7 +128,7 @@ async function checkFirstUse(context, page, skip) {
   assert.ok((await next.control('.voiceMic')).visible);
   if (!skip) {
     assert.equal((await next.control('.approvalLabel')).text, '안내만');
-    assert.ok(await next.control('[data-hex="#54DAB8"][aria-pressed="true"]'));
+    assert.ok((await next.control('.attachFile')).visible);
   }
 }
 

@@ -180,7 +180,18 @@
     return null;
   }
 
-  async function run({goal, runId, page, signal, history = [], conversation = [], step = 0, decide, authorize, point,
+  // Reading a chosen file defaults to a response without control of the page.
+  // Only the user's own request, never a file body or filename, can opt into web work.
+  function requestsPageAction(goal) {
+    const request = goal.replace(/“[^”]*”|‘[^’]*’|"[^"]*"|'[^']*'|`[^`]*`/gu, ' ');
+    if (/(?:하지|누르지|클릭하지|열지|입력하지|조작하지|옮기지)\s*(?:말|마)|\b(?:do not|don't|without)\s+(?:click|open|type|edit|change|send|submit|use the browser)/iu.test(request)) return false;
+    const directControl = /(?:클릭해|눌러|붙여\s*넣어|입력해|기입해|스크롤해|업로드해)(?:\s*(?:줘|주세요|주라|봐|주실래))?(?=[\s,.!?。]|$)|\b(?:click (?:the|on)|paste (?:it |the .{1,36})?(?:into|in)|fill (?:in|out) (?:the |this )?form|type into|enter into|navigate to|search the web)\b/iu;
+    if (directControl.test(request)) return true;
+    const webTarget = /https?:\/\/|웹|브라우저|사이트|페이지|탭|버튼|검색창|입력칸|양식|편집기|캘린더|달력|그래프|슬라이드|시트|폼에|문서에\s|\b(?:web|browser|site|page|tab|form|button|calendar|slide|graph|editor|field|sheet)\b/iu;
+    const operation = /(?:열어|열고|열어서|검색해|선택해|채워|전환해|이동해|저장해|등록해|만들어|작성해|그려|추가해|넣어|바꿔|적어|옮겨|가리켜|업데이트해)(?:\s*(?:줘|주세요|주라|봐|주실래))?(?=[\s,.!?。]|$)|\b(?:open|search|create|insert|copy|add|enter|fill|select|edit|update|write|save|plot|draw)\b/iu;
+    return webTarget.test(request) && operation.test(request);
+  }
+  async function run({goal, runId, page, signal, history = [], conversation = [], attachments = [], step = 0, decide, authorize, point,
     arm, follow, openDestination, returnDestination, returnTab, reference, tabDestinations = [], allowNewTabs = true, disarm, waitForNavigation, expectRoute, update, control, current, guideOnly = false, mode = 'auto'}) {
     if (guideOnly) mode = 'guide';
     if (!['auto','browser','ask','guide'].includes(mode)) throw Error('승인 방식을 다시 확인해 주세요.');
@@ -189,12 +200,28 @@
     guideOnly = mode === 'guide';
     const keepScrollPosition=globalThis.YogiScroll?.parse?.(goal)?.stay === true;
     const log = history.slice();
-    const error=documentError(current);
-    if (error) return {status:'blocked',message:errorMessage(error),history:log};
     const check = () => {
       signal.throwIfAborted();
       if (!current()) throw Error('활성 화면이 바뀌어 작업을 멈췄어요.');
     };
+    if (attachments.length && !requestsPageAction(goal)) {
+      check();
+      update({message:'첨부 파일을 읽고 있어요…'});
+      const payload = {goal, observationId:observationId(), observation:[], history:[],
+        candidates:[], conversation, attachments};
+      const answer = await decide(payload);
+      check();
+      if (answer?.observationId === payload.observationId) {
+        if (answer.action === 'file_answer') {
+          const source = globalThis.YogiAgentModel.answerSource(answer,attachments);
+          if (source) return {status:'answer',message:answer.guide,evidence:'첨부 파일 · '+source.name,history:log};
+        }
+        if (answer.action === 'blocked') return {status:'blocked',message:answer.reason,history:log};
+      }
+      return {status:'blocked',message:'이 파일에서 답을 확인하지 못했어요. 궁금한 내용을 조금 더 구체적으로 적어 주세요.',history:log};
+    }
+    const error=documentError(current);
+    if (error) return {status:'blocked',message:errorMessage(error),history:log};
     const record = (action, target, result, key = '') => {
       log.push({action, target:clip(target, 110), result:clip(result), key});
       update({history:log.slice(), step});
@@ -279,6 +306,7 @@
         }
       }
       const payload = {goal, ...(guideOnly ? {actor:'user'} : {}), observationId:frameId, observation, candidates, conversation,
+        ...(attachments.length ? {attachments} : {}),
         history:log.slice(-12).map(h => clip([h.action, h.target, h.result].filter(Boolean).join(' · ')))};
       update({recovering,message:recovering ? (recoveryMove?.guide || '다른 방법을 찾고 있어요…') :
         finalCheck ? '마지막 조작의 결과를 확인하고 있어요…' : step + '단계 · 현재 화면을 읽고 있어요…'});
@@ -302,6 +330,11 @@
       if (pointOnly && ['recall','done'].includes(answer.action)) {
         stalls++;
         record('재관찰','','현재 화면에서 요청한 요소를 찾아 커서로 가리켜 주세요.');
+        continue;
+      }
+      if (answer.action === 'file_answer') {
+        stalls++;
+        record('재관찰','','첨부 내용은 웹 작업의 완료 근거가 아닙니다. 요청한 작업을 현재 페이지에서 수행하고 효과를 확인하세요.');
         continue;
       }
       if (answer.action === 'recall') {

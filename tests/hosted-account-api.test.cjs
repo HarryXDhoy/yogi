@@ -640,3 +640,33 @@ test('custom endpoints do not inherit official model IDs, prices or sale eligibi
     YOGI_PRO_INPUT_KRW_PER_MILLION:'2800',YOGI_PRO_OUTPUT_KRW_PER_MILLION:'14000'});
   assert.equal((await submit({action:'status'})).value.offer,null);
 });
+
+test('user files stay outside billing records and image bytes reach the provider as labeled image parts',async()=>{
+  const {submit,state,settings,requests}=await fixture(true);
+  const png='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9WTcZ3sAAAAASUVORK5CYII=';
+  const payload={...sample,attachments:[
+    {kind:'text',name:'readme.md',text:'confidential file text',localPath:'/private/place'},
+    {kind:'image',name:'diagram.png',dataUrl:png},
+  ]};
+  state.plan='pro';
+  assert.equal((await submit({action:'step',payload,image:png})).status,200);
+  const count=requests.find(r=>r.url.pathname.endsWith('/responses/input_tokens')).body;
+  const generation=requests.find(r=>r.url.pathname.endsWith('/v1/responses')).body;
+  assert.deepEqual(count.input,generation.input);
+  const [json,diagramLabel,diagram,fileLabel,filePart]=count.input[0].content;
+  assert(!json.text.includes('base64') && !json.text.includes('/private/place'));
+  assert.deepEqual(JSON.parse(json.text).attachments,[{id:'file_1',kind:'text',name:'readme.md',text:'confidential file text'},
+    {id:'file_2',kind:'image',name:'diagram.png'}]);
+  assert.match(diagramLabel.text,/화면/); assert.match(fileLabel.text,/file_2/);
+  assert.equal(diagram.image_url,png); assert.deepEqual(filePart,{type:'input_image',image_url:png,detail:'auto'});
+  assert(!requests.filter(r=>r.url.pathname.includes('/rpc/')).some(r=>JSON.stringify(r.body).includes('confidential')));
+  state.plan='free';
+  assert.equal((await submit({action:'step',payload})).status,200);
+  const chat=requests.find(r=>r.url.pathname==='/v1/chat/completions').body;
+  assert.match(chat.messages[1].content[0].text,/confidential/);
+  assert.deepEqual(chat.messages[1].content.at(-1),{type:'image_url',image_url:{url:png}});
+  settings.YOGI_MODEL_VISION='false';
+  const before=requests.length;
+  assert.equal((await submit({action:'step',payload})).value.code,'image_unsupported');
+  assert(requests.slice(before).every(r=>r.url.pathname==='/auth/v1/user'));
+});

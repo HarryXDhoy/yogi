@@ -5,17 +5,16 @@ const {join} = require('node:path');
 const vm = require('node:vm');
 
 const source = readFileSync(join(__dirname, '../extension/account-ui.js'), 'utf8');
-test('the compact panel exposes remaining usage before the conversation and the collapsed settings',()=>{
+test('the compact panel exposes remaining usage before the conversation and has a dedicated settings button',()=>{
   const panel=readFileSync(join(__dirname,'../extension/companion.js'),'utf8').split('<section class="panel"')[1];
   const summary=panel.indexOf('class="planSummary" role="group" aria-label="남은 사용량"');
   assert.ok(summary>=0 && summary<panel.indexOf('class="chatWorkspace"'));
-  assert.ok(summary<panel.indexOf('<section class="moreOptions"'));
+  assert.match(panel.split('</header>')[0], /class="icon settings"/);
 });
 test('the approval menu is available with settings closed and the stop control stays with the composer',()=>{
   const markup=readFileSync(join(__dirname,'../extension/companion.js'),'utf8').split('<section class="panel"')[1].split('</section>`;')[0];
-  const settings=markup.match(/<section class="moreOptions"[^>]+hidden>([\s\S]*?)<\/section>/)[1];
-  assert.match(settings,/class="accountControls"/);
-  assert.doesNotMatch(settings,/class="approvalToggle"/);
+  assert.doesNotMatch(markup,/class="moreOptions"|class="swatchToggle"|class="voiceSound"/);
+  assert.match(markup,/class="accountControls"/);
   assert.match(markup,/<button class="approvalToggle"[^>]*aria-controls="yj-approval-menu"/);
   const composer=markup.split('<div class="composerArea">')[1];
   assert.match(composer,/class="status" role="status"/);
@@ -23,7 +22,8 @@ test('the approval menu is available with settings closed and the stop control s
   assert.match(composer,/<textarea class="question" id="yj-question"/);
   const toolbar=composer.split('class="composerTools"')[1];
   assert.ok(toolbar);
-  assert.match(toolbar,/class="moreToggle"[^>]+aria-controls="yj-more-options"/);
+  assert.match(toolbar,/class="attachFile"[^>]+aria-label="파일 첨부"/);
+  assert.match(composer,/class="fileInput" type="file" multiple/);
   assert.match(toolbar,/class="approvalToggle"/);
   assert.match(toolbar,/class="voiceMic"/);
   assert.match(toolbar,/class="send" type="submit"/);

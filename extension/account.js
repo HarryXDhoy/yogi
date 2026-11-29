@@ -24,6 +24,7 @@ globalThis.YogiAccount = (() => {
     invalid:'요기 서버의 요청 또는 응답 형식을 확인할 수 없어요.',
     target_mismatch:'답변의 대상이 현재 화면과 일치하지 않아요.',
     unverified:'현재 화면에서 결과를 확인하지 못했어요.',
+    image_unsupported:'현재 연결에서는 이미지를 읽을 수 없어요. 텍스트 파일로 첨부해 주세요.',
   });
   const problem = code => Object.assign(new Error(errors[code]), {code});
   const quotaMessages = Object.freeze({

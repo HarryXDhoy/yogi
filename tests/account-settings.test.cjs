@@ -108,3 +108,17 @@ test('users can grant or revoke access to new sites without enabling the always-
   assert.equal(granted,false);
   assert.equal(row.logoEverywhere,false);
 });
+
+test('reading settings store text size, speed and speech independently and show changes from another settings tab',async()=>{
+  const app=await openSettings();
+  for (const [key,value] of [['guideTextSize',22],['speechRate',0.8],['readAloud',true]]) {
+    const control=app.nodes.get(key);
+    if (key==='readAloud') control.checked=value; else control.value=String(value);
+    await control.onchange();
+    assert.equal(app.row[key],value);
+    assert.equal(control.disabled,false);
+  }
+  await app.change({readAloud:{newValue:false},speechRate:{newValue:1.15}});
+  assert.equal(app.nodes.get('readAloud').checked,false);
+  assert.equal(app.nodes.get('speechRate').value,'1.15');
+});

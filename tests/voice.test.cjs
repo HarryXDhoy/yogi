@@ -294,3 +294,16 @@ test('selected narration speed applies to replay and defaults safely for stale s
   h.voice.repeat('다시요.');
   assert.equal(h.spoken[1].rate, 1);
 });
+
+test('changing the read-aloud setting is silent and does not activate the microphone', () => {
+  const h=harness();
+  h.voice.setSound(true);
+  assert.equal(h.spoken.length,0);
+  assert.equal(h.sessions.length,0);
+  h.voice.say('안내를 시작해요.');
+  assert.equal(h.spoken.length,1);
+  h.voice.setSound(false);
+  h.voice.say('다음 안내');
+  assert.equal(h.spoken.length,1);
+  assert.equal(h.sessions.length,0);
+});
