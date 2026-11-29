@@ -129,13 +129,14 @@ test('the companion answers color and logo-corner broadcasts so the worker keeps
   }
 });
 
-test('install and update register a public removal survey and only first install opens settings', async () => {
+function surveyWorker(setUninstallURL) {
   const event = { addListener() {} };
-  const installed = [];
+  let onInstalled;
   const created = [];
-  const surveys = [];
+  const warnings = [];
   const worker = vm.createContext({
     importScripts() {},
+    console: { warn: (message) => warnings.push(message) },
     URL,
     URLSearchParams,
     YogiConfig: { defaults: { chatgpt: { mode: 'subscription' } } },
@@ -150,26 +151,50 @@ test('install and update register a public removal survey and only first install
       },
       runtime: {
         onMessage: event,
-        onInstalled: { addListener: (fn) => installed.push(fn) },
-        async setUninstallURL(url) { surveys.push(url); },
+        onInstalled: { addListener: (fn) => { onInstalled = fn; } },
+        setUninstallURL,
         getURL: (name) => 'chrome-extension://yogi/' + name,
       },
     },
   });
   vm.runInContext(read('background.js'), worker, { filename: 'background.js' });
-  assert.equal(installed.length, 1);
-  assert.deepEqual(surveys, []);
-  installed[0]({ reason: 'chrome_update' });
-  assert.deepEqual(surveys, []);
-  installed[0]({ reason: 'update' });
-  await new Promise((r) => setTimeout(r, 0));
-  assert.equal(created.length, 0);
-  installed[0]({ reason: 'install' });
-  await new Promise((r) => setTimeout(r, 0));
-  assert.deepEqual(created, [{ url: 'chrome-extension://yogi/settings.html', active: true }]);
-  assert.equal(surveys.length, 2);
-  assert.equal(surveys[0], surveys[1]);
-  assert.match(surveys[0], /^https:\/\/docs\.google\.com\/forms\/d\/e\/[\w-]+\/viewform$/);
+  return { onInstalled, created, warnings };
+}
+
+test('every worker boot registers the public survey without opening a tab or needing an installation event', async () => {
+  const urls = [];
+  const register = async url => { urls.push(url); };
+  const first = surveyWorker(register);
+  assert.equal(urls.length, 1);
+  assert.match(urls[0], /^https:\/\/docs\.google\.com\/forms\/d\/e\/[\w-]+\/viewform$/);
+  assert.ok(read('settings.html').includes(`href="${urls[0]}"`));
+  const restarted = surveyWorker(register);
+  assert.deepEqual(urls, [urls[0], urls[0]]);
+  assert.deepEqual(first.created, []);
+  assert.deepEqual(restarted.created, []);
+  for (const reason of ['update', 'chrome_update']) restarted.onInstalled({ reason });
+  await new Promise(setImmediate);
+  assert.deepEqual(restarted.created, []);
+  first.onInstalled({ reason: 'install' });
+  await new Promise(setImmediate);
+  assert.deepEqual(first.created, [{ url: 'chrome-extension://yogi/settings.html', active: true }]);
+  assert.equal(urls.length, 2);
+});
+
+test('a rejected registration is reported and retried on the next lifecycle event', async () => {
+  const urls = [];
+  const worker = surveyWorker(async url => {
+    urls.push(url);
+    if (urls.length === 1) throw Error('temporary failure');
+  });
+  await new Promise(setImmediate);
+  assert.equal(worker.warnings.length, 1);
+  worker.onInstalled({ reason: 'update' });
+  await new Promise(setImmediate);
+  worker.onInstalled({ reason: 'chrome_update' });
+  assert.equal(urls.length, 2);
+  assert.equal(urls[0], urls[1]);
+  assert.deepEqual(worker.created, []);
 });
 
 test('old worker injection can probe and open update guidance, without accepting routes or model work',async()=>{

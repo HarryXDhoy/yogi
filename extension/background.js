@@ -1,3 +1,14 @@
+const uninstallSurveyURL = 'https://docs.google.com/forms/d/e/1FAIpQLSe7oJUaZhT3rH0RNQ01X8_Q776CA8P889arVkCNYdBq4UZE9Q/viewform';
+let surveyRegistration;
+function ensureUninstallSurvey() {
+  // A worker can wake without an install event. Keep a successful registration for this worker's lifetime.
+  surveyRegistration ??= chrome.runtime.setUninstallURL?.(uninstallSurveyURL).catch(() => {
+    surveyRegistration = undefined;
+    console.warn('요기 삭제 설문 주소를 Chrome에 등록하지 못했어요.');
+  });
+}
+ensureUninstallSurvey();
+
 importScripts('config.js', 'account-config.js', 'account.js', 'membership.js', 'agent-model.js', 'agent-vision.js', 'agent-layout.js', 'destinations.js', 'tab-routing.js', 'tab-picker.js', 'agent-session.js', 'presence.js');
 importScripts('conversation-history.js');
 importScripts('handoff-permission.js');
@@ -7,7 +18,6 @@ const files = ['attachments.js', 'theme.js', 'dock.js', 'destinations.js', 'curs
   'code-task.js', 'graph-task.js', 'slides-task.js', 'tasks.js', 'account-ui.js', 'agent-keys.js', 'page-agent.js', 'agent-model.js', 'agent-runner.js', 'first-use.js', 'chat-panel.js', 'companion.js'];
 const inflight = new Map();
 const settingsURL = chrome.runtime.getURL('settings.html');
-const uninstallSurveyURL = 'https://docs.google.com/forms/d/e/1FAIpQLSe7oJUaZhT3rH0RNQ01X8_Q776CA8P889arVkCNYdBq4UZE9Q/viewform';
 let firstUseWrite = Promise.resolve();
 function offerFirstUse(sender) {
   const next = firstUseWrite.then(async () => {
@@ -175,8 +185,7 @@ async function openSettingsTab(windowId) {
 }
 
 chrome.runtime.onInstalled?.addListener(({ reason }) => {
-  if (reason !== 'install' && reason !== 'update') return;
-  void chrome.runtime.setUninstallURL(uninstallSurveyURL).catch(() => {});
+  ensureUninstallSurvey();
   if (reason === 'install') void openSettingsTab().catch(() => {});
 });
 
@@ -224,6 +233,7 @@ async function toggleTab(tab) {
   }
 }
 chrome.action.onClicked.addListener(async tab => {
+  ensureUninstallSurvey();
   await YogiAgentVision.grant(tab);
   await toggleTab(tab);
 });
