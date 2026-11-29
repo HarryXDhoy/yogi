@@ -835,3 +835,34 @@ test('a requested web action can reference attachments but still requires eviden
   assert.equal(result.status,'done'); assert.equal(h.ops(),1);
   assert(h.callsSeen.every(p=>p.attachments[0].text==='초록색 버튼'));
 });
+
+test('a scoped SPA click finishes only after the issued URL and a fresh rendered destination marker agree',async()=>{
+  for (const scenario of ['verified','unchanged','no-heading','redirect']) {
+    const h=harness(p=>({action:'click',targetId:p.candidates[0].id}));
+    const start=new URL('https://example.test/'), expected=new URL('/article',start);
+    h.ctx.location=start;
+    h.ctx.setTimeout=fn=>setImmediate(fn); h.ctx.clearTimeout=clearImmediate;
+    const nav={url:expected.href,newTab:false}, element={tagName:'A'};
+    let clicked=0;
+    h.page.observe=()=>{
+      assert.equal(clicked,0,'the old selected source document was read after navigation');
+      return {evidence:['Article'],candidates:[{id:'live',name:'Article',role:'link',actions:['click'],state:''}]};
+    };
+    h.page.resolve=()=>({element,navigation:nav});
+    h.page.destinationMarker=url=>{
+      assert.equal(url,expected.href);
+      if (!clicked || scenario==='unchanged') return 'Previous page';
+      return scenario==='no-heading' ? '' : 'New article';
+    };
+    h.page.execute=()=>{
+      clicked++;
+      h.ctx.location=scenario==='redirect' ? new URL('/elsewhere',start) : expected;
+      return {ok:true,changed:false,navigationPending:true};
+    };
+    const result=await h.run({subjectMode:'act',waitForNavigation:()=>Promise.resolve('same-document')});
+    assert.equal(clicked,1);
+    assert.equal(h.callsSeen.length,1);
+    assert.equal(result.status,scenario==='verified' ? 'done' : 'blocked',scenario);
+    if (scenario==='verified') assert.match(result.evidence,/New article/);
+  }
+});

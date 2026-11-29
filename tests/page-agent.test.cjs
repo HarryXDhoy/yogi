@@ -780,3 +780,24 @@ test('painted text outside paragraphs is read in page order, while private, cove
   }
   for (const kind of ['message','log']) assert.doesNotMatch(screen(kind),/7\.8°|Confidential/);
 });
+
+test('a destination receipt corroborates a public rendered heading locally without issuing targets from the new page',()=>{
+  const {document,node,page,context}=environment();
+  const main=node('main'), heading=node('h1','A visible article',{},main);
+  const href=new URL('/reference',context.location).href;
+  document.title='A visible article | Publisher';
+  assert.equal(page.destinationMarker(href),'A visible article');
+  heading.visible=false;
+  assert.equal(page.destinationMarker(href),'');
+  heading.visible=true;
+  document.title='A different tab title';
+  assert.equal(page.destinationMarker(href),'');
+  heading.attrs['data-private']='';
+  document.title='A visible article';
+  assert.equal(page.destinationMarker(href),'');
+  delete heading.attrs['data-private'];
+  heading.attrs.id='section';
+  const resource=context.location.href;
+  assert.equal(page.destinationMarker(resource+'#missing'),'');
+  assert.equal(page.destinationMarker(resource+'#section'),'A visible article');
+});

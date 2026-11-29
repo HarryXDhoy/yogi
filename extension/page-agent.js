@@ -906,6 +906,28 @@
       const el=row.element;
       return {top:Math.round(el.scrollTop),max:Math.max(0,el.scrollHeight-el.clientHeight)};
     }
+    // After a same-document link click the old subject and its candidate IDs are stale.
+    // A receipt reads only a visible destination heading and never creates new controls.
+    function destinationMarker(href) {
+      if (scopeSignal?.aborted || document.visibilityState!=='visible' && !backgroundAllowed?.()) return '';
+      const url=new URL(href), sameResource=url.origin===location.origin && url.pathname===location.pathname && url.search===location.search;
+      if (sameResource && url.hash) {
+        let key;
+        try { key=decodeURIComponent(url.hash.slice(1)); } catch { return ''; }
+        const section=document.getElementById(key);
+        const heading=section?.matches(headings) ? section : section?.querySelector(headings);
+        return heading && !heading.closest(nonReading+', [aria-busy="true"]') ? subjectCaption(heading) : '';
+      }
+      const title=clean(document.title).toLocaleLowerCase();
+      if (!title) return '';
+      for (const h of document.querySelectorAll('h1,[role=heading][aria-level="1"]')) {
+        if (h.closest(nonReading+', [aria-busy="true"]')) continue;
+        const caption=subjectCaption(h);
+        if (caption && title.includes(caption.toLocaleLowerCase()) &&
+          !/^(?:loading|just a moment|please wait|잠시만|불러오는 중|로딩 중)[.!…\s]*$/iu.test(caption)) return caption;
+      }
+      return '';
+    }
     function stepNavigation(id,action,value,manual=false) {
       const r=resolve(id);
       if (!r) return null;
@@ -1245,7 +1267,7 @@
     }
     activeClick=canArmClick;
     scopeSignal?.addEventListener('abort',()=>{ if (activeClick===canArmClick) activeClick=()=>false; },{once:true});
-    return {observe,resolve,scrollPosition,snapshot,verify,waitForUser,guidedReplacement,execute,canType,canReplace,canArmClick,navigation:stepNavigation,key:id=>resolve(id)?.key || ''};
+    return {observe,resolve,scrollPosition,snapshot,verify,destinationMarker,waitForUser,guidedReplacement,execute,canType,canReplace,canArmClick,navigation:stepNavigation,key:id=>resolve(id)?.key || ''};
   }
   globalThis.YogiPageAgent=Object.freeze({create,dictationField,navigationFor,searchNavigation,publicNavigationURL,subjectControls,subjectText,describeSubject,canArmClick:id=>activeClick(id),visualMap:(...args)=>checkVisual(...args)});
 })();

@@ -576,6 +576,8 @@
       }
       const scripted = !nav && move.action==='click' && page.canArmClick?.(row.id);
       const redirectedLink=move.action==='click' && !nav?.newTab && nav && latest.element.tagName==='A';
+      const selectedHref=subjectMode==='act' && redirectedLink ? nav.url : '';
+      const previousMarker=selectedHref ? page.destinationMarker(selectedHref) : '';
       const intent = scripted ? {url:observedURL,newTab:false,sameOriginClick:true} : redirectedLink ? {...nav,allowRedirect:true} : nav;
       const checkpoint = intent && {runId,goal,step,expectedURL:intent.url,newTab:intent.newTab,
         ...(move.action === 'press' ? {keyboardKey:move.value} : {}),...(!allowNewTabs ? {allowPageTab:false} : {}),
@@ -629,15 +631,24 @@
             arrivedURL=location.href;
             const before=screenKey(frame), evidence=[scripted ? '누른 버튼이 같은 사이트의 새 화면을 열었어요.'
               : arrivedURL!==nav.url ? '누른 링크가 같은 사이트의 다른 공개 주소로 연결됐어요.' : '현재 문서의 주소가 요청한 링크와 일치해요.'];
+            let destinationVerified=false;
             for (const wait of [0,100,250,450,800,1400]) {
               if (wait) await pause(wait,signal);
               check();
-              if (screenKey(page.observe(goal))!==before) {
+              if (subjectMode==='act') {
+                if (!selectedHref || location.href!==selectedHref || documentError(current)) break;
+                const marker=page.destinationMarker(selectedHref);
+                if (!marker || marker===previousMarker) continue;
+                evidence.push('목적지에서 확인한 제목 · '+marker);
+              } else {
+                if (screenKey(page.observe(goal))===before) continue;
                 evidence.push('이동 후 화면의 요소나 문구가 바뀐 것을 확인했어요.');
-                break;
               }
+              destinationVerified=true;
+              break;
             }
-            result={ok:true,changed:true,evidence};
+            result=subjectMode==='act' && !destinationVerified ?
+              {ok:false,changed:false,reason:'선택한 링크의 목적지 화면을 확인하지 못했어요.'} : {ok:true,changed:true,evidence};
           } else if (!scripted) result={ok:false,changed:false,reason:'클릭 후 목적지 주소로 이동하지 않았습니다.'};
         }
       } finally {
