@@ -213,3 +213,194 @@ test('"only on this screen" is not read from words that merely start with 만',(
     '이 페이지에서 만족도 높은 순으로 정렬','지금 화면에서 만들기 눌러줘','이 페이지에서 만 원 이하 찾아줘'])
     assert.equal(mustStay(q),false,q);
 });
+
+const noop = () => {};
+const turn = () => new Promise(resolve => setImmediate(resolve));
+
+function taskPanel(mode, run, grant = async () => {}, verify = async () => {}) {
+  const tab = page();
+  const { context } = tab;
+  const calls = [], spoken = [], displayed = [], focuses = [];
+  let guide, ask, pageOptions, root;
+  class Node extends EventTarget {
+    constructor() {
+      super();
+      this.dataset = {};
+      this.style = {setProperty:noop};
+      this.classList = {add:noop,remove:noop};
+      this.children = [];
+      this.fields = new Map();
+    }
+    setAttribute() {}
+    removeAttribute() {}
+    focus() { focuses.push(this); }
+    append(...items) { this.children.push(...items); }
+    replaceChildren(...items) { this.children = items; }
+    attachShadow() { root = new Node(); return root; }
+    querySelector(selector) {
+      if (!this.fields.has(selector)) this.fields.set(selector,new Node());
+      return this.fields.get(selector);
+    }
+  }
+  const doc = Object.assign(new EventTarget(), { hidden:false, documentElement:new Node(), createElement:()=>new Node() });
+  Object.assign(context,{document:doc,window:new EventTarget(),crypto:require('node:crypto').webcrypto,AbortController,DOMException,
+    requestAnimationFrame:()=>1,clearTimeout,setTimeout,performance});
+  tab.inject(files.filter(name=>name!=='companion.js'));
+  context.YogiTyping = {...context.YogiTyping,capture:noop,surface:noop};
+  context.YogiDock = {dismiss:noop,button:()=>new Node(),place:noop};
+  context.YogiCursor = {create:()=>({idle:noop,guide:(_el,options)=>{guide=options;},hide:noop}),colorSelection:()=>({receive:noop})};
+  context.YogiChatPanel.attach = () => ({begin:id=>({threadId:id}),clear:noop,change:noop,refresh:noop,resume:async()=>[]});
+  context.YogiVoice.attach = options => {
+    ask = options.ask;
+    return {say:text=>spoken.push(text),setRate:noop,question:noop};
+  };
+  context.YogiControlIndicator = {create:() => ({phase:noop,hide:noop,show:kind=>displayed.push(kind)})};
+  context.YogiAccountUI = {bind:(_node,{onChange}) => ({apply:onChange,check:noop})};
+  context.YogiPageAgent = {...context.YogiPageAgent,create:options => { pageOptions = options; return {}; }};
+  context.YogiAgentRunner = {...context.YogiAgentRunner,run,documentError:() => null};
+  tab.inject(['companion.js']);
+  const prefs = {includedAI:true,monthlyQuota:true,account:{state:'pro',defaultModel:'model',usage:{used:1,limit:10}},
+    info:{mode:'managed',model:'model'},modelRevision:6,approvalMode:mode,approvalRevision:4};
+  context.chrome.runtime.sendMessage = async msg => {
+    calls.push(msg);
+    if (msg.type==='agentBegin') await grant();
+    if (msg.type==='agentVerify') await verify();
+    if (msg.type==='preferences') return {ok:true,value:prefs};
+    if (msg.type==='agentStep') return {ok:true,value:{answer:{action:'done',guide:'확인했어요.'}}};
+    return {ok:true,value:{}};
+  };
+  function send(message) {
+    let reply;
+    tab.listeners[0](message,{id:'yogi'},value=>{reply=value;});
+    return reply;
+  }
+  function visibility(hidden) {
+    doc.hidden=hidden;
+    doc.dispatchEvent(new Event('visibilitychange'));
+  }
+  return { send, visibility, calls, displayed, spoken, focuses, doc, context,
+    ask:q=>ask(q), guide:()=>guide, pageOptions:()=>pageOptions, root:()=>root };
+}
+
+test('automatic panel run survives switching tabs before the worker responds and during cursor flight',async()=>{
+  let admit, finish, controls, writes=0;
+  const gate=new Promise(resolve=>{admit=resolve;});
+  const panel=taskPanel('auto',options=>{controls=options; return new Promise(resolve=>{finish=resolve;});},()=>gate);
+  panel.send({type:'toggle'});
+  await turn();
+  panel.ask('이 페이지의 목록을 펼쳐줘');
+  const start=panel.calls.at(-1);
+  assert.equal(start.type,'agentBegin');
+  assert.equal(start.expectedModelRevision,6);
+  assert.equal(start.approvalRevision,4);
+  panel.visibility(true);
+  admit();
+  await turn();
+  assert.ok(controls);
+  assert.equal(controls.current(),true);
+  assert.equal(panel.pageOptions().backgroundAllowed(),true);
+  const hit={element:{}}, answer={guide:'목록을 펼쳐요.'};
+  await controls.point(hit,answer,controls.signal);
+  assert.equal(panel.guide(),undefined);
+  const execute=()=>{writes++;return {ok:true,changed:true};};
+  assert.equal((await controls.control('click',execute)).ok,true);
+  assert.equal(writes,1);
+  assert.deepEqual(panel.displayed,[]);
+  panel.visibility(false);
+  const moving=controls.point(hit,answer,controls.signal);
+  assert.ok(panel.guide());
+  // Ctrl/Command alone commonly reaches the page before the browser handles the tab shortcut.
+  const modifier=new Event('keydown');
+  Object.defineProperties(modifier,{isTrusted:{value:true},key:{value:'Meta'}});
+  panel.doc.dispatchEvent(modifier);
+  assert.equal(controls.signal.aborted,false);
+  panel.visibility(true);
+  await moving;
+  panel.guide().onArrive();
+  assert.deepEqual(panel.spoken,[]);
+  panel.visibility(false);
+  const preparing=controls.control('click',execute);
+  panel.visibility(true);
+  assert.equal((await preparing).ok,true);
+  assert.equal(writes,2);
+  assert.equal(panel.calls.filter(msg=>msg.type==='agentVerify' && msg.runId===start.runId).length,2);
+  // A tab switch is not evidence of navigation. Only the expected document change counts.
+  const from=panel.context.location.href, to=from+'#list';
+  panel.context.location.hash='list';
+  controls.expectRoute({url:to});
+  assert.equal(await controls.waitForNavigation({url:to},controls.signal,from),'same-document');
+  await controls.decide({observationId:'observed'},[],[]);
+  const step=panel.calls.find(msg=>msg.type==='agentStep');
+  assert.equal(step.taskId,start.runId);
+  assert.equal(step.backgroundAuthorized,true);
+  finish({status:'done',message:'펼쳤어요.'});
+  await turn();
+  assert.match(panel.calls.find(msg=>msg.type==='historyOutcome').outcome,/완료/);
+  assert.deepEqual(panel.spoken,[]);
+});
+
+for (const mode of ['ask','guide']) {
+  test(mode+' panel run stops when its tab is hidden',async()=>{
+    let controls,finish;
+    const panel=taskPanel(mode,options=>{controls=options;return new Promise(resolve=>{finish=resolve;});});
+    panel.send({type:'toggle'});
+    await turn();
+    panel.ask('목록을 찾아줘');
+    await turn();
+    assert.ok(controls);
+    panel.visibility(true);
+    assert.equal(controls.signal.aborted,true);
+    assert.equal(panel.calls.some(msg=>msg.type==='agentBegin'),false);
+    assert.ok(panel.calls.some(msg=>msg.type==='agentDisarm' && msg.closeRun));
+    finish({status:'done',message:'정리'});
+    await turn();
+  });
+}
+
+test('an authenticated automatic handoff resumes hidden without focusing and is interrupted by a settings change',async()=>{
+  let controls,finish;
+  const panel=taskPanel('browser',options=>{controls=options;return new Promise(resolve=>{finish=resolve;});});
+  panel.visibility(true);
+  const resume={type:'agentResume',expectedURL:panel.context.location.href,expectedModelRevision:6,approvalRevision:4,
+    runId:'work',goal:'목록을 확인해줘',step:2};
+  assert.equal(panel.send(resume).ok,false);
+  assert.equal(panel.root(),undefined);
+  assert.equal(panel.send({...resume,backgroundAuthorized:true}).ok,true);
+  await turn();
+  assert.equal(controls.step,2);
+  assert.equal(controls.current(),true);
+  assert.deepEqual(panel.focuses,[]);
+  assert.equal(panel.calls.some(msg=>msg.type==='agentBegin'),false);
+  panel.send({type:'approvalMode',approvalMode:'ask',approvalRevision:5});
+  assert.equal(controls.signal.aborted,true);
+  assert.equal(panel.pageOptions().backgroundAllowed(),false);
+  finish({status:'done',message:'정리'});
+  await turn();
+});
+
+test('replacing a task cancels pending execution and checks the grant just before writing',async()=>{
+  let controls,finalize,verify;
+  const check = new Promise(resolve=>{verify=resolve;});
+  const panel=taskPanel('auto',options=>{controls=options;return new Promise(resolve=>{finalize=resolve;});},async()=>{},()=>check);
+  panel.send({type:'toggle'});
+  await turn();
+  panel.ask('첫 번째 작업');
+  await turn();
+  panel.visibility(true);
+  let writes=0;
+  const old=controls,resolveOld=finalize;
+  const action=old.control('click',()=>{writes++;return {ok:true,changed:true};});
+  await turn();
+  assert.equal(panel.calls.at(-1).type,'agentVerify');
+  panel.visibility(false);
+  panel.ask('다른 작업을 해줘');
+  verify();resolveOld({status:'done',message:'이전 결과'});
+  await assert.rejects(action,{name:'AbortError'});
+  assert.equal(writes,0);
+  assert.equal(old.current(),false);
+  await turn();
+  assert.notEqual(controls.runId,old.runId);
+  assert.equal(controls.current(),true);
+  finalize({status:'done',message:'두 번째 결과'});
+  await turn();
+});

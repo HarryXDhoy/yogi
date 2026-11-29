@@ -203,8 +203,8 @@
     return modal && !modal.contains(found.el) ? null : found;
   }
 
-  function settled(nodes, start, signal, onStart) {
-    if (signal.aborted || document.visibilityState !== 'visible')
+  function settled(nodes, start, signal, onStart, canContinue = () => document.visibilityState === 'visible') {
+    if (signal.aborted || !canContinue())
       return Promise.reject(new DOMException('', 'AbortError'));
     const position = () => nodes.flatMap((el) => [el.scrollTop, el.scrollLeft]);
     const before = position();
@@ -217,6 +217,7 @@
       function finish(cancelled) {
         clearTimeout(timer);
         cancelAnimationFrame(frame);
+        document.removeEventListener('visibilitychange',onVisibility);
         signal.removeEventListener('abort', abort);
         const now = position();
         if (cancelled) {
@@ -226,6 +227,13 @@
         } else resolve(now.some((value, i) => Math.abs(value - before[i]) > 1));
       }
       const abort = () => finish(true);
+      function onVisibility() {
+        if (document.visibilityState === 'visible') return;
+        if (signal.aborted || !canContinue()) { abort(); return; }
+        // Hidden documents can suspend animation frames indefinitely.
+        start('instant');
+        finish(false);
+      }
       function tick() {
         const now = position();
         const changed = now.some((value, i) => value !== last[i]);
@@ -237,12 +245,14 @@
       }
       signal.addEventListener('abort', abort, { once: true });
       onStart?.();
+      if (document.visibilityState !== 'visible') { onVisibility(); return; }
+      document.addEventListener('visibilitychange',onVisibility);
       start(matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth');
       timer = setTimeout(() => finish(false), 1800);
       frame = requestAnimationFrame(tick);
     });
   }
-  async function move(el, cmd, signal, onStart) {
+  async function move(el, cmd, signal, onStart, canContinue) {
     if (!el) return false;
     const max = Math.max(0, el.scrollHeight - el.clientHeight);
     const amount = el.clientHeight * (cmd.small ? 0.33 : 0.82) * cmd.pages;
@@ -252,7 +262,7 @@
         : 0
       : Math.max(0, Math.min(max, el.scrollTop + cmd.sign * amount));
     if (Math.abs(top - el.scrollTop) < 1) return false;
-    return settled([el], (behavior) => el.scrollTo({ top, behavior }), signal, onStart);
+    return settled([el], (behavior) => el.scrollTo({ top, behavior }), signal, onStart, canContinue);
   }
   async function reveal(candidate, signal, pane, onStart) {
     if (!candidate.el.isConnected || elements.label(candidate.el) !== candidate.name) return false;

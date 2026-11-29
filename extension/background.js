@@ -63,20 +63,107 @@ async function modelState(expected) {
   if (expected !== undefined && expected !== state.modelRevision) throw modelFailure('stale');
   return state;
 }
-async function modelDocument(sender, observedURL=sender.url) {
+async function modelDocument(sender, observedURL=sender.url, allowInactive=false) {
   // Chrome may keep MessageSender.url at the document's entry path after pushState.
   let page;
   try { page=new URL(observedURL); } catch { throw modelFailure('document_changed'); }
   if (typeof observedURL!=='string' || observedURL.length>8192 || page.origin!==new URL(sender.url).origin ||
       page.username || page.password) throw modelFailure('document_changed');
   const id = sender.documentId;
-  if (!id || (await chrome.storage.session.get(id))[id] !== sender.tab.id) throw modelFailure('document_changed');
+  if (!id || (sender.documentLifecycle && sender.documentLifecycle!=='active') ||
+      (await chrome.storage.session.get(id))[id] !== sender.tab.id) throw modelFailure('document_changed');
   const tab = await chrome.tabs.get(sender.tab.id).catch(()=>null);
-  if (!tab?.active || tab.pendingUrl || (tab.url && tab.url !== page.href)) throw modelFailure('document_changed');
+  if (!tab || (!allowInactive && !tab.active) || tab.discarded || tab.frozen || tab.pendingUrl ||
+      (sender.tab.windowId!==undefined && tab.windowId!==sender.tab.windowId) ||
+      (tab.url && tab.url !== page.href)) throw modelFailure('document_changed');
   const probe = await chrome.tabs.sendMessage(tab.id, {type:'routeProbe'}, {documentId:id}).catch(() => null);
   if (probe?.url !== page.href) throw modelFailure('document_changed');
-  return {...sender,url:page.href};
+  return {...sender,tab:{...sender.tab,...tab},url:page.href};
 }
+
+const taskIdPattern=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+// Chrome may restart this worker while the user's other tab is active.
+// Keep one owner per task tab. Each decision still probes that exact live document.
+globalThis.YogiRunGrants = (() => {
+  const storage=chrome.storage.session;
+  const key=id=>'running-task:'+id;
+  const read=async id=>(await storage.get(key(id)))[key(id)];
+  let writing=Promise.resolve();
+  function change(fn) {
+    const result=writing.then(fn);
+    writing=result.catch(()=>{});
+    return result;
+  }
+  async function matches(record) {
+    if (!record) return false;
+    const state=await modelState();
+    if (state.modelRevision!==record.modelRevision || state.accountBinding?.owner!==record.owner ||
+        state.approvalMode!==record.mode || state.approvalRevision!==record.approvalRevision) return false;
+    // Signing out or replacing a login can precede the next membership refresh.
+    try { await YogiMembership.unchanged(state.accountBinding); return true; }
+    catch { return false; }
+  }
+  async function forSource(sender,runId,goal) {
+    await writing;
+    const record=await read(sender.tab.id);
+    if (!record || record.runId!==runId || record.documentId!==sender.documentId ||
+        record.windowId!==sender.tab.windowId || (goal!==undefined && record.goal!==goal)) return null;
+    return await matches(record) ? record : null;
+  }
+  function begin(msg,sender) {
+    return change(async()=>{
+      if (sender.tab.active===false || !Number.isInteger(sender.tab.windowId) || typeof msg.runId!=='string' || !taskIdPattern.test(msg.runId) ||
+          typeof msg.goal!=='string' || !msg.goal.trim() || msg.goal.length>1000) throw modelFailure('document_changed');
+      // MessageSender.tab is Chrome's snapshot at submission. A switch during this
+      // asynchronous validation is fine; the URL, document and window must still match.
+      await modelDocument(sender,msg.observedURL,sender.tab.active===true);
+      const state=await modelState(msg.expectedModelRevision);
+      if (!Number.isSafeInteger(msg.expectedModelRevision) || !['auto','browser'].includes(state.approvalMode) ||
+          msg.approvalRevision!==state.approvalRevision) throw modelFailure('stale');
+      const account=YogiMembership.check(state.accountBinding || {state:'signed_out'});
+      await YogiMembership.unchanged(account);
+      await storage.set({[key(sender.tab.id)]:{tabId:sender.tab.id,windowId:sender.tab.windowId,
+        documentId:sender.documentId,runId:msg.runId,goal:msg.goal,mode:state.approvalMode,
+        approvalRevision:state.approvalRevision,modelRevision:state.modelRevision,owner:account.owner}});
+      return {};
+    });
+  }
+  function end(sender,runId) {
+    return change(async()=>{
+      const record=await read(sender.tab.id);
+      if (!record || record.documentId!==sender.documentId || (runId!==undefined && runId!==record.runId)) return;
+      const request=inflight.get(record.documentId);
+      if (request?.taskId===record.runId) request.controller.abort(modelFailure('document_changed'));
+      await storage.remove(key(sender.tab.id));
+    });
+  }
+  function transfer(source,destination) {
+    return change(async()=>{
+      const record=await read(source.tabId);
+      if (record?.runId!==source.runId || record.documentId!==source.documentId ||
+          destination.windowId!==record.windowId || !await matches(record)) return false;
+      if (record.tabId!==destination.tabId) {
+        const occupied=await read(destination.tabId);
+        if (occupied?.documentId===destination.documentId && occupied.runId!==record.runId && await matches(occupied)) return false;
+      }
+      // Revoke the origin first so a worker restart cannot leave two task owners.
+      if (record.tabId!==destination.tabId) await storage.remove(key(record.tabId));
+      await storage.set({[key(destination.tabId)]:{...record,...destination}});
+      return true;
+    });
+  }
+  function forget(id) {
+    for (const request of inflight.values()) {
+      if (request.tabId===id) request.controller.abort(modelFailure('document_changed'));
+    }
+    void change(()=>storage.remove(key(id))).catch(()=>{});
+  }
+  chrome.tabs?.onRemoved?.addListener(forget);
+  chrome.tabs?.onReplaced?.addListener((_added,removed)=>forget(removed));
+  chrome.tabs?.onDetached?.addListener(forget);
+  chrome.tabs?.onUpdated?.addListener((id,delta)=>{if (delta.frozen || delta.discarded) forget(id);});
+  return {begin,end,forSource,transfer};
+})();
 async function openSettingsTab(windowId) {
   // First install has no window to target; otherwise stay in the window that asked.
   const scope = windowId === undefined ? {} : {windowId};
@@ -175,13 +262,24 @@ async function handle(msg, sender) {
     return YogiTabPicker.handle(msg, sender);
   if (!trusted && !content) throw Error('허용되지 않은 화면이에요.');
   if (content && msg.type === 'firstUse') return offerFirstUse(sender);
+  if (content && msg.type === 'agentBegin') return YogiRunGrants.begin(msg,sender);
+  if (content && msg.type === 'agentVerify') {
+    await modelDocument(sender,msg.observedURL,true);
+    const grant=await YogiRunGrants.forSource(sender,msg.runId,msg.goal);
+    if (!grant || grant.modelRevision!==msg.expectedModelRevision || grant.goal!==msg.goal)
+      throw modelFailure('document_changed');
+    return {};
+  }
   if (content && ['panelHistory','panelThread'].includes(msg.type)) {
-    const document = await modelDocument(sender,msg.observedURL);
+    const ownThread=msg.type==='panelThread' && msg.taskId===msg.runId &&
+      await YogiRunGrants.forSource(sender,msg.taskId);
+    const document = await modelDocument(sender,msg.observedURL,!!ownThread);
     return YogiHistory.handle(msg, document, false);
   }
   if (['historyList','historyDelete','historyStart','historyReply','historyOutcome'].includes(msg.type)) {
-    const result=await YogiHistory.handle(msg,sender,trusted);
-    if (content && msg.type==='historyOutcome') await YogiAgentSession.finished(sender,msg.runId);
+    const done=content && msg.type==='historyOutcome' && typeof msg.runId==='string' && taskIdPattern.test(msg.runId);
+    const [result]=await Promise.all([YogiHistory.handle(msg,sender,trusted),
+      done && YogiRunGrants.end(sender,msg.runId),done && YogiAgentSession.finished(sender,msg.runId)]);
     if (result.deletedThread) void broadcast('chatDeleted',{threadId:result.deletedThread});
     return result;
   }
@@ -231,6 +329,7 @@ async function handle(msg, sender) {
     if (msg.type === 'routeOptions') return YogiTabs.options(msg, sender);
     if (msg.type === 'routeSwitch') return YogiTabs.switchTo(msg, sender);
     if (msg.type === 'routeCancel') return YogiTabs.cancel(sender, msg.requestId);
+    if (msg.type==='agentDisarm' && msg.closeRun===true) await YogiRunGrants.end(sender,msg.runId);
     if (['agentArm','agentDisarm','agentOpen','agentFollow','agentReturn','agentNavigationPending'].includes(msg.type)) return YogiAgentSession.handle(msg,sender);
   }
   if (msg.type === 'cancel' && content) {
@@ -241,7 +340,8 @@ async function handle(msg, sender) {
   if (msg.type === 'closed' && content) {
     inflight.get(documentKey)?.controller.abort();
     await Promise.all([chrome.storage.session.remove(documentKey),
-      YogiTabs.cancel(sender, undefined, msg.departedRequestId), !msg.pagehide && YogiAgentSession.closed(sender)]);
+      YogiTabs.cancel(sender, undefined, msg.departedRequestId), !msg.pagehide && YogiAgentSession.closed(sender),
+      !msg.pagehide && YogiRunGrants.end(sender)]);
     return {};
   }
   if (msg.type === 'preferences') {
@@ -276,35 +376,45 @@ async function handle(msg, sender) {
     if (!content || !Number.isSafeInteger(expectedModel)) throw modelFailure('stale');
     const agent = msg.type === 'agentStep';
     const payload = agent ? YogiAgentModel.checked(msg.payload) : guidanceObservation(msg.payload);
-    if (typeof msg.taskId!=='string' || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(msg.taskId))
+    if (typeof msg.taskId!=='string' || !taskIdPattern.test(msg.taskId))
       throw Error('이 작업의 요청 번호를 확인할 수 없어요. 요기를 다시 열어 주세요.');
-    sender=await modelDocument(sender,msg.observedURL);
+    const activeWhenSent=sender.tab.active!==false;
+    const grant=agent && payload.actor!=='user' && await YogiRunGrants.forSource(sender,msg.taskId,payload.goal);
+    if (msg.backgroundAuthorized===true && !grant) throw modelFailure('document_changed');
+    const checkDocument=async (url=sender.url)=>{
+      if (grant && !await YogiRunGrants.forSource(sender,msg.taskId,payload.goal)) throw modelFailure('document_changed');
+      return modelDocument(sender,url,!!grant);
+    };
+    sender=await checkDocument(msg.observedURL);
     const membership=YogiMembership.check(await YogiMembership.read());
     await modelState(expectedModel);
     inflight.get(documentKey)?.controller.abort();
-    const current={id:agent ? payload.observationId : payload.candidates[0].id, controller:new AbortController()};
+    const current={id:agent ? payload.observationId : payload.candidates[0].id,
+      tabId:sender.tab.id,taskId:msg.taskId,controller:new AbortController()};
     inflight.set(documentKey,current);
-    let modelRequested=false, stopped=false;
+    let modelRequested=false, stopped=false, answerReady=false;
     try {
       const options={signal:current.controller.signal,taskId:msg.taskId,taskGoal:payload.goal};
       if (agent && (msg.viewportMap || msg.layoutMap)) {
-        if (msg.viewportMap) options.image = await YogiAgentVision.capture(sender,{observationId:payload.observationId,
+        if (msg.viewportMap && activeWhenSent && sender.tab.active) options.image = await YogiAgentVision.capture(sender,{observationId:payload.observationId,
           candidates:payload.candidates,viewportMap:msg.viewportMap},options.signal);
         options.signal.throwIfAborted();
         if (!options.image && msg.layoutMap) options.image = await YogiAgentLayout.render(msg.layoutMap,payload.candidates);
-        await modelDocument(sender);
+        await checkDocument();
         await modelState(expectedModel);
         options.signal.throwIfAborted();
       }
       await YogiMembership.unchanged(membership);
       options.signal.throwIfAborted();
-      await modelDocument(sender);
+      await checkDocument();
       options.signal.throwIfAborted();
       modelRequested=true;
       const result=await YogiAccount.model(payload,options);
       await YogiMembership.unchanged(membership);
-      if (current.controller.signal.aborted) throw modelFailure('stale');
-      await modelDocument(sender);
+      if (current.controller.signal.aborted) throw current.controller.signal.reason?.code==='document_changed'
+        ? current.controller.signal.reason : modelFailure('stale');
+      await checkDocument();
+      answerReady=true;
       return {answer:agent ? result.reply : guidanceReply(result.reply,payload,msg.payload.draft===true),
         model:result.model,...(agent ? {usedImage:result.usedImage===true} : {})};
     } catch (error) {
@@ -317,6 +427,7 @@ async function handle(msg, sender) {
       // the server balance for both the companion and settings after either outcome.
       if (modelRequested) await YogiMembership.refreshAfterStep().catch(() => {});
       if (!stopped && expectedModel !== undefined) await modelState(expectedModel);
+      if (answerReady && grant) await checkDocument();
     }
   }
   throw Error('지원하지 않는 요청이에요.');

@@ -7,9 +7,9 @@
 
   // Read only the current, granted document. A visible error caption is not
   // evidence of an HTTP response code (some sites return error pages with 200).
-  function documentError() {
+  function documentError(current) {
     const doc=globalThis.document;
-    if (!doc || doc.visibilityState!=='visible') return null;
+    if (!doc || (doc.visibilityState!=='visible' && !current?.())) return null;
     const navigation=globalThis.performance?.getEntriesByType?.('navigation')?.[0];
     const code=navigation?.responseStatus;
     if (Number.isInteger(code) && code>=400 && code<=599 &&
@@ -170,7 +170,7 @@
     guideOnly = mode === 'guide';
     const keepScrollPosition=globalThis.YogiScroll?.parse?.(goal)?.stay === true;
     const log = history.slice();
-    const error=documentError();
+    const error=documentError(current);
     if (error) return {status:'blocked',message:errorMessage(error),history:log};
     const check = () => {
       signal.throwIfAborted();
@@ -529,7 +529,7 @@
           handedOff = true;
           return {status:'handoff',message:'새 탭을 열었어요. 작업 전달 상태를 확인하고 있어요.',history:checkpoint.history};
         }
-        if (result.navigationPending || scripted && (observedURL!==location.href || globalThis.document?.hidden || !result.changed)) {
+        if (result.navigationPending || scripted && (observedURL!==location.href || !result.changed)) {
           const arrival = await waitForNavigation(intent, signal, observedURL);
           if (arrival === 'handoff') {
             handedOff = true;

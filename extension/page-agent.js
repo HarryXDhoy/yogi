@@ -549,7 +549,7 @@
     return actual.startContainer===mark.range.startContainer && actual.endContainer===mark.range.endContainer &&
       actual.startOffset===mark.range.startOffset && actual.endOffset===mark.range.endOffset;
   }
-  function create({host,signal:scopeSignal} = {}) {
+  function create({host,signal:scopeSignal,backgroundAllowed} = {}) {
     let rows = new Map(), batch = '', url = '', originalQuestion = '', busy = false;
     const attempts = new WeakMap(), marks = new WeakMap(), lastObserved = new WeakMap(), writes = new WeakMap();
     const guidedInputs=new WeakMap();
@@ -608,7 +608,8 @@
       return {};
     }
     function current() {
-      return !scopeSignal?.aborted && document.visibilityState === 'visible' && url === location.href;
+      return !scopeSignal?.aborted && url === location.href &&
+        (document.visibilityState === 'visible' || backgroundAllowed?.() === true);
     }
     function modelName(el,rawName) {
       if (privateElement(el)) return '';
@@ -1149,7 +1150,7 @@
             return failure('입력할 내용과 편집 권한을 다시 확인해 주세요.');
           if (action==='replace') {
             if (!canReplace(id,opts.mode,opts.goal||opts.question) || caret.before===value || signal.aborted) return failure('현재 값을 교체할 권한과 내용을 확인해 주세요.');
-            remember(); await T.insert({...caret,start:0,end:caret.before.length},value);
+            remember(); await T.insert({...caret,start:0,end:caret.before.length},value,current);
             if (el.value!==value) return failure('교체 결과가 입력한 텍스트와 다릅니다.');
             el.dispatchEvent(new Event('change',{bubbles:true}));
           } else if (r.editor) {
@@ -1159,11 +1160,11 @@
             const prepared=code.materialize({title:'코드 입력',language:'text',code:value}, choice,
               {question:step.append ? '기존 코드 맨 끝에 추가해줘' : originalQuestion});
             if (prepared.requiresConfirmation && !opts.allowExisting) return failure('기존 코드 입력을 확인해 주세요.');
-            remember(); await code.insert(prepared,value);
+            remember(); await code.insert(prepared,value,current);
           } else {
             if (caret.range && !caret.range.collapsed || typeof caret.start==='number' && caret.start!==caret.end)
               return failure('선택된 내용을 보존하려면 선택을 해제해 주세요.');
-            remember(); await T.insert(caret,value);
+            remember(); await T.insert(caret,value,current);
           }
           const after=writtenContent(el);
           if (!after.includes(value)) return failure('작성한 텍스트가 실제 편집 내용과 일치하는지 확인하지 못했어요.');
@@ -1171,7 +1172,7 @@
         } else if (action==='scroll') {
           if (!['up','down'].includes(step.direction)) return failure('스크롤 방향을 확인해 주세요.');
           remember();
-          await globalThis.YogiScroll.move(el,{sign:step.direction==='up'?-1:1,pages:1,small:false},signal);
+          await globalThis.YogiScroll.move(el,{sign:step.direction==='up'?-1:1,pages:1,small:false},signal,undefined,current);
         }
         const result=await verify(mark,{signal});
         if (result.ok && m.written) writes.set(el,m.written);

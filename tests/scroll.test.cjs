@@ -7,6 +7,25 @@ const context = vm.createContext({ YogiElements: {} });
 vm.runInContext(fs.readFileSync(path.resolve(__dirname, '../extension/scroll.js'), 'utf8'), context);
 const { parse } = context.YogiScroll;
 
+test('a granted scroll finishes on its original element even when a tab switch suspends animation frames',async()=>{
+  const document=new EventTarget();
+  const scope=vm.createContext({YogiElements:{},document,DOMException,matchMedia:()=>({matches:false}),
+    requestAnimationFrame:()=>1,cancelAnimationFrame(){},setTimeout,clearTimeout});
+  vm.runInContext(fs.readFileSync(path.resolve(__dirname,'../extension/scroll.js'),'utf8'),scope);
+  const signal=new AbortController().signal, cmd={sign:1,pages:1};
+  const el={scrollTop:0,scrollLeft:0,scrollHeight:500,clientHeight:100,
+    scrollTo({top,behavior}) { if (behavior==='instant') this.scrollTop=top; }};
+  document.visibilityState='visible';
+  const movement=scope.YogiScroll.move(el,cmd,signal,undefined,()=>true);
+  document.visibilityState='hidden';
+  document.dispatchEvent(new Event('visibilitychange'));
+  assert.equal(await movement,true);
+  assert.equal(el.scrollTop,82);
+  assert.equal(await scope.YogiScroll.move(el,cmd,signal,undefined,()=>true),true);
+  await assert.rejects(scope.YogiScroll.move(el,cmd,signal),{name:'AbortError'});
+  assert.equal(el.scrollTop,164);
+});
+
 test('separates a movement request from the label of a control or text to insert', () => {
   assert.equal(parse('화면을 조금 내려줘').direct, true);
   assert.equal(parse('페이지 맨 위로 올려줘').sign, -1);

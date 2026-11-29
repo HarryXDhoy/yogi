@@ -146,9 +146,9 @@
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" aria-hidden="true"><path d="M4 7h6m4 0h6M4 17h10m4 0h2"/><circle cx="12" cy="7" r="2.3"/><circle cx="16" cy="17" r="2.3"/></svg>';
   const approvalModes = {
     ask: ['항상 확인', '매 단계에서 허용하면 요기가 대신 조작해요.'],
-    auto: ['안전한 조작 자동', '기존 내용을 보존하며 목표까지 스스로 조작해요.'],
+    auto: ['안전한 조작 자동', '기존 내용을 보존하며 작업해요. 다른 탭을 봐도 계속해요.'],
     guide: ['안내만', '내가 직접 조작하면 요기가 결과를 보고 다음 단계를 가리켜요.'],
-    browser: ['브라우저 자동 조작', '필드 수정과 편집기 입력도 맡겨서 목표까지 진행해요.'],
+    browser: ['브라우저 자동 조작', '입력칸 수정과 편집기 입력도 맡길 수 있어요. 다른 탭을 봐도 계속해요.'],
   };
   const markup = `
     <style>
@@ -423,7 +423,8 @@
     });
     cursor.idle(anchor);
     const chat = YogiChatPanel.attach({root,on,focusInput:()=>question.focus({preventScroll:true}),
-      read:(type, fields)=>message(type,{...fields,observedURL:location.href,expectedModelRevision:modelRevision}),
+      read:(type, fields)=>message(type,{...fields,observedURL:location.href,expectedModelRevision:modelRevision,
+        ...(type==='panelThread' && agent?.id===fields.runId && backgroundAllowed(agent) ? {taskId:agent.id} : {})}),
       pauseWork(){ if (agent) { reset(); status(''); } },
       resetWork(){ reset(); traceAgent([]); status(''); flow=arrival=incoming=null; question.value=''; }
     });
@@ -520,7 +521,7 @@
     function narrate(text) {
       lastGuide = text;
       $('.voiceRepeat').hidden = !text;
-      voice.say(text);
+      if (!document.hidden) voice.say(text);
     }
     on($('.voiceRepeat'), 'click', e => { if (e.isTrusted && lastGuide) voice.repeat(lastGuide); });
     function stopRequested() {
@@ -582,9 +583,10 @@
       if (closed || !Object.hasOwn(approvalModes, value?.approvalMode)) return false;
       const revision = Number.isSafeInteger(value.approvalRevision) ? value.approvalRevision : 0;
       if (savedApproval && revision < savedApproval.revision) return true;
+      const changed = savedApproval && (savedApproval.revision !== revision || savedApproval.mode !== value.approvalMode);
       savedApproval = { mode: value.approvalMode, revision };
       if (!approvalSaving && !approvalSaveFailed) {
-        if (approvalReady && approvalMode !== savedApproval.mode) cancelApprovalWork();
+        if (approvalReady && changed) cancelApprovalWork();
         setApproval(savedApproval.mode, true);
         approvalNote();
       }
@@ -669,10 +671,17 @@
       op.controller.abort();
       indicator.hide();
     }
-    function beginControl(kind, controller = new AbortController()) {
+    function automaticMode() {
+      return approvalReady && (approvalMode === 'auto' || approvalMode === 'browser');
+    }
+    function backgroundAllowed(run) {
+      return !!run && run.backgroundAuthorized && agent === run && !closed && !run.controller.signal.aborted &&
+        automaticMode() && modelRevision === run.revision && savedApproval.revision === run.approvalRevision;
+    }
+    function beginControl(kind, controller = new AbortController(), run = null) {
       stopControl();
-      control = { kind, controller, url: location.href, ready: false };
-      indicator.show(kind);
+      control = { kind, controller, run, url: location.href, ready: false };
+      if (!document.hidden) indicator.show(kind);
       return control;
     }
     function finishControl(op, succeeded) {
@@ -690,12 +699,16 @@
         const finish = () => {
           clearTimeout(timer);
           signal.removeEventListener('abort', finish);
-          op.ready = !signal.aborted && control === op && !closed && !document.hidden && op.url === location.href;
+          document.removeEventListener('visibilitychange', visibility);
+          op.ready = !signal.aborted && control === op && !closed && op.url === location.href &&
+            (!document.hidden || backgroundAllowed(op.run));
           resolve(op.ready);
         };
+        const visibility = () => { if (document.hidden) finish(); };
         const timer = setTimeout(finish, 450);
+        document.addEventListener('visibilitychange', visibility);
         signal.addEventListener('abort', finish, { once: true });
-        if (signal.aborted) finish();
+        if (signal.aborted || document.hidden) finish();
       });
     }
     function invalidate(handoffRunId) {
@@ -1654,27 +1667,40 @@
     async function decideAgent(run, payload, viewportMap, layoutMap) {
       run.observationId = payload.observationId;
       const observedURL=location.href;
-      const result = await message('agentStep', {taskId:run.id,payload,viewportMap,layoutMap,observedURL,expectedModelRevision:run.revision});
+      const result = await message('agentStep', {taskId:run.id,payload,viewportMap,layoutMap,observedURL,expectedModelRevision:run.revision,backgroundAuthorized:run.backgroundAuthorized});
       run.controller.signal.throwIfAborted();
       if (typeof result.usedImage === 'boolean') host.dataset.yogiObservation = result.usedImage ? 'elements-and-image' : 'elements';
       return result.answer;
     }
     function pointAgent(hit, answer, signal) {
+      const run = agent;
       return new Promise((resolve,reject) => {
+        let settled = false;
         const done = err => {
+          if (settled) return;
+          settled = true;
           clearTimeout(timer);
           signal.removeEventListener('abort', abort);
+          document.removeEventListener('visibilitychange', visibility);
           if (err) reject(err); else resolve();
         };
         const abort = () => done(new DOMException('취소','AbortError'));
+        const visibility = () => {
+          if (!document.hidden) return;
+          cursor.idle(anchor);
+          if (backgroundAllowed(run)) done();
+          else abort();
+        };
         const timer = setTimeout(() => done(Error('대상의 위치가 바뀌었어요.')),4000);
         if (signal.aborted) { abort(); return; }
+        if (document.hidden) { visibility(); return; }
         signal.addEventListener('abort',abort,{once:true});
+        document.addEventListener('visibilitychange',visibility);
         const el = hit.anchor || hit.element;
         // The viewport has no button edge to point at.
         if (!el || el === document.documentElement || el === document.body) { done(); return; }
         cursor.guide(el, {text:answer.guide, reason:answer.reason, onArrive:() => {
-          if (!signal.aborted) narrate([answer.guide, answer.reason].filter(Boolean).join(' '));
+          if (!settled && !signal.aborted) narrate([answer.guide, answer.reason].filter(Boolean).join(' '));
           done();
         }});
       });
@@ -1703,7 +1729,7 @@
       const labels={
         loading:'목적지 탭을 열었어요. 페이지가 로드되면 작업을 전달해요.',
         permission:'목적지 화면을 읽으려면 새 탭에서 Chrome 도구 모음의 요기 아이콘(▶)을 눌러 주세요.',
-        received:'목적지 탭의 요기가 요청을 받았어요. 진행 상황은 그 탭에서 확인할 수 있어요.',
+        received:'요기가 목적지 탭에서 같은 작업을 이어가고 있어요. 그 탭에서 진행 상황을 볼 수 있어요.',
         interrupted:'탭이나 작업 상태가 바뀌어 목적지로 작업을 전달하지 못했어요.',
         redirected:'요청한 주소와 다른 페이지가 열려 작업을 멈췄어요. 주소를 확인한 뒤 해당 탭에서 다시 요청해 주세요.',
         expired:'새 탭에서 작업을 이어갈 시간이 지났어요. 목적지에서 다시 요청해 주세요.',
@@ -1719,12 +1745,17 @@
     }
     async function runGoal(run, resume) {
       const signal = run.controller.signal;
-      const current = () => !closed && agent===run && !document.hidden && run.revision===modelRevision && run.route.accepts(location.href);
+      const background = () => backgroundAllowed(run);
+      const current = () => !closed && agent===run && !signal.aborted && run.revision===modelRevision &&
+        (run.backgroundAuthorized ? background() : !document.hidden) && run.route.accepts(location.href);
       async function perform(action, execute, nav) {
         const kind = ({replace:'type',press:'key',open_tab:'tab'})[action] || action;
-        const op = beginControl(kind);
+        const op = beginControl(kind, undefined, run);
         try {
           if (!await prepareControl(op)) throw Error('조작이 중지됐어요.');
+          if (run.backgroundAuthorized) {
+            await message('agentVerify',{runId:run.id,goal:run.goal,observedURL:location.href,expectedModelRevision:run.revision});
+          }
           signal.throwIfAborted();
           if (!current()) throw Error('조작하기 전에 화면이 바뀌었어요.');
           run.route.allow(nav);
@@ -1738,13 +1769,21 @@
         if (type==='agentOpen' || type==='agentReturn' || data.newTab || type==='agentFollow')
           delivery={runId:run.id,step:data.step,sourceURL:location.href};
         try {
-          const result=await message(type,{...data,sourceURL:location.href,approvalRevision:savedApproval?.revision || 0,expectedModelRevision:run.revision});
+          const result=await message(type,{...data,sourceURL:location.href,approvalRevision:savedApproval?.revision || 0,
+            expectedModelRevision:run.revision,requiresRunGrant:run.backgroundAuthorized});
           if (type!=='agentArm' && !result.opened) { run.transferring=false; delivery=null; }
           if (delivery && result.opened)
             deliveryUpdate({runId:run.id,step:data.step,...(result.delivery || {state:result.awaitingAccess ? 'permission' : 'loading'})});
           return result;
         } catch (e) { run.transferring = false; delivery=null; throw e; }
       };
+      if (!resume && run.backgroundRequested) {
+        // Start the grant from the initiating document before any preference or history I/O.
+        await message('agentBegin',{runId:run.id,goal:run.goal,observedURL:location.href,
+          expectedModelRevision:run.revision,approvalRevision:run.approvalRevision});
+        signal.throwIfAborted();
+        run.backgroundAuthorized = true;
+      }
       await preferencesReady;
       signal.throwIfAborted();
       {
@@ -1757,6 +1796,9 @@
       }
       if (resume && Number.isInteger(resume.expectedModelRevision) && resume.expectedModelRevision !== modelRevision)
         throw Error('이동 중에 모델이 바뀌었어요. 새 모델로 진행하려면 질문을 다시 보내 주세요.');
+      if (run.backgroundAuthorized && (run.revision !== modelRevision ||
+          run.approvalRevision !== savedApproval?.revision || !automaticMode()))
+        throw Error('이용 상태나 승인 방식이 바뀌었어요. 질문을 다시 보내 주세요.');
       run.revision = modelRevision;
       if (!current() || !approvalReady || modelRevision < 0) throw Error('현재 탭의 모델과 승인 방식을 확인해 주세요.');
       showAgentPhase(run,'checking');
@@ -1788,7 +1830,7 @@
         return;
       }
       const result = await YogiAgentRunner.run({goal:run.goal,runId:run.id,history:log,conversation,step:resume?.step || 0,
-        page:YogiPageAgent.create({host,signal}), signal,current,mode:approvalMode,guideOnly:approvalMode === 'guide',
+        page:YogiPageAgent.create({host,signal,backgroundAllowed:background}), signal,current,mode:approvalMode,guideOnly:approvalMode === 'guide',
         authorize:agentApproval,point:pointAgent,
         expectRoute:nav=>run.route.allow(nav),
         async decide(payload,icons,layout) {
@@ -1812,7 +1854,8 @@
           let nextCheck=performance.now()+3500;
           do {
             signal.throwIfAborted();
-            if (document.hidden) return 'handoff';
+            if (delivery?.runId===run.id && delivery.state==='received') return 'handoff';
+            if (document.hidden && !background()) return 'handoff';
             const arrived=location.href!==sourceURL || !nav.sameOriginClick && location.href===nav.url;
             if (!nav.newTab && arrived && run.route.accepts(location.href)) {
               currentURL=location.href;
@@ -1866,7 +1909,11 @@
       lastQuestion = q;
       $('.historyWarning').hidden=true;
       currentURL=location.href;
-      const run = {id:resumed?.runId || requestUuid(), goal:q, route:YogiAgentRunner.documentRoute(currentURL), controller:new AbortController(), revision:modelRevision};
+      const run = {id:resumed?.runId || requestUuid(), goal:q, route:YogiAgentRunner.documentRoute(currentURL), controller:new AbortController(),
+        revision:resumed?.expectedModelRevision ?? modelRevision,
+        approvalRevision:resumed?.approvalRevision ?? savedApproval?.revision,
+        backgroundRequested:resumed ? resumed.backgroundAuthorized===true : automaticMode() && modelRevision>=0,
+        backgroundAuthorized:resumed?.backgroundAuthorized===true};
       if (resumed) chat.clear();
       Object.assign(run,chat.begin(run.id,q));
       status('');
@@ -1881,6 +1928,7 @@
           const detail='멈춤 · ' + (exhausted || err.message || '현재 화면에서 진행할 수 없어요.');
           status(detail);
           if (run.historyStarted) await saveHistory(run,'historyOutcome',{outcome:detail});
+          else if (run.backgroundAuthorized) await message('agentDisarm',{runId:run.id,closeRun:true}).catch(()=>{});
         }
       }).finally(() => {
         if (agent === run) {
@@ -1896,7 +1944,7 @@
       if (closed) return;
       closed = true;
       const pagehide = departedRequestId?.type === 'pagehide';
-      stopAgent(pagehide);
+      stopAgent(pagehide && (agent?.transferring || (delivery && !delivery.terminal)));
       if (pagehide) delivery=null;
       voice.close();
       incoming = null;
@@ -1910,7 +1958,7 @@
       ui = null;
     }
     function route() {
-      if (location.href!==currentURL && !document.hidden && agent?.route.accepts(location.href)) currentURL=location.href;
+      if (location.href!==currentURL && (!document.hidden || backgroundAllowed(agent)) && agent?.route.accepts(location.href)) currentURL=location.href;
       if (location.href !== currentURL && !agent && typing.sameCellLocation(writing?.el || applying?.el || pickCell, currentURL)) {
         currentURL = location.href;
       }
@@ -1967,11 +2015,19 @@
     for (const kind of ['wheel','touchstart','pointerdown'])
       on(document, kind, pageInteraction, {capture:true, passive:true});
     on(document, 'keydown', e => {
+      // Chrome can deliver the modifier key to the old document before it switches tabs.
+      if (agent?.backgroundRequested && (
+        ['Control','Meta','Alt','Shift'].includes(e.key) ||
+        e.ctrlKey && ['Tab','PageUp','PageDown'].includes(e.key) ||
+        (e.metaKey || e.ctrlKey) && /^[1-9t]$/i.test(e.key) ||
+        e.metaKey && (e.altKey && ['ArrowLeft','ArrowRight'].includes(e.key) ||
+          e.shiftKey && ['BracketLeft','BracketRight'].includes(e.code))
+      )) return;
       if (agent || control || ['PageDown','PageUp','Home','End','ArrowDown','ArrowUp',' '].includes(e.key)) pageInteraction(e);
     }, {capture:true});
     function suspendControl() {
       if (scrollController || pending?.scrollSearch) stopScrolling();
-      if (control) {
+      if (control && !backgroundAllowed(control.run)) {
         // Hiding the source is expected once Chrome accepts a tab switch.
         if (control.kind === 'tab' && control.ready) indicator.hide();
         else stopControl();
@@ -1979,11 +2035,14 @@
     }
     on(document, 'visibilitychange', () => {
       if (document.hidden) {
-        if (agent && !agent.transferring) {
+        if (agent && !agent.backgroundRequested && !agent.transferring) {
           stopAgent(); cursor.idle(anchor); status('탭이 바뀌어 작업을 멈췄어요.');
         }
         suspendControl();
         indicator.hide();
+      } else if (backgroundAllowed(agent)) {
+        if (control?.run === agent) indicator.show(control.kind);
+        else showAgentPhase(agent,'checking');
       }
     });
     if (window.navigation) on(window.navigation,'navigate',e=>{
@@ -2344,7 +2403,7 @@
       fold();
       unfold();
     }
-    question.focus({ preventScroll: true });
+    if (!document.hidden) question.focus({ preventScroll: true });
     if (offerFirstUse && globalThis.YogiFirstUse && !document.hidden)
       void message('firstUse').catch(() => {});
     const preferencesReady = (verifiedPreferences ? Promise.resolve(verifiedPreferences) : message('preferences'))
@@ -2391,7 +2450,7 @@
       return;
     }
     if (msg.type === 'agentResume') {
-      if (msg.expectedURL !== location.href || document.hidden || !msg.runId || !msg.goal) {respond({ok:false});return;}
+      if (msg.expectedURL !== location.href || (document.hidden && msg.backgroundAuthorized !== true) || !msg.runId || !msg.goal) {respond({ok:false});return;}
       if (!ui) open(false,undefined,false);
       respond(ui.resumeAgent(msg));
     } else if (msg.type==='agentDelivery') {

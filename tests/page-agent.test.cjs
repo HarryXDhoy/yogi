@@ -305,6 +305,77 @@ test('select accepts only a unique enabled option and verifies the live selected
   assert.deepEqual(select.events,['input','change']);assert.equal(select.selectedIndex,1);
 });
 
+test('a switched-away automatic task can finish on its issued element until its grant ends',async()=>{
+  const {node,document,api}=environment();
+  const slider=node('input','밝기',{type:'range',value:'1',min:'1',max:'9',step:'1'});
+  let granted=true;
+  const page=api.create({backgroundAllowed:()=>granted});
+  const frame=page.observe('밝기를 7로 바꿔 줘');
+  document.visibilityState='hidden';
+  const result=await page.execute({id:frame.candidates[0].id,action:'select',value:'7'});
+  assert.equal(result.changed,true);
+  assert.equal(slider.value,'7');
+  const next=page.observe('밝기 확인');
+  assert.match(next.evidence.join(' '),/현재 값 7/);
+  assert.ok(!next.viewportMap);
+  assert.equal(page.resolve(frame.candidates[0].id),null);
+  granted=false;
+  assert.equal(page.resolve(next.candidates[0].id),null);
+  assert.equal(page.observe().candidates.length,0);
+  assert.equal(api.create().observe().candidates.length,0);
+});
+
+test('background text goes directly to the marked field and respects beforeinput cancellation',async()=>{
+  const {document,context,node}=environment();
+  delete context.YogiTyping;
+  context.InputEvent=Event;
+  vm.runInContext(readFileSync(path.join(__dirname,'../extension/typing.js'),'utf8'),context);
+  const field=node('input','검색창',{type:'search'});
+  const other=node('input','다른 입력칸',{type:'text'});
+  document.activeElement=other;
+  document.visibilityState='hidden';
+  const typing=context.YogiTyping;
+  field.setRangeText=(text,start,end)=>{ field.value=field.value.slice(0,start)+text+field.value.slice(end); };
+  let accept=true;
+  field.dispatchEvent=event=>{field.events.push(event.type);return event.type!=='beforeinput' || accept;};
+  await assert.rejects(typing.insert(typing.capture(field),'검색'));
+  await typing.insert(typing.capture(field),'검색',()=>true);
+  assert.equal(field.value,'검색');
+  assert.equal(document.activeElement,other);
+  assert.equal(other.value,'');
+  accept=false;
+  await assert.rejects(typing.insert(typing.capture(field),'취소',()=>true));
+  assert.deepEqual(field.events,['beforeinput','input','beforeinput']);
+  assert.equal(field.value,'검색');
+});
+
+test('runner completes from fresh DOM evidence when the tab changes during the first model decision',async()=>{
+  const {document,context,node,api}=environment();
+  context.TextEncoder=TextEncoder;
+  vm.runInContext(readFileSync(path.join(__dirname,'../extension/agent-runner.js'),'utf8'),context);
+  node('input','밝기',{type:'range',value:'1',min:'1',max:'9',step:'1'});
+  const signal=new AbortController().signal;
+  const page=api.create({signal,backgroundAllowed:()=>true});
+  let steps=0;
+  const result=await context.YogiAgentRunner.run({
+    goal:'밝기를 7로 바꿔줘',runId:'brightness',page,signal,current:()=>true,
+    update(){},point:async()=>{},control:(_kind,action)=>action(),
+    decide:async frame=>{
+      steps++;
+      if (steps===1) {
+        document.hidden=true;document.visibilityState='hidden';
+        return {action:'select',targetId:frame.candidates.find(row=>row.name==='밝기').id,value:'7',observationId:frame.observationId};
+      }
+      const evidence=frame.observation.find(text=>text.includes('현재 값 7'));
+      assert.ok(evidence);
+      return {action:'done',guide:'밝기를 바꿨어요.',value:evidence,observationId:frame.observationId};
+    },
+  });
+  assert.equal(steps,2);
+  assert.equal(result.status,'done');
+  assert.match(result.evidence,/현재 값 7/);
+});
+
 test('range enforces native effective step base and does not snap an invalid request',async()=>{
   const {node,page}=environment(),slider=node('input','밝기',{type:'range',value:'1',max:'12',step:'3'});
   const c=page.observe('밝기').candidates[0];assert.deepEqual({...c.range},{min:1,max:10,step:3});

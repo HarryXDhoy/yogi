@@ -284,6 +284,10 @@ test('only an observable current document error is reported, with HTTP and visib
   vm.runInContext(source,ctx);
   const runner=ctx.YogiAgentRunner;
   assert.equal(runner.documentError().source,'response');
+  ctx.document.visibilityState='hidden';
+  assert.equal(runner.documentError(()=>false),null);
+  assert.equal(runner.documentError(()=>true).code,404);
+  ctx.document.visibilityState='visible';
   const blocked=await runner.run({goal:'도움말 찾아줘',runId:'x',page:{observe:()=>assert.fail()},decide:()=>assert.fail()});
   assert.equal(blocked.status,'blocked');assert.match(blocked.message,/HTTP 404/);
   ctx.location.href=href+'/another-route';assert.equal(runner.documentError(),null);

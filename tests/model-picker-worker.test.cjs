@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 
 function fixture({plan='pro'}={}) {
-  const source = {id:'yogi', frameId:0, documentId:'doc', url:'https://page.test/home',tab:{id:31}};
+  const source = {id:'yogi', frameId:0, documentId:'doc', url:'https://page.test/home',tab:{id:31,windowId:4}};
   const options = {id:'yogi',frameId:0,url:'chrome-extension://yogi/settings.html#provider=claude&mode=api'};
   const opens = [], broadcasts = [];
   const state = {visible:true};
@@ -32,7 +32,8 @@ function fixture({plan='pro'}={}) {
   local.data.profiles={custom:{model:'old-personal-model',baseUrl:'https://retired.example/v1'}};
   const chrome={action:{onClicked:event},storage:{local,session,onChanged:{addListener:cb=>changed.push(cb)}},
     runtime:{id:'yogi',getURL:name=>'chrome-extension://yogi/'+name,onMessage:{addListener:cb=>{listener=cb;}}},
-    tabs:{get:async()=>({id:31, url:state.tabURL || source.url, active:state.visible}),
+    tabs:{onRemoved:{addListener(fn){state.removeTab=fn;}},
+      get:async id=>({id,windowId:4,url:state.tabURL || source.url,active:state.visible,...state.tab}),
       create:async tab=>opens.push(tab.url),sendMessage:async(id,msg,target)=>{
       if(msg.type==='routeProbe') return {url:state.probeURL || source.url};
       broadcasts.push(structuredClone({id,msg,target}));
@@ -45,7 +46,10 @@ function fixture({plan='pro'}={}) {
       signOut:async()=>Object.assign(account,{state:'signed_out',owner:'',session:'',trialEndsAt:null,proEndsAt:null,defaultModel:''}),
       model:async(data,options)=>{hosted.push({data,options});return state.respond ? state.respond(data,options) : {reply:{action:'done'},model:account.defaultModel,usedImage:!!options.image};},
     },
-    YogiAgentVision:{capture:(...args)=>state.capture(...args)}});
+    YogiAgentVision:{capture:(...args)=>state.capture(...args)},
+    YogiAgentLayout:{render:(...args)=>state.render(...args)},
+    YogiAgentSession:{handle:async()=>({}),finished:async()=>{}},
+    YogiHistory:{handle:async()=>{if (state.historyError) throw state.historyError; return {items:[]};}}});
   const run = name=>vm.runInContext(fs.readFileSync(path.join(__dirname,'../extension',name),'utf8'),ctx,{filename:name});
   run('config.js');
   run('agent-model.js');
@@ -55,7 +59,7 @@ function fixture({plan='pro'}={}) {
     if(r.ok)resolve(structuredClone(r.value));else reject(Object.assign(Error(r.message),{code:r.code}));
   }));
   session.data.doc=31;
-  return {rpc,source,options,local,session,opens,broadcasts,state,changed,account,hosted,checkoutCalls,checkoutPrices};
+  return {rpc,source,options,local,session,opens,broadcasts,state,changed,account,hosted,checkoutCalls,checkoutPrices,grants:ctx.YogiRunGrants};
 }
 
 test('worker projects server pricing independently of model entitlement and forwards the buyer quote to checkout', async()=>{
@@ -78,6 +82,127 @@ function agentMessage(modelRevision=0) {
     observationId:require('node:crypto').randomUUID(),goal:'결과',observation:['결과'],history:[],candidates:[],
   }};
 }
+function begin(msg) {
+  return {type:'agentBegin',runId:msg.taskId,goal:msg.payload.goal,expectedModelRevision:msg.expectedModelRevision,approvalRevision:0};
+}
+test('a switched-away run uses only its own document and local layout, through a late model response',async()=>{
+  const f=fixture();
+  const {modelRevision}=await f.rpc({type:'preferences'});
+  const step={...agentMessage(modelRevision),backgroundAuthorized:true,viewportMap:{},layoutMap:{}};
+  await f.rpc(begin(step));
+  f.state.visible=false;
+  f.source.tab.active=false;
+  f.state.capture=()=>assert.fail('must not capture the active tab');
+  f.state.render=async()=>'layout-from-task-document';
+  assert.equal((await f.rpc(step)).usedImage,true);
+  assert.equal(f.hosted[0].options.image,'layout-from-task-document');
+  await f.rpc({type:'panelThread',taskId:step.taskId,runId:step.taskId,expectedModelRevision:modelRevision});
+  for (const msg of [begin(agentMessage(modelRevision)),agentMessage(modelRevision),
+    {...step,payload:{...step.payload,goal:'다른 일'}},{...step,type:'accountStatus'},
+    {type:'panelThread',taskId:step.taskId,runId:require('node:crypto').randomUUID(),expectedModelRevision:modelRevision}])
+    await assert.rejects(f.rpc(msg),{code:'document_changed'});
+  for (const tab of [{pendingUrl:'https://elsewhere.test/'},{frozen:true},{discarded:true},{windowId:5}]) {
+    f.state.tab=tab;
+    await assert.rejects(f.rpc(step),{code:'document_changed'});
+  }
+  f.state.tab={};
+  let finish;
+  f.state.respond=()=>new Promise(resolve=>{finish=resolve;});
+  const pending=f.rpc(step);
+  while (!finish) await new Promise(setImmediate);
+  await f.rpc({type:'agentDisarm',runId:step.taskId,closeRun:true});
+  finish({reply:{action:'done'}});
+  await assert.rejects(pending,{code:'document_changed'});
+  f.state.visible=true;
+  await assert.rejects(f.rpc(step),{code:'document_changed'});
+  assert.equal(f.hosted.length,2);
+});
+test('an automatic run cannot move to another document without a verified transfer',async()=>{
+  const f=fixture();
+  const {modelRevision}=await f.rpc({type:'preferences'});
+  const step={...agentMessage(modelRevision),backgroundAuthorized:true};
+  await f.rpc(begin(step));
+  const grant=await f.grants.forSource(f.source,step.taskId,step.payload.goal);
+  const arrival={...f.source,documentId:'new-doc',tab:{id:71,windowId:4}};
+  f.session.data['new-doc']=71;
+  f.state.visible=false;
+  await assert.rejects(f.rpc(step,arrival),{code:'document_changed'});
+  assert.equal(await f.grants.transfer(grant,{tabId:71,documentId:'new-doc',windowId:4}),true);
+  await assert.rejects(f.rpc(step),{code:'document_changed'});
+  await f.rpc(step,arrival);
+  await f.rpc({type:'historyOutcome',runId:step.taskId,expectedModelRevision:modelRevision},arrival);
+  await assert.rejects(f.rpc(step,arrival),{code:'document_changed'});
+  assert.equal(f.hosted.length,1);
+});
+test('switching away during a foreground model call preserves that decision and approval changes revoke the next one',async()=>{
+  const f=fixture();
+  const {modelRevision}=await f.rpc({type:'preferences'});
+  const step={...agentMessage(modelRevision),backgroundAuthorized:true};
+  await f.rpc(begin(step));
+  f.state.respond=async()=>{f.state.visible=false;return {model:'pro-model',reply:{action:'done'}};};
+  assert.equal((await f.rpc(step)).answer.action,'done');
+  await f.rpc({type:'setApprovalMode',approvalMode:'ask'},f.options);
+  await assert.rejects(f.rpc(step),{code:'document_changed'});
+  f.state.visible=true;
+  await assert.rejects(f.rpc({...begin(step),approvalRevision:1}),{code:'stale'});
+});
+test('a foreground submission may finish registration after a switch, but a replaced login cannot apply its action',async()=>{
+  const f=fixture();
+  const {modelRevision}=await f.rpc({type:'preferences'});
+  const step=agentMessage(modelRevision), start=begin(step);
+  f.state.visible=false;
+  await f.rpc(start,{...f.source,tab:{...f.source.tab,active:true}});
+  const verify={...start,type:'agentVerify'};
+  await f.rpc(verify);
+  f.account.session='different-login';
+  await assert.rejects(f.rpc(verify),{code:'document_changed'});
+  await assert.rejects(f.rpc({...step,backgroundAuthorized:true}),{code:'document_changed'});
+  assert.equal(f.hosted.length,0);
+});
+test('terminal history failure still releases the background task',async()=>{
+  const f=fixture();
+  const {modelRevision}=await f.rpc({type:'preferences'});
+  const step=agentMessage(modelRevision);
+  await f.rpc(begin(step));
+  f.state.visible=false;
+  f.state.historyError=Error('storage full');
+  await assert.rejects(f.rpc({type:'historyOutcome',runId:step.taskId,expectedModelRevision:modelRevision}),/storage full/);
+  await assert.rejects(f.rpc({...step,backgroundAuthorized:true}),{code:'document_changed'});
+});
+test('closing the task tab aborts its pending model work and clears session ownership',async()=>{
+  const f=fixture();
+  const {modelRevision}=await f.rpc({type:'preferences'});
+  const step={...agentMessage(modelRevision),backgroundAuthorized:true};
+  await f.rpc(begin(step));
+  f.state.visible=false;
+  let release,signal;
+  f.state.respond=(_payload,opts)=>new Promise(resolve=>{signal=opts.signal;release=resolve;});
+  const pending=f.rpc(step);
+  while (!release) await new Promise(setImmediate);
+  f.state.removeTab(45);
+  assert.equal(signal.aborted,false);
+  f.state.removeTab(f.source.tab.id);
+  assert.equal(signal.aborted,true);
+  release({reply:{action:'done'}});
+  await assert.rejects(pending,{code:'document_changed'});
+  assert.equal(await f.grants.forSource(f.source,step.taskId),null);
+});
+test('revocation while the balance refresh settles discards an already-computed decision',async()=>{
+  const f=fixture();
+  const {modelRevision}=await f.rpc({type:'preferences'});
+  const step={...agentMessage(modelRevision),backgroundAuthorized:true};
+  await f.rpc(begin(step));
+  let release;
+  f.state.respond=async()=>{
+    f.state.readStatus=()=>new Promise(resolve=>{release=()=>resolve({...f.account});});
+    return {reply:{action:'done'}};
+  };
+  const pending=f.rpc(step);
+  while (!release) await new Promise(setImmediate);
+  await f.rpc({type:'agentDisarm',runId:step.taskId,closeRun:true});
+  release();
+  await assert.rejects(pending,{code:'document_changed'});
+});
 test('model turns on a changed same-document path use its live observation and still reject mismatched pages and tabs',async()=>{
   const f=fixture({plan:'free'});
   const view=await f.rpc({type:'preferences'});

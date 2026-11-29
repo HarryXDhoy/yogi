@@ -23,6 +23,7 @@ function setup() {
   const sourceURL = freshURL(), destination = freshURL(), startDoc = randomUUID();
   const store = {[startDoc]:1}, grants = new Set([sourceURL]), tabs = new Map(), messages = [], notices = [], badges = [];
   const ctx = {focus:1, next:10, loads:0, revision:0, model:0, nodes:[element('a',{href:destination,label:'More'})]};
+  const runGrants = new Map();
   const event = () => ({callbacks:[],addListener(f) {this.callbacks.push(f);}, emit(...args) {this.callbacks.forEach(f=>f(...args));}});
   function tab(id, url, active = false) {
     const item = {id,url,active,status:'complete',windowId:1,doc:randomUUID()};
@@ -30,7 +31,7 @@ function setup() {
   }
   tab(1,sourceURL,true).doc=startDoc;
   const chrome = {storage:{onChanged:event(),local:{get:async()=>({approvalRevision:ctx.revision,modelRevision:ctx.model})},session:{
-    get:async k => structuredClone(k ? {[k]:store[k]} : store),
+    get:async k => structuredClone(Array.isArray(k) ? Object.fromEntries(k.filter(key=>key in store).map(key=>[key,store[key]])) : k ? {[k]:store[k]} : store),
     set:async obj => Object.assign(store,structuredClone(obj)),
     remove:async k => { delete store[k]; },
   }},action:{setTitle:async()=>{},setBadgeText:async obj=>{badges.push(obj);}},
@@ -66,7 +67,22 @@ function setup() {
     return [{frameId:0,documentId:t.doc,result:vm.runInContext('('+func.toString()+')(...args)',page)}];
   }}};
   function worker() {
-    const scope=vm.createContext({chrome,URL,URLSearchParams,files:['companion.js'],YogiTabs:{enroll:async()=>{}}});
+    const scope=vm.createContext({chrome,URL,URLSearchParams,files:['companion.js'],YogiTabs:{enroll:async()=>{}},
+      YogiRunGrants:{
+        forSource:async(sender,id,goal)=>{
+          const r=runGrants.get(id);
+          return r?.tabId===sender.tab.id && r.documentId===sender.documentId && r.windowId===sender.tab.windowId && r.goal===goal ? r : null;
+        },
+        transfer:async(source,target)=>{
+          const r=runGrants.get(source.runId);
+          if (!r || r.tabId!==source.tabId || r.documentId!==source.documentId) return false;
+          runGrants.set(r.runId,{...r,...target}); return true;
+        },
+        end:async(sender,id)=>{
+          const r=runGrants.get(id);
+          if (r?.tabId===sender.tab.id && r.documentId===sender.documentId) runGrants.delete(id);
+        },
+      }});
     for(const name of ['destinations.js','agent-session.js']){
       vm.runInContext(readFileSync(join(__dirname,'../extension',name),'utf8'),scope);
     }
@@ -76,7 +92,11 @@ function setup() {
   const msg={type:'agentOpen',runId:randomUUID(),step:4,goal:destination+' 에서 '+randomUUID(),
     expectedURL:destination,history:[{action:'click',target:randomUUID(),result:randomUUID(),key:randomUUID()}]};
   const sender={documentId:startDoc,frameId:0,url:sourceURL,tab:{id:1,windowId:1}};
-  return {scope,worker,ctx,chrome,tabs,grants,store,messages,notices,badges,sourceURL,destination,tab,msg,sender};
+  function authorize(request=msg,source=sender) {
+    runGrants.set(request.runId,{tabId:source.tab.id,documentId:source.documentId,windowId:source.tab.windowId,
+      runId:request.runId,goal:request.goal});
+  }
+  return {scope,worker,ctx,chrome,tabs,grants,store,messages,notices,badges,sourceURL,destination,tab,msg,sender,authorize,runGrants};
 }
 
 test('one verified active destination receives the original goal, step and checkpoint after worker restart', async()=>{
@@ -670,4 +690,104 @@ test('an Enter search with hidden defaults continues on its own site only',async
     assert.equal(await api.resume(1),kind!=='origin',kind);
     assert.equal(f.messages.some(m=>m.msg.type==='agentResume'),kind!=='origin',kind);
   }
+});
+
+test('an automatic same-tab click resumes once in the hidden destination after a user switch and worker restart',async()=>{
+  const f=setup(), api=f.scope.YogiAgentSession;
+  f.authorize();
+  const other=f.tab(27,f.destination);
+  await api.handle({...f.msg,type:'agentArm',requiresRunGrant:true},f.sender);
+  other.active=true;f.tabs.get(1).active=false;
+  f.chrome.tabs.onActivated.emit({tabId:other.id,windowId:1});
+  f.ctx.focus=2;f.chrome.windows.onFocusChanged.emit(2);
+  await api.resume(other.id,true);
+  Object.assign(f.tabs.get(1),{url:f.destination,doc:randomUUID()});
+  f.grants.add(f.destination);
+  const restarted=f.worker().YogiAgentSession;
+  await Promise.all([restarted.resume(1),restarted.resume(1),restarted.resume(other.id,true)]);
+  assert.equal(f.messages.length,1);
+  assert.equal(f.messages[0].id,1);
+  assert.equal(f.messages[0].msg.backgroundAuthorized,true);
+  assert.equal(f.messages[0].msg.approvalRevision,f.ctx.revision);
+  assert.equal(f.runGrants.get(f.msg.runId).documentId,f.tabs.get(1).doc);
+  assert.equal(other.active,true);
+});
+
+test('a background run opens only its own inactive task tab and returns to its pinned document',async()=>{
+  const f=setup(), api=f.scope.YogiAgentSession;
+  f.authorize();
+  const other=f.tab(6,f.destination,true);f.tabs.get(1).active=false;
+  const request={...f.msg,requiresRunGrant:true};
+  await assert.rejects(api.handle({...request,goal:'another goal '+f.destination},f.sender));
+  await assert.rejects(api.handle(request,{...f.sender,documentId:other.doc}));
+  assert.equal((await api.handle(request,f.sender)).opened,true);
+  const dst=f.tabs.get(10);
+  assert.equal(dst.active,false);
+  assert.equal(other.active,true);
+  dst.status='complete';
+  assert.equal(await api.resume(dst.id),true);
+  assert.equal(f.badges.at(-1).text,'▶');
+  assert.equal(f.messages.length,0);
+  f.grants.add(f.destination);f.store[dst.doc]=dst.id;
+  await api.resume(dst.id,true);
+  assert.equal(f.messages[0].id,dst.id);
+  assert.equal(f.runGrants.get(f.msg.runId).tabId,dst.id);
+  const sender={tab:{id:dst.id,windowId:1},frameId:0,documentId:dst.doc,url:dst.url};
+  assert.equal((await api.handle({...returnRequest(f),requiresRunGrant:true},sender)).opened,true);
+  assert.deepEqual(f.messages.map(m=>m.id),[dst.id,1]);
+  assert.equal(f.runGrants.get(f.msg.runId).documentId,f.sender.documentId);
+  assert.equal(other.active,true);
+  assert.equal(f.tabs.get(1).active,false);
+});
+
+test('a hidden armed route rejects revoked grants, replacement, discard, detachment and redirects',async()=>{
+  for (const failure of ['grant revoked','discard','detach','replace','redirect','delivery refused']) {
+    const f=setup(), api=f.scope.YogiAgentSession;
+    f.authorize();
+    f.tab(2,f.sourceURL+'/private',true);f.tabs.get(1).active=false;
+    await api.handle({...f.msg,type:'agentArm',requiresRunGrant:true},f.sender);
+    const task=f.tabs.get(1);
+    Object.assign(task,{url:failure==='redirect' ? f.destination+'/elsewhere' : f.destination,doc:randomUUID()});
+    f.grants.add(task.url);
+    if (failure==='grant revoked') f.runGrants.delete(f.msg.runId);
+    if (failure==='discard') { task.discarded=true; f.chrome.tabs.onUpdated.emit(1,{discarded:true}); }
+    if (failure==='detach') f.chrome.tabs.onDetached.emit(1);
+    if (failure==='replace') f.chrome.tabs.onReplaced.emit(8,1);
+    if (failure==='delivery refused') f.ctx.resumeReply={ok:false};
+    await api.resume(1).catch(()=>{});
+    assert.equal(f.messages.length,failure==='delivery refused' ? 1 : 0,failure);
+    assert.equal(f.store['agent-navigation-runs:1'],undefined,failure);
+    if (failure==='delivery refused') assert.equal(f.runGrants.size,0,failure);
+  }
+});
+
+test('two task tabs in one window can arrive independently after the worker restarts',async()=>{
+  const f=setup(), api=f.scope.YogiAgentSession;
+  const second=f.tab(7,f.sourceURL+'/another'), other=f.tab(8,f.destination,true);
+  f.grants.add(second.url);f.store[second.doc]=second.id;
+  f.tabs.get(1).active=false;
+  const sender={tab:{id:second.id,windowId:1},frameId:0,documentId:second.doc,url:second.url};
+  const request={...f.msg,runId:randomUUID(),goal:'별개 작업'};
+  f.authorize(); f.authorize(request,sender);
+  for (const [msg,source] of [[f.msg,f.sender],[request,sender]])
+    assert.equal((await api.handle({...msg,type:'agentArm',requiresRunGrant:true},source)).armed,true);
+  for (const id of [1,second.id]) Object.assign(f.tabs.get(id),{url:f.destination,doc:randomUUID()});
+  f.grants.add(f.destination);
+  const worker=f.worker().YogiAgentSession;
+  await Promise.all([worker.resume(second.id),worker.resume(1),worker.resume(other.id)]);
+  assert.deepEqual(f.messages.map(({id,msg})=>[id,msg.goal]),[[second.id,request.goal],[1,f.msg.goal]]);
+  assert.equal(f.store['agent-navigation-runs:1'],undefined);
+  assert.equal(other.active,true);
+});
+
+test('a background handoff cannot transfer a grant from a source document the user has replaced',async()=>{
+  const f=setup(), api=f.scope.YogiAgentSession;
+  f.authorize(); f.tab(9,f.destination,true);f.tabs.get(1).active=false;
+  await api.handle({...f.msg,requiresRunGrant:true},f.sender);
+  f.tabs.get(1).doc=randomUUID();
+  f.tabs.get(10).status='complete';f.grants.add(f.destination);
+  assert.equal(await api.resume(10),false);
+  assert.equal(f.messages.length,0);
+  assert.equal(f.runGrants.get(f.msg.runId).tabId,1);
+  assert.equal(f.tabs.get(9).active,true);
 });

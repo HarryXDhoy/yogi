@@ -167,16 +167,41 @@
       (!mark.field || receiver(mark.el) === mark.field)
     );
   }
-  async function insert(mark, text) {
-    if (!current(mark) || document.visibilityState !== 'visible') throw stale();
+  function notifyKeyup(field,text) {
+    // Some fields update results on key release. Send only a printable input character.
+    if (!field.getAttribute('onkeyup')) return;
+    const key=Array.from(text).at(-1);
+    if (key && !/\p{C}/u.test(key))
+      field.dispatchEvent(new KeyboardEvent('keyup',{key,bubbles:true,composed:true}));
+  }
+  async function insert(mark, text, canContinue = () => document.visibilityState === 'visible') {
+    if (!canContinue() || !current(mark)) throw stale();
     if (!text || text.length > maxLength) throw Error('입력할 내용을 1~6,000자로 작성해 주세요.');
     const el = mark.el,
       field = receiver(el);
     if (!field) throw Error('코드 셀 본문을 클릭해 편집기를 연 뒤 입력칸을 다시 선택해 주세요.');
     if (el.matches('input') && /[\r\n]/.test(text))
       throw Error('한 줄 입력칸이에요. 줄바꿈을 지우거나 여러 줄 입력칸을 골라 주세요.');
+    const plain = el.matches('input,textarea');
+    if (plain && document.visibilityState !== 'visible') {
+      // Address the issued field directly even when another tab owns keyboard focus.
+      const start = mark.start, end = mark.end;
+      if (!Number.isInteger(start) || !Number.isInteger(end)) throw stale();
+      const expected = mark.before.slice(0,start) + text + mark.before.slice(end);
+      if (field.maxLength >= 0 && expected.length > field.maxLength)
+        throw Error('입력칸의 글자 수 제한을 넘어요. 초안을 줄여 주세요.');
+      const selectionStart = field.selectionStart, selectionEnd = field.selectionEnd;
+      const init = {data:text,inputType:'insertText',bubbles:true,composed:true};
+      if (!field.dispatchEvent(new InputEvent('beforeinput',{...init,cancelable:true})) ||
+          !canContinue() || !current(mark) || field.selectionStart !== selectionStart || field.selectionEnd !== selectionEnd) throw stale();
+      field.setRangeText(text,start,end,'end');
+      field.dispatchEvent(new InputEvent('input',init));
+      if (field.value !== expected) throw stale();
+      if (field.isConnected && canContinue()) notifyKeyup(field,text);
+      return;
+    }
     field.focus({ preventScroll: true });
-    if (field.getRootNode().activeElement !== field || !current(mark)) throw stale();
+    if (field.getRootNode().activeElement !== field || !canContinue() || !current(mark)) throw stale();
     if (el.matches(editors)) {
       if (field.matches('.native-edit-context') && field.editContext && typeof TextUpdateEvent === 'function') {
         const context = field.editContext;
@@ -203,7 +228,7 @@
       const samples = [lines[0]?.slice(0, 48), lines.at(-1)?.slice(-48)].filter(Boolean);
       for (let i = 0; i < 12; i++) {
         await new Promise((resolve) => setTimeout(resolve, 35));
-        if (!el.isConnected || (location.href !== mark.url && !sameCellLocation(el, mark.url))) throw stale();
+        if (!canContinue() || !el.isConnected || (location.href !== mark.url && !sameCellLocation(el, mark.url))) throw stale();
         const rendered = contents(el);
         if (
           rendered !== mark.before &&
@@ -213,7 +238,6 @@
       }
       throw Error('편집기에서 입력 결과를 확인하지 못했어요. 셀의 내용을 확인해 주세요.');
     }
-    const plain = el.matches('input,textarea');
     let expected;
     if (plain) {
       if (typeof mark.start === 'number') field.setSelectionRange(mark.start, mark.end);
@@ -237,13 +261,7 @@
     const ok = document.execCommand('insertText', false, text);
     if (!ok || (expected !== undefined ? field.value !== expected : contents(el) === mark.before))
       throw Error('페이지에서 입력 결과를 확인하지 못했어요. 입력칸의 내용을 확인해 주세요.');
-    // Some editable widgets update their results on key release. Deliver only
-    // a printable character from this edit, never a shortcut or a submit key.
-    if (plain && field.getAttribute('onkeyup') && field.getRootNode().activeElement===field) {
-      const key=Array.from(text).at(-1);
-      if (key && !/\p{C}/u.test(key))
-        field.dispatchEvent(new KeyboardEvent('keyup',{key,bubbles:true,composed:true}));
-    }
+    if (plain && field.getRootNode().activeElement===field && canContinue()) notifyKeyup(field,text);
   }
   globalThis.YogiTyping = {
     intents,

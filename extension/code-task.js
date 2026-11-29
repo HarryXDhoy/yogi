@@ -110,13 +110,13 @@
       requiresConfirmation: !!(mark.before || !mark.field || selectionPresent(position) || capturedSelection(mark))};
   }
 
-  async function appendAtEnd(mark, before, code) {
+  async function appendAtEnd(mark, before, code, canContinue) {
     const text = before && !before.endsWith('\n') && !code.startsWith('\n') ? '\n' + code : code;
     if (mark.el.matches('textarea')) {
-      return globalThis.YogiTyping.insert({...mark,start:before.length,end:before.length},text);
+      return globalThis.YogiTyping.insert({...mark,start:before.length,end:before.length},text,canContinue);
     }
     const field = mark.field;
-    const unchanged = () => document.visibilityState === 'visible' && globalThis.YogiTyping.current(mark) &&
+    const unchanged = () => canContinue() && globalThis.YogiTyping.current(mark) &&
       readCodeMirror(mark) === before;
     if (!unchanged()) throw Error('코드 편집기의 기존 내용이 바뀌었어요. 다시 확인해 주세요.');
     field.focus({preventScroll:true});
@@ -149,18 +149,18 @@
     for (let i = 0; i < 12; i++) {
       await new Promise(resolve => setTimeout(resolve,35));
       if (!mark.el.isConnected || !field.isConnected || location.href !== mark.url ||
-          document.visibilityState !== 'visible' || !mark.el.contains(field)) break;
+          !canContinue() || !mark.el.contains(field)) break;
       if (readCodeMirror(mark) === expected) return;
     }
     throw Error('편집기에서 원문과 추가한 코드가 모두 보존됐는지 확인하지 못했어요. 입력 결과를 확인해 주세요.');
   }
 
-  async function insert(prepared, text = prepared?.code) {
+  async function insert(prepared, text = prepared?.code, canContinue = () => document.visibilityState === 'visible') {
     const typing = globalThis.YogiTyping, mark = prepared?.mark;
     if (!mark || !isCodeSurface(mark.el) || !typing.current(mark)) throw Error('코드 셀이나 기존 내용이 바뀌어 입력을 멈췄어요.');
     if (!mark.field) throw Error('코드 셀 안을 눌러 편집기를 연 뒤 입력 위치를 다시 선택해 주세요.');
     if (typeof text !== 'string' || !text.trim() || text.length > 6000 || text.includes('\0')) throw Error('입력할 코드를 확인해 주세요.');
-    if (typeof prepared.appendBefore === 'string') return appendAtEnd(mark,prepared.appendBefore,text);
+    if (typeof prepared.appendBefore === 'string') return appendAtEnd(mark,prepared.appendBefore,text,canContinue);
     const now = caret(mark.field), was = prepared.position;
     if (capturedSelection(mark) || selectionPresent(now) || selectionPresent(was))
       throw Error('선택한 코드를 덮어쓸 수 있어요. 빈 코드 셀이나 글자가 선택되지 않은 위치를 골라 주세요.');
@@ -169,7 +169,7 @@
         mark.range && (mark.range.startContainer !== now.anchor || mark.range.startOffset !== now.start))) {
       throw Error('기존 코드를 보존할 입력 위치를 확인할 수 없어요. 빈 셀을 선택해 주세요.');
     }
-    return typing.insert(mark,text);
+    return typing.insert(mark,text,canContinue);
   }
   globalThis.YogiCodeTask = {request, targets, materialize, insert};
 })();
