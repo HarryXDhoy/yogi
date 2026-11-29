@@ -35,7 +35,13 @@ function setup() {
     get:async k => structuredClone(Array.isArray(k) ? Object.fromEntries(k.filter(key=>key in store).map(key=>[key,store[key]])) : k ? {[k]:store[k]} : store),
     set:async obj => Object.assign(store,structuredClone(obj)),
     remove:async k => { delete store[k]; },
-  }},permissions:{onAdded:event(),contains:async({origins})=>origins.every(origin=>ctx.hostGrants.has(origin))},
+  }},runtime:{
+    getURL:file=>'chrome-extension://yogi/'+file,
+    getContexts:async({contextTypes,tabIds,windowIds,documentUrls,frameIds})=>[...tabs.values()]
+      .filter(t=>contextTypes.includes('TAB') && frameIds.includes(0) && tabIds.includes(t.id) &&
+        windowIds.includes(t.windowId) && documentUrls.includes(t.url) && t.status==='complete')
+      .map(t=>({tabId:t.id,documentId:t.doc})),
+  },permissions:{onAdded:event(),contains:async({origins})=>origins.every(origin=>ctx.hostGrants.has(origin))},
   action:{setTitle:async()=>{},setBadgeText:async obj=>{badges.push(obj);}},
   tabs:{
     onCreated:event(),onUpdated:event(),onActivated:event(),onReplaced:event(),onRemoved:event(),onDetached:event(),
@@ -105,6 +111,20 @@ function setup() {
   }
   return {scope,worker,ctx,chrome,tabs,grants,store,messages,notices,badges,sourceURL,destination,tab,msg,sender,authorize,runGrants};
 }
+
+test('a restarted worker only identifies the existing destination to the same source and step', async()=>{
+  const f=setup(), api=f.scope.YogiAgentSession;
+  f.authorize();
+  await api.handle({...f.msg,requiresRunGrant:true},f.sender);
+  const query={...f.msg,type:'agentHandoffStatus',sourceURL:f.sourceURL};
+  assert.equal((await api.handle(query,f.sender)).opened,true);
+  for (const change of [{step:99},{runId:'other'},{sourceURL:f.destination},{goal:'another goal'},{expectedURL:f.sourceURL}])
+    assert.equal((await api.handle({...query,...change},f.sender)).opened,false);
+  assert.equal((await api.handle(query,{...f.sender,documentId:'different-document'})).opened,false);
+  await api.handle({type:'agentDisarm',runId:f.msg.runId},f.sender);
+  assert.equal((await api.handle(query,f.sender)).opened,false);
+  assert.equal(f.tabs.size,2);
+});
 
 test('attachment references survive a task handoff, and a replacement login gets no files', async()=>{
   for (const switched of [false,true]) {
@@ -261,7 +281,7 @@ test('only the waiting automatic source can request its exact site; a matching l
   await api.resume(10);
   const permission={origins:[new URL(target.url).origin+'/*']};
   assert.equal(f.notices.at(-1).msg.site,new URL(target.url).hostname);
-  assert.deepEqual(structuredClone(await api.pendingAccess(f.sender,f.msg.runId,f.msg.step)),permission);
+  assert.deepEqual(structuredClone(await api.pendingAccess(f.sender,f.msg.runId,f.msg.step)),{permission,targetTab:target.id});
   for (const args of [[{...f.sender,documentId:randomUUID()},f.msg.runId,f.msg.step],[f.sender,randomUUID(),f.msg.step],
       [f.sender,f.msg.runId,f.msg.step+1],[{...f.sender,frameId:3},f.msg.runId,f.msg.step]]) {
     await assert.rejects(api.pendingAccess(...args));
@@ -276,6 +296,43 @@ test('only the waiting automatic source can request its exact site; a matching l
   assert.equal(f.messages.length,1);assert.equal(f.messages[0].msg.runId,f.msg.runId);
   assert.deepEqual(f.notices.map(n=>n.msg.state),['permission','received']);
   await assert.rejects(api.pendingAccess(f.sender,f.msg.runId,f.msg.step));
+});
+
+test('stopping a permission wait removes only the pinned step; a later independent grant cannot deliver it',async()=>{
+  const f=setup(),api=f.scope.YogiAgentSession;
+  f.authorize();await api.handle(f.msg,f.sender);
+  const target=f.tabs.get(10);target.status='complete';await api.resume(target.id);
+  const pending=await api.pendingAccess(f.sender,f.msg.runId,f.msg.step);
+  const ticket={...pending,source:f.sender,runId:f.msg.runId,step:f.msg.step};
+  for (const patch of [{step:ticket.step+1},{targetTab:target.id+1},{runId:randomUUID()},
+      {source:{...f.sender,documentId:randomUUID()}},{permission:{origins:['https://unrelated.example/*']}}]) {
+    assert.equal(await api.cancelAccess({...ticket,...patch}),false);
+  }
+  assert.equal(f.runGrants.has(f.msg.runId),true);
+  assert.equal(await api.cancelAccess(ticket),true);
+  assert.equal(f.runGrants.has(f.msg.runId),false);
+  assert.equal(f.badges.at(-1).text,'');
+  f.ctx.hostGrants.add(pending.permission.origins[0]);f.grants.add(target.url);
+  f.chrome.permissions.onAdded.emit(pending.permission);
+  await api.retryAccess(pending.permission);
+  assert.deepEqual(f.notices.map(n=>n.msg.state),['permission','stopped']);
+  assert.equal(f.messages.length,0);
+  assert.equal(await api.cancelAccess(ticket),false);
+});
+
+test('Escape while a granted destination is still injecting prevents its first action',async()=>{
+  const f=setup(),api=f.scope.YogiAgentSession;
+  f.authorize();await api.handle(f.msg,f.sender);
+  const target=f.tabs.get(10);target.status='complete';await api.resume(target.id);
+  const ticket={...await api.pendingAccess(f.sender,f.msg.runId,f.msg.step),source:f.sender,runId:f.msg.runId,step:f.msg.step};
+  f.ctx.hostGrants.add(ticket.permission.origins[0]);f.grants.add(target.url);
+  let cancellation;
+  f.ctx.injecting=()=>{cancellation=api.cancelAccess(ticket);};
+  await api.retryAccess(ticket.permission);
+  assert.equal(await cancellation,true);
+  assert.deepEqual(f.notices.map(n=>n.msg.state),['permission','stopped']);
+  assert.equal(f.runGrants.has(ticket.runId),false);
+  assert.equal(f.messages.length,0);
 });
 
 test('activeTab can deliver a task without persistent host permission; protected error pages never ask for a grant',async()=>{
@@ -830,6 +887,97 @@ test('an inaccessible wrong host or internal target cannot prompt access to the 
     const result=await api.handle(f.msg,f.sender);
     assert.equal(result.delivery.state,'failed');
     assert.equal(result.awaitingAccess,false);assert.equal(f.badges.length,0);
+  }
+});
+
+// Simulate worker death after its session write commits but before control returns
+// to the coroutine that would send the first tabs.update for the reserved tab.
+async function stopAfterReservation(f,request=f.msg) {
+  f.authorize(request);
+  const store=f.chrome.storage.session, original=store.set;
+  const saved=new Promise(resolve=>{
+    store.set=async values=>{
+      await original(values);
+      const record=values['agent-navigation-runs:1']?.[request.runId];
+      if (record?.reservation) {
+        store.set=original;
+        resolve(record.targetTab);
+        await new Promise(()=>{});
+      }
+    };
+  });
+  void f.scope.YogiAgentSession.handle({...request,requiresRunGrant:true},f.sender);
+  return f.tabs.get(await saved);
+}
+test('a restarted worker navigates its reserved tab once and preserves an intervening user switch',async()=>{
+  for (const switched of [false,true]) {
+    const f=setup(), dest=await stopAfterReservation(f);
+    assert.equal(dest.url,f.chrome.runtime.getURL('reserved-tab.html')+'?run='+f.msg.runId+'&step='+f.msg.step);
+    let unrelated;
+    if (switched) {
+      unrelated=f.tab(22,'https://elsewhere.example/');
+      await f.chrome.tabs.update(unrelated.id,{active:true});
+    }
+    f.ctx.hideDestinationURL=true;
+    let navigations=0;f.ctx.afterNavigation=()=>navigations++;
+    const next=f.worker().YogiAgentSession;
+    await Promise.all([next.resume(dest.id),next.resume(dest.id)]);
+    assert.equal(navigations,1);assert.equal(dest.url,f.destination);
+    assert.equal(dest.active,!switched);if (switched) assert.equal(unrelated.active,true);
+    assert.equal(f.tabs.size,switched ? 3 : 2);
+    dest.status='complete';f.grants.add(f.destination);
+    await next.resume(dest.id);assert.equal(f.messages.length,1);
+    assert.equal(f.messages[0].msg.goal,f.msg.goal);assert.equal(f.messages[0].msg.step,f.msg.step);
+  }
+});
+test('a reserved tab is not sent twice, reused after replacement, or sent from a changed source',async()=>{
+  for (const scenario of ['valid-link','pending','arrived','repurposed','plain-blank','revoked','removed-link','changed-document','changed-window']) {
+    const f=setup();
+    // The original ordinary link deliberately opened in a new tab also has to be
+    // revalidated as an anchor with forceNew=true if the worker dies mid-open.
+    const request={...f.msg,type:'agentFollow',newTab:true,openInNewTab:true};
+    const dest=await stopAfterReservation(f,request);
+    if (scenario==='pending') Object.assign(dest,{pendingUrl:f.destination,status:'loading'});
+    if (scenario==='arrived') {dest.url=f.destination;f.grants.add(f.destination);}
+    if (scenario==='repurposed') dest.url='https://elsewhere.example/';
+    if (scenario==='plain-blank') dest.url='about:blank';
+    if (scenario==='revoked') f.runGrants.clear();
+    if (scenario==='removed-link') f.ctx.nodes=[];
+    if (scenario==='changed-document') f.tabs.get(1).doc=randomUUID();
+    if (scenario==='changed-window') dest.windowId=2;
+    let updates=0;f.ctx.afterNavigation=()=>updates++;
+    const next=f.worker().YogiAgentSession;
+    await next.resume(dest.id).catch(()=>{});
+    assert.equal(updates,scenario==='valid-link' ? 1 : 0,scenario);
+    if (scenario==='valid-link') assert.equal(dest.url,f.destination);
+    assert.equal(f.messages.length,scenario==='arrived' ? 1 : 0,scenario);
+    assert.equal(f.tabs.get(1).active,scenario!=='valid-link',scenario);
+  }
+});
+
+test('the marker can remain the current document briefly after Chrome accepted the navigation',async()=>{
+  for (const hidden of [false,true]) {
+    const f=setup(), next=f.scope.YogiAgentSession;
+    f.authorize();
+    f.ctx.hideDestinationURL=hidden;
+    const update=f.chrome.tabs.update;
+    let count=0;
+    f.chrome.tabs.update=async(id,opts)=>{
+      if (opts.url) {
+        count++;
+        await update(id,{active:opts.active});
+        return {...f.tabs.get(id)};
+      }
+      return update(id,opts);
+    };
+    await next.handle({...f.msg,requiresRunGrant:true},f.sender);
+    const dest=f.tabs.get(10);
+    assert.equal(count,1);
+    assert.equal(await next.resume(dest.id),true);
+    assert.equal(f.notices.some(n=>n.msg.state==='failed'),false);
+    Object.assign(dest,{url:f.destination,doc:randomUUID()});
+    f.grants.add(f.destination);await next.resume(dest.id);
+    assert.equal(count,1);assert.equal(f.messages.length,1);
   }
 });
 

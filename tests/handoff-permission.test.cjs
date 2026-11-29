@@ -18,8 +18,17 @@ function fixture() {
     async pendingAccess(from,runId,step) {
       if (state.pending && from.documentId===source.documentId && from.url===source.url &&
           from.tab.id===source.tab.id && from.tab.windowId===source.tab.windowId &&
-          runId===request.runId && step===request.step) return permission;
+          runId===request.runId && step===request.step) return {permission,targetTab:2};
       return null;
+    },
+    async cancelAccess(record) {
+      assert.equal(record.targetTab,2);
+      assert.equal(record.runId,request.runId);
+      assert.equal(record.step,request.step);
+      assert.deepEqual(structuredClone(record.source),source);
+      const active=state.pending;
+      state.pending=false;
+      return active;
     },
     async retryAccess(spec) {
       scans.push(structuredClone(spec));
@@ -81,7 +90,7 @@ test('approval can open only for the exact source, run and handoff step',async()
 test('a copied nonce cannot be used from another page, tab, window or frame, or with a foreign ticket',async()=>{
   const f=fixture(), {sender,info,finish}=await f.open();
   f.verified.add(f.origin);
-  for (const msg of [info,finish]) {
+  for (const msg of [info,finish,{...info,type:'agentAccessCancel'}]) {
     for (const other of [{url:f.source.url},{url:sender.url+'#duplicate'},{frameId:1},
       {tab:{...sender.tab,id:321}},{tab:{...sender.tab,windowId:123}}])
       await assert.rejects(f.api.handle(msg,{...sender,...other}),{code:'access_expired'});
@@ -114,10 +123,19 @@ test('denial and a grant already revoked in Chrome consume the ticket without re
     const f=fixture(), {finish,sender}=await f.open();
     const result=await f.api.handle({...finish,granted:claimedGrant},sender);
     assert.notEqual(result.granted,true);
+    if (!claimedGrant) assert.equal(result.stopped,true);
     assert.deepEqual(f.checks,claimedGrant ? [f.permission,f.permission] : [f.permission]);
     assert.deepEqual(f.scans,[]);
     await assert.rejects(f.api.handle(finish,sender),{code:'access_expired'});
   }
+});
+
+test('the explicit stop consumes the same protected permission ticket exactly once',async()=>{
+  const f=fixture(), {info,finish,sender}=await f.open();
+  assert.equal((await f.api.handle({...info,type:'agentAccessCancel'},sender)).stopped,true);
+  assert.equal(f.state.pending,false);
+  await assert.rejects(f.api.handle(finish,sender),{code:'access_expired'});
+  assert.equal(f.state.deliveries,0);
 });
 
 test('grant completion is idempotent even when the browser permission event already delivered the task',async()=>{

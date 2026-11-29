@@ -740,6 +740,38 @@ test('an actual pointer press in the active task’s embedded document stops it,
   assert.ok(!panel.calls.some(m=>m.type==='historyOutcome' && m.outcome.includes('이전 결과')));
 });
 
+test('a lost worker reply only continues a confirmed handoff without opening the destination twice',async()=>{
+  for (const saved of [true,false]) {
+    const panel=taskPanel('auto',async options=>{
+      await options.openDestination({runId:options.runId,goal:options.goal,step:2,expectedURL:'https://library.test/manual',history:[]});
+      return {status:'handoff'};
+    });
+    const runtime=panel.context.chrome.runtime, original=runtime.sendMessage;
+    const opens=[],lookups=[];
+    runtime.sendMessage=async msg=>{
+      if (msg.type==='agentOpen') {
+        opens.push(msg);
+        throw Error('A listener indicated an asynchronous response by returning true, but the message channel closed before a response was received');
+      }
+      if (msg.type==='agentHandoffStatus') {
+        lookups.push(msg);
+        return {ok:true,value:saved ? {opened:true,delivery:{state:'permission',site:'library.test'}} : {opened:false}};
+      }
+      return original(msg);
+    };
+    panel.send({type:'toggle'});
+    await turn();
+    panel.ask('도서관에서 찾아줘');
+    await turn();
+    assert.equal(opens.length,1);
+    assert.equal(lookups.length,1);
+    assert.equal(lookups[0].runId,opens[0].runId);
+    assert.equal(lookups[0].expectedURL,opens[0].expectedURL);
+    assert.equal(panel.calls.some(m=>m.type==='historyOutcome'),!saved);
+    if (saved) assert.match(panel.root().querySelector('.status').textContent,/library\.test/u);
+  }
+});
+
 test('a same-tab link handled by a new child yields ownership while the child is still loading',async()=>{
   let options,finish;
   const panel=taskPanel('auto',controls=>{options=controls;return new Promise(resolve=>{finish=resolve;});});

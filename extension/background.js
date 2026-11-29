@@ -319,7 +319,7 @@ async function handle(msg, sender) {
   if (picker && ['routePermissionInfo', 'routePermissionFinish'].includes(msg.type))
     return YogiTabPicker.handle(msg, sender);
   if (sender.frameId===0 && sender.url?.startsWith(chrome.runtime.getURL('handoff-access.html')+'?') &&
-      ['agentAccessInfo','agentAccessFinish'].includes(msg.type)) return YogiHandoffPermission.handle(msg,sender);
+      ['agentAccessInfo','agentAccessFinish','agentAccessCancel'].includes(msg.type)) return YogiHandoffPermission.handle(msg,sender);
   if (!trusted && !content) throw Error('허용되지 않은 화면이에요.');
   if (content && msg.type === 'firstUse') return offerFirstUse(sender);
   if (content && msg.type === 'agentBegin') return YogiRunGrants.begin(msg,sender);
@@ -397,7 +397,7 @@ async function handle(msg, sender) {
     if (msg.type === 'routeSwitch') return YogiTabs.switchTo(msg, sender);
     if (msg.type === 'routeCancel') return YogiTabs.cancel(sender, msg.requestId);
     if (msg.type==='agentDisarm' && msg.closeRun===true) await YogiRunGrants.end(sender,msg.runId);
-    if (['agentArm','agentDisarm','agentOpen','agentFollow','agentReturn','agentNavigationPending'].includes(msg.type)) return YogiAgentSession.handle(msg,sender);
+    if (['agentArm','agentDisarm','agentOpen','agentFollow','agentReturn','agentNavigationPending','agentHandoffStatus'].includes(msg.type)) return YogiAgentSession.handle(msg,sender);
   }
   if (msg.type === 'cancel' && content) {
     const request = inflight.get(documentKey);

@@ -51,6 +51,7 @@ globalThis.YogiAgentSession = (() => {
   let working = null;
   const lastActivation = new Map();
   const interrupted = new WeakSet();
+  const canceledAccess = new WeakSet();
   function serial(fn) {
     const result = writes.then(fn);
     writes = result.catch(() => {});
@@ -232,6 +233,7 @@ globalThis.YogiAgentSession = (() => {
   async function injectionFailure(tab,record,error,invoked) {
     const latest=await chrome.tabs.get(tab.id);
     if (latest.pendingUrl || latest.status==='loading') return true;
+    if (tab.id!==record.sourceTab && await isReservation(latest,record)) return true;
     const text=String(error?.message || '');
     if (/chrome-error:\/\/|extensions gallery cannot be scripted|cannot access (?:a )?chrome(?:-extension)?:\/\//iu.test(text)) {
       await clear(record,'failed'); return false;
@@ -271,7 +273,7 @@ globalThis.YogiAgentSession = (() => {
     if (tab.status!=='complete' || tab.pendingUrl) return true;
     const url=tab.url;
     if (url && !matchesDestination(record,url)) {
-      if (url === 'about:blank' && tab.id !== record.sourceTab) return true;
+      if (tab.id!==record.sourceTab && (url==='about:blank' || url===reservationURL(record))) return true;
       if (!invoked && tab.id === record.sourceTab && url === record.sourceURL) return false;
       await clear(record,webURL(url) ? 'redirected' : 'failed'); return false;
     }
@@ -284,7 +286,7 @@ globalThis.YogiAgentSession = (() => {
     }
     // Without the tabs permission, the first observable final URL may come from
     // this granted top frame. A missing or hidden frame is never redirect evidence.
-    if (frame?.result === 'about:blank' && tab.id !== record.sourceTab) return true;
+    if (tab.id!==record.sourceTab && (frame?.result==='about:blank' || frame?.result===reservationURL(record))) return true;
     if (!frame?.documentId) return retryRecord(record);
     if (record.deliveryDocument && (frame.documentId!==record.deliveryDocument || frame.result!==record.deliveryURL)) {
       await clear(record,'interrupted'); return false;
@@ -336,6 +338,7 @@ globalThis.YogiAgentSession = (() => {
       await clear(record); return false;
     }
     // Pin the receiver before transferring ownership. Its acknowledgement is idempotent.
+    if (canceledAccess.has(record)) throw stale();
     if (!record.deliveryDocument) {
       record.deliveryDocument=frame.documentId;
       record.deliveryURL=frame.result;
@@ -397,6 +400,35 @@ globalThis.YogiAgentSession = (() => {
       return deniedPageURL(error.message || '')===expectedURL;
     }
   }
+  // This empty extension document remains identifiable even when Chrome hides
+  // Tab.url. A site-created placeholder or a repurposed tab never qualifies.
+  const reservationURL = record => chrome.runtime.getURL('reserved-tab.html')+'?run='+record.runId+'&step='+record.step;
+  async function isReservation(tab,record) {
+    if (tab.pendingUrl || tab.status!=='complete') return false;
+    const url=reservationURL(record);
+    if (tab.url) return tab.url===url;
+    const contexts=await chrome.runtime.getContexts({contextTypes:['TAB'],tabIds:[tab.id],
+      windowIds:[record.windowId],frameIds:[0],documentUrls:[url]});
+    return contexts.length===1;
+  }
+  async function restoreReservation(tab,record) {
+    const reservation=record.reservation;
+    if (tab.windowId!==record.windowId || tab.discarded || tab.frozen || record.expires<=Date.now()) throw stale();
+    if (tab.pendingUrl || tab.status!=='complete') return true;
+    if (!await isReservation(tab,record)) return false;
+    await inspectSource(record,reservation.follow,reservation.follow,'',reservation.follow,reservation.forceNew);
+    await stillAuthorized(record);
+    const live=await chrome.tabs.get(tab.id);
+    if (live.windowId!==record.windowId || live.discarded || live.frozen) throw stale();
+    if (!await isReservation(live,record)) return true;
+    const source=await chrome.tabs.get(record.sourceTab);
+    if (source.windowId!==record.windowId || source.pendingUrl || source.url && source.url!==record.sourceURL ||
+        !source.active && !record.grant) throw stale();
+    await chrome.tabs.update(tab.id,{url:record.expectedURL,...(source.active ? {active:true} : {})});
+    delete record.reservation;
+    await persist(record);
+    return true;
+  }
   // A site's click handler may override the link target and call window.open.
   // Bind that child only during this click, using Chrome's opener, window and
   // pre-click tab IDs. Never carry a goal simply because a new tab is active.
@@ -444,6 +476,7 @@ globalThis.YogiAgentSession = (() => {
       if (!sameSettings(record,await revisions())) { await clear(record); return false; }
       try { return await watch(record, async () => {
         if (record.targetTab === tab.id) {
+          if (record.reservation && await restoreReservation(tab,record)) return true;
           // Preserve a slow response only if Chrome started loading during this click.
           if (loadingAt && record.clickStartUntil && !record.loadingAfterClick &&
               loadingAt<=record.clickStartUntil && loadingAt>=record.clickStartUntil-clickStartWindow) {
@@ -456,7 +489,11 @@ globalThis.YogiAgentSession = (() => {
         if (!await claimChild(record,tab)) return false;
         return resumeRecord(await chrome.tabs.get(tab.id),record,invoked);
       }); }
-      catch (error) { await clear(record,'failed'); throw error; }
+      catch (error) {
+        if (canceledAccess.has(record)) return false; // The queued stop owns cleanup and its notice.
+        await clear(record,'failed');
+        throw error;
+      }
     });
   }
   async function disarm(sender, runId) {
@@ -534,11 +571,12 @@ globalThis.YogiAgentSession = (() => {
     }
     await verifySource();
     await stillAuthorized(record);
-    const createOptions = {windowId:record.windowId, url:'about:blank', active:false};
+    const createOptions = {windowId:record.windowId, url:reservationURL(record), active:false};
     if (explicit && !search) createOptions.openerTabId = record.sourceTab;
     const target = existing || await chrome.tabs.create(createOptions);
     record.targetTab = target.id;
     record.allowWww=explicit && !existing;
+    if (!existing) record.reservation={follow:following,forceNew:msg.openInNewTab===true};
     await persist(record);
     try {
       await verifySource();
@@ -552,7 +590,11 @@ globalThis.YogiAgentSession = (() => {
       // Follow the task only while the user is watching its source tab.
       const reveal = (await chrome.tabs.get(record.sourceTab)).active;
       if (!reveal && !record.grant) throw stale();
-      if (!existing) await chrome.tabs.update(target.id,{url:record.expectedURL,...(reveal ? {active:true} : {})});
+      if (!existing) {
+        await chrome.tabs.update(target.id,{url:record.expectedURL,...(reveal ? {active:true} : {})});
+        delete record.reservation;
+        await persist(record);
+      }
       else if (reveal)
         await chrome.tabs.update(target.id,{active:true});
       const after = await chrome.tabs.get(target.id);
@@ -567,7 +609,7 @@ globalThis.YogiAgentSession = (() => {
       await clear(record);
       if (!existing) {
         const created = await chrome.tabs.get(target.id).catch(() => null);
-        if (created && !created.active && created.url === 'about:blank' && !created.pendingUrl)
+        if (created && !created.active && created.url === createOptions.url && !created.pendingUrl)
           await chrome.tabs.remove(target.id).catch(() => {});
       }
       throw error;
@@ -582,18 +624,38 @@ globalThis.YogiAgentSession = (() => {
       return disarm(sender,runId);
     });
   }
+  function waitingForAccess(r,sender,runId,step) {
+    return r.grant && r.badged && r.accessOrigin && r.runId===runId && r.step===step &&
+      r.windowId===sender.tab.windowId && sender.frameId===0 && r.sourceDocument===sender.documentId &&
+      r.sourceTab===sender.tab.id && r.targetTab!==r.sourceTab && new URL(sender.url).origin===new URL(r.sourceURL).origin;
+  }
   async function pendingAccess(sender,runId,step) {
     return serial(async()=>{
-      const r=(await records(sender.tab.windowId)).find(record=>record.runId===runId && record.step===step);
-      if (!r?.grant || !r.badged || !r.accessOrigin || r.expires<=Date.now() || sender.frameId!==0 ||
-          r.sourceDocument!==sender.documentId || r.sourceTab!==sender.tab.id || r.targetTab===r.sourceTab ||
-          new URL(sender.url).origin!==new URL(r.sourceURL).origin) throw stale();
+      const r=(await records(sender.tab.windowId)).find(record=>waitingForAccess(record,sender,runId,step));
+      if (!r || r.expires<=Date.now()) throw stale();
       const target=await chrome.tabs.get(r.targetTab).catch(()=>null);
       if (!target || !await usableTab(target,r) || target.status!=='complete' || target.pendingUrl ||
           target.url && (!matchesDestination(r,target.url) || new URL(target.url).origin!==r.accessOrigin)) throw stale();
       if (!await originalTab({tabId:r.sourceTab,documentId:r.sourceDocument,url:r.sourceURL},r.windowId)) throw stale();
       await stillAuthorized(r);
-      return hostPermission(r.accessOrigin);
+      return {permission:hostPermission(r.accessOrigin), targetTab:r.targetTab};
+    });
+  }
+  function cancelAccess({source,runId,step,targetTab,permission}) {
+    const matches = r => !r.deliveryDocument && waitingForAccess(r,source,runId,step) && r.targetTab===targetTab &&
+      hostPermission(r.accessOrigin).origins[0]===permission.origins[0];
+    if (working && matches(working)) {
+      interrupted.add(working);
+      canceledAccess.add(working);
+    }
+    return serial(async()=>{
+      const record=(await records(source.tab.windowId)).find(matches);
+      if (!record) return false;
+      await YogiRunGrants.end(source,runId);
+      const back=await returnTicket(source,runId);
+      if (back) await storage.remove(back.key);
+      await clear(record,'stopped');
+      return true;
     });
   }
   async function retryAccess(permission) {
@@ -606,6 +668,15 @@ globalThis.YogiAgentSession = (() => {
     }
   }
   function handle(msg,sender) {
+    if (msg.type==='agentHandoffStatus') return serial(async()=>{
+      const record=(await records(sender.tab.windowId)).find(r=>r.runId===msg.runId && r.step===msg.step);
+      if (!record?.grant || record.expires<=Date.now() || record.sourceTab!==sender.tab.id ||
+          sender.frameId!==0 || record.sourceDocument!==sender.documentId || record.sourceURL!==msg.sourceURL ||
+          record.goal!==msg.goal || (msg.expectedURL && record.expectedURL!==msg.expectedURL) ||
+          record.targetTab==null || record.targetTab===record.sourceTab) return {opened:false};
+      await stillAuthorized(record);
+      return {opened:true,delivery:record.delivery || {state:'loading'}};
+    });
     if (msg.type === 'agentDisarm') return cancel(sender,msg.runId,msg.closeRun===true);
     if (msg.type === 'agentNavigationPending') return serial(async () => {
       const r=(await records(sender.tab.windowId)).find(r=>r.runId===msg.runId);
@@ -692,7 +763,7 @@ globalThis.YogiAgentSession = (() => {
   chrome.tabs.onDetached.addListener(expireOnTab);
   chrome.tabs.onReplaced.addListener((_added,removed) => expireOnTab(removed));
   async function recover(record) {
-    if (!record.grant && !record.retryCount && !record.deliveryDocument) return;
+    if (!record.grant && !record.retryCount && !record.deliveryDocument && !record.reservation) return;
     if (record.badged && (!record.accessOrigin || !await chrome.permissions.contains(hostPermission(record.accessOrigin)))) return;
     if (record.targetTab!=null) await resume(record.targetTab,false,0,record);
     // Chrome may already have committed a child while the worker was down.
@@ -703,7 +774,7 @@ globalThis.YogiAgentSession = (() => {
     }
   }
   void storage.get(null).then(state=>Promise.allSettled(navigationRecords(state).map(recover))).catch(()=>{});
-  return {handle, resume, pendingAccess, retryAccess, finished:(sender,runId)=>serial(async()=>{
+  return {handle, resume, pendingAccess, cancelAccess, retryAccess, finished:(sender,runId)=>serial(async()=>{
     const back=await returnTicket(sender,runId);
     if (back) await storage.remove(back.key);
   }),closed:sender => cancel(sender,undefined,true)};

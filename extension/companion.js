@@ -22,7 +22,7 @@
       else updateNotice?.pageReload();
       throw Object.assign(Error('이 페이지를 새로고침하고 요기를 다시 열어 주세요.'), {code:'context_invalidated'});
     }
-    if (!r?.ok) throw Object.assign(Error(r?.message || '요기를 다시 열어 주세요.'), { code: r?.code });
+    if (!r?.ok) throw Object.assign(Error(r?.message || '요기를 다시 열어 주세요.'), {code:r ? r.code : 'missing_reply'});
     return r.value;
   }
   function wantsAnotherTab(q) {
@@ -1955,6 +1955,7 @@
         permission:site ? site+'에서 작업을 이어가려면 사이트 접근을 허용해 주세요. 허용하면 요기가 이어서 진행해요.' :
           '요기가 연 새 탭에서 Chrome 오른쪽 위 퍼즐 아이콘을 누르고 요기를 선택해 주세요.',
         received:'요기가 목적지 탭에서 같은 작업을 이어가고 있어요. 그 탭에서 진행 상황을 볼 수 있어요.',
+        stopped:'사이트 접근을 기다리던 작업을 멈췄어요.',
         interrupted:'탭이나 작업 상태가 바뀌어 목적지로 작업을 전달하지 못했어요.',
         redirected:'요청한 주소와 다른 페이지가 열려 작업을 멈췄어요. 주소를 확인한 뒤 해당 탭에서 다시 요청해 주세요.',
         expired:'새 탭에서 작업을 이어갈 시간이 지났어요. 목적지에서 다시 요청해 주세요.',
@@ -2030,6 +2031,17 @@
             deliveryUpdate({runId:run.id,step:data.step,...(result.delivery || {state:result.awaitingAccess ? 'permission' : 'loading'})});
           return result;
         } catch (e) {
+          // Chrome can close the message channel after the worker reserved a tab.
+          // Read its checkpoint; sending the original action again would open a second tab.
+          const lostReply=e.code==='missing_reply' || /message (?:port|channel).*closed|receiving end does not exist|asynchronous response.*closed/iu.test(e.message || '');
+          if (lostReply && nextDelivery && delivery===nextDelivery && run.backgroundAuthorized && !signal.aborted) {
+            const recovered=await message('agentHandoffStatus',{...receipt,goal:run.goal,expectedURL:data.expectedURL}).catch(()=>null);
+            signal.throwIfAborted();
+            if (delivery===nextDelivery && (delivery.state==='received' || recovered?.opened && !delivery.terminal)) {
+              if (!delivery.state && recovered?.delivery) deliveryUpdate({...receipt,...recovered.delivery});
+              return {opened:true,delivery:{state:delivery.state || 'loading'}};
+            }
+          }
           run.transferring=false;
           run.childReceipt=null;
           if (nextDelivery && delivery===nextDelivery) clearDelivery();

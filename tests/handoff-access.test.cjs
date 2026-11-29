@@ -5,16 +5,18 @@ const {readFileSync} = require('node:fs');
 const {join} = require('node:path');
 
 const script = readFileSync(join(__dirname,'../extension/handoff-access.js'),'utf8');
-async function popup({origin = 'https://docs.example.org', granted = true, verified = granted, expires = false, expiresAfterClick = false, missingTicket = false} = {}) {
-  const controls = {'#allow':{hidden:true,disabled:false}, '#status':{}, '#close':{}};
+async function popup({origin = 'https://docs.example.org', granted = true, verified = granted, expires = false, expiresAfterClick = false, missingTicket = false, stopStillPending=true} = {}) {
+  const controls = {'#allow':{hidden:true,disabled:false}, '#stop':{hidden:true}, '#status':{}, '#close':{}};
   const messages = [], permissions = [];
   let closed = false;
-  const window = {close() { closed = true; }, addEventListener() {}};
+  const listeners={};
+  const window = {close() { closed = true; }, addEventListener(name,fn) {listeners[name]=fn;}};
   const chrome = {
     runtime:{id:'yogi', async sendMessage(msg) {
       messages.push({...msg});
       if (expires || (expiresAfterClick && msg.type === 'agentAccessFinish')) return {ok:false,message:'이미 끝난 작업이에요.'};
-      return {ok:true,value:msg.type === 'agentAccessInfo' ? {origin} : {granted:verified}};
+      if (msg.type==='agentAccessCancel') return {ok:true,value:{stopped:stopStillPending}};
+      return {ok:true,value:msg.type === 'agentAccessInfo' ? {origin} : {granted:verified,stopped:!granted}};
     }},
     permissions:{async request(permission) {
       permissions.push(JSON.parse(JSON.stringify(permission)));
@@ -24,7 +26,8 @@ async function popup({origin = 'https://docs.example.org', granted = true, verif
   vm.runInNewContext(script,{URL,URLSearchParams,window,chrome,document:{querySelector:key=>controls[key]},
     location:new URL('chrome-extension://yogi/handoff-access.html' + (missingTicket ? '' : '?request=ticket'))});
   await new Promise(resolve=>setImmediate(resolve));
-  return {allow:controls['#allow'], status:controls['#status'], messages, permissions, closed:()=>closed};
+  return {allow:controls['#allow'],stop:controls['#stop'],close:controls['#close'],listeners,
+    status:controls['#status'], messages, permissions, closed:()=>closed};
 }
 
 test('only a user click requests exactly the verified host and a success closes the permission window',async()=>{
@@ -47,8 +50,36 @@ test('a declined request tells the worker and leaves the explanation visible',as
   await ui.allow.onclick({isTrusted:true});
   assert.equal(ui.messages.at(-1).granted,false);
   assert.equal(ui.allow.hidden,true);
-  assert.match(ui.status.textContent,/취소/);
+  assert.match(ui.status.textContent,/멈췄어요/);
+  assert.equal(ui.stop.hidden,true);
   assert.equal(ui.closed(),false);
+});
+
+test('Escape, close and the stop button cancel the scoped task before closing',async()=>{
+  for (const control of ['escape','stop','close']) {
+    const ui=await popup();
+    assert.equal(ui.stop.hidden,false);
+    const event={key:'Escape',preventDefault(){},isTrusted:false};
+    const click=e=>control==='escape' ? ui.listeners.keydown(e) : ui[control].onclick(e);
+    click(event);
+    assert.deepEqual(ui.messages.map(m=>m.type),['agentAccessInfo']);
+    click({...event,isTrusted:true});
+    assert.equal(ui.closed(),false);
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(ui.closed(),true);
+    assert.deepEqual(ui.messages.at(-1),{type:'agentAccessCancel',requestId:'ticket'});
+    assert.equal(ui.permissions.length,0);
+  }
+});
+
+test('an approval that already left this step is not shown as stopped',async()=>{
+  const ui=await popup({stopStillPending:false});
+  await ui.stop.onclick({isTrusted:true});
+  assert.equal(ui.closed(),false);
+  assert.match(ui.status.textContent,/권한 대기는 끝났어요/);
+  assert.equal(ui.stop.hidden,true);
+  await ui.close.onclick({isTrusted:true});
+  assert.equal(ui.closed(),true);
 });
 
 test('a granted permission is acknowledged even if the task expires during the Chrome prompt',async()=>{
