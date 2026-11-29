@@ -6,10 +6,10 @@ const fs = require('node:fs');
 const path = require('node:path');
 const source = fs.readFileSync(path.join(__dirname,'../extension/conversation-history.js'),'utf8');
 
-function profile(afterRead,syncHistory) {
+function profile(afterRead,syncHistory,now = Date.now) {
   let owner = 'account-a', failRemoval = false;
   const data = new Map(), session = {doc:8}, sender = {documentId:'doc',tab:{id:8}};
-  const ctx = vm.createContext({TextEncoder, crypto:require('node:crypto').webcrypto, YogiAccount:{userId:async()=>owner,syncHistory},
+  const ctx = vm.createContext({TextEncoder, Date:{now}, crypto:require('node:crypto').webcrypto, YogiAccount:{userId:async()=>owner,syncHistory},
     YogiConfig:{read:async()=>({modelRevision:3,accountBinding:{owner}})},
     chrome:{storage:{session:{
       get:async keys=>Object.fromEntries([].concat(keys).filter(key=>key in session).map(key=>[key,session[key]])),
@@ -213,12 +213,13 @@ function sharedService() {
 }
 
 test('two profiles reopen and continue the same conversation and a deletion wins over late offline work',async()=>{
-  const cloud = sharedService(), a = profile(undefined,cloud.sync);
+  const now = () => 1700000000000;
+  const cloud = sharedService(), a = profile(undefined,cloud.sync,now);
   let online = true;
   const b = profile(undefined,(owner,payload)=>{
     if (!online) throw Error('offline');
     return cloud.sync(owner,payload);
-  });
+  },now);
   const runId=randomUUID(), child=randomUUID(), replyId=randomUUID();
   await a.send('historyStart',{runId,question:'지난 일정'});
   await a.send('historyReply',{runId,replyId,guide:'첫 기기 답변',reason:'표에서 확인',draft:'금요일'});
@@ -228,6 +229,8 @@ test('two profiles reopen and continue the same conversation and a deletion wins
   await b.send('historyStart',{runId:child,threadId:runId,question:'어디에서 해?'});
   await b.list();
   assert.deepEqual(Array.from((await a.send('panelThread',{runId})).items,row=>row.question),['지난 일정','어디에서 해?']);
+  assert.equal((await a.send('panelHistory')).items[0].title,'지난 일정');
+  assert.deepEqual(Array.from(await a.list(),row=>row.id),[child,runId]);
   online=false;
   await b.send('historyOutcome',{runId:child,outcome:'오프라인에서 추가된 답변'});
   assert.equal((await b.send('historyList',{},true)).syncPending,true);

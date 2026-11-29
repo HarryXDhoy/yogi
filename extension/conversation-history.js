@@ -191,6 +191,12 @@ globalThis.YogiHistory = (() => {
     return true;
   }
   function display(msg,owner,items,sync,settings) {
+    // The server can return an opening question before its follow-up in a newest-first
+    // list when they share a millisecond. Keep the existing thread order on such ties.
+    const threadRank = new Map();
+    for (const row of items) if (!threadRank.has(thread(row))) threadRank.set(thread(row),threadRank.size);
+    items = items.slice().sort((a,b) => b.at - a.at || threadRank.get(thread(a)) - threadRank.get(thread(b)) ||
+      Number(a.id === thread(a)) - Number(b.id === thread(b)));
     if (settings) return report(owner,items,sync,true);
     if (msg.type === 'panelThread') {
       const selected = items.find(row => row.id === msg.runId || thread(row) === msg.runId);
