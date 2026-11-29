@@ -2,7 +2,7 @@
 
 요기는 사용자가 한국어로 목표를 입력하면 현재 웹페이지에서 요청한 일을 수행하는 Chrome 확장입니다. 두 자동 모드에서는 커서가 다음 대상까지 이동하고 요기가 직접 조작합니다. 화면의 변화와 작업 기록을 바탕으로 모델이 그다음 행동을 고릅니다.
 
-**[요기 Chrome 확장 설치 ZIP 다운로드](https://github.com/HarryXDhoy/yogi/raw/refs/heads/main/extension.zip)** · [Chrome에 설치하는 방법](#google-chrome에-설치하기)
+**[요기 Chrome 확장 설치 ZIP 다운로드](https://github.com/HarryXDhoy/yogi/raw/refs/heads/main/extension.zip)** · [Chrome에 설치하는 방법](#google-chrome에-설치하기) · [요기 Pro 상품 설명과 사용 예시](docs/그로블%20상품%20설명.md)
 
 설치 후 일반 웹페이지에서 요기를 처음 열면 로그인, 조작 방식과 커서 색, 첫 질문을 차례로 안내합니다. 어느 단계에서든 **건너뛰기**를 누를 수 있습니다.
 
