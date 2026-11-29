@@ -96,6 +96,43 @@ async function companion(context, page, invoke = true, host = '[data-yeopjari]')
   return { control, click, ask, pointsAt };
 }
 
+async function checkFirstUse(context, page, skip) {
+  await page.goto('https://www.w3.org/WAI/', {waitUntil:'load'});
+  const ui = await companion(context, page);
+  await waitFor(async () => (await ui.control('.tourCount'))?.text.includes('1 / 3'), '첫 사용 안내 1단계', 6000);
+  assert.ok((await ui.control('.tourControls .accountControls')).visible);
+  if (skip) {
+    await ui.click('.tourSkip');
+    assert.equal((await ui.control('.question')).text, '');
+  } else {
+    await ui.click('.tourNext');
+    await ui.click('.approvalToggle');
+    await ui.click('[data-approval-mode="guide"]');
+    await waitFor(async () => (await ui.control('.approvalLabel')).text === '안내만', '승인 방식 반영', 4000);
+    await ui.click('.swatchToggle');
+    await ui.click('[data-hex="#54DAB8"]');
+    await ui.click('.tourBack');
+    assert.ok((await ui.control('.tourControls .accountControls')).visible);
+    await ui.click('.tourNext');
+    await ui.click('.tourNext');
+    assert.match((await ui.control('.tourCount')).text, /3 \/ 3/);
+    await ui.click('.tourExample');
+    assert.match((await ui.control('.question')).text, /검색/);
+  }
+  assert.equal(await ui.control('.firstUse'), null);
+  assert.ok((await ui.control('.question')).focused);
+  const other = await context.newPage();
+  await other.goto('https://webaim.org/resources/contrastchecker/', {waitUntil:'load'});
+  const next = await companion(context, other);
+  await waitFor(async () => (await next.control('.approvalToggle[data-ready="true"]')) !== null, '다른 탭의 설정 불러오기', 7000);
+  assert.equal(await next.control('.firstUse'), null);
+  assert.ok((await next.control('.voiceMic')).visible);
+  if (!skip) {
+    assert.equal((await next.control('.approvalLabel')).text, '안내만');
+    assert.ok(await next.control('[data-hex="#54DAB8"][aria-pressed="true"]'));
+  }
+}
+
 async function checkScrolling(context, page) {
   await page.goto('https://www.w3.org/WAI/ARIA/apg/patterns/disclosure/examples/disclosure-faq/');
   let ui = await companion(context, page);
@@ -446,13 +483,15 @@ async function run() {
         fs.copyFileSync(registered, path.join(dest, hostManifest));
       }
     }
-    context = await chromium.launchPersistentContext(profile, {
+    const onboarding = process.argv.includes('--onboarding') || process.argv.includes('--onboarding-skip');
+    const launchOptions = {
       channel: 'chrome',
-      headless: false,
+      headless: onboarding,
       viewport: { width: 1220, height: 850 },
       ignoreDefaultArgs: ['--disable-extensions'],
       args: ['--enable-unsafe-extension-debugging', '--no-first-run', '--no-default-browser-check'],
-    });
+    };
+    context = await chromium.launchPersistentContext(profile, launchOptions);
     const cdp = await context.browser().newBrowserCDPSession();
     console.log((await cdp.send('Browser.getVersion')).product);
     let build = extension;
@@ -468,6 +507,23 @@ async function run() {
     }
     assert.equal((await cdp.send('Extensions.loadUnpacked', { path: build })).id, id);
     const page = context.pages()[0];
+    if (onboarding) {
+      await checkFirstUse(context,page,process.argv.includes('--onboarding-skip'));
+      await context.close();
+      context = await chromium.launchPersistentContext(profile, launchOptions);
+      const restarted = await context.browser().newBrowserCDPSession();
+      await restarted.send('Extensions.loadUnpacked', {path:build});
+      const reopened = await context.newPage();
+      await reopened.goto('https://www.w3.org/WAI/', {waitUntil:'load'});
+      const reopenedPanel = await companion(context,reopened);
+      await waitFor(async () => !!await reopenedPanel.control('.approvalToggle[data-ready="true"]'), 'Chrome 재실행 후 설정 불러오기', 7000);
+      assert.equal(await reopenedPanel.control('.firstUse'),null);
+      console.log('처음 안내, 다른 탭, Chrome 재실행 검증 통과');
+      return;
+    }
+    // These scenarios exercise the regular workspace of a returning user.
+    const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
+    await worker.evaluate(() => chrome.storage.local.set({firstUseShown:true}));
     if (process.argv.includes('--editing-keys')) return await checkEditingKeys(context, page);
     if (process.argv.includes('--logo')) return await checkLogo(context, page);
     if (process.argv.includes('--new-tabs')) return await checkNewTabs(context, page);

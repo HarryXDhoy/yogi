@@ -1,7 +1,7 @@
 // Each decision belongs to one observation. Only the page adapter can act on its IDs.
 (() => {
   if (globalThis.YogiAgentRunner) return;
-  const maxSteps = 18;
+  const maxSteps = 32;
   const clip = (text, n = 300) => String(text || '').slice(0, n);
   const normalize = s => String(s || '').normalize('NFKC').replace(/\s+/gu, ' ').trim();
 
@@ -92,7 +92,7 @@
     return true;
   }
   function candidateFor(row, page, mode, goal) {
-    const actions = mode === 'guide' ? ['focus'] : row.actions.filter(action => action !== 'focus' &&
+    const actions = mode === 'guide' ? (row.actions.length ? row.actions : ['focus']) : row.actions.filter(action => action !== 'focus' &&
       writeAllowed(page,row.id,action,mode,goal) && (action !== 'press' || row.keys?.length));
     const {id,name,role,context,state} = row;
     return {id,name,role,context,state,actions,
@@ -100,13 +100,13 @@
       ...(actions.includes('select') && row.range ? {range:row.range} : {}),
       ...(actions.includes('press') ? {keys:row.keys} : {})};
   }
-  function navigation(page,id,action,value,hit) {
+  function navigation(page,id,action,value,hit,manual=false) {
     if (action !== 'click' && action !== 'press') return null;
-    return page.navigation ? page.navigation(id,action,value) : action === 'click' ? hit.navigation : null;
+    return page.navigation ? page.navigation(id,action,value,manual) : action === 'click' ? hit.navigation : null;
   }
 
   async function run({goal, runId, page, signal, history = [], step = 0, decide, authorize, point,
-    arm, follow, disarm, waitForNavigation, update, control, current, guideOnly = false, mode = 'auto'}) {
+    arm, follow, disarm, waitForNavigation, expectRoute, update, control, current, guideOnly = false, mode = 'auto'}) {
     if (guideOnly) mode = 'guide';
     if (!['auto','browser','ask','guide'].includes(mode)) throw Error('승인 방식을 다시 확인해 주세요.');
     guideOnly = mode === 'guide';
@@ -122,15 +122,17 @@
       update({history:log.slice(), step});
     };
     let stalls = 0, blockedReplans = 0, arrivedURL='';
-    while (step < maxSteps) {
+    while (step <= maxSteps) {
       check();
+      // Even the last permitted action deserves a fresh, read-only result check.
+      const finalCheck=step===maxSteps;
       step++;
       const frame = page.observe(goal);
       const observation = frame.evidence.slice(0, 20).map(line => clip(line)).filter(Boolean);
-      const candidates = frame.candidates.map(c => candidateFor(c,page,mode,goal)).filter(c => c.actions.length);
-      const payload = {goal, observationId:observationId(), observation, candidates,
+      const candidates = finalCheck ? [] : frame.candidates.map(c => candidateFor(c,page,mode,goal)).filter(c => c.actions.length);
+      const payload = {goal, ...(guideOnly ? {actor:'user'} : {}), observationId:observationId(), observation, candidates,
         history:log.slice(-12).map(h => clip([h.action, h.target, h.result].filter(Boolean).join(' · ')))};
-      update({message:step + '단계 · 현재 화면을 읽고 있어요…'});
+      update({message:finalCheck ? '마지막 조작의 결과를 확인하고 있어요…' : step + '단계 · 현재 화면을 읽고 있어요…'});
       let answer;
       try { answer = await decide(payload, frame.viewportMap, frame.layoutMap); }
       catch (err) {
@@ -172,23 +174,84 @@
         if (++stalls >= 3) break;
         continue;
       }
-      const row = candidates.find(c => c.id === answer.targetId);
-      const hit = row && page.resolve(row.id);
+      let row = candidates.find(c => c.id === answer.targetId);
+      let hit = row && page.resolve(row.id);
       if (!hit || !row.actions.includes(answer.action) ||
           (answer.action === 'press' && !row.keys?.includes(answer.value))) {
         record('재관찰', '', '대상이 사라졌거나 이 동작을 지원하지 않습니다.');
         if (++stalls >= 3) break;
         continue;
       }
+      if (guideOnly && answer.action==='replace') {
+        const matched=page.guidedReplacement?.(row.id,answer.value);
+        if (matched) {
+          record('입력 확인',row.name,'요청한 값이 이미 이 입력칸에 있어요. 같은 입력을 반복하지 말고 다음 단계나 실제 결과를 확인하세요.');
+          if (++stalls>=3) break;
+          const focused=candidates.find(c=>c.id===matched.focusId);
+          const active=focused && page.resolve(focused.id);
+          if (!active) continue;
+          row=focused; hit=active;
+          answer={action:'press',value:'Tab',commitEdit:true,guide:'Tab을 눌러 이 칸의 입력을 마쳐 주세요.',reason:'입력칸을 벗어난 뒤 결과를 확인해요.'};
+        }
+      }
       const label = {click:'누르는 중',type:'입력하는 중',replace:'내용을 수정하는 중',press:'키를 누르는 중',select:'값을 선택하는 중',scroll:'스크롤하는 중'};
-      const actionLabel = guideOnly ? answer.guide : row.name + ' · ' + (label[answer.action] || '조작 중');
-      const initialNav = navigation(page,row.id,answer.action,answer.value,hit);
+      const instruction = guideOnly && ['type','replace','select','press'].includes(answer.action) && !answer.guide.includes(answer.value)
+        ? answer.guide + '\n' + answer.value : answer.guide;
+      const actionLabel = guideOnly ? instruction : row.name + ' · ' + (label[answer.action] || '조작 중');
+      const initialNav = navigation(page,row.id,answer.action,answer.value,hit,guideOnly);
       if (!guideOnly && arrivedURL && !initialNav?.newTab && initialNav?.url===arrivedURL && location.href===arrivedURL) {
         record('재계획',row.name,'이미 이 링크의 목적지에 도착했어요. 현재 화면에서 다음 작업에 필요한 다른 대상을 찾으세요.');
         if (++stalls>=3) break;
         continue;
       }
       update({message:actionLabel});
+      if (guideOnly) {
+        const nav=initialNav, watch=new AbortController();
+        const cancel=()=>watch.abort();
+        signal.addEventListener('abort',cancel,{once:true});
+        let handedOff=false, armed=false;
+        try {
+          if (nav && !nav.fragment) {
+            await arm({runId,goal,step,expectedURL:nav.url,newTab:nav.newTab,
+              ...(answer.action==='press' ? {keyboardKey:answer.value} : {}),
+              history:[...log,{action:'사용자 안내',target:clip(row.name,110),result:'목적지 화면에서 이동 결과를 확인하세요.'}]});
+            armed=true;
+            check();
+          }
+          if (nav) expectRoute?.(nav);
+          const observed=page.waitForUser(row.id,answer,watch.signal);
+          try { await point(hit,{...answer,guide:instruction},signal); }
+          catch { check(); }
+          const result=await observed;
+          if (result.navigationPending) {
+            const arrival=await waitForNavigation(nav,signal);
+            if (arrival==='handoff') {
+              handedOff=true;
+              return {status:'handoff',message:'이동한 탭에서 다음 단계를 확인해요.',history:log};
+            }
+            if (arrival==='same-document') {
+              arrivedURL=nav.url;
+              record('사용자 '+answer.action,row.name,'안내한 목적지 주소로 이동한 것을 확인했어요.');
+              stalls=0;
+              continue;
+            }
+          }
+          check();
+          if (result.ok && result.changed) {
+            record('사용자 '+answer.action,row.name,(result.evidence || []).join(' / '));
+            stalls=blockedReplans=0;
+          } else {
+            record('재관찰',row.name,result.reason || '안내한 조작의 결과를 다시 확인하세요.');
+            if (++stalls>=3) break;
+          }
+        } finally {
+          cancel();
+          signal.removeEventListener('abort',cancel);
+          if (nav?.fragment) expectRoute?.(null);
+          if (armed && !handedOff && !signal.aborted && current()) await disarm(runId);
+        }
+        continue;
+      }
       try { await point(hit, {...answer,guide:actionLabel}, signal); }
       catch (err) {
         check();
@@ -197,7 +260,6 @@
         continue;
       }
       check();
-      if (guideOnly) return {status:'guidance',message:answer.guide,history:log};
       const move = {id:row.id,action:answer.action,value:answer.value,direction:answer.value};
       // The action identity omits the random observation ID. Distinguish controls on
       // different screens and successive positions in a scrollable list.

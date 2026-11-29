@@ -218,6 +218,22 @@ test('existing contents, private fields and generated text removed after verific
   input.value='다른 내용';assert.doesNotMatch(JSON.stringify(page.observe('확인')),/점검|다른 내용|기존 문장/);
 });
 
+test('rechecks only earlier confirmed controls across scrolling and drops an edited or detached receipt',async()=>{
+  const {node,page}=environment();
+  const checkbox=node('input','정렬 방향',{type:'checkbox'});
+  checkbox.checked=false;checkbox.onClick=()=>{checkbox.checked=true;};
+  const input=node('input','원문',{type:'text'});
+  let rows=page.observe('옵션과 초안').candidates;
+  assert.ok((await page.execute({id:rows.find(c=>c.name==='정렬 방향').id,action:'click'})).ok);
+  checkbox.visible=false;checkbox.checkVisibility=()=>true; // rendered, outside the viewport
+  rows=page.observe('옵션과 초안').candidates;
+  assert.ok(!rows.some(c=>c.name==='정렬 방향'));
+  assert.ok((await page.execute({id:rows.find(c=>c.name==='원문').id,action:'type',value:'abc'},{allowWrite:true})).ok);
+  assert.match(page.observe('최종 확인').evidence[0],/재확인.*입력 확인 abc.*checked=true/);
+  checkbox.checked=false;input.isConnected=false;
+  assert.ok(!page.observe('최종 확인').evidence.some(s=>s.includes('checked=true') || s.includes('abc')));
+});
+
 test('document evidence reads the rendered portion of long nested list paragraphs across languages',()=>{
   const {node,page,document}=environment();
   const article=node('article'), list=node('ol','',{},article), item=node('li','',{},list);
