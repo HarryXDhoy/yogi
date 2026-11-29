@@ -4,8 +4,10 @@
   const wake = /^(?:(?:헤이|hey)[\s,]*)?(?:요\s*기|yogi)(?:\s*야[\s,，.!?…]*|(?=$|[\s,，.!?…])[\s,，.!?…]*)/iu;
   const wakePrefix = /^(?:(?:헤이|hey)[\s,]*)?요$/iu;
   const similarCall = /^(?:(?:헤이|hey)[\s,]*)?[여요]\s*[기키]\s*야[\s,，.!?…]*/iu;
+  const uncertainCall = /^(?:(?:헤이|hey)[\s,]*)?(?:[여요]\s*[기키]|욕\s*이)\s*야(?=$|[\s,，.!?…])/iu;
   const finalPause = 1500;
   const listenTimeout = 12000;
+  const startTimeout = 20000;
   const errors = {
     'not-allowed': 'Chrome 주소창 왼쪽의 사이트 설정에서 마이크를 허용한 뒤 마이크 버튼을 다시 눌러 주세요. 이미 허용했다면 컴퓨터의 마이크 권한도 확인해 주세요.',
     'service-not-allowed': '이 환경에서는 Chrome 음성 인식을 사용할 수 없어요.',
@@ -14,29 +16,50 @@
     'language-not-supported': '이 환경의 음성 인식기가 한국어를 지원하지 않아요.',
   };
 
-  function session({ win, active, update, ask, onWake, maxLength }) {
+  function session({ win, active, update, ask, onWake, maxLength, literal = false }) {
     const Recognition = win.SpeechRecognition || win.webkitSpeechRecognition;
     const synth = win.speechSynthesis;
     const canSpeak = !!(synth && win.SpeechSynthesisUtterance);
     let mic = false, sound = false, chosenSound = false, closed = false;
-    let rec = null, collecting = false, words = '', timer, restart, shortEnds = 0, networkRetries = 0;
+    let rec = null, collecting = false, direct = false, words = '', timer, restart, startTimer, shortEnds = 0, networkRetries = 0;
+    let capture = null, localKorean = false, useLocal = false, fallbackAvailable = false;
     let prefix = '', prefixAt = 0, bareWake = false, previewingWake = false;
+    let confirmingWake = false;
     let speech = null, queue = [], outputTimer, rate = 1, replayOnce = false;
     const ready = () => !closed && active();
-    const waiting = () => collecting ? '듣고 있어요. 질문을 말씀해 주세요.' : '“요기야”라고 불러 주세요.';
-    function paint(note = '') { update({mic, sound, note, canSpeak}); }
+    function waiting() {
+      if (literal) return '받아쓰고 있어요. 입력할 내용을 말씀해 주세요.';
+      if (confirmingWake) return '요기를 부르셨나요? 맞으면 “네”라고 말씀해 주세요.';
+      return collecting ? '듣고 있어요. 질문을 말씀해 주세요.' : '“요기야”라고 불러 주세요.';
+    }
+    function paint(note = '', fallback = false) {
+      fallbackAvailable = fallback;
+      update({mic, sound, note, canSpeak, fallbackAvailable});
+    }
     function clearQuestion() {
       clearTimeout(timer);
+      timer = undefined;
       collecting = false;
+      direct = false;
       words = '';
       bareWake = previewingWake = false;
+      confirmingWake = false;
       prefix = '';
+    }
+    function releaseTracks(stream) {
+      stream?.getTracks().forEach(track => track.stop());
+    }
+    function releaseCapture() {
+      releaseTracks(capture);
+      capture = null;
     }
     function stopRecognition() {
       clearTimeout(restart);
+      clearTimeout(startTimer);
       const old = rec;
       rec = null;
       try { old?.abort(); } catch { /* Already ended. */ }
+      releaseCapture();
     }
     function cancelSpeech() {
       replayOnce = false;
@@ -46,28 +69,38 @@
       speech = null;
       if (owned) synth.cancel();
     }
-    function stop(note = '') {
+    function stop(note = '', fallback = false) {
       mic = false;
       clearQuestion();
       stopRecognition();
       cancelSpeech();
       if (!chosenSound) sound = false;
-      paint(note);
+      paint(note, fallback);
     }
     function submitWords() {
       const text = words.trim();
       clearQuestion();
       if (!ready() || !mic) return;
+      if (literal) {
+        stop();
+        if (text) ask(text);
+        return;
+      }
       if (text) ask(text);
-      if (!speech) paint(waiting());
+      if (mic && ready() && !speech) paint(waiting());
     }
     function defer(callback, delay) {
       clearTimeout(timer);
-      timer = setTimeout(callback, delay);
+      timer = setTimeout(() => { timer = undefined; callback(); }, delay);
+    }
+    function endSilence() {
+      if (direct) { stop('말소리를 듣지 못했어요. 입력 마이크를 확인한 뒤 다시 말씀해 주세요.', true); return; }
+      clearQuestion();
+      paint(waiting());
     }
     function resultText(part) {
       const primary=part[0]?.transcript?.trim() || '';
-      if (!primary || words) return primary;
+      if (!primary || words || literal) return primary;
       const carry = prefix && Date.now()-prefixAt < 1800 ? prefix : '';
       const text = carry && wake.test(carry+primary) ? carry+primary : primary;
       const heard=similarCall.exec(text);
@@ -81,6 +114,13 @@
       return text;
     }
     function collect(text) {
+      if (literal) {
+        words = [words,text].filter(Boolean).join(' ');
+        if (words.length > maxLength) { stop('받아쓸 내용이 너무 길어요. 나누어 말씀해 주세요.'); return; }
+        paint(words ? '받아쓰는 중 · ' + words : waiting());
+        if (words) defer(submitWords,finalPause);
+        return;
+      }
       if (!words && wakePrefix.test(text)) {
         prefix=text;
         prefixAt=Date.now();
@@ -88,7 +128,30 @@
       }
       prefix='';
       const match = wake.exec(text);
-      if (!collecting && !match) { previewingWake=false; paint(waiting()); return; }
+      if (!match && !words && uncertainCall.test(text)) {
+        const first = !confirmingWake;
+        clearQuestion();
+        confirmingWake = true;
+        if (first) onWake?.();
+        paint(waiting());
+        defer(() => { clearQuestion(); paint(waiting()); }, 6000);
+        return;
+      }
+      if (confirmingWake && !match) {
+        if (/^(네|예)[\s.!?]*$/u.test(text)) {
+          confirmingWake = false;
+          collecting = true;
+          defer(endSilence, listenTimeout);
+        } else if (/^(아니|아니요|취소)[\s.!?]*$/u.test(text)) clearQuestion();
+        paint(waiting());
+        return;
+      }
+      confirmingWake = false;
+      if (!collecting && !match) {
+        previewingWake=false;
+        paint(waiting());
+        return;
+      }
       if (!collecting && !previewingWake) onWake?.();
       previewingWake=false;
       if (match && !words) {
@@ -111,7 +174,43 @@
         return;
       }
       paint(words ? '듣고 있어요 · ' + words : waiting());
-      defer(submitWords, words ? finalPause : listenTimeout);
+      if (words) defer(submitWords, finalPause);
+      else defer(endSilence, listenTimeout);
+    }
+    async function startWithMicrophone(next) {
+      const policy = win.document?.permissionsPolicy || win.document?.featurePolicy;
+      if (policy?.allowsFeature('microphone') === false) {
+        stop('이 페이지는 마이크 사용을 제한하고 있어요.', true);
+        return;
+      }
+      const devices = win.navigator?.mediaDevices;
+      if (!devices?.getUserMedia) { next.start(); return; }
+      const stream = await devices.getUserMedia({audio:true});
+      if (rec !== next || !mic || !ready() || speech) { releaseTracks(stream); return; }
+      capture = stream;
+      const track = stream.getAudioTracks()[0];
+      if (!track || track.readyState !== 'live') {
+        stop(errors['audio-capture'], true);
+        return;
+      }
+      track.onended = () => {
+        if (rec === next) stop('마이크 연결이 끊겼어요. 입력 장치를 확인해 주세요.', true);
+      };
+      try { next.start(track); }
+      catch (error) {
+        if (error.name !== 'TypeError') throw error;
+        // Older engines may only support start() with their own microphone capture.
+        releaseCapture();
+        next.start();
+      }
+    }
+    function captureFailed(next, error) {
+      if (rec !== next) return;
+      let note = '마이크를 시작할 수 없어요. Chrome의 마이크 설정을 확인해 주세요.';
+      if (['NotAllowedError','SecurityError'].includes(error?.name)) note = errors['not-allowed'];
+      if (['NotFoundError','OverconstrainedError'].includes(error?.name)) note = errors['audio-capture'];
+      if (error?.name === 'NotReadableError') note = '입력 장치를 열지 못했어요. Chrome과 컴퓨터의 마이크 설정을 확인해 주세요.';
+      stop(note, true);
     }
     function listen() {
       if (!mic || !ready() || rec || speech) return;
@@ -120,6 +219,7 @@
         next = new Recognition();
         rec = next;
         next.lang = 'ko-KR';
+        if (useLocal) next.processLocally = true;
         next.continuous = true;
         next.interimResults = true;
         next.maxAlternatives = 4;
@@ -127,17 +227,24 @@
         const since = Date.now();
         next.onstart = () => {
           if (rec !== next || !ready()) return;
-          paint(waiting());
-          if (collecting && !words) defer(submitWords, listenTimeout);
+          clearTimeout(startTimer);
+          paint(words ? '듣고 있어요 · ' + words : waiting());
+          // Silence may end and restart several recognition sessions during one question.
+          if (collecting && !words && timer === undefined) defer(endSilence, listenTimeout);
         };
         function awaitFinal() {
-          defer(() => { clearQuestion(); paint('질문을 끝까지 듣지 못했어요. “요기야”라고 부르고 다시 말해 주세요.'); },listenTimeout);
+          defer(() => {
+            const note = '말소리를 들었지만 질문을 끝까지 인식하지 못했어요. 다시 말씀해 주세요.';
+            if (direct) stop(note, true);
+            else { clearQuestion(); paint(note, true); }
+          },listenTimeout);
         }
         next.onspeechstart = () => {
           if (rec===next && ready() && collecting) awaitFinal();
         };
         next.onresult = event => {
           if (rec !== next || !ready() || !mic) return;
+          clearTimeout(startTimer);
           shortEnds = 0;
           networkRetries = 0;
           for (let i = Math.max(consumed, event.resultIndex); i < event.results.length; i++) {
@@ -164,23 +271,29 @@
           if (event.error==='network' && networkRetries<2 && ready()) {
             stopRecognition();
             networkRetries++;
-            paint('음성 인식 연결을 다시 시도하고 있어요.');
+            useLocal = localKorean;
+            paint(useLocal ? '기기의 한국어 음성 인식으로 다시 듣고 있어요.' : '음성 인식 연결을 다시 시도하고 있어요.');
             restart=setTimeout(listen,networkRetries*650);
             return;
           }
-          stop(errors[event.error] || '음성 인식이 중지됐어요. ‘말로 부탁하기’를 다시 눌러 주세요.');
+          stop(errors[event.error] || '음성 인식이 중지됐어요. ‘말로 부탁하기’를 다시 눌러 주세요.', true);
         };
         next.onend = () => {
           if (rec !== next) return;
+          clearTimeout(startTimer);
           rec = null;
+          releaseCapture();
           if (!mic || !ready()) return;
           if (Date.now() - since < 600) shortEnds++;
           else shortEnds = 0;
-          if (shortEnds >= 3) { stop('마이크 연결이 끊겼어요. ‘말로 부탁하기’를 다시 눌러 주세요.'); return; }
+          if (shortEnds >= 3) { stop('마이크 연결이 끊겼어요. ‘말로 부탁하기’를 다시 눌러 주세요.', true); return; }
           restart = setTimeout(listen, 300);
         };
-        next.start();
-      } catch { stop('마이크를 시작할 수 없어요. Chrome의 마이크 설정을 확인해 주세요.'); }
+        startTimer = setTimeout(() => {
+          if (rec === next && ready()) stop('Chrome이 듣기를 시작하지 못했어요. 마이크 권한과 입력 장치를 확인해 주세요.', true);
+        }, startTimeout);
+        void startWithMicrophone(next).catch(error => captureFailed(next,error));
+      } catch { stop('마이크를 시작할 수 없어요. Chrome의 마이크 설정을 확인해 주세요.', true); }
     }
     function playNext() {
       if (speech || !ready() || (!sound && !replayOnce) || !queue.length) return;
@@ -227,16 +340,26 @@
       if (mic) { stop(); return; }
       if (!ready()) return;
       if (!Recognition || !win.isSecureContext) {
-        paint('음성 호출은 마이크를 지원하는 Chrome의 HTTPS 페이지에서 켤 수 있어요.');
+        paint('이 페이지에서 음성 인식을 시작할 수 없어요.', true);
         return;
       }
+      cancelSpeech();
       mic = true;
-      collecting = immediate;
+      collecting = immediate || literal;
+      direct = collecting;
+      useLocal = false;
       shortEnds = 0;
       networkRetries = 0;
       if (!chosenSound) sound = canSpeak;
       paint('이 사이트의 마이크 권한을 확인하고 있어요. Chrome 음성 서비스가 음성을 처리할 수 있어요.');
       listen();
+      // The first start stays inside the button gesture. Only use an already installed pack on a network error.
+      if (typeof Recognition.available === 'function' && 'processLocally' in Recognition.prototype) {
+        void (async () => {
+          try { localKorean = await Recognition.available({langs:['ko-KR'],processLocally:true}) === 'available'; }
+          catch { localKorean = false; }
+        })();
+      }
     }
     function setSound(enabled) {
       chosenSound = true;
@@ -244,7 +367,7 @@
       if (next === sound) return;
       sound = next;
       if (!sound) { cancelSpeech(); listen(); }
-      paint(mic ? waiting() : '');
+      if (!fallbackAvailable) paint(mic ? waiting() : '');
     }
     function toggleSound() {
       if (!canSpeak) { paint('이 환경에서는 한국어 읽어주기를 사용할 수 없어요.'); return; }
@@ -281,17 +404,25 @@
     return {toggleMic, toggleSound, setSound, say, repeat, setRate, waitForWake, question, stop, close};
   }
 
-  function attach({root, on, ask, maxLength, fold, unfold}) {
+  function attach({root, on, ask, maxLength, fold, unfold, fallback, onMicChange}) {
     const mic = root.querySelector('.voiceMic');
     const label = root.querySelector('.micLabel');
     const note = root.querySelector('.voiceNote');
     const foldButton = root.querySelector('.voiceFold');
+    const fallbackButton = root.querySelector('.voicePageFallback');
     const logo = root.querySelector('.yogi-logo');
     const doc = root.ownerDocument;
+    let lastMic = false;
     const client = session({
       win: doc.defaultView, active: () => !doc.hidden && root.host.isConnected, ask, onWake:unfold, maxLength,
       update(state) {
         foldButton.hidden = !state.mic;
+        if (fallbackButton) fallbackButton.hidden = !state.fallbackAvailable || !fallback;
+        if (lastMic !== state.mic) {
+          lastMic = state.mic;
+          onMicChange?.(state.mic);
+        }
+        if (state.fallbackAvailable && !state.mic) unfold?.();
         mic.setAttribute('aria-pressed', String(state.mic));
         if (logo) {
           logo.toggleAttribute('data-mic',state.mic);
@@ -303,6 +434,9 @@
       },
     });
     on(mic, 'click', e => { if (e.isTrusted) client.toggleMic(true); });
+    if (fallbackButton && fallback) on(fallbackButton, 'click', e => {
+      if (e.isTrusted && !fallbackButton.hidden) { client.stop(); fallback(); }
+    });
     on(foldButton, 'click', e => {
       if (e.isTrusted && !foldButton.hidden) { client.waitForWake(); fold(); }
     });

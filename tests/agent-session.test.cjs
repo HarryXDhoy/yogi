@@ -892,7 +892,7 @@ test('an automatic same-tab click resumes once in the hidden destination after a
   assert.equal(other.active,true);
 });
 
-test('a background run selects its new tab once and finishes there after the user switches away',async()=>{
+test('a background run opens its own destination without taking the foreground from the user',async()=>{
   const f=setup(), api=f.scope.YogiAgentSession;
   f.authorize();
   const other=f.tab(6,f.destination,true);f.tabs.get(1).active=false;
@@ -901,8 +901,8 @@ test('a background run selects its new tab once and finishes there after the use
   await assert.rejects(api.handle(request,{...f.sender,documentId:other.doc}));
   assert.equal((await api.handle(request,f.sender)).opened,true);
   const dst=f.tabs.get(10);
-  assert.equal(dst.active,true);
-  assert.equal(other.active,false);
+  assert.equal(dst.active,false);
+  assert.equal(other.active,true);
   // User switches away while the destination is still loading.
   await f.chrome.tabs.update(other.id,{active:true});
   f.chrome.tabs.onActivated.emit({tabId:other.id,windowId:1});
@@ -922,6 +922,28 @@ test('a background run selects its new tab once and finishes there after the use
   assert.equal(f.runGrants.get(f.msg.runId).documentId,f.sender.documentId);
   assert.equal(other.active,true);
   assert.equal(f.tabs.get(1).active,false);
+});
+
+test('a worker wakes after the destination loaded or ownership moved and delivers the saved step only once', async () => {
+  for (const transferred of [false,true]) {
+    const f=setup();
+    f.authorize();
+    await f.scope.YogiAgentSession.handle({...f.msg,requiresRunGrant:true},f.sender);
+    const dest=f.tabs.get(10);
+    assert.equal(dest.active,true);
+    dest.status='complete';
+    f.grants.add(dest.url);
+    if (transferred) {
+      const checkpoint=f.store['agent-navigation-runs:1'][f.msg.runId];
+      Object.assign(checkpoint,{deliveryDocument:dest.doc, deliveryURL:dest.url});
+      Object.assign(f.runGrants.get(f.msg.runId),{tabId:dest.id,documentId:dest.doc});
+    }
+    const next=f.worker().YogiAgentSession;
+    await new Promise(setImmediate);
+    assert.deepEqual(f.messages.map(m=>[m.id,m.msg.goal,m.msg.step]),[[dest.id,f.msg.goal,f.msg.step]]);
+    await next.resume(dest.id);
+    assert.equal(f.messages.length,1);
+  }
 });
 
 test('returning from the selected automatic task tab reveals the original document',async()=>{

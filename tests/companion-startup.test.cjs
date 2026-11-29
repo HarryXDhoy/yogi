@@ -289,6 +289,14 @@ function taskPanel(mode, run, grant = async () => {}, verify = async () => {}) {
     append(...items) { this.children.push(...items); }
     replaceChildren(...items) { this.children = items; }
     attachShadow() { root = new Node(); return root; }
+    querySelectorAll(selector) {
+      if (selector !== '[data-subject-action]') return [];
+      return ['explain','locate','act'].map(mode => {
+        const button=this.querySelector('[data-subject-action="'+mode+'"]');
+        button.dataset.subjectAction=mode;
+        return button;
+      });
+    }
     querySelector(selector) {
       if (!this.fields.has(selector)) this.fields.set(selector,new Node());
       return this.fields.get(selector);
@@ -305,7 +313,7 @@ function taskPanel(mode, run, grant = async () => {}, verify = async () => {}) {
   context.YogiChatPanel.attach = () => ({begin:id=>({threadId:id}),clear:noop,change:noop,refresh:noop,resume:async()=>[]});
   context.YogiVoice.attach = options => {
     ask = options.ask;
-    return {say:text=>spoken.push(text),setRate:v=>rates.push(v),setSound:v=>readAloud.push(v),question:noop,stop:noop};
+    return {say:text=>spoken.push(text),setRate:v=>rates.push(v),setSound:v=>readAloud.push(v),question:noop,stop:noop,waitForWake:noop};
   };
   context.YogiControlIndicator = {create:() => ({phase:noop,hide:noop,done:noop,show:kind=>displayed.push(kind)})};
   context.YogiAccountUI = {bind:(_node,{onChange}) => ({apply:onChange,check:noop})};
@@ -579,6 +587,45 @@ test('the location hint stays on its target after the runner exits and is spoken
   assert.equal(panel.calls.find(call=>call.type==='historyOutcome').outcome,answer.guide);
 });
 
+test('a spoken delegation after a location reply binds that same live control and asks once in guide mode',async()=>{
+  const el={isConnected:true}, modes=[];
+  let approved=false, picker;
+  const panel=taskPanel('guide',async controls=>{
+    modes.push(controls.mode);
+    if (modes.length===1) {
+      await controls.decide({observationId:'before',candidates:[{id:'before_0',name:'도움말',role:'button'}]});
+      return {status:'guidance',message:'도움말이 여기 있어요.'};
+    }
+    assert.equal(controls.subjectMode,'act');
+    assert.equal(controls.guideOnly,false);
+    approved=await controls.authorize({element:el},{action:'click',guide:'도움말을 열어요.'});
+    return {status:'done',message:'확인했어요.'};
+  });
+  panel.prefs.showSuggestions=false;
+  const read=panel.context.chrome.runtime.sendMessage;
+  panel.context.chrome.runtime.sendMessage=msg=>msg.type==='agentStep' ?
+    Promise.resolve({ok:true,value:{answer:{action:'focus',guide:'여기를 가리켜요.',targetId:'before_0'}}}) : read(msg);
+  const adapter=panel.context.YogiPageAgent;
+  panel.context.YogiPageAgent={...adapter,describeSubject:node=>node===el && el.isConnected ?
+    {name:'도움말',role:'button',control:true,context:''} : null,
+    create:()=>({resolve:id=>id==='before_0' ? {element:el} : null})};
+  const selection=panel.context.YogiSubjectSelection;
+  panel.context.YogiSubjectSelection={...selection,attach:opts=>(picker=selection.attach(opts))};
+  panel.send({type:'toggle'}); await turn();
+  panel.ask('도움말 버튼 어디야?'); await turn();
+  for (const [q,mode] of [['이게 뭐야?','explain'],['어디를 눌러?','locate'],['그럼 네가 해줘!','act']]) {
+    assert.equal(picker.reference(undefined,q).mode,mode);
+    assert.equal(picker.reference(undefined,q).read()[0].element,el);
+  }
+  assert.equal(picker.reference(undefined,'검색창에 “네가 해줘”를 입력해 줘'),null);
+  panel.ask('그럼 네가 해줘!'); await turn();
+  assert.equal(approved,false); assert.deepEqual(modes,['guide','ask']);
+  const click=new Event('click'); Object.defineProperty(click,'isTrusted',{value:true});
+  panel.root().querySelector('.allowMove').dispatchEvent(click); await turn();
+  assert.equal(approved,true);
+  assert.equal(panel.prefs.approvalMode,'guide');
+});
+
 test('automatic panel run survives switching tabs before the worker responds and during cursor flight',async()=>{
   let admit, finish, controls, writes=0;
   const gate=new Promise(resolve=>{admit=resolve;});
@@ -626,7 +673,7 @@ test('automatic panel run survives switching tabs before the worker responds and
   panel.context.location.hash='list';
   controls.expectRoute({url:to});
   assert.equal(await controls.waitForNavigation({url:to},controls.signal,from),'same-document');
-  await controls.decide({observationId:'observed'},[],[]);
+  await controls.decide({observationId:'observed',candidates:[]},[],[]);
   const step=panel.calls.find(msg=>msg.type==='agentStep');
   assert.equal(step.taskId,start.runId);
   assert.equal(step.backgroundAuthorized,true);
@@ -744,6 +791,11 @@ test('an authenticated automatic handoff resumes hidden without focusing and is 
   assert.equal(panel.root(),undefined);
   assert.equal(panel.send({...resume,backgroundAuthorized:true}).ok,true);
   await turn();
+  const firstControls = controls;
+  assert.equal(panel.send({...resume,backgroundAuthorized:true}).ok,true);
+  await turn();
+  assert.equal(controls,firstControls);
+  assert.equal(controls.signal.aborted,false);
   assert.equal(controls.step,2);
   assert.equal(controls.current(),true);
   assert.deepEqual(panel.focuses,[]);

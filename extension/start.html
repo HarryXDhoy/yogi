@@ -12,6 +12,7 @@
     <script src="theme-page.js"></script>
     <script defer src="destinations.js"></script>
     <script defer src="attachments.js"></script>
+    <script defer src="voice.js"></script>
     <script defer src="start.js"></script>
   </head>
   <body>
@@ -35,11 +36,15 @@
               <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M10 3.5v13m-6.5-6.5h13"/></svg>
             </button>
             <span id="destination"></span>
+            <button type="button" id="mic" aria-label="말로 부탁하기" aria-pressed="false" aria-describedby="mic-note" title="말로 부탁하기">
+              <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 18v3m-3 0h6"/></svg>
+            </button>
             <button id="start" type="submit" aria-label="작업 시작" title="작업 시작 (Enter)" disabled>
               <svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5m-6 6 6-6 6 6"/></svg>
             </button>
           </div>
         </form>
+        <p id="mic-note" role="status" hidden></p>
         <p id="status" role="status"></p>
       </section>
     </main>

@@ -2,15 +2,16 @@
   const C = YogiConfig,
     $ = (id) => document.getElementById(id);
   const state = await C.read();
-  for (const key of ['guideTextSize','speechRate','readAloud']) {
+  for (const key of ['guideTextSize','speechRate','readAloud','showSuggestions']) {
     const field = $(key);
+    const toggle = key === 'readAloud' || key === 'showSuggestions';
     function show(value) {
-      if (key === 'readAloud') field.checked = value === true;
+      if (toggle) field.checked = value === true;
       else field.value = String(value);
     }
     show(state[key]);
     field.onchange = async () => {
-      const value = key === 'readAloud' ? field.checked : Number(field.value);
+      const value = toggle ? field.checked : Number(field.value);
       field.disabled = true;
       try {
         await chrome.storage.local.set({[key]:value});
@@ -22,7 +23,7 @@
       } finally { field.disabled = false; }
     };
     chrome.storage.onChanged.addListener((changes, area) => {
-      if (area === 'local' && changes[key]) show(changes[key].newValue ?? {readAloud:false,guideTextSize:18,speechRate:1}[key]);
+      if (area === 'local' && changes[key]) show(changes[key].newValue ?? {readAloud:false,showSuggestions:true,guideTextSize:18,speechRate:1}[key]);
     });
   }
   const allSites = {origins:['http://*/*', 'https://*/*']};

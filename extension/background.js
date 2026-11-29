@@ -12,10 +12,11 @@ ensureUninstallSurvey();
 importScripts('config.js', 'account-config.js', 'account.js', 'membership.js', 'agent-model.js', 'agent-vision.js', 'agent-layout.js', 'destinations.js', 'tab-routing.js', 'tab-picker.js', 'agent-session.js', 'presence.js');
 importScripts('conversation-history.js');
 importScripts('handoff-permission.js');
+importScripts('voice-bridge.js');
 
 const configStore = YogiConfig;
-const files = ['attachments.js', 'theme.js', 'dock.js', 'destinations.js', 'cursor.js', 'control-indicator.js', 'elements.js', 'scroll.js', 'typing.js', 'voice.js',
-  'code-task.js', 'graph-task.js', 'slides-task.js', 'tasks.js', 'account-ui.js', 'agent-keys.js', 'page-agent.js', 'agent-model.js', 'agent-runner.js', 'first-use.js', 'chat-panel.js', 'companion.js'];
+const files = ['attachments.js', 'theme.js', 'dock.js', 'destinations.js', 'cursor.js', 'control-indicator.js', 'elements.js', 'scroll.js', 'typing.js', 'voice.js', 'dictation.js', 'subject-selection.js',
+  'code-task.js', 'graph-task.js', 'slides-task.js', 'tasks.js', 'account-ui.js', 'agent-keys.js', 'page-agent.js', 'agent-model.js', 'agent-runner.js', 'first-use.js', 'chat-panel.js', 'followups.js', 'companion.js'];
 const inflight = new Map();
 const settingsURL = chrome.runtime.getURL('settings.html');
 let firstUseWrite = Promise.resolve();
@@ -158,9 +159,11 @@ globalThis.YogiRunGrants = (() => {
         const occupied=await read(destination.tabId);
         if (occupied?.documentId===destination.documentId && occupied.runId!==record.runId && await matches(occupied)) return false;
       }
-      // Revoke the origin first so a worker restart cannot leave two task owners.
+      // Move ownership in one storage write, including across worker restarts.
+      const move = {[key(destination.tabId)]:{...record,...destination}};
+      if (record.tabId!==destination.tabId) move[key(record.tabId)] = null;
+      await storage.set(move);
       if (record.tabId!==destination.tabId) await storage.remove(key(record.tabId));
-      await storage.set({[key(destination.tabId)]:{...record,...destination}});
       return true;
     });
   }
@@ -266,9 +269,9 @@ chrome.storage.onChanged.addListener((changes, area) => {
       changes.yogiCloudSession?.oldValue?.userId !== changes.yogiCloudSession?.newValue?.userId)
     void broadcast('chatAccountChanged', {});
   if (changes.theme) void broadcast('theme', {theme:configStore.theme(changes.theme.newValue)});
-  if (changes.guideTextSize || changes.speechRate || changes.readAloud) {
-    void configStore.read().then(({guideTextSize,speechRate,readAloud}) =>
-      broadcast('readingOptions',{guideTextSize,speechRate,readAloud})).catch(() => {});
+  if (changes.guideTextSize || changes.speechRate || changes.readAloud || changes.showSuggestions) {
+    void configStore.read().then(({guideTextSize,speechRate,readAloud,showSuggestions}) =>
+      broadcast('readingOptions',{guideTextSize,speechRate,readAloud,showSuggestions})).catch(() => {});
   }
   if (changes.color) void broadcast('color', { color: changes.color.newValue });
   if (changes.approvalMode && changes.approvalRevision) {
@@ -309,6 +312,8 @@ async function handle(msg, sender) {
   const trusted = sender.url?.split('#')[0] === settingsURL;
   const content =
     !trusted && sender.tab?.id != null && sender.frameId === 0 && /^https?:/.test(sender.url || '');
+  if (['voicePageReady','voicePageSubmit'].includes(msg.type)) return YogiVoiceBridge.handle(msg,sender);
+  if (content && msg.type === 'openVoicePage') return YogiVoiceBridge.open(await modelDocument(sender,msg.observedURL),msg);
   if (msg.type === 'startWebGoal') return YogiTabs.startWebGoal(msg,sender);
   const picker = sender.frameId === 0 && sender.url?.startsWith(chrome.runtime.getURL('tab-picker.html') + '?');
   if (picker && ['routePermissionInfo', 'routePermissionFinish'].includes(msg.type))
@@ -412,7 +417,7 @@ async function handle(msg, sender) {
     }
     const access = await YogiMembership.read();
     const state = await configStore.read();
-    return { color: state.color, theme:state.theme, logoCorner:state.logoCorner, guideTextSize:state.guideTextSize, speechRate:state.speechRate, readAloud:state.readAloud, ...publicSelection(state,access), ...configStore.approval(state) };
+    return { color: state.color, theme:state.theme, logoCorner:state.logoCorner, guideTextSize:state.guideTextSize, speechRate:state.speechRate, readAloud:state.readAloud, showSuggestions:state.showSuggestions, ...publicSelection(state,access), ...configStore.approval(state) };
   }
   if (msg.type === 'setTheme') {
     if (!configStore.themes.includes(msg.theme)) throw Error('화면 테마를 다시 선택해 주세요.');

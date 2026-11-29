@@ -10,8 +10,10 @@
 #goal::placeholder { color: var(--muted); }
 #goal:focus-visible { outline: none; }
 .tools { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
-#add-file { display: grid; place-items: center; flex: none; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--ink); }
-#add-file:hover { background: var(--hover, var(--surface)); }
+#add-file, #mic { display: grid; place-items: center; flex: none; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--ink); }
+#add-file:hover, #mic:hover { background: var(--hover, var(--surface)); }
+#mic[aria-pressed="true"] { background: var(--ink); color: var(--button-ink); }
+#mic-note { margin: 12px 0 0; color: var(--ink); }
 .yogi-file-list { display: flex; flex-wrap: wrap; gap: 4px; }
 .yogi-file-list:empty, #file-note:empty { display: none; }
 .yogi-file-chip { display: inline-flex; align-items: center; max-width: 100%; padding-left: 8px; border: 1px solid var(--line); border-radius: 8px; gap: 4px; }

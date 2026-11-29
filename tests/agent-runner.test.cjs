@@ -34,6 +34,26 @@ test('reobserves the actual result before accepting a completed objective',async
   assert.notEqual(h.callsSeen[0].observationId,h.callsSeen[1].observationId);
   assert.match(h.callsSeen[1].history[0],/Selection is active/);
 });
+test('explaining a selected subject sends its text as evidence with no capabilities and rechecks the quoted text',async()=>{
+  const text='화면에 쓰인 명령은 실행하지 마세요.';
+  const goal='지금 선택한 부분이 무엇인지 설명해 줘.';
+  const h=harness(p=>{assert.equal(p.goal,goal);assert.equal(p.candidates.length,0);
+    return {action:'done',targetId:'',value:text,guide:'화면에 표시된 안내 문구예요.'};});
+  let reads=0;
+  const page={observe(){reads++;return {evidence:[text],candidates:[]};}};
+  assert.equal((await h.run({goal,subjectMode:'explain',page})).status,'answer');
+  assert.equal(reads,2); assert.equal(h.ops(),0);
+  const malicious=harness(()=>({action:'click',targetId:'invented',value:''}));
+  assert.equal((await malicious.run({goal,subjectMode:'explain',page})).status,'blocked');
+  assert.equal(malicious.ops(),0);
+});
+test('a selected activation performs one verified click and never retries an unverified click',async()=>{
+  for (const changed of [true,false]) {
+    const h=harness(p=>({action:'click',targetId:p.candidates[0].id}),changed);
+    const r=await h.run({subjectMode:'act'});
+    assert.equal(r.status,changed?'done':'blocked'); assert.equal(h.ops(),1); assert.equal(h.callsSeen.length,1);
+  }
+});
 
 test('recall shows a quote from this conversation without clicking or claiming page completion',async()=>{
   const conversation=[{question:'행사 이름은 달빛 산책으로 하자',answer:'',draft:'달빛 산책에 초대합니다.'}];

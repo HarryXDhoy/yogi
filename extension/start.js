@@ -14,6 +14,37 @@
     list:document.getElementById('files'), note:document.getElementById('file-note'),
     onChange() { requestId = ''; update(); }
   });
+  const mic = document.getElementById('mic');
+  const micNote = document.getElementById('mic-note');
+  let editRevision = 0;
+  const voice = YogiVoice.session({win:window, active:() => !document.hidden && !pending, maxLength:field.maxLength,
+    update({mic:listening,note}) {
+      mic.setAttribute('aria-pressed',String(listening));
+      mic.setAttribute('aria-label',listening ? '마이크 끄기' : '말로 부탁하기');
+      mic.title = listening ? '마이크 끄기' : '말로 부탁하기';
+      micNote.textContent = note;
+      micNote.hidden = !note;
+    },
+    async ask(text) {
+      voice.stop();
+      field.value = text;
+      requestId = '';
+      update();
+      const url = YogiDestinations.startURL(text);
+      if (!url || attachments.busy()) return;
+      const revision = ++editRevision;
+      const site = new URL(url);
+      // First-time host permission needs a click on Start. Preserve the spoken goal while Chrome asks.
+      const granted = await chrome.permissions.contains({origins:[site.protocol+'//'+site.hostname+'/*']}).catch(() => false);
+      if (document.hidden || pending || revision !== editRevision || field.value !== text) return;
+      if (granted && !attachments.files().length) void launch(true);
+      else status.textContent = '부탁을 들었어요. 작업 시작을 눌러 계속하세요.';
+    }
+  });
+  voice.setSound(false);
+  mic.addEventListener('click', event => { if (event.isTrusted && !pending) voice.toggleMic(true); });
+  document.addEventListener('visibilitychange',() => { if (document.hidden) { editRevision++; voice.stop(); } });
+  window.addEventListener('pagehide',() => { editRevision++; voice.stop(); });
 
   function showHandoffFailure(record) {
     if (!requestId || record?.requestId !== requestId || !record.message) return;
@@ -25,6 +56,8 @@
     if (area === 'local' && changes.yogiCloudSession &&
         changes.yogiCloudSession.oldValue?.loginKey !== changes.yogiCloudSession.newValue?.loginKey) {
       accountGeneration++;
+      editRevision++;
+      voice.stop();
       attachments.clear();
     }
     if (area === 'session' && requestId) showHandoffFailure(changes[await failureKey]?.newValue);
@@ -40,7 +73,7 @@
     start.disabled = pending || attachments.busy() || !url;
     status.textContent = goal && !url ? unsupported : '';
   }
-  async function launch() {
+  async function launch(alreadyGranted = false) {
     const goal = userGoal();
     if (pending || attachments.busy() || !goal || goal.length > field.maxLength) return;
     const url = YogiDestinations.startURL(goal);
@@ -48,7 +81,10 @@
     const site = new URL(url);
     const session = accountGeneration;
     const files = attachments.files();
+    editRevision++;
+    voice.stop();
     pending = true;
+    mic.disabled = true;
     start.disabled = true;
     field.readOnly = true;
     attachments.lock(true);
@@ -56,7 +92,7 @@
     requestId = '';
     try {
       // Request from the initiating click/keypress; existing grants resolve immediately.
-      const granted = await chrome.permissions.request({origins:[site.protocol + '//' + site.hostname + '/*']})
+      const granted = alreadyGranted || await chrome.permissions.request({origins:[site.protocol + '//' + site.hostname + '/*']})
         .catch(() => { throw Error('Chrome에서 이 사이트의 접근 권한을 확인하지 못했어요. 다시 시도해 주세요.'); });
       if (!granted) {
         status.textContent = '작업을 시작하려면 이 사이트에 대한 접근을 허용해 주세요.';
@@ -76,6 +112,7 @@
       status.textContent = error?.message || '작업을 시작하지 못했어요. 다시 시도해 주세요.';
     } finally {
       pending = false;
+      mic.disabled = false;
       field.readOnly = false;
       attachments.lock(false);
       start.disabled = !!requestId;
@@ -91,6 +128,6 @@
     event.preventDefault();
     if (!event.repeat && !start.disabled) void launch();
   });
-  field.addEventListener('input', () => { requestId = ''; update(); });
+  field.addEventListener('input', () => { editRevision++; voice.stop(); requestId = ''; update(); });
   update();
 })();

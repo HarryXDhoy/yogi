@@ -68,6 +68,28 @@ function environment() {
   return {node,document,context,api:context.YogiPageAgent,page:context.YogiPageAgent.create()};
 }
 
+test('a selected control and its fresh candidates use the rendered label without hidden descendants or field values',()=>{
+  const {node,api,document}=environment();
+  document.body=node('body');
+  const label=node('span','공개 이름',{id:'caption'},document.body);
+  label.textContent='공개 이름 숨은메모';
+  node('span','숨은메모',{},label).visible=false;
+  const el=node('button','',{'aria-labelledby':'caption',type:'button'},document.body);
+  const input=node('input','',{type:'text','aria-label':'이름',value:'민감한 입력값'},document.body);
+  const protectedField=node('input','',{type:'password','aria-label':'별명',value:'비밀값'},document.body);
+  assert.equal(api.describeSubject(protectedField),null);
+  assert.equal(api.describeSubject(input).name,'이름');
+  const info=api.describeSubject(el);
+  assert.equal(info.name,'공개 이름');
+  const page=api.create({subject:{mode:'locate',read:()=>[{...info,element:el}]}});
+  const a=page.observe('어디를 눌러?'), b=page.observe('어디를 눌러?');
+  assert.equal(a.candidates[0].name,'공개 이름');
+  assert.notEqual(a.candidates[0].id,b.candidates[0].id);
+  assert.doesNotMatch(JSON.stringify(b),/숨은메모|민감한 입력값|비밀값/);
+  assert.equal(page.resolve(a.candidates[0].id),null);
+  assert.equal(page.resolve(b.candidates[0].id).element,el);
+});
+
 test('automated recovery can scroll a visible text-only reader in a fixed page',async()=>{
   const {node,document,context,page}=environment();
   document.scrollingElement=node('html');

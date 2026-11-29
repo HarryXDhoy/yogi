@@ -5,7 +5,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const source = fs.readFileSync(path.join(__dirname, '../extension/voice.js'), 'utf8');
 
-function harness() {
+function harness({literal=false}={}) {
   const sessions = [], spoken = [], asked = [], states = [], wakes=[], timers = new Map();
   let now = 0, id = 0, visible = true;
   const ctx = vm.createContext({
@@ -18,14 +18,14 @@ function harness() {
     isSecureContext:true,
     webkitSpeechRecognition:class {
       constructor() { sessions.push(this); }
-      start() { this.onstart(); }
+      start(track) { this.input = track; this.started = true; this.onstart(); }
       abort() { this.aborted = true; this.onend(); }
     },
     speechSynthesis: {speak(u) { spoken.push(u); }, cancel() {}, getVoices:() => [{lang:'ko-KR'}]},
     SpeechSynthesisUtterance:class { constructor(text) { this.text = text; } },
   };
   const voice = ctx.YogiVoice.session({
-    win, active:() => visible, update:state => states.push(state), maxLength:500,
+    win, active:() => visible, update:state => states.push(state), maxLength:500, literal,
     onWake:() => wakes.push(now),
     ask(text) { asked.push(text); voice.question(text); },
   });
@@ -272,6 +272,151 @@ test('pressing the primary mic starts the first request directly, then waits for
   h.results(h.sessions[1], 0, '옆 사람과 대화 중');
   h.tick(1200);
   assert.equal(h.asked.length, 1);
+});
+
+function microphone() {
+  const tracks = ['audio', 'audio'].map(kind => ({
+    kind, readyState:'live', stop() { this.readyState = 'ended'; },
+  }));
+  return {tracks, getTracks:() => tracks, getAudioTracks:() => tracks};
+}
+
+test('explicit microphone audio reaches recognition and ends before speech output and stop', async () => {
+  const h = harness(), streams = [];
+  h.win.navigator = {mediaDevices:{async getUserMedia(options) {
+    assert.equal(options.audio, true);
+    const stream = microphone();
+    streams.push(stream);
+    return stream;
+  }}};
+  h.voice.toggleMic(true);
+  await new Promise(setImmediate);
+  assert.equal(h.sessions[0].input, streams[0].tracks[0]);
+  h.results(h.sessions[0], 0, '아래로 내려 줘');
+  h.tick(1600);
+  assert.deepEqual(h.asked, ['아래로 내려 줘']);
+  assert.ok(streams[0].tracks.every(t => t.readyState === 'ended'));
+  h.spoken[0].onend();
+  await new Promise(setImmediate);
+  assert.equal(h.sessions[1].input, streams[1].tracks[0]);
+  h.voice.close();
+  assert.ok(streams[1].tracks.every(t => t.readyState === 'ended'));
+});
+
+test('a delayed microphone permission grant cannot restart a stopped session or claim the next one', async () => {
+  const h = harness(), grants = [];
+  h.win.navigator = {mediaDevices:{getUserMedia() { return new Promise(resolve => grants.push(resolve)); }}};
+  h.voice.toggleMic(true);
+  h.voice.stop();
+  h.voice.toggleMic(true);
+  const old = microphone(), current = microphone();
+  grants[0](old);
+  grants[1](current);
+  await new Promise(setImmediate);
+  assert.ok(old.tracks.every(t => t.readyState === 'ended'));
+  assert.equal(h.sessions[0].started, undefined);
+  assert.equal(h.sessions[1].input,current.tracks[0]);
+  h.voice.stop();
+  assert.ok(current.tracks.every(t => t.readyState === 'ended'));
+});
+
+test('denied microphone capture offers the alternative without starting a second recognizer', async () => {
+  const h = harness();
+  h.win.navigator = {mediaDevices:{async getUserMedia() { throw Object.assign(Error(), {name:'NotAllowedError'}); }}};
+  h.voice.toggleMic(true);
+  await new Promise(setImmediate);
+  h.tick(30000);
+  assert.equal(h.sessions.length,1);
+  assert.equal(h.sessions[0].started,undefined);
+  assert.equal(h.states.at(-1).mic,false);
+  assert.equal(h.states.at(-1).fallbackAvailable,true);
+  assert.match(h.states.at(-1).note,/권한/);
+});
+
+test('a recognizer that never starts and repeated silent restarts have bounded recovery', () => {
+  const stuck = harness();
+  stuck.win.webkitSpeechRecognition.prototype.start = function() {};
+  stuck.voice.toggleMic(true);
+  stuck.tick(21000);
+  assert.equal(stuck.states.at(-1).mic,false);
+  assert.equal(stuck.states.at(-1).fallbackAvailable,true);
+  assert.equal(stuck.sessions.length,1);
+  const quiet = harness();
+  quiet.voice.toggleMic(true);
+  quiet.tick(7000);
+  quiet.sessions[0].onend();
+  quiet.tick(5800);
+  assert.equal(quiet.sessions.length,2);
+  assert.equal(quiet.states.at(-1).mic,false);
+  assert.match(quiet.states.at(-1).note,/말소리/);
+  assert.deepEqual(quiet.asked,[]);
+});
+
+test('ambiguous Korean calls open a confirmation but never execute a misheard instruction', () => {
+  for (const call of ['욕이야 페이지 맨 아래로 내려 줘','여기야']) {
+    const h = harness();
+    h.voice.toggleMic();
+    const rec = h.sessions[0];
+    const parts = [call];
+    h.results(rec,0,...parts);
+    assert.equal(h.wakes.length,1);
+    assert.match(h.states.at(-1).note,/네/);
+    parts.push('페이지 맨 아래로 내려 줘');
+    h.results(rec,1,...parts);
+    h.tick(1600);
+    assert.deepEqual(h.asked,[]);
+    parts.push('네');
+    h.results(rec,2,...parts);
+    assert.match(h.states.at(-1).note,/질문을 말씀/);
+    parts.push('오늘 날씨 찾아 줘');
+    h.results(rec,3,...parts);
+    h.tick(1600);
+    assert.deepEqual(h.asked,['오늘 날씨 찾아 줘']);
+  }
+  const expired = harness();
+  expired.voice.toggleMic();
+  expired.results(expired.sessions[0],0,'욕이야');
+  expired.tick(6100);
+  expired.results(expired.sessions[0],1,'욕이야','네','시설 검색');
+  expired.tick(1600);
+  assert.deepEqual(expired.asked,[]);
+});
+
+test('network retry can use an already available Korean on-device recognizer', async () => {
+  const h = harness();
+  const Recognition = h.win.webkitSpeechRecognition;
+  Recognition.prototype.processLocally = false;
+  Recognition.available = async options => {
+    assert.deepEqual(Array.from(options.langs), ['ko-KR']);
+    assert.equal(options.processLocally, true);
+    return 'available';
+  };
+  h.voice.toggleMic(true);
+  await new Promise(setImmediate);
+  h.sessions[0].onerror({error:'network'});
+  h.tick(700);
+  assert.equal(h.sessions[1].processLocally,true);
+});
+
+test('dictation returns even command-like words as literal text and releases the microphone once', () => {
+  const h=harness({literal:true});
+  h.voice.toggleMic(true);
+  h.results(h.sessions[0],0,'요기야','취소');
+  h.tick(1600);
+  assert.deepEqual(h.asked,['요기야 취소']);
+  assert.deepEqual(h.wakes,[]);
+  assert.equal(h.sessions[0].aborted,true);
+  assert.equal(h.states.at(-1).mic,false);
+});
+
+test('a page microphone policy immediately directs the user to the alternative without requesting a device', () => {
+  const h=harness();
+  h.win.document={featurePolicy:{allowsFeature:()=>false}};
+  h.win.navigator={mediaDevices:{getUserMedia(){assert.fail('must respect policy');}}};
+  h.voice.toggleMic(true);
+  assert.equal(h.states.at(-1).fallbackAvailable,true);
+  assert.equal(h.states.at(-1).mic,false);
+  assert.match(h.states.at(-1).note,/페이지.*제한/);
 });
 
 test('repeating the last guidance speaks it without opening the microphone', () => {

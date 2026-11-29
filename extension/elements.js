@@ -36,11 +36,25 @@
       'textbox'
     );
   }
+  function referenceLabel(el) {
+    const privateText = '[hidden],[inert],[aria-hidden="true"],[data-private],[data-sensitive],input,textarea,select,[contenteditable]:not([contenteditable=false])';
+    if (!el?.checkVisibility?.({checkOpacity:true,checkVisibilityCSS:true}) || el.closest(privateText)) return '';
+    if (!el.querySelector(privateText)) return clean(el.innerText);
+    const parts = [];
+    const walk = node => {
+      for (const child of node.childNodes) {
+        if (child.nodeType === 3) parts.push(child.nodeValue);
+        else if (child.nodeType === 1 && !child.matches(privateText) && child.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})) walk(child);
+      }
+    };
+    walk(el);
+    return clean(parts.join(' '));
+  }
   function label(el) {
     const ownRoot = el.getRootNode();
     const ids = el.getAttribute('aria-labelledby')?.trim().split(/\s+/) || [];
     const named = ids
-      .map((id) => ownRoot.getElementById?.(id)?.textContent)
+      .map((id) => referenceLabel(ownRoot.getElementById?.(id)))
       .filter(Boolean)
       .join(' ');
     const editable =

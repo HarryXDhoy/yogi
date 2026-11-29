@@ -7,11 +7,11 @@ const vm = require('node:vm');
 const read = name => readFileSync(join(__dirname, '../extension', name), 'utf8');
 function fixture() {
   const elements = {};
-  const document = {getElementById:id => elements[id],createElement() {
+  const document = {addEventListener() {},getElementById:id => elements[id],createElement() {
     return {ownerDocument:document,value:'',maxLength:1000,children:[],addEventListener(type, handle) { this[type] = handle; },
       setAttribute() {}, append(...children) { this.children.push(...children); }, replaceChildren(...children) { this.children = children; },focus() {}};
   }};
-  for (const id of ['start-form','goal','start','destination','status','add-file','file-input','files','file-note']) {
+  for (const id of ['start-form','goal','start','destination','status','add-file','file-input','files','file-note','mic','mic-note']) {
     elements[id] = document.createElement();
   }
   const field = elements.goal;
@@ -20,15 +20,17 @@ function fixture() {
     grant:async () => true, result:async () => ({ok:true,value:{opened:true,requestId:'request-1'}}),
     tabs:{getCurrent:async () => ({id:4})},
     storage:{onChanged:{addListener(handle) { this.handle = handle; }},session:{get:async () => stored}},
-    permissions:{request(spec) { requests.push(structuredClone(spec)); return browser.grant(); }},
+    permissions:{contains:async () => false,request(spec) { requests.push(structuredClone(spec)); return browser.grant(); }},
     runtime:{sendMessage(msg) { messages.push(structuredClone(msg)); return browser.result(); }},
   };
-  const context = vm.createContext({URL,chrome:browser,document,TextDecoder});
+  let ask;
+  const context = vm.createContext({URL,chrome:browser,document,TextDecoder,window:{addEventListener() {}},
+    YogiVoice:{session(options) { ask=options.ask; return {stop(){}, setSound(){}, toggleMic(){}}; }}});
   vm.runInContext(read('destinations.js'), context);
   vm.runInContext(read('attachments.js'), context);
   vm.runInContext(read('start.js'), context);
   return {
-    elements, browser, requests, messages, stored,
+    elements, browser, requests, messages, stored, speak:text=>ask(text),
     type(value) { field.value = value; field.input(); },
     async attach(files) {
       elements['file-input'].files = files;
@@ -43,6 +45,20 @@ function fixture() {
   };
 }
 const settle = () => new Promise(resolve => setImmediate(resolve));
+
+test('a spoken starter goal appears immediately and keeps the host permission prompt tied to a click', async () => {
+  const f = fixture();
+  await f.speak('박물관 운영 시간 찾아줘');
+  assert.equal(f.elements.goal.value,'박물관 운영 시간 찾아줘');
+  assert.equal(f.requests.length,0);
+  assert.equal(f.messages.length,0);
+  assert.match(f.elements.status.textContent,/작업 시작/);
+  f.browser.permissions.contains = async () => true;
+  await f.speak('도서관 운영 시간 찾아줘');
+  await settle();
+  assert.equal(f.requests.length,0);
+  assert.equal(f.messages[0].goal,'도서관 운영 시간 찾아줘');
+});
 
 test('a goal without any link starts on the displayed search homepage from a user gesture', async () => {
   const f = fixture();

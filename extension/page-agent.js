@@ -39,20 +39,22 @@
   }
   function headingName(el) {
     if (!el || !E.visible(el) || privateElement(el)) return '';
-    return clean(el.getAttribute('aria-label')) || visibleText(el);
+    return clean(el.getAttribute('aria-label')) || subjectCaption(el);
   }
   // A paragraph can span several screens. Only send text whose own painted
   // lines are on screen, including when the user's language differs from the page.
-  function visiblePassages(block, budget, separate = null) {
-    if (!document.createRange || block.closest(nonReading) || privateElement(block) || !(separate ? painted(block) : E.visible(block))) return [];
+  function visiblePassages(block, budget, separate = null, clip = null, caption = false) {
+    if (!document.createRange || !caption && block.closest(nonReading) || privateElement(block) || !(separate ? painted(block) : E.visible(block))) return [];
     const fragments=[], range=document.createRange(), root=block.getRootNode();
-    const inViewport=r=>r.width>0 && r.height>0 && r.left>=0 && r.top>=0 && r.right<=innerWidth && r.bottom<=innerHeight;
+    const left=Math.max(0,clip?.left ?? 0), top=Math.max(0,clip?.top ?? 0);
+    const right=Math.min(innerWidth,clip?.right ?? innerWidth), bottom=Math.min(innerHeight,clip?.bottom ?? innerHeight);
+    const inViewport=r=>r.width>0 && r.height>0 && r.left>=left && r.top>=top && r.right<=right && r.bottom<=bottom;
     function collect(text,start,end) {
       if (end<=start || budget.ranges<=0) return;
       budget.ranges--;
       range.setStart(text,start); range.setEnd(text,end);
       const box=range.getBoundingClientRect();
-      if (box.bottom<=0 || box.top>=innerHeight || box.right<=0 || box.left>=innerWidth || !box.width || !box.height) {
+      if (box.bottom<=top || box.top>=bottom || box.right<=left || box.left>=right || !box.width || !box.height) {
         fragments.push(null); return;
       }
       if (end-start<=240 && inViewport(box)) {
@@ -483,6 +485,12 @@
         /코드\s*(?:셀|편집기)|\b(?:source code|code editor|code cell)\b/iu.test(E.label(el))) return false;
     return !privateElement(el) && !blocked(el,E.label(el)) && T?.allowed(el);
   }
+  function dictationField(el) {
+    if (!el || sensitive.test(E.label(el) || '')) return false;
+    if (!el.isContentEditable) return plainReplace(el);
+    return !el.closest(editorSelector + ',pre,code,[data-language]') && !privateElement(el) &&
+      !blocked(el,E.label(el)) && T?.allowed(el);
+  }
   function supported(r) {
     if (r.section) return {actions:['click'],keys:[]};
     const dialog = !r.scroll ? dismissal(r.element,r.name) : undefined;
@@ -561,7 +569,38 @@
     return actual.startContainer===mark.range.startContainer && actual.endContainer===mark.range.endContainer &&
       actual.startOffset===mark.range.startOffset && actual.endOffset===mark.range.endOffset;
   }
-  function create({host,signal:scopeSignal,backgroundAllowed} = {}) {
+  const subjectControls='button,a[href],summary,input,textarea,select,[role=button],[role=link],[role=tab],[role=menuitem],[role=checkbox],[role=switch],[role=radio],[role=slider],[role=textbox]';
+  const subjectText='p,li,th,td,dt,dd,figcaption,caption,output,h1,h2,h3,h4,h5,h6,[role=heading]';
+  function subjectCaption(node) {
+    if (!node || !E.visible(node) || privateElement(node) || node.isContentEditable) return '';
+    if (node.querySelector(privateArea+',input,textarea,select,[contenteditable]:not([contenteditable=false]),pre,code'))
+      return clean(visiblePassages(node,{ranges:200},()=>false,null,true).join(' '));
+    return visibleText(node);
+  }
+  function describeSubject(el, clip) {
+    if (!el?.isConnected || privateElement(el) || !E.visible(el) ||
+        el.closest('[contenteditable]:not([contenteditable=false]),[role=log],.cm-editor,.monaco-editor,.CodeMirror,[data-message-id],[data-chat-message],[data-message-author-role],[data-testid^="conversation-turn"]')) return null;
+    const control=el.matches(subjectControls);
+    let name;
+    if (control) {
+      if (el.querySelector('input,textarea,[contenteditable]:not([contenteditable=false]),[data-private],[data-sensitive]')) return null;
+      const ids=(el.getAttribute('aria-labelledby') || '').split(/\s+/).filter(Boolean);
+      const labels=ids.map(id=>subjectCaption(el.getRootNode().getElementById(id))).filter(Boolean);
+      const field=el.matches('input,textarea,select,[role=textbox]') || el.isContentEditable;
+      name=clean(labels.join(' ')) || clean(el.getAttribute('aria-label')) ||
+        clean(Array.from(el.labels || [],subjectCaption).filter(Boolean).join(' ')) ||
+        (!field && subjectCaption(el)) || clean(el.getAttribute('placeholder')) || clean(el.getAttribute('title')) ||
+        (el.matches('input[type=image]') && clean(el.getAttribute('alt')));
+    } else {
+      const area=el.closest(documentArea) || el.ownerDocument.body;
+      if (el.closest(nonReading) || [...area.querySelectorAll(composer)].some(n=>
+          !n.matches('textarea[role=combobox],[role=searchbox]') && !n.closest('search,[role=search]') && painted(n))) return null;
+      name=visiblePassages(el,{ranges:240},child=>!inlineBox(child),clip).join(' ').slice(0,210);
+    }
+    if (!name || secret(name) || sensitive.test(name)) return null;
+    return {name, role:control ? E.role(el) : 'text', context:relatedContext(el), control};
+  }
+  function create({host,signal:scopeSignal,backgroundAllowed,subject} = {}) {
     let rows = new Map(), batch = '', url = '', originalQuestion = '', busy = false;
     const attempts = new WeakMap(), marks = new WeakMap(), lastObserved = new WeakMap(), writes = new WeakMap();
     const guidedInputs=new WeakMap();
@@ -625,6 +664,7 @@
     }
     function modelName(el,rawName) {
       if (privateElement(el)) return '';
+      if (subject) return describeSubject(el)?.name || '';
       if (el.matches(editorSelector)) return clean(T.name(el)) || '코드 편집기';
       const name=rawName || E.label(el);
       if (!name && glyphBox({element:el,name:''})) return '이름 없는 아이콘';
@@ -633,6 +673,7 @@
     function resolve(id) {
       const r = rows.get(id);
       if (!r || !current() || !r.element.isConnected || privateElement(r.element)) return null;
+      if (subject && !subject.read().length) return null;
       const el = r.element;
       if (!r.scroll && r.dismissal !== dismissal(el,r.name)) return null;
       if (!r.scroll && (!E.visible(r.anchor) || modelName(el) !== r.name || relatedContext(el) !== r.context || selectionState(el)!==r.initialState)) return null;
@@ -653,6 +694,12 @@
       const candidates = [], evidence = [], seen = new Set(), pool = [];
       if (!current()) return {candidates,evidence};
       const terms = originalQuestion.toLowerCase().match(/[\p{L}\d]{2,}/gu) || [];
+      const selected=subject?.read();
+      if (subject && !selected?.length) throw Error('선택한 부분이 바뀌었어요. 현재 화면에서 다시 선택해 주세요.');
+      const selectedEvidence=selected?.map(row=>['사용자가 선택한 '+row.role,row.name,row.context].filter(Boolean).join(' · ').slice(0,295));
+      if (subject?.mode==='explain') return {candidates:[],evidence:selectedEvidence};
+      const related=selected && subject.mode==='locate' && !selected.some(row=>row.control) ?
+        selected.map(row=>row.element.closest('li,section,article,fieldset,[role=region],tr')).filter(Boolean) : [];
       const areas = new Set();
       function findScrollArea(start) {
         for (let p=start; p && p!==document.body && p!==document.documentElement; p=p.parentElement || p.getRootNode().host) {
@@ -671,6 +718,7 @@
         }
       }
       for (const raw of controls()) {
+        if (selected && !selected.some(row=>row.element===raw) && !related.some(region=>region.contains(raw))) continue;
         if (privateElement(raw) || raw === host) continue;
         const el = T?.surface(raw) || raw;
         if (seen.has(el) || privateElement(el)) continue;
@@ -708,7 +756,7 @@
       if (root && root.clientHeight && root.scrollHeight-root.clientHeight>3) areas.add(root);
       const modal = document.querySelector('dialog:modal,[aria-modal=true]');
       const scrollAreas = [...areas].filter(el => !modal || !E.visible(modal) || modal.contains(el));
-      for (const el of scrollAreas.slice(-4)) {
+      for (const el of (selected ? [] : scrollAreas.slice(-4))) {
         if (el.scrollHeight-el.clientHeight<3 || !el.clientHeight) continue;
         const context = el===document.scrollingElement ? '' : relatedContext(el);
         const name = el===document.scrollingElement ? '페이지 스크롤' : clean(el.getAttribute('aria-label')) || '영역 스크롤';
@@ -743,6 +791,7 @@
         if (details && !r.scroll && !r.section && evidence.length<14) evidence.push(r.name+' · '+details);
         if (actions.includes('type')) lastObserved.set(r.element,{batch, mark:T.capture(r.element)});
       }
+      if (selected) return {candidates,evidence:[...selectedEvidence,...evidence].slice(0,20)};
       const structure = [], content=[], passages=[], readouts=[], screen=[], safeAreas=new Map(), budget={ranges:600,readouts:60};
       // A search box is not a place where private messages are written.
       const safe=area=>{
@@ -1198,5 +1247,5 @@
     scopeSignal?.addEventListener('abort',()=>{ if (activeClick===canArmClick) activeClick=()=>false; },{once:true});
     return {observe,resolve,scrollPosition,snapshot,verify,waitForUser,guidedReplacement,execute,canType,canReplace,canArmClick,navigation:stepNavigation,key:id=>resolve(id)?.key || ''};
   }
-  globalThis.YogiPageAgent=Object.freeze({create,navigationFor,searchNavigation,publicNavigationURL,canArmClick:id=>activeClick(id),visualMap:(...args)=>checkVisual(...args)});
+  globalThis.YogiPageAgent=Object.freeze({create,dictationField,navigationFor,searchNavigation,publicNavigationURL,subjectControls,subjectText,describeSubject,canArmClick:id=>activeClick(id),visualMap:(...args)=>checkVisual(...args)});
 })();

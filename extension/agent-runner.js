@@ -192,10 +192,10 @@
     return webTarget.test(request) && operation.test(request);
   }
   async function run({goal, runId, page, signal, history = [], conversation = [], attachments = [], step = 0, decide, authorize, point,
-    arm, follow, openDestination, returnDestination, returnTab, reference, tabDestinations = [], allowNewTabs = true, disarm, waitForNavigation, expectRoute, update, control, current, guideOnly = false, mode = 'auto'}) {
+    arm, follow, openDestination, returnDestination, returnTab, reference, tabDestinations = [], allowNewTabs = true, disarm, waitForNavigation, expectRoute, update, control, current, guideOnly = false, mode = 'auto', subjectMode}) {
     if (guideOnly) mode = 'guide';
     if (!['auto','browser','ask','guide'].includes(mode)) throw Error('승인 방식을 다시 확인해 주세요.');
-    const pointOnly = asksForControlLocation(goal);
+    const pointOnly = subjectMode==='locate' || asksForControlLocation(goal);
     if (pointOnly) mode = 'guide';
     guideOnly = mode === 'guide';
     const keepScrollPosition=globalThis.YogiScroll?.parse?.(goal)?.stay === true;
@@ -204,7 +204,18 @@
       signal.throwIfAborted();
       if (!current()) throw Error('활성 화면이 바뀌어 작업을 멈췄어요.');
     };
-    if (attachments.length && !requestsPageAction(goal)) {
+    if (subjectMode==='explain') {
+      check();
+      const observation=page.observe(goal).evidence.slice(0,20);
+      const payload={goal,observationId:observationId(),observation,candidates:[],conversation,history:[]};
+      const answer=await decide(payload);
+      check();
+      if (answer.observationId===payload.observationId && answer.action==='done' && answer.value &&
+          observation.some(line=>line.includes(answer.value)) && page.observe(goal).evidence.some(line=>line.includes(answer.value)))
+        return {status:'answer',message:answer.guide,evidence:answer.value,history:log};
+      return {status:'blocked',message:answer.action==='blocked' ? answer.reason : '선택한 부분에서 설명의 근거를 확인하지 못했어요.',history:log};
+    }
+    if (!subjectMode && attachments.length && !requestsPageAction(goal)) {
       check();
       update({message:'첨부 파일을 읽고 있어요…'});
       const payload = {goal, observationId:observationId(), observation:[], history:[],
@@ -267,6 +278,7 @@
       const clickState=row=>JSON.stringify([observedURL,row.state,lastNonScrollStep]);
       const candidates = finalCheck ? [] : frame.candidates.filter(c=>!keepScrollPosition || c.role!=='scrollbar').map(c => {
         const choice=candidateFor(c,page,mode,goal,allowNewTabs,pointOnly);
+        if (subjectMode==='act') choice.actions=choice.actions.filter(action=>action==='click' || guideOnly && action==='focus');
         if (failedClicks.size && failedClicks.get(page.key(c.id))===clickState(c)) {
           choice.actions=choice.actions.filter(a=>a!=='click');
           if (choice.keys && activationRole(c.role)) {
@@ -634,6 +646,11 @@
       check();
       const evidence = (result.evidence || []).slice(0, 3).join(' / ');
       const expected = ' · 예상 ' + clip(answer.reason, 90);
+      if (subjectMode==='act') {
+        if (!result.ok || !result.changed) return {status:'blocked',message:result.reason || '선택한 항목을 눌렀지만 화면 변화를 확인하지 못했어요.',history:log};
+        record(move.action,row.name,'화면 변화 확인. '+evidence,key);
+        return {status:'done',message:'선택한 항목을 눌렀어요.',evidence,history:log};
+      }
       if (!result.changed || !result.ok) {
         if (move.action==='click' || move.action==='press' && activationRole(row.role) && activationKey(move.value))
           failedClicks.set(controlKey,clickState(row));
@@ -655,5 +672,5 @@
     return {status:'blocked',message:step>maxSteps ? '단계 한도에 도달했어요. 아래 기록에서 마지막으로 확인한 화면을 볼 수 있어요.' :
       attempted+obstacle,history:log};
   }
-  globalThis.YogiAgentRunner = Object.freeze({run,maxSteps,documentError,errorMessage,documentRoute});
+  globalThis.YogiAgentRunner = Object.freeze({run,maxSteps,documentError,errorMessage,documentRoute,asksForControlLocation});
 })();

@@ -4,6 +4,15 @@ const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
 
+test('public control names exclude hidden descendants of referenced labels', () => {
+  const {api,el} = control({attrs:{'aria-labelledby':'caption'}});
+  const label = {checkVisibility:()=>true,closest:()=>null,querySelector:()=>({}),
+    textContent:'도움말 PRIVATE',childNodes:[{nodeType:3,nodeValue:'도움말'},
+      {nodeType:1,matches:()=>true,childNodes:[{nodeType:3,nodeValue:'PRIVATE'}]}]};
+  el.getRootNode=()=>({getElementById:()=>label});
+  assert.equal(api.label(el),'도움말');
+});
+
 // Only the element metadata, ancestry, local IDs and hit-test used by the scanner
 // are needed here. The fixture has no event handlers or browser process.
 function control({ tag = 'button', text = '도움말 펼치기', attrs = {}, inForm = false, heading = false,
