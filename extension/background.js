@@ -82,12 +82,15 @@ async function patchProfile(msg, sender) {
   const {provider, patch} = msg;
   validateProfile(provider);
   if (!patch || typeof patch !== 'object' || Array.isArray(patch) ||
-      Object.keys(patch).some(k => !['mode','model','modelEntry','baseUrl'].includes(k))) throw modelFailure();
+      Object.keys(patch).some(k => !['mode','model','modelEntry','baseUrl','effort'].includes(k))) throw modelFailure();
   if (Object.hasOwn(patch,'mode')) validateProfile(provider, patch.mode);
   if (Object.hasOwn(patch,'model') && !configStore.modelId(patch.model)) throw modelFailure();
   if (Object.hasOwn(patch,'modelEntry') && !['list','manual'].includes(patch.modelEntry)) throw modelFailure();
   if (Object.hasOwn(patch,'baseUrl') && (provider !== 'custom' || typeof patch.baseUrl !== 'string' || patch.baseUrl.length > 4096))
     throw modelFailure();
+  // Only the Codex subscription takes a reasoning level. Empty means automatic.
+  if (Object.hasOwn(patch,'effort') && (provider !== 'chatgpt' ||
+      (patch.effort !== '' && !configStore.efforts.includes(patch.effort)))) throw modelFailure();
   const hasSecret = Object.hasOwn(msg,'secret');
   if (hasSecret && (provider === 'chatgpt' || typeof msg.secret !== 'string' || msg.secret.length > 16384)) throw modelFailure();
   return serializeModel(async () => {
@@ -130,7 +133,9 @@ async function modelChoices(msg) {
   const p = configStore.profile(state,msg.provider);
   if (msg.mode !== undefined) p.mode = msg.mode;
   validateProfile(p.provider,p.mode);
+  const subscription = p.mode === 'subscription';
   const view = {provider:p.provider,mode:p.mode,model:p.mode !== 'web' && configStore.modelId(p.model) && !configStore.exposesBase(p.model,p) ? p.model : '',
+    ...(subscription ? {effort:configStore.efforts.includes(p.effort) ? p.effort : ''} : {}),
     models:[],defaultModel:'',modelRevision:state.modelRevision};
   if (p.mode === 'web') return view;
   try {
@@ -145,7 +150,14 @@ async function modelChoices(msg) {
       seen.add(row.id);
       const name = typeof row.name === 'string' && row.name.length <= 180 && !/[\p{C}]/u.test(row.name) &&
         !/(?:[a-z][\w+.-]*:\/\/|[^\s@]+@[^\s@]+)/iu.test(row.name) && !sensitive(row.name) ? row.name : row.id;
-      view.models.push({id:row.id, name});
+      const item = {id:row.id, name};
+      // Keep only known reasoning levels, shallowest first, as reported for this account's model.
+      const levels = subscription && Array.isArray(row.efforts) ? configStore.efforts.filter(e => row.efforts.includes(e)) : [];
+      if (levels.length) {
+        item.efforts = levels;
+        if (levels.includes(row.defaultEffort)) item.defaultEffort = row.defaultEffort;
+      }
+      view.models.push(item);
     }
     if (seen.has(metadata.defaultModel)) view.defaultModel = metadata.defaultModel;
     if (metadata.statusCode === 'catalog_unavailable') throw modelFailure('catalog_unavailable');
@@ -160,6 +172,9 @@ async function modelChoices(msg) {
 async function selectModel(msg, sender) {
   validateProfile(msg.provider,msg.mode);
   if (!msg.mode || !configStore.modelId(msg.model)) throw modelFailure();
+  const effort = msg.effort ?? '';
+  if (typeof effort !== 'string' || (effort && (msg.mode !== 'subscription' || !configStore.efforts.includes(effort))))
+    throw modelFailure();
   await modelWrite;
   const state = await configStore.read();
   if (msg.expectedRevision !== undefined && msg.expectedRevision !== state.modelRevision) throw modelFailure('stale');
@@ -174,9 +189,14 @@ async function selectModel(msg, sender) {
       if (metadata.statusCode) throw modelFailure(metadata.statusCode);
       if (msg.model ? !metadata.models.some(m => m.id === msg.model) : msg.mode !== 'subscription' || !metadata.defaultModel)
         throw modelFailure('stale');
+      // The level must be one the chosen model (or the current Codex default) reports right now.
+      if (effort && !metadata.models.find(m => m.id === (msg.model || metadata.defaultModel))?.efforts?.includes(effort))
+        throw modelFailure('stale');
     }
     patch.model = msg.model;
     patch.modelEntry = manual ? 'manual' : 'list';
+    // A model choice without a level returns to automatic, so no stale level outlives its model.
+    if (msg.mode === 'subscription') patch.effort = effort;
   }
   return patchProfile({provider:msg.provider,activate:true,patch,expectedRevision:state.modelRevision},sender);
 }

@@ -9,13 +9,17 @@ globalThis.YeopjariConfig = (() => {
     return { approvalMode, approvalRevision: Number.isSafeInteger(state.approvalRevision) ? state.approvalRevision : 0 };
   }
   const defaults = {
-    chatgpt: { mode: 'subscription', model: '' },
+    chatgpt: { mode: 'subscription', model: '', effort: '' },
     claude: { mode: 'web', model: '' },
     gemini: { mode: 'web', model: '' },
     custom: { mode: 'api', model: '', baseUrl: 'http://localhost:11434/v1' },
   };
   const names = { chatgpt: 'ChatGPT', claude: 'Claude', gemini: 'Gemini', custom: '커스텀 API' };
   const modes = { subscription: '구독 자동 연결', web: '공식 웹앱에서 이어가기', api: 'API 키 사용' };
+  // Codex reasoning levels, shallowest first. An empty effort lets the helper choose automatically.
+  // model-picker.js runs in pages without this file and repeats these names.
+  const efforts = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh'];
+  const effortNames = { none: '생각 안 함', minimal: '최소', low: '낮음', medium: '보통', high: '높음', xhigh: '매우 높음' };
   const restricted = chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' });
   async function read() {
     await restricted;
@@ -80,7 +84,8 @@ globalThis.YeopjariConfig = (() => {
       name: names[p.provider],
       method: modes[p.mode],
       model: p.mode === 'web' ? '' : model || (p.mode === 'subscription' ? 'Codex 기본 모델' : ''),
+      effort: p.mode === 'subscription' && efforts.includes(p.effort) ? p.effort : '',
     };
   }
-  return { firstColor, logoCorners, defaults, names, modes, approval, approvalModes, read, profile, secret, active, publicInfo, modelId, exposesBase };
+  return { firstColor, logoCorners, defaults, names, modes, efforts, effortNames, approval, approvalModes, read, profile, secret, active, publicInfo, modelId, exposesBase };
 })();

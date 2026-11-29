@@ -71,6 +71,19 @@ test('subscription uses the selected model and schema operation; wrong observati
   assert.equal(messages[0].type,'agentObserveWithModel');assert.equal(messages[0].model,'selected');
   await assert.rejects(providers.request(config,p),{code:'target_mismatch'});
 });
+test('subscription agent steps forward the chosen reasoning level and accept only its echo',async()=>{
+  let messages=[],receive,echo=true;
+  const {agent,providers}=modules({chrome:{runtime:{getPlatformInfo:async()=>({os:'linux'}),connectNative:()=>({
+    onMessage:{addListener:f=>receive=f},onDisconnect:{addListener(){}},disconnect(){},
+    postMessage(m){messages.push(m);queueMicrotask(()=>receive({ok:true,model:'selected',...(echo ? {effort:m.effort} : {}),
+      text:JSON.stringify(selected)}));}
+  })}}});
+  const p=agent.checked(sample),config={provider:'chatgpt',mode:'subscription',model:'selected',effort:'xhigh'};
+  assert.equal((await providers.request(config,p)).reply.value,'둘째');
+  assert.equal(messages[0].type,'agentObserveWithModel');assert.equal(messages[0].effort,'xhigh');
+  echo=false;
+  await assert.rejects(providers.request(config,p),{code:'setup'});
+});
 
 const pngData='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+tcXsAAAAASUVORK5CYII=';
 const pngURL='data:image/png;base64,'+pngData;

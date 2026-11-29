@@ -64,9 +64,9 @@ test('custom metadata works with a full completions URL and without a key; missi
   assert.equal(denied.requests.length, 0);
 });
 
-function native(respond) {
+function native(respond, extra = {}) {
   const sent = [];
-  return { sent, api: providers({ chrome: { runtime: {
+  return { sent, api: providers({ ...extra, chrome: { runtime: {
     getPlatformInfo: async () => ({ os: 'win' }),
     connectNative: () => {
       let receive;
@@ -95,6 +95,25 @@ test('subscription status and login have no turn; only guidance sends a question
   const legacy = native(() => ({ ok: false, code: 'invalid', message: '지원하지 않는 도우미 요청이에요.' }));
   await assert.rejects(legacy.api.test(config), { code: 'setup' });
   assert.equal(legacy.sent.length, 1);
+});
+
+test('a chosen reasoning level reaches the helper, lengthens only its own wait and must be echoed back', async () => {
+  const delays = [];
+  const clock = { setTimeout: (fn, ms) => { delays.push(ms); return 0; }, clearTimeout() {} };
+  const reply = msg => ({ ok: true, model: msg.model, ...(msg.effort ? { effort: msg.effort } : {}),
+    text: JSON.stringify({ targetId: 'target', guide: '여기예요.', reason: '도움말을 열어요.', action: 'click' }) });
+  const payload = { question: '도움말은 어디야?', candidates: [{ id: 'target', role: 'button', name: '도움말' }] };
+  const config = { provider: 'chatgpt', mode: 'subscription', model: 'chosen' };
+  const { api, sent } = native(reply, clock);
+  for (const effort of ['high', 'medium', '', undefined]) await api.request({ ...config, effort }, payload);
+  assert.deepEqual(sent.map(m => m.effort), ['high', 'medium', undefined, undefined]);
+  assert.equal(sent.filter(m => 'effort' in m).length, 2);
+  assert.deepEqual(delays, [187_000, 127_000, 82_000, 82_000]);
+  // A helper that predates the setting answers without the level; that answer must not be used.
+  const legacy = native(msg => { const r = reply(msg); delete r.effort; return r; }, clock);
+  await assert.rejects(legacy.api.request({ ...config, effort: 'medium' }, payload),
+    err => err.code === 'setup' && err.message.includes('도우미'));
+  assert.equal((await legacy.api.request(config, payload)).model, 'chosen');
 });
 
 test('typing proposals preserve literal text and only apply to their own question and action', () => {

@@ -177,6 +177,35 @@
     $('model-note').textContent = note;
     $('model-note').dataset.warning = String(missing);
     $('model-note').hidden = !note;
+    renderEffort(account, catalog);
+  }
+  // Levels belong to the model this connection would use: the saved one or the Codex default.
+  function chosenRow(catalog) {
+    const id = active.model || catalog?.defaultModel;
+    return id ? catalog?.models.find((m) => m.id === id) : undefined;
+  }
+  function renderEffort(account, catalog) {
+    const row = account ? chosenRow(catalog) : undefined;
+    const levels = row?.efforts || [];
+    $('effort-field').hidden = !levels.length;
+    if (!levels.length) return;
+    const select = $('effort-select'), saved = active.effort || '';
+    select.replaceChildren(
+      new Option(row.defaultEffort ? '자동 · ' + C.effortNames[row.defaultEffort] : '자동', ''),
+      ...levels.map((level) => new Option(C.effortNames[level], level)),
+    );
+    const unsupported = Boolean(saved && !levels.includes(saved));
+    if (unsupported) {
+      // Keep the stored level visible so choosing any option, including automatic, replaces it.
+      const stale = new Option('저장한 선택 · ' + (C.effortNames[saved] || saved), 'saved');
+      stale.disabled = true;
+      select.add(stale, 0);
+    }
+    select.value = unsupported ? 'saved' : saved;
+    $('effort-note').textContent = unsupported
+      ? '저장한 생각 깊이를 이 모델에서 쓸 수 없어요. 다시 선택해 주세요.'
+      : '높을수록 신중하게 답하지만 느려지고 구독 사용 한도를 더 써요.';
+    $('effort-note').dataset.warning = String(unsupported);
   }
   function showCatalog(data, quiet = false) {
     if (!data || !Array.isArray(data.models)) throw Error('모델 목록 응답을 확인할 수 없어요. 도우미를 업데이트한 뒤 다시 확인해 주세요.');
@@ -185,7 +214,16 @@
       if (!m || typeof m.id !== 'string' || !m.id || m.id.length > 180 || seen.has(m.id)) return false;
       seen.add(m.id);
       return true;
-    }).map(({id, name}) => ({id, name: typeof name === 'string' ? name : id}));
+    }).map(({id, name, efforts, defaultEffort}) => {
+      const row = {id, name: typeof name === 'string' ? name : id};
+      // Only known reasoning levels, shallowest first. Older helpers send none.
+      const levels = Array.isArray(efforts) ? C.efforts.filter((level) => efforts.includes(level)) : [];
+      if (levels.length) {
+        row.efforts = levels;
+        if (levels.includes(defaultEffort)) row.defaultEffort = defaultEffort;
+      }
+      return row;
+    });
     const unavailable = data.statusCode === 'catalog_unavailable';
     catalogs.set(scope(), { models, defaultModel: data.defaultModel || '', unavailable });
     renderModels();
@@ -297,11 +335,27 @@
       active.model = value === 'default' ? '' : value.slice(3);
       active.modelEntry = 'list';
     }
+    const patch = value === 'manual' ? {modelEntry:active.modelEntry} : {model:active.model, modelEntry:active.modelEntry};
+    // As in the panel, a level the newly chosen model does not report returns to automatic.
+    if (active.mode === 'subscription' && active.effort &&
+        !chosenRow(catalogs.get(scope()))?.efforts?.includes(active.effort)) {
+      active.effort = '';
+      patch.effort = '';
+    }
     revision++;
     clearTest();
     renderModels();
-    void persist(value === 'manual' ? {modelEntry:active.modelEntry} : {model:active.model, modelEntry:active.modelEntry});
+    void persist(patch);
     if (value === 'manual') $('model').focus();
+  };
+  $('effort-select').onchange = () => {
+    const value = $('effort-select').value;
+    if (value === 'saved') return;
+    active.effort = value;
+    revision++;
+    clearTest();
+    renderModels();
+    void persist({effort:value});
   };
   $('model').oninput = () => {
     active.modelEntry = 'manual';
@@ -561,7 +615,8 @@
     Object.assign(state, latest);
     const next = shownProfile(latest);
     const sameScope = active.provider === next.provider && active.mode === next.mode && active.baseUrl === next.baseUrl;
-    const changed = !sameScope || active.model !== next.model || active.modelEntry !== next.modelEntry;
+    const changed = !sameScope || active.model !== next.model || active.modelEntry !== next.modelEntry ||
+      active.effort !== next.effort;
     active = next;
     if (credentialsChanged) {
       catalogs.clear();

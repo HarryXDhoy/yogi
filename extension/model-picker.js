@@ -5,6 +5,9 @@
   };
   const names = {chatgpt:'ChatGPT', claude:'Claude', gemini:'Gemini', custom:'커스텀 API'};
   const methodNames = {subscription:'ChatGPT 구독', web:'공식 웹앱', api:'API'};
+  // Same names as YeopjariConfig.effortNames, which content scripts cannot load.
+  const effortNames = {none:'생각 안 함', minimal:'최소', low:'낮음', medium:'보통', high:'높음', xhigh:'매우 높음'};
+  const effortLabel = id => id === 'none' ? effortNames.none : '생각 ' + effortNames[id];
   const markup = `
     <style>
       .modelPicker{display:grid;gap:8px;margin:8px 0;padding:10px;border:1px solid #ddd4e5;border-radius:12px;background:#fbf9fc;color:#403748}
@@ -22,6 +25,7 @@
       <label>연결 방식<select class="modelMethod"></select></label>
     </div>
     <label class="modelListField">모델<select class="modelSelect"></select></label>
+    <label class="modelEffortField" hidden>생각 깊이<select class="modelEffort" title="높을수록 신중하게 답하지만 느려지고 구독 사용 한도를 더 써요."></select></label>
     <label class="modelManual" hidden>모델 ID<input class="modelInput modelID" maxlength="180" autocomplete="off" spellcheck="false" placeholder="모델 ID 입력"></label>
     <p class="modelStatus" role="status" aria-live="polite"></p>
     <p class="recentModel" hidden></p>
@@ -38,6 +42,7 @@
     section.innerHTML = markup;
     const provider = $('.modelProvider'), method = $('.modelMethod'), list = $('.modelSelect');
     const input = $('.modelInput'), apply = $('.modelSave'), notice = $('.modelStatus');
+    const effort = $('.modelEffort'), effortField = $('.modelEffortField');
     let generation = 0, catalog = null, busy = false;
     for (const [id, name] of Object.entries(names)) provider.add(new Option(name, id));
     const isOpen = () => !section.hidden;
@@ -51,8 +56,9 @@
     }
     function label(info, reported) {
       const methodName = info.provider === 'custom' ? 'OpenAI 호환 API' : info.method;
-      const text = [info.name, info.mode === 'web' ? '공식 웹앱' : info.model || methodName].filter(Boolean).join(' · ');
-      const full = [info.name, methodName, info.model].filter(Boolean).join(' · ');
+      const depth = info.mode === 'subscription' && Object.hasOwn(effortNames, info.effort) ? effortLabel(info.effort) : '';
+      const text = [info.name, info.mode === 'web' ? '공식 웹앱' : info.model || methodName, depth].filter(Boolean).join(' · ');
+      const full = [info.name, methodName, info.model, depth].filter(Boolean).join(' · ');
       $('.mode').textContent = text || '모델 선택';
       toggle.setAttribute('aria-label', full ? '모델 선택 · ' + full : '모델 선택');
       toggle.title = full + (reported ? '\n최근 응답 모델 · ' + reported : '');
@@ -73,6 +79,19 @@
     function validate() {
       const valid = catalog && (method.value === 'web' || list.value === 'default' || !!modelValue());
       apply.disabled = busy || !valid;
+    }
+    // Levels come from the model currently chosen in the list, as the worker reported it.
+    function efforts(wanted = effort.value) {
+      const id = list.value === 'default' ? catalog?.defaultModel : list.value.startsWith('id:') ? list.value.slice(3) : '';
+      const row = catalog?.mode === 'subscription' ? catalog.models.find(model => model?.id === id) : null;
+      const levels = Array.isArray(row?.efforts) ? row.efforts.filter(level => Object.hasOwn(effortNames, level)) : [];
+      const auto = Object.hasOwn(effortNames, row?.defaultEffort) ? '자동 · ' + effortNames[row.defaultEffort] : '자동';
+      effort.replaceChildren(new Option(auto, ''), ...levels.map(level => new Option(effortNames[level], level)));
+      effort.value = levels.includes(wanted) ? wanted : '';
+      effortField.hidden = !levels.length;
+    }
+    function effortValue() {
+      return method.value === 'subscription' && !effortField.hidden ? effort.value : '';
     }
     function modelOptions(data) {
       list.replaceChildren();
@@ -103,12 +122,15 @@
           list.value = 'choose';
         }
       }
+      efforts(data.effort || '');
       if (web) notice.textContent = names[data.provider] + ' 공식 웹앱에서 모델을 고르고, 받은 답변을 요기에 붙여 넣어요.';
       else if (data.message) notice.textContent = data.message;
       else if (!api && list.value === 'choose' && saved)
         notice.textContent = '저장한 모델이 이번 목록에 없어요. 사용할 모델을 선택해 주세요.';
       else if (!api && list.value === 'choose') notice.textContent = '기본 모델이 지정되지 않았어요. 사용할 모델을 선택해 주세요.';
       else if (!data.models.length && api) notice.textContent = '서버의 모델 ID를 직접 입력할 수 있어요.';
+      else if (data.effort && effort.value !== data.effort)
+        notice.textContent = '저장한 생각 깊이를 이 모델에서 쓸 수 없어요. 적용하면 자동으로 바뀌어요.';
       else notice.textContent = '';
       validate();
     }
@@ -121,6 +143,7 @@
       $('.modelListField').hidden = true;
       $('.modelManual').hidden = true;
       $('.modelRetry').hidden = true;
+      effortField.hidden = true;
       notice.textContent = '모델 설정을 불러오고 있어요…';
       section.dataset.loading = 'true';
       validate();
@@ -157,7 +180,7 @@
       methodOptions(provider.value, initial.mode);
       catalog = null;
       validate();
-      $('.modelListField').hidden = $('.modelManual').hidden = $('.modelRetry').hidden = true;
+      $('.modelListField').hidden = $('.modelManual').hidden = $('.modelRetry').hidden = effortField.hidden = true;
       notice.textContent = '현재 선택을 확인하고 있어요…';
       provider.focus({preventScroll:true});
       await ready();
@@ -169,14 +192,15 @@
       busy = value;
       section.dataset.saving = String(value);
       section.setAttribute('aria-busy', String(value));
-      for (const el of [provider, method, list, input, $('.modelRetry'), $('.modelCancel'), $('.modelSetup')]) el.disabled = value;
+      for (const el of [provider, method, list, effort, input, $('.modelRetry'), $('.modelCancel'), $('.modelSetup')]) el.disabled = value;
       validate();
       saving(value);
     }
     async function save() {
       if (!catalog || busy || apply.disabled) return;
       const choice = {provider:provider.value, mode:method.value, model:modelValue(),
-        expectedRevision:catalog.modelRevision, manual:method.value === 'api' && list.value === 'manual'};
+        expectedRevision:catalog.modelRevision, manual:method.value === 'api' && list.value === 'manual',
+        ...(method.value === 'subscription' ? {effort:effortValue()} : {})};
       lock(true);
       notice.textContent = '선택한 모델을 적용하고 있어요…';
       try {
@@ -202,6 +226,8 @@
       if (!e.isTrusted || busy) return;
       $('.modelManual').hidden = list.value !== 'manual';
       if (list.value === 'manual') input.focus();
+      // A level the next model also supports stays selected. Otherwise it returns to automatic.
+      efforts();
       validate();
     });
     on(input, 'input', validate);
