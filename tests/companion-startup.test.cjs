@@ -357,6 +357,30 @@ for (const mode of ['ask','guide']) {
   });
 }
 
+test('a deletion from another panel stops a matching resumed task before it can act',async()=>{
+  let active, controls, finish;
+  const panel=taskPanel('browser',options=>{controls=options;return new Promise(resolve=>{finish=resolve;});});
+  panel.context.YogiChatPanel.attach=({resetWork})=>({
+    begin(id){ active=id; return {threadId:id}; },
+    deleted(ids){ if (ids.includes(active)) resetWork(); },
+    clear:noop,change:noop,refresh:noop,resume:async()=>[]
+  });
+  panel.visibility(true);
+  const runId='followup';
+  panel.send({type:'agentResume',expectedURL:panel.context.location.href,expectedModelRevision:6,approvalRevision:4,
+    runId,goal:'목록을 확인해줘',step:2,backgroundAuthorized:true});
+  await turn();
+  panel.send({type:'chatDeleted',threadIds:['different'],runIds:['unrelated']});
+  assert.equal(controls.current(),true);
+  // A destination knows its own turn ID before it has read the parent thread.
+  panel.send({type:'chatDeleted',threadIds:['original-thread'],runIds:[runId]});
+  assert.equal(controls.signal.aborted,true);
+  assert.ok(panel.calls.some(msg=>msg.type==='agentDisarm' && msg.runId===runId));
+  finish({status:'done',message:'끝'});
+  await turn();
+  assert.ok(!panel.calls.some(msg=>msg.type==='historyOutcome' && msg.outcome.includes('끝')));
+});
+
 test('an authenticated automatic handoff resumes hidden without focusing and is interrupted by a settings change',async()=>{
   let controls,finish;
   const panel=taskPanel('browser',options=>{controls=options;return new Promise(resolve=>{finish=resolve;});});

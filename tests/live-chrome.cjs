@@ -508,7 +508,7 @@ async function checkChatHistory(context,page,worker) {
   ui=await companion(context,page);
   await waitFor(async()=>(await ui.control('.recentChats .chatRow:nth-child(2) span'))?.text.includes(previous),'페이지 재진입 후 대화 목록',7000);
   await ui.click('.chatHistory');
-  await ui.click('.allChats .chatRow:nth-child(2)');
+  await ui.click('.allChats :nth-child(2 of .chatRow)');
   await waitFor(async()=>(await ui.control('.chatLog'))?.text.includes('지금 이 페이지의 제목은 뭐야?'),'저장한 후속 질문',5000);
   assert.equal(await worker.evaluate(()=>chatRequests.length),2);
   console.log('실제 Chrome에서 예전 대화, 후속 질문, 빈 새 대화, 새로고침 복원 통과 (테스트 모델)');

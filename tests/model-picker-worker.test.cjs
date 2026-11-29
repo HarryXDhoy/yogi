@@ -4,7 +4,7 @@ const path = require('node:path');
 const fs = require('node:fs');
 const vm = require('node:vm');
 
-function fixture({plan='pro'}={}) {
+function fixture({plan='pro',realHistory=false}={}) {
   const source = {id:'yogi', frameId:0, documentId:'doc', url:'https://page.test/home',tab:{id:31,windowId:4}};
   const options = {id:'yogi',frameId:0,url:'chrome-extension://yogi/settings.html#provider=claude&mode=api'};
   const opens = [], broadcasts = [];
@@ -54,6 +54,7 @@ function fixture({plan='pro'}={}) {
   run('config.js');
   run('agent-model.js');
   run('membership.js');
+  if (realHistory) run('conversation-history.js');
   run('background.js');
   const rpc=(msg,sender=source)=>new Promise((resolve,reject)=>listener(msg,sender,r=>{
     if(r.ok)resolve(structuredClone(r.value));else reject(Object.assign(Error(r.message),{code:r.code}));
@@ -431,4 +432,37 @@ test('the reason a request failed survives a plan change found while settling it
     throw Object.assign(Error('이용 한도'),{code:'monthly_limit'});
   };
   await assert.rejects(f.rpc(agentMessage(modelRevision)),{code:'monthly_limit'});
+});
+
+test('only a live foreground enrolled panel may delete conversations and affected tabs receive committed IDs',async()=>{
+  const f=fixture({realHistory:true});
+  const {modelRevision}=await f.rpc({type:'preferences'});
+  const root=require('node:crypto').randomUUID(), child=require('node:crypto').randomUUID();
+  for (const runId of [root,child]) await f.rpc({type:'historyStart',runId,threadId:root,
+    expectedModelRevision:modelRevision,question:'질문'});
+  f.session.data.second=44;
+  const single={type:'panelDeleteThread',runId:root,expectedModelRevision:modelRevision,observedURL:f.source.url};
+  const clear={type:'panelClearHistory',threadIds:[root],expectedModelRevision:modelRevision,observedURL:f.source.url};
+  for (const message of [single,clear]) {
+    f.state.visible=false;
+    await assert.rejects(f.rpc({...message,taskId:root,backgroundAuthorized:true}),{code:'document_changed'});
+    f.state.visible=true;
+    f.state.probeURL=f.source.url+'/other-route';
+    await assert.rejects(f.rpc(message),{code:'document_changed'});
+    f.state.probeURL=f.source.url;
+    await assert.rejects(f.rpc(message,{...f.source,frameId:2}));
+    await assert.rejects(f.rpc(message,f.options));
+  }
+  assert.equal((await f.rpc({type:'historyList'},f.options)).items.length,2);
+  const result=await f.rpc(clear);
+  assert.deepEqual(result.deletedThreadIds,[root]);
+  assert.deepEqual(new Set(result.runIds),new Set([root,child]));
+  assert.deepEqual((await f.rpc({type:'historyList'},f.options)).items,[]);
+  await new Promise(setImmediate);
+  const notifications=f.broadcasts.filter(event=>event.msg.type==='chatDeleted');
+  assert.deepEqual(notifications.map(event=>event.target.documentId).sort(),['doc','second']);
+  for (const event of notifications) {
+    assert.deepEqual(event.msg.threadIds,[root]);
+    assert.deepEqual(new Set(event.msg.runIds),new Set([root,child]));
+  }
 });

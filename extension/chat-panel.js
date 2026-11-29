@@ -1,12 +1,16 @@
 // Render only text in the content script's closed shadow root.
 (() => {
   if (globalThis.YogiChatPanel) return;
-  function attach({root, on, read, resetWork, pauseWork, focusInput}) {
+  function attach({root, on, read, resetWork, pauseWork, focusInput, getModelRevision = () => undefined}) {
     const find = key => root.querySelector('.' + key);
     const panel = find('panel'), home = find('chatHome'), log = find('chatLog');
     const archive = find('chatArchive'), toggle = find('chatHistory');
+    const allChats = find('allChats'), clearHistory = find('chatClearHistory');
+    const confirmation = find('chatDeleteBox'), deleteNotice = find('chatDeleteNotice');
+    const cancelDelete = find('chatCancelDelete'), confirmDelete = find('chatConfirmDelete');
     const date = new Intl.DateTimeFormat('ko-KR',{month:'short',day:'numeric'});
     let threadId = null, turns = [], generation = 0, archiveOpen = false;
+    let archiveItems = [], archiveRevision, removal = null;
 
     function element(tag, text, name) {
       const node = document.createElement(tag);
@@ -44,6 +48,70 @@
       }
       if (nearEnd || scroll) log.scrollTop = log.scrollHeight;
     }
+    function paintRemoval() {
+      clearHistory.hidden = !archiveItems.length || Boolean(removal);
+      confirmation.hidden = !removal;
+      if (!removal) find('chatDeletePrompt').textContent = '';
+      allChats.hidden = Boolean(removal);
+      cancelDelete.disabled = confirmDelete.disabled = Boolean(removal?.busy);
+    }
+    function dismissArchive() {
+      removal = null; archiveItems = [];
+      deleteNotice.textContent = ''; allChats.replaceChildren(); paintRemoval();
+    }
+    function askToDelete(item, trigger) {
+      if (!archiveOpen || removal || !archiveItems.length) return;
+      const ids = item ? [item.id] : archiveItems.map(row => row.id);
+      removal = {ids, all:!item, revision:archiveRevision, trigger, busy:false};
+      deleteNotice.textContent = '';
+      const title = Array.from(item?.title || '');
+      const displayTitle = title.length > 64 ? title.slice(0,64).join('')+'…' : item?.title;
+      find('chatDeletePrompt').textContent = item ?
+        '이 기기에 저장된 ‘'+displayTitle+'’ 대화를 삭제할까요? 삭제하면 복구할 수 없어요.' :
+        '이 기기에 저장된 내 대화 '+ids.length+'개를 모두 삭제할까요? 삭제하면 복구할 수 없어요.';
+      confirmDelete.textContent = item ? '삭제' : '전체 삭제';
+      paintRemoval();
+      cancelDelete.focus();
+    }
+    function focusArchive() {
+      const target = archiveItems.length ? allChats.children[0] : toggle;
+      target.focus();
+    }
+    on(clearHistory,'click',event => {
+      if (event.isTrusted) askToDelete(null,clearHistory);
+    });
+    on(cancelDelete,'click',event => {
+      if (!event.isTrusted || !removal || removal.busy) return;
+      const trigger = removal.trigger;
+      removal = null;
+      paintRemoval();
+      if (trigger.isConnected) trigger.focus();
+      else focusArchive();
+    });
+    on(confirmDelete,'click',async event => {
+      if (!event.isTrusted || !removal || removal.busy) return;
+      const request = removal;
+      request.busy = true;
+      paintRemoval();
+      try {
+        const fields = request.all ? {threadIds:request.ids} : {runId:request.ids[0]};
+        if (request.revision !== undefined) fields.expectedModelRevision = request.revision;
+        const result = await read(request.all ? 'panelClearHistory' : 'panelDeleteThread',fields);
+        if (getModelRevision() === request.revision) forgetActive(request.ids);
+        if (removal !== request) return;
+        removal = null;
+        const ids = result.deletedThreadIds || [];
+        deleteNotice.textContent = ids.length ? '대화 '+ids.length+'개를 삭제했어요.' : '이미 삭제된 대화예요.';
+      } catch {
+        if (removal !== request) return;
+        removal = null;
+        deleteNotice.textContent = '삭제하지 못했어요. 목록을 확인하고 다시 시도해 주세요.';
+      }
+      paintRemoval();
+      const ticket = generation + 1;
+      await list();
+      if (ticket === generation && archiveOpen && !removal) focusArchive();
+    });
     function choose(item, container) {
       const button = element('button','','chatRow');
       button.type = 'button';
@@ -58,15 +126,31 @@
           resetWork();
           turns = result.items;
           threadId = item.id; archiveOpen = false;
+          dismissArchive(); find('recentChats').replaceChildren();
           paint(true); focusInput();
         } catch { if (ticket === generation) container.replaceChildren(element('p','대화를 불러오지 못했어요. 목록을 다시 열어 주세요.')); }
       });
       container.append(button);
+      if (archiveOpen) {
+        const remove = element('button','삭제','chatDeleteRow');
+        remove.type = 'button';
+        remove.setAttribute('aria-label',item.title+' 대화 삭제');
+        on(remove,'click',event => {
+          if (event.isTrusted) askToDelete(item,remove);
+        });
+        container.append(remove);
+      }
     }
     async function list() {
       const ticket = ++generation;
-      const container = archiveOpen ? find('allChats') : find('recentChats');
+      const revision = getModelRevision();
+      if (removal && removal.revision !== revision) {
+        removal = null; deleteNotice.textContent = '';
+      }
+      const container = archiveOpen ? allChats : find('recentChats');
+      archiveItems = []; paintRemoval();
       container.replaceChildren();
+      if (archiveOpen) find('recentChats').replaceChildren();
       find('recentLabel').hidden = true;
       if (archiveOpen) container.append(element('p','대화를 불러오는 중…','chatHint'));
       try {
@@ -74,6 +158,9 @@
         if (ticket !== generation) return;
         container.replaceChildren();
         const items = result.items || [];
+        if (archiveOpen) {
+          archiveItems = items; archiveRevision = revision; paintRemoval();
+        }
         for (const item of (archiveOpen ? items : items.slice(0,3))) choose(item, container);
         if (!archiveOpen) find('recentLabel').hidden = !items.length;
         if (archiveOpen && !items.length) container.append(element('p',result.privateWindow ? '시크릿 창에서는 대화를 저장하지 않아요.' :
@@ -82,12 +169,13 @@
     }
     function clear() {
       generation++; threadId = null; turns = []; archiveOpen = false;
-      log.replaceChildren(); find('recentChats').replaceChildren(); find('allChats').replaceChildren();
+      dismissArchive(); log.replaceChildren(); find('recentChats').replaceChildren();
       find('recentLabel').hidden = true; paint();
     }
     on(toggle,'click',event => {
       if (!event.isTrusted) return;
       if (!archiveOpen) pauseWork();
+      dismissArchive();
       archiveOpen = !archiveOpen; generation++; paint();
       if (archiveOpen || !turns.length) void list();
       else focusInput();
@@ -155,6 +243,7 @@
       return result;
     }
     function begin(id, question) {
+      dismissArchive(); find('recentChats').replaceChildren(); find('recentLabel').hidden = true;
       generation++; archiveOpen = false; threadId ||= id;
       turns.push({id,question,replies:[],outcome:''});
       if (turns.length>30) turns.shift();
@@ -184,8 +273,18 @@
       }
       return contextFor(records.slice(0,index),records[index].question);
     }
-    function deleted(id) {
-      if (id===threadId) { resetWork(); clear(); }
+    function forgetActive(ids) {
+      if (!ids.includes(threadId)) return;
+      resetWork(); generation++; threadId = null; turns = []; log.replaceChildren(); paint();
+    }
+    function deleted(value) {
+      const ids = Array.isArray(value) ? value : [value];
+      forgetActive(ids);
+      if (removal?.busy) return;
+      if (removal && ids.some(id => removal.ids.includes(id))) {
+        removal = null; deleteNotice.textContent = '대화 목록이 변경됐어요.'; paintRemoval();
+        toggle.focus();
+      }
       if (archiveOpen || !turns.length) void list();
     }
     return {begin,change,resume,clear,deleted,refresh:() => { if (archiveOpen || !turns.length) void list(); }};

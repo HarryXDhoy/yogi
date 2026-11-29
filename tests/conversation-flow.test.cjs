@@ -9,8 +9,10 @@ const vm = require('node:vm');
 // event handlers a click would trigger. No browser, account or network required.
 function element() {
   return {
-    children: [], classList: {toggle() {}}, setAttribute() {},
+    children: [], classList: {toggle() {}}, attributes:{}, focus() {},
+    setAttribute(key,value) { this.attributes[key]=value; },
     get childNodes() { return this.children; },
+    get firstElementChild() { return this.children[0] ?? null; },
     replaceChildren(...items) { this.children = items; },
     append(...items) { this.children.push(...items); }
   };
@@ -18,13 +20,18 @@ function element() {
 
 function profile() {
   const storage = new Map();
+  const session = new Map([['doc',4]]);
   const sender = {tab:{id:4}, documentId:'doc'};
   const ctx = vm.createContext({
     crypto:webcrypto, TextEncoder, URL, AbortController, setTimeout, clearTimeout,
     location:new URL('https://example.org/'), document:{createElement:element},
     YogiAccount:{userId:async () => 'owner'},
     YogiConfig:{read:async () => ({modelRevision:7, accountBinding:{owner:'owner'}})},
-    chrome:{storage:{session:{get:async () => ({doc:4})}, local:{
+    chrome:{storage:{session:{
+      get:async keys => Object.fromEntries((Array.isArray(keys) ? keys : [keys])
+        .filter(key => session.has(key)).map(key => [key,session.get(key)])),
+      set:async patch => Object.entries(patch).forEach(([key,value]) => session.set(key,value))
+    }, local:{
       get:async key => ({[key]:structuredClone(storage.get(key))}),
       set:async patch => Object.entries(patch).forEach(([key,value]) => storage.set(key,structuredClone(value))),
       remove:async key => storage.delete(key)
@@ -40,14 +47,23 @@ function profile() {
       return area.get(key);
     }};
     const read = (type,fields) => ctx.YogiHistory.handle(
-      {type,expectedModelRevision:7,...fields},{...sender,tab:{...sender.tab,incognito}},false);
-    const chat = ctx.YogiChatPanel.attach({root,read,on:(node,type,handler) => {node[type]=handler;},
+      {type,expectedModelRevision:7,...fields},{...sender,tab:{...sender.tab,incognito}},false,async () => sender);
+    const chat = ctx.YogiChatPanel.attach({root,read,getModelRevision:()=>7,on:(node,type,handler) => {node[type]=handler;},
       resetWork() {},pauseWork() {},focusInput() {}});
     const click = node => node.click({isTrusted:true});
-    async function reopen(title) {
+    async function archive() {
       click(root.querySelector('.chatHistory'));
       await new Promise(resolve => setImmediate(resolve));
-      const row = root.querySelector('.allChats').children.find(node => node.children[0]?.textContent===title);
+    }
+    function archiveButtons() {
+      function buttons(node) {
+        return (node.click ? [node] : []).concat(node.children.flatMap(buttons));
+      }
+      return buttons(root.querySelector('.allChats'));
+    }
+    async function reopen(title) {
+      await archive();
+      const row = archiveButtons().find(node => node.className==='chatRow' && node.children[0]?.textContent===title);
       assert.ok(row,'saved conversation appears in the archive');
       await click(row);
     }
@@ -64,7 +80,8 @@ function profile() {
       chat.change(id,{outcome:answer});
       await read('historyOutcome',{runId:id,outcome:answer});
     }
-    return {begin,reply,reopen,resume:id => chat.resume(id),newChat:() => click(root.querySelector('.chatNew'))};
+    return {begin,reply,reopen,archive,archiveButtons,click,root,
+      resume:id => chat.resume(id),newChat:() => click(root.querySelector('.chatNew'))};
   }
   return {open,ctx};
 }
@@ -159,6 +176,35 @@ test('private chat remembers only the open panel and never reopens a saved ordin
   assert.deepEqual(Array.from(next.conversation,turn=>turn.question),['시크릿 창에서만 보는 내용']);
   assert.deepEqual(Array.from(await open({incognito:true}).resume(next.id)),[]);
   assert.deepEqual(Array.from(await open().resume(next.id)),[]);
+});
+
+test('deleting an open conversation removes its saved turns and clears the next model context',async () => {
+  const {open} = profile();
+  const panel = open();
+  const keep = await panel.begin('보관할 기록');
+  await panel.reply(keep.id,'보관할 답변');
+  panel.newChat();
+  const removed = await panel.begin('지울 대화');
+  await panel.reply(removed.id,'지울 답변','지울 초안');
+  const followUp = await panel.begin('이어서 질문');
+  assert.equal(followUp.conversation[0].draft,'지울 초안');
+
+  await panel.archive();
+  const remove = panel.archiveButtons().find(node => node.attributes['aria-label']==='지울 대화 대화 삭제');
+  assert.ok(remove,'archive exposes deletion for the selected conversation');
+  await panel.click(remove);
+  assert.equal(panel.root.querySelector('.chatDeleteBox').hidden,false);
+  await panel.click(panel.root.querySelector('.chatConfirmDelete'));
+  assert.deepEqual(panel.archiveButtons().filter(node=>node.className==='chatRow').map(row=>row.children[0].textContent),['보관할 기록']);
+  assert.deepEqual(Array.from(await open().resume(followUp.id)),[]);
+
+  const next = await panel.begin('삭제한 뒤 새 질문');
+  assert.deepEqual(Array.from(next.conversation),[]);
+  const reopened = open();
+  await reopened.reopen('보관할 기록');
+  const kept = await reopened.begin('남은 대화 이어서');
+  assert.deepEqual(Array.from(kept.conversation,turn=>turn.question),['보관할 기록']);
+  assert.match(kept.conversation[0].answer,/보관할 답변/u);
 });
 
 test('the longest saved questions, answers and drafts still produce an accepted model request',async () => {

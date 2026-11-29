@@ -204,6 +204,13 @@
       .chatRow{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-height:38px;padding:7px 6px;border:0;border-bottom:1px solid #f0edf2;border-radius:4px;background:none;color:#463f4c;text-align:left;font-size:14px}
       .chatRow:hover{background:#f5f1f9}.chatRow span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.chatRow small{color:#766e7d;flex:none;font-size:11px}
       .allChats,.chatLog{max-height:min(46vh,345px);overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+      .chatArchiveTitle,.chatDeleteActions{display:flex;align-items:center;justify-content:space-between;gap:8px}
+      .allChats{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:0 4px}.allChats>.chatHint{grid-column:1/-1}
+      .chatArchive :where(.chatDeleteRow,.chatClearHistory,.chatCancelDelete,.chatConfirmDelete){min-height:38px;border:0;border-radius:6px;padding:5px 9px;background:none;color:#803c42;font-size:14px}
+      .chatArchive :where(.chatDeleteRow,.chatClearHistory,.chatCancelDelete):hover{background:#f8eded}.chatArchive button:disabled{opacity:.6}
+      .chatDeleteBox{padding:12px;border:1px solid #e5d6dc;border-radius:10px}.chatDeletePrompt,.chatDeleteNotice{margin:0 0 8px;font-size:14px;overflow-wrap:anywhere}
+      .chatDeleteNotice:empty{margin:0}.chatDeletePrompt{max-height:min(22vh,7em);overflow:auto}
+      .chatDeleteActions{justify-content:flex-end}.chatDeleteActions .chatCancelDelete{color:#4a404e}.chatDeleteActions .chatConfirmDelete{background:#833940;color:white}.chatDeleteActions .chatConfirmDelete:hover{background:#692b31}
       .chatLog{display:flex;flex-direction:column;gap:11px;margin:12px 0;padding:3px 5px 4px 1px;font-size:var(--yj-guide-size,18px);line-height:1.48}
       .chatUser,.chatAssistant{max-width:96%;margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
       .chatUser{align-self:flex-end;background:#efe9f8;color:#423151;padding:7px 12px;border-radius:15px 15px 4px 15px}
@@ -258,7 +265,15 @@
       <div class="planSummary" role="group" aria-label="남은 사용량" hidden></div>
       <div class="chatWorkspace">
         <div class="chatHome"><h2>무엇을 도와드릴까요?</h2><p class="recentLabel" hidden>최근 대화</p><div class="recentChats"></div></div>
-        <section class="chatArchive" aria-label="대화 목록" id="yj-chats" hidden><h2>대화 목록</h2><div class="allChats"></div></section>
+        <section class="chatArchive" aria-label="대화 목록" id="yj-chats" hidden>
+          <div class="chatArchiveTitle"><h2>대화 목록</h2><button class="chatClearHistory" type="button" hidden>전체 삭제</button></div>
+          <p class="chatDeleteNotice" role="status"></p>
+          <div class="chatDeleteBox" role="group" aria-labelledby="yj-delete-prompt" hidden>
+            <p class="chatDeletePrompt" id="yj-delete-prompt"></p>
+            <div class="chatDeleteActions"><button class="chatCancelDelete" type="button">취소</button><button class="chatConfirmDelete" type="button">삭제</button></div>
+          </div>
+          <div class="allChats"></div>
+        </section>
         <section class="chatLog" role="region" aria-label="현재 대화" tabindex="0" hidden></section>
       </div>
       <p class="historyWarning" role="status" hidden>이 대화를 기기에 저장하지 못했어요.</p>
@@ -425,10 +440,11 @@
     });
     cursor.idle(anchor);
     const chat = YogiChatPanel.attach({root,on,focusInput:()=>question.focus({preventScroll:true}),
-      read:(type, fields)=>message(type,{...fields,observedURL:location.href,expectedModelRevision:modelRevision,
+      getModelRevision:()=>modelRevision,
+      read:(type, fields)=>message(type,{...fields,observedURL:location.href,expectedModelRevision:fields.expectedModelRevision ?? modelRevision,
         ...(type==='panelThread' && agent?.id===fields.runId && backgroundAllowed(agent) ? {taskId:agent.id} : {})}),
       pauseWork(){ if (agent) { reset(); status(''); } },
-      resetWork(){ reset(); traceAgent([]); status(''); flow=arrival=incoming=null; question.value=''; }
+      resetWork(){ clearModelWork(); traceAgent([]); question.value=''; }
     });
     const accountControls=YogiAccountUI.bind($('.accountControls'),{
       send:(type,fields)=>message(type,{...fields,observedURL:location.href}),summary:$('.planSummary'),signal:listeners.signal,
@@ -2538,7 +2554,8 @@
       ui?.clearChat();
       respond({ok:true});
     } else if (msg.type === 'chatDeleted') {
-      ui?.deletedChat(msg.threadId);
+      const threads = msg.threadIds || (msg.threadId ? [msg.threadId] : []);
+      ui?.deletedChat([...threads,...(msg.runIds || [])]);
       respond({ok:true});
     } else if (msg.type === 'color') {
       // The worker unregisters a document whose message is not answered.

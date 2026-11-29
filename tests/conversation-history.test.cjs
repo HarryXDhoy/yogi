@@ -7,23 +7,31 @@ const path = require('node:path');
 const source = fs.readFileSync(path.join(__dirname,'../extension/conversation-history.js'),'utf8');
 
 function profile(afterRead) {
-  let owner = 'account-a';
-  const data = new Map(), sender = {documentId:'doc',tab:{id:8}};
+  let owner = 'account-a', failRemoval = false;
+  const data = new Map(), session = {doc:8}, sender = {documentId:'doc',tab:{id:8}};
   const ctx = vm.createContext({TextEncoder, YogiAccount:{userId:async()=>owner},
     YogiConfig:{read:async()=>({modelRevision:3,accountBinding:{owner}})},
-    chrome:{storage:{session:{get:async()=>({doc:8})},local:{
+    chrome:{storage:{session:{
+      get:async keys=>Object.fromEntries([].concat(keys).filter(key=>key in session).map(key=>[key,session[key]])),
+      set:async values=>Object.assign(session,values),
+      remove:async keys=>{ for (const key of [].concat(keys)) delete session[key]; },
+    },local:{
       get:async key=>{
         const stored=structuredClone(data.get(key));
         afterRead?.();
         return {[key]:stored};
       },
       set:async patch=>Object.entries(patch).forEach(([key,val])=>data.set(key,structuredClone(val))),
-      remove:async key=>data.delete(key),
+      remove:async key=>{
+        if (failRemoval) { failRemoval=false; throw Error('storage unavailable'); }
+        data.delete(key);
+      },
     }}}});
   vm.runInContext(source,ctx);
-  const send = (type,fields={},settings=false,from=sender) =>
-    ctx.YogiHistory.handle({type,expectedModelRevision:3,...fields},from,settings);
-  return {send,list:async()=>(await send('historyList',{},true)).items,login:value=>{owner=value;}};
+  const send = (type,fields={},settings=false,from=sender,verify=async()=>{}) =>
+    ctx.YogiHistory.handle({type,expectedModelRevision:3,...fields},from,settings,verify);
+  return {send,list:async()=>(await send('historyList',{},true)).items,login:value=>{owner=value;},
+    restart:()=>vm.runInContext(source,ctx),session,failRemoval:()=>{failRemoval=true;}};
 }
 
 test('a retry, tab handoff or late reply cannot duplicate or revive a deleted conversation',async()=>{
@@ -100,4 +108,75 @@ test('a source tab stopping after a handoff cannot replace the completed answer 
   await h.send('historyOutcome',{runId,outcome:'완료 · 12월 3일이에요.'});
   await h.send('historyOutcome',{runId,outcome:'작업을 중단했어요.'});
   assert.equal((await h.list())[0].outcome,'완료 · 12월 3일이에요.');
+});
+
+test('an enrolled panel deletes a whole thread including late starts, follow-ups, replies and outcomes',async()=>{
+  const h=profile(), root=randomUUID(), child=randomUUID(), keep=randomUUID();
+  for (const [runId,threadId] of [[root,root],[child,root],[keep,keep]])
+    await h.send('historyStart',{runId,threadId,question:'저장된 질문'});
+  const [removed]=await Promise.all([
+    h.send('panelDeleteThread',{runId:root}),
+    h.send('historyStart',{runId:randomUUID(),threadId:root,question:'다른 탭에서 늦게 도착한 질문'}),
+    h.send('historyReply',{runId:child,replyId:randomUUID(),guide:'늦은 답',reason:''}),
+    h.send('historyOutcome',{runId:root,outcome:'늦은 결과'}),
+  ]);
+  assert.deepEqual(Array.from(removed.deletedThreadIds),[root]);
+  assert.deepEqual(new Set(removed.runIds),new Set([root,child]));
+  h.restart();
+  await h.send('historyStart',{runId:child,threadId:root,question:'다시 시도'});
+  await h.send('historyStart',{runId:root,question:'다시 시도'});
+  await h.send('historyStart',{runId:randomUUID(),threadId:root,question:'뒤늦은 후속 질문'});
+  assert.deepEqual(Array.from(await h.list(),row=>row.id),[keep]);
+  assert.deepEqual(Array.from((await h.send('panelDeleteThread',{runId:root})).deletedThreadIds),[]);
+});
+
+test('bulk deletion honors the confirmed list, the active account and new unrelated conversations',async()=>{
+  const h=profile(), a=randomUUID(), b=randomUUID(), c=randomUUID(), other=randomUUID();
+  h.login('account-b');
+  await h.send('historyStart',{runId:other,question:'다른 계정'});
+  h.login('account-a');
+  await h.send('historyStart',{runId:a,question:'첫 번째'});
+  const snapshot=Array.from((await h.send('panelHistory')).items,row=>row.id);
+  await h.send('historyStart',{runId:b,question:'확인 전에 다른 탭에서 연 대화'});
+  await assert.rejects(h.send('panelClearHistory',{threadIds:snapshot}),/목록이 바뀌/);
+  assert.equal((await h.list()).length,2);
+  const removed=await h.send('panelClearHistory',{threadIds:[a,b]});
+  assert.deepEqual(new Set(removed.deletedThreadIds),new Set([a,b]));
+  assert.equal((await h.list()).length,0);
+  await h.send('historyStart',{runId:c,question:'삭제 후 시작한 대화'});
+  assert.deepEqual(Array.from(await h.list(),row=>row.id),[c]);
+  h.login('account-b');
+  await assert.rejects(h.send('panelClearHistory',{threadIds:[a,b]}),/목록이 바뀌/);
+  assert.deepEqual(Array.from(await h.list(),row=>row.id),[other]);
+});
+
+test('deletion rejects unenrolled, hidden, private, signed-out and stale panels before writing',async()=>{
+  const h=profile(), runId=randomUUID();
+  await h.send('historyStart',{runId,question:'보관할 대화'});
+  for (const [type,fields] of [['panelDeleteThread',{runId}],['panelClearHistory',{threadIds:[runId]}]]) {
+    await assert.rejects(h.send(type,fields,true));
+    await assert.rejects(h.send(type,fields,false,{documentId:'old-doc',tab:{id:8}}));
+    await assert.rejects(h.send(type,{...fields,expectedModelRevision:1}));
+    await assert.rejects(h.send(type,fields,false,undefined,async()=>{throw Error('탭이 바뀌었어요.');}));
+    await assert.rejects(h.send(type,fields,false,{documentId:'doc',tab:{id:8,incognito:true}}));
+    h.login('');
+    await assert.rejects(h.send(type,fields));
+    h.login('account-a');
+  }
+  for (const threadIds of [undefined,'all',['invalid'],Array(31).fill(runId)])
+    await assert.rejects(h.send('panelClearHistory',{threadIds}));
+  assert.equal((await h.list()).length,1);
+});
+
+test('a failed deletion preserves the conversation, removes newly staged markers and can be retried',async()=>{
+  const h=profile(), runId=randomUUID(), next=randomUUID();
+  await h.send('historyStart',{runId,question:'보관 중'});
+  h.failRemoval();
+  await assert.rejects(h.send('panelDeleteThread',{runId}),/storage unavailable/);
+  assert.equal((await h.list()).length,1);
+  assert.deepEqual(Object.keys(h.session),['doc']);
+  await h.send('historyStart',{runId:next,threadId:runId,question:'저장 실패 후 이어요'});
+  assert.equal((await h.list()).length,2);
+  assert.deepEqual(new Set((await h.send('panelClearHistory',{threadIds:[runId]})).runIds),new Set([runId,next]));
+  assert.equal((await h.list()).length,0);
 });
