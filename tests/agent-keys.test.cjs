@@ -30,7 +30,7 @@ function setup() {
   }
   const ctx=vm.createContext({location,URL,URLSearchParams,KeyboardEvent,
     YogiElements:{visible:el=>el.visible,label:el=>el.innerText}});
-  for(const filename of ['page-agent.js','agent-keys.js'])
+  for(const filename of ['destinations.js','page-agent.js','agent-keys.js'])
     vm.runInContext(fs.readFileSync(path.join(__dirname,'../extension',filename),'utf8'),ctx,{filename});
   return {api:ctx.YogiAgentKeys,tree,events,node,form};
 }

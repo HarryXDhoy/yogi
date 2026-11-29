@@ -5,6 +5,7 @@ const {join} = require('node:path');
 const {randomUUID} = require('node:crypto');
 const vm = require('node:vm');
 const adapterSource = readFileSync(join(__dirname,'../extension/page-agent.js'),'utf8');
+const destinationSource = readFileSync(join(__dirname,'../extension/destinations.js'),'utf8');
 const keySource = readFileSync(join(__dirname,'../extension/agent-keys.js'),'utf8');
 
 // Run the isolated-world code passed to scripting.executeScript against the
@@ -57,6 +58,7 @@ function setup() {
     const page=vm.createContext({URL, URLSearchParams, args, location:new URL(t.url),
       YogiElements:{visible:el=>el.visible,label:el=>el.innerText,controls:()=>ctx.nodes},document:{
         visibilityState:t.active ? 'visible' : 'hidden', querySelectorAll:()=>ctx.nodes}});
+    vm.runInContext(destinationSource,page);
     vm.runInContext(adapterSource,page);
     vm.runInContext(keySource,page);
     return [{frameId:0,documentId:t.doc,result:vm.runInContext('('+func.toString()+')(...args)',page)}];

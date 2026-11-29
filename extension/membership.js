@@ -39,6 +39,10 @@ globalThis.YogiMembership = (() => {
       if (session !== await YogiAccount.accountKey()) fail('stale');
       const old=await configStore.read();
       const previous=old.accountBinding || {};
+      // A lost connection says nothing about the plan. Report it to the caller, but
+      // keep the last verified binding so it cannot cancel work in other tabs.
+      if (account.state==='unavailable' && ['network','limit'].includes(account.issue) && previous.session===session &&
+          previous.owner===owner && ['free','pro'].includes(previous.state)) return;
       if (previous.session===session && previous.owner===owner && previous.state===account.state && previous.issue===account.issue &&
           previous.proEndsAt===account.proEndsAt &&
           previous.defaultModel===account.defaultModel) {

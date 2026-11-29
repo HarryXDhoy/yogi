@@ -30,7 +30,7 @@
       && !/^(?:현재|지금|이)\s*탭(?:에서|의)|\b(?:this|current) tab only\b/iu.test(q);
   }
   function mustStay(q) {
-    return /(?:새|다른)\s*탭(?:을|은)?\s*(?:열|띄우|만들)지\s*(?:말|마|않)|다른\s*탭(?:은|으로)?\s*말고|(?:현재|지금|이)\s*(?:브라우저\s*)?(?:탭|페이지|화면)(?:에서|안에서)?\s*만|탭(?:을|은)?\s*(?:바꾸|옮기|전환하|이동하|변경하)지\s*(?:말|마|않)|다른\s*탭(?:으로|에)?\s*(?:가|이동하|전환하)지\s*(?:말|마|않)|\bstay (?:on|in) (?:this|the current) tab\b|\b(?:only (?:on|in) (?:this|the current) tab|(?:this|current) tab only)\b|\b(?:do not|don['’]t) (?:switch|change|leave|move to another|open (?:a )?new) tabs?\b/iu.test(q);
+    return /(?:새|다른)\s*탭(?:을|은)?\s*(?:열|띄우|만들)지\s*(?:말|마|않)|다른\s*탭(?:은|으로)?\s*말고|(?:현재|지금|이)\s*(?:브라우저\s*)?(?:탭|페이지|화면)(?:\s*(?:에서|안에서))?(?:만(?![가-힣])|만(?:은|을|으로|요|이라도)(?![가-힣])|\s+만(?=[\s,.!?]|$)(?!\s*(?:원|명|개|건|번|점|보|년|달러|[\d천백])))|탭(?:을|은)?\s*(?:바꾸|옮기|전환하|이동하|변경하)지\s*(?:말|마|않)|다른\s*탭(?:으로|에)?\s*(?:가|이동하|전환하)지\s*(?:말|마|않)|\bstay (?:on|in) (?:this|the current) tab\b|\b(?:only (?:on|in) (?:this|the current) tab|(?:this|current) tab only)\b|\b(?:do not|don['’]t) (?:switch|change|leave|move to another|open (?:a )?new) tabs?\b/iu.test(q);
   }
   function asksForPrevious(q) {
     return /원래\s*(?:탭|페이지)|이전\s*탭|처음\s*탭|\b(?:original|previous|starting) tab\b|\bback to (?:the )?(?:first|original)\b/iu.test(q);
