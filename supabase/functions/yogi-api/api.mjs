@@ -201,7 +201,8 @@ async function modelStep(send, config, payload, image, signal,billing,counted) {
     body:JSON.stringify(body),signal:upstreamSignal});
   if (!res.ok && billing) {
     // Settle authenticated usage when the provider reports it on an error.
-    // Only a standard, explicit OpenAI rejection proves that no generation ran.
+    // A standard, explicit OpenAI rejection proves that no generation ran. A 5xx
+    // without usage or output is returned by policy: the operator bears any cost.
     let detail;
     if (res.headers.get('content-type')?.split(';')[0].trim()==='application/json') {
       try { detail=JSON.parse(await limitedText(res,192*1024)); } catch { /* keep the reservation */ }
@@ -210,6 +211,7 @@ async function modelStep(send, config, payload, image, signal,billing,counted) {
     else if (official && [400,401,403,404,429].includes(res.status) &&
         detail?.error && typeof detail.error.type==='string' && typeof detail.error.message==='string' &&
         !Object.hasOwn(detail,'choices') && !Object.hasOwn(detail,'usage')) await billing.unused();
+    else if (res.status>=500 && !detail?.usage && !detail?.choices?.length && !detail?.output?.length) await billing.unused();
   }
   if (res.status===429) throw problem(429,'limit','요기 모델의 사용량이 많아요. 잠시 뒤에 다시 시도해 주세요.');
   if ([400,401,403,404].includes(res.status)) throw setup();
@@ -321,9 +323,17 @@ export function createHandler(env, send = fetch) {
             if (reservation?.reason==='limit') throw problem(429,'limit','잠시 후 다시 이용해 주세요.');
             throw problem(503,'network','요기 모델 이용 권한을 확인하지 못했어요.');
           }
-          const config = reservation.plan==='pro' ? pro : reservation.plan==='free' ? free : null;
-          if (!config) throw setup();
           const paidByCost = reservation.plan==='pro' && reservation.usage?.unit==='krw';
+          // A task-counted step that fails here gave the user nothing, so its
+          // slot goes back. A lost ACK or a failed report leaves it counted.
+          const release = async () => {
+            if (paidByCost) return;
+            const args = {p_user_id:userId,p_observation_id:payload.observationId};
+            try { await db.rpc('yogi_fail_monthly_step',args); }
+            catch { await db.rpc('yogi_fail_monthly_step',args).catch(()=>{}); }
+          };
+          const config = reservation.plan==='pro' ? pro : reservation.plan==='free' ? free : null;
+          if (!config) { await release(); throw setup(); }
           if (paidByCost && !hold) throw setup();
           const settle = async charge => {
             if (!Number.isSafeInteger(charge) || charge < 0 || charge > hold) return;
@@ -352,7 +362,16 @@ export function createHandler(env, send = fetch) {
             }
           }
           const billing = paidByCost ? {unused:()=>settle(0),usage:value=>settle(actualCost(env,config,value))} : null;
-          return json(await modelStep(send,config,payload,image,request.signal,billing,paidByCost ? counted : null));
+          // Distinguish a user's own stop from a failure: once the model is
+          // running, dropping the connection must not make the request free.
+          const stoppedEarly = request.signal.aborted;
+          let step;
+          try { step = await modelStep(send,config,payload,image,request.signal,billing,paidByCost ? counted : null); }
+          catch (error) {
+            if (stoppedEarly || !request.signal.aborted) await release();
+            throw error;
+          }
+          return json(step);
         }
         default: throw invalid();
       }

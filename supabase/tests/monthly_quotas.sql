@@ -178,4 +178,75 @@ begin
   if public.yogi_settle_monthly_step(customer,obs,0)->>'settled'<>'true' then raise exception 'failed to release unused hold'; end if;
 end;
 $counted$;
+do $failed$
+declare
+  u uuid:=gen_random_uuid(); other_u uuid:=gen_random_uuid(); buyer uuid:=gen_random_uuid(); ref uuid;
+  t uuid:=gen_random_uuid(); last_t uuid:=gen_random_uuid(); obs uuid; ok_obs uuid; goal text:=repeat('c',64);
+  r jsonb;
+begin
+  if has_function_privilege('anon','public.yogi_fail_monthly_step(uuid,uuid)','execute')
+    or has_function_privilege('authenticated','public.yogi_fail_monthly_step(uuid,uuid)','execute')
+    or not has_function_privilege('service_role','public.yogi_fail_monthly_step(uuid,uuid)','execute') then
+    raise exception 'public client can return its own requests';
+  end if;
+  insert into auth.users values(u),(other_u),(buyer);
+  obs:=gen_random_uuid();
+  perform public.yogi_reserve_monthly_step(u,t,obs,goal,true,false,0);
+  if public.yogi_monthly_access(u,0)#>>'{usage,used}'<>'1' then raise exception 'in-flight request not held'; end if;
+  if public.yogi_fail_monthly_step(other_u,obs)->>'released'<>'false' or
+    public.yogi_fail_monthly_step(u,gen_random_uuid())->>'released'<>'false' then raise exception 'foreign release'; end if;
+  if public.yogi_fail_monthly_step(u,obs)->>'released'<>'true' or
+    public.yogi_fail_monthly_step(u,obs)->>'released'<>'false' then raise exception 'release not idempotent'; end if;
+  if public.yogi_monthly_access(u,0)#>>'{usage,used}'<>'0' then raise exception 'failed request deducted'; end if;
+  if public.yogi_reserve_monthly_step(u,t,obs,goal,true,false,0)->>'reason'<>'duplicate' then
+    raise exception 'failed observation replayed'; end if;
+
+  -- Retrying the same task counts once; a later failure cannot undo its success.
+  ok_obs:=gen_random_uuid();
+  r:=public.yogi_reserve_monthly_step(u,t,ok_obs,goal,true,false,0);
+  if r#>>'{usage,used}'<>'1' then raise exception 'retry not counted %',r; end if;
+  obs:=gen_random_uuid();
+  perform public.yogi_reserve_monthly_step(u,t,obs,goal,true,false,0);
+  perform public.yogi_fail_monthly_step(u,obs);
+  perform public.yogi_fail_monthly_step(u,obs);
+  if public.yogi_monthly_access(u,0)#>>'{usage,used}'<>'1' then raise exception 'successful request returned'; end if;
+  if (select step_count from yogi_private.monthly_tasks where user_id=u and task_id=t)<>3 then
+    raise exception 'failures escaped the per-task cap'; end if;
+
+  -- A released tenth task has no reserved slot once another task takes it.
+  for i in 2..9 loop
+    update yogi_private.model_steps set reserved_at=now()-interval '2 minutes' where user_id=u;
+    perform public.yogi_reserve_monthly_step(u,gen_random_uuid(),gen_random_uuid(),goal,true,false,0);
+  end loop;
+  update yogi_private.model_steps set reserved_at=now()-interval '2 minutes' where user_id=u;
+  obs:=gen_random_uuid();
+  r:=public.yogi_reserve_monthly_step(u,last_t,obs,goal,true,false,0);
+  if r#>>'{usage,used}'<>'10' then raise exception 'tenth %',r; end if;
+  if public.yogi_reserve_monthly_step(u,gen_random_uuid(),gen_random_uuid(),goal,true,false,0)->>'reason'<>'monthly_limit' then
+    raise exception 'concurrent request passed the cap'; end if;
+  perform public.yogi_fail_monthly_step(u,obs);
+  r:=public.yogi_reserve_monthly_step(u,gen_random_uuid(),gen_random_uuid(),goal,true,false,0);
+  if r->>'allowed'<>'true' or r#>>'{usage,used}'<>'10' then raise exception 'returned slot unusable %',r; end if;
+  if public.yogi_reserve_monthly_step(u,last_t,gen_random_uuid(),goal,true,false,0)->>'reason'<>'monthly_limit' then
+    raise exception 'released task bypassed the cap'; end if;
+
+  -- Failures still consume the short-term throttle.
+  for i in 1..10 loop
+    obs:=gen_random_uuid();
+    perform public.yogi_reserve_monthly_step(other_u,gen_random_uuid(),obs,goal,true,false,0);
+    perform public.yogi_fail_monthly_step(other_u,obs);
+  end loop;
+  r:=public.yogi_reserve_monthly_step(other_u,gen_random_uuid(),gen_random_uuid(),goal,true,false,0);
+  if r->>'reason'<>'limit' or r#>>'{usage,used}'<>'0' then raise exception 'failures bypass throttle %',r; end if;
+
+  -- Pro sold by task count gives failed requests back too.
+  ref:=(public.yogi_monthly_checkout(buyer,'count',4900,2)->>'ref')::uuid;
+  perform public.yogi_apply_billing('fail-sale','fail-sale','paid',ref,'count','fail-charge',
+    now()-interval '1 minute',now()-interval '1 minute',now()+interval '1 month',4900);
+  obs:=gen_random_uuid();
+  perform public.yogi_reserve_monthly_step(buyer,t,obs,goal,true,true,2);
+  perform public.yogi_fail_monthly_step(buyer,obs);
+  if public.yogi_monthly_access(buyer,2)#>>'{usage,used}'<>'0' then raise exception 'failed Pro request deducted'; end if;
+end;
+$failed$;
 rollback;

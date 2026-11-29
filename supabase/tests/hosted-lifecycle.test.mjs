@@ -29,8 +29,9 @@ Deno.test('free goals recur monthly and only a verified paid period spends its p
       GROBLE_CHECKOUT_URL:'https://www.groble.im/checkout/yogi', GROBLE_WEBHOOK_SECRET:crypto.randomUUID(),
     };
     const env = name => settings[name];
-    const rpcs = new Set(['yogi_monthly_access','yogi_monthly_checkout','yogi_reserve_monthly_step','yogi_settle_monthly_step','yogi_begin_counted_step','yogi_bound_counted_step','yogi_apply_billing']);
+    const rpcs = new Set(['yogi_monthly_access','yogi_monthly_checkout','yogi_reserve_monthly_step','yogi_settle_monthly_step','yogi_begin_counted_step','yogi_bound_counted_step','yogi_fail_monthly_step','yogi_apply_billing']);
     const modelCalls = [];
+    let modelDown = false;
     const send = async (address,{headers,body}) => {
       const url = new URL(address);
       if (url.origin === settings.SUPABASE_URL) {
@@ -59,6 +60,7 @@ Deno.test('free goals recur monthly and only a verified paid period spends its p
       const counted=url.pathname==='/v1/responses';
       if (!counted) assert.equal(url.pathname,'/v1/chat/completions');
       const observation = JSON.parse(counted ? input.input[0].content[0].text : input.messages[1].content);
+      if (modelDown) return Response.json({},{status:503});
       modelCalls.push(input.model);
       const answer = {observationId:observation.observationId, action:'click', targetId:'target', value:'',
         guide:'도움말을 열어요.', reason:'도움말에서 다음 단계를 확인해요.'};
@@ -92,6 +94,10 @@ Deno.test('free goals recur monthly and only a verified paid period spends its p
     assert.deepEqual(free.offer,{amount:9900,currency:'KRW',intervalMonths:1,allowance:{unit:'krw',limit:4500}});
     assert.equal((await call('status','second-session')).data.usage.used,0);
     const taskId = crypto.randomUUID();
+    modelDown = true;
+    assert.equal((await call('step','first-session',{taskId})).status,502);
+    assert.equal((await call('status')).data.usage.used,0);
+    modelDown = false;
     for (let i=0;i<2;i++)
       assert.equal((await call('step','first-session',{taskId})).data.answer.targetId,'target');
     assert.equal((await call('status')).data.usage.used,1);
@@ -136,6 +142,11 @@ Deno.test('free goals recur monthly and only a verified paid period spends its p
     const charge = JSON.parse(body).data.object.merchantUid;
     await db.query('insert into yogi_private.api_charges values ($1,$2,$3,4470000000,4470000000)',
       [first,crypto.randomUUID(),'paid/'+charge]);
+    modelDown = true;
+    const beforeOutage=(await call('status')).data.usage.used;
+    assert.equal((await call('step')).status,502);
+    assert.equal((await call('status')).data.usage.used,beforeOutage);
+    modelDown = false;
     for (let i=0;i<2;i++) assert.equal((await call('step')).data.answer.targetId,'target');
     const spent=(await call('status')).data;
     assert.equal(spent.usage.limit,4500); assert.equal(spent.usage.used,4496);
