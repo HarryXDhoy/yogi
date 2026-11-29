@@ -6,7 +6,7 @@
   const { YeopjariElements: elements, YeopjariTyping: typing, YeopjariScroll: scroll,
     YeopjariCursor, YeopjariControlIndicator, YeopjariModelPicker, YogiDestinations } = globalThis;
   if (!elements || !typing || !scroll || !YeopjariCursor || !YeopjariControlIndicator || !YeopjariModelPicker || !YogiDestinations) return;
-  if (!globalThis.YogiVoice || !globalThis.YogiDock) return;
+  if (!globalThis.YogiVoice || !globalThis.YogiDock || !globalThis.YogiAccountUI) return;
   const {YogiTasks: tasks, YogiCodeTask: codeTask, YeopjariGraphTask: graphTask, YogiSlidesTask: slidesTask} = globalThis;
   if (!tasks || !codeTask || !graphTask || !slidesTask) return;
   async function message(type, data = {}) {
@@ -160,6 +160,7 @@
       .approvalMenu{display:grid;gap:2px;margin:6px 0 2px;padding:4px;border:1px solid #dbd3e4;border-radius:12px;background:#fff;box-shadow:0 3px 10px #32283e12}
       .approvalMenu button{position:relative;display:grid;gap:1px;width:100%;padding:7px 26px 7px 8px;border:0;border-radius:8px;background:none;color:#342c40;text-align:left;line-height:1.4;word-break:keep-all;overflow-wrap:anywhere}
       .approvalMenu button strong{font-size:12px}.approvalMenu button small{font-size:11px;color:#645b6c}.approvalMenu button:hover,.approvalMenu button:focus-visible{background:#f5f1f8}.approvalMenu button[aria-checked=true]{background:#f2edf7}.approvalMenu button[aria-checked=true]::after{content:'';position:absolute;right:10px;top:50%;width:10px;height:6px;border:solid #684a88;border-width:0 0 2px 2px;transform:translateY(-65%) rotate(-45deg)}.approvalNotice{margin:5px 1px;color:#694830;font-size:11px}
+      .accountControls{margin-top:6px}.planStatus,.planNote{margin:3px 0;color:#584e65;font-size:12px}.planButtons{display:flex;gap:8px;flex-wrap:wrap}.planButtons button{padding:3px 6px;border:0;border-radius:5px;background:#f0eaf8;color:#513675;font-size:12px;font-weight:600}.planButtons button[hidden]{display:none}.modelToggle:disabled{cursor:default}.modelToggle:disabled svg{display:none}
       .status{margin:9px 1px 5px;color:#51475f;line-height:1.55;font-size:12px;overflow-wrap:anywhere}.choices{gap:7px;flex-wrap:wrap}.cta,.secondary{border:1px solid #d9cde6;background:#f3edf9;color:#49345f;border-radius:8px;padding:5px 9px;font-size:12px;font-weight:600}.cta:disabled{opacity:.55;cursor:default}
       .quick{margin-top:8px;gap:7px}.quick button{height:22px;width:22px;border-radius:50%;border:1px solid #a59bad;box-shadow:inset 0 0 0 2px white}.quick button[aria-pressed=true]{outline:2px solid #50415f}
       .web{margin:8px 0;display:grid;gap:6px}.web textarea{width:100%;min-height:44px;resize:vertical;border:1px solid #dacfdf;border-radius:8px;padding:7px;background:white}.pasteActions{gap:8px}
@@ -200,6 +201,7 @@
     <section class="panel" id="yj-panel" aria-label="요기 AI 짝꿍">
       <header><div class="identity"><span class="anchor" aria-hidden="true"></span><div><b>요기</b><button class="modelToggle" type="button" aria-label="모델 선택" aria-controls="yj-model-picker" aria-expanded="false"><small class="mode">모델 선택</small><svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m2 3.5 3 3 3-3"/></svg></button></div></div>
       <div class="tools"><button class="icon minimize" type="button" title="로고로 접기 (Esc)" aria-label="로고로 접기" aria-keyshortcuts="Escape">−</button><button class="icon settings" title="설정" aria-label="설정">${gear}</button><button class="icon close" title="닫기" aria-label="닫기">×</button></div></header>
+      <div class="accountControls" aria-label="요기 이용권"></div>
       <section class="modelPicker" id="yj-model-picker" aria-label="모델 선택" hidden></section>
       <form><input class="question" aria-label="짝꿍에게 질문" maxlength="1000" placeholder="이 페이지에서 무엇을 할까요?" autocomplete="off"><button class="send" type="submit" aria-label="질문하기">↑</button></form>
       <div class="voiceBar">
@@ -262,6 +264,7 @@
     let info = { provider: '', name: '', mode: '', method: '', model: '' },
       lastQuestion = '',
       closed = false;
+    let memberState = 'loading';
     let modelRevision = -1, reportedModel = '', needsModelRefresh = false;
     let approvalMode = 'ask';
     let approvalReady = false;
@@ -301,11 +304,21 @@
         $('.swatchToggle').setAttribute('aria-expanded', 'false');
       },
       saving(busy) {
-        $('.send').disabled = busy;
+        $('.send').disabled = busy || !['trial','pro'].includes(memberState);
         if (busy && !closed) clearModelWork();
       },
       committed: receiveModel,
     });
+    const accountControls=YogiAccountUI.bind($('.accountControls'),{send:message,signal:listeners.signal,
+      onChange(value) {
+        memberState=value.account.state;
+        $('.modelToggle').disabled=memberState!=='pro';
+        if(memberState!=='pro') modelPicker.close();
+        $('.send').disabled=modelPicker.busy || !['trial','pro'].includes(memberState);
+        receiveModel(value);
+      }});
+    $('.modelToggle').disabled=true;
+    $('.send').disabled=true;
     const panel = $('.panel');
     let previousFocus = null;
     const logo = YogiDock.button(root, () => unfold(true));
@@ -1569,9 +1582,10 @@
       };
       await preferencesReady;
       signal.throwIfAborted();
-      if (needsModelRefresh || modelRevision < 0) {
+      {
         const prefs = await message('preferences');
         signal.throwIfAborted();
+        if (!['trial','pro'].includes(prefs.account?.state)) throw Error('계정의 이용 상태를 확인해 주세요.');
         receiveModel(prefs,true);
         receiveApproval(prefs);
       }
@@ -1631,6 +1645,7 @@
       status(prefix + result.message + (result.evidence ? '\n화면에서 확인 · ' + result.evidence : ''));
     }
     function submit(q, localOnly = false, arrivedId = null, resumed = null) {
+      if (!resumed && !['trial','pro'].includes(memberState)) { status('위의 요기 이용 상태를 확인해 주세요.'); return false; }
       if (modelPicker.busy) { status('모델 적용이 끝나면 질문을 보내 주세요.'); return false; }
       q = q.trim();
       if (!q) { question.focus(); return false; }
@@ -2141,7 +2156,7 @@
       color: setColor,
       corner: value => YogiDock.place(root, value),
       approval: receiveApproval,
-      model: receiveModel,
+      model: value => accountControls.apply(value),
     };
     routeFrame = requestAnimationFrame(route);
     labelMode();
@@ -2158,10 +2173,11 @@
             approvalNote('승인 방식을 확인하지 못했어요. 사용할 방식을 다시 선택해 주세요.');
           setColor(value.color);
           YogiDock.place(root, value.logoCorner);
-          receiveModel(value);
+          accountControls.apply(value);
         }
       })
       .catch(() => {
+        if (!closed) void accountControls.check();
         if (!closed && !approvalReady && !approvalSaving && !approvalSaveFailed)
           approvalNote('설정을 읽지 못했어요. 이 탭에서는 조작하기 전에 물어봐요.');
       });

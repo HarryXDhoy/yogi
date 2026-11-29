@@ -63,7 +63,7 @@ test('the worker bundle installs one working companion after repeated injection'
   doc.assertReady();
 });
 
-for (const missing of ['typing.js', 'model-picker.js', 'voice.js']) {
+for (const missing of ['typing.js', 'model-picker.js', 'voice.js', 'account-ui.js']) {
   test('the same document recovers after initial injection without ' + missing, () => {
     const doc = page();
     doc.inject(files.filter(name => name !== missing));

@@ -3,6 +3,7 @@
     P = YeopjariProviders,
     $ = (id) => document.getElementById(id);
   const state = await C.read();
+  let plan='loading', personalActive=false;
   const allSites = {origins:['http://*/*', 'https://*/*']};
   const logoSwitch = $('logo-everywhere');
   const logoCorner = $('logo-corner');
@@ -208,7 +209,7 @@
     return request;
   }
   async function discoverAccount() {
-    if (active.mode !== 'subscription') return;
+    if (plan !== 'pro' || active.mode !== 'subscription') return;
     const view = revision, run = testRun;
     const current = () => view === revision && run === testRun && active.mode === 'subscription';
     try {
@@ -261,7 +262,7 @@
   document.querySelectorAll('[data-provider]').forEach(
     (b) =>
       (b.onclick = () => {
-        if (!linkedProvider && active.provider === b.dataset.provider) return;
+        if (plan !== 'pro' || (!linkedProvider && personalActive && active.provider === b.dataset.provider)) return;
         if (linkedProvider) history.replaceState(null, '', location.pathname);
         linkedProvider = linkedMode = null;
         active = C.profile(state, b.dataset.provider);
@@ -379,7 +380,7 @@
     return u.protocol + '//' + u.hostname + '/*';
   }
   $('connect').onclick = async () => {
-    if (active.mode !== 'subscription' || loginController) return;
+    if (plan !== 'pro' || active.mode !== 'subscription' || loginController) return;
     clearTest();
     // A status started before a fresh login belongs to the old account state.
     accountRequest = null;
@@ -396,6 +397,9 @@
     $('cancel-login').hidden = false;
     result('이 컴퓨터의 ChatGPT 구독 계정을 확인하고 있어요…');
     try {
+      const membership = await rpc('accountStatus');
+      if (membership.account.state !== 'pro') throw Error('Pro에서 ChatGPT를 연결할 수 있어요.');
+      signal.throwIfAborted();
       const settingsTab = await chrome.tabs.getCurrent();
       const catalog = await P.connectChatGPT({
         signal,
@@ -582,9 +586,21 @@
     if (changes.modelRevision || changes.provider || changes.profiles)
       void syncProfiles(!!changes.modelRevision && !changes.provider && !changes.profiles).catch(e => result(e.message, true));
   });
+  const accountControls=YogiAccountUI.bind($('account-controls'),{settings:true,send:rpc,onChange(value) {
+    const prior=plan;
+    plan=value.account.state;
+    personalActive=value.info.provider !== 'yogi';
+    $('provider-settings').hidden=plan!=='pro';
+    $('selected-connection').textContent='현재 사용 중 · '+[value.info.name,value.info.model].filter(Boolean).join(' · ');
+    if (plan==='pro' && prior!=='pro') void syncProfiles(true).catch(e=>result(e.message,true));
+    if (plan!=='pro' && prior==='pro') {clearTest();$('key').value='';catalogs.clear();}
+  }});
+  chrome.storage.onChanged.addListener((changes,area)=>{
+    if (area==='local' && changes.modelRevision) void accountControls.check();
+  });
   render();
   color(state.color, false);
-  void discoverAccount();
+  await accountControls.check();
 })().catch(() => {
   const out = document.getElementById('result');
   out.hidden = false;

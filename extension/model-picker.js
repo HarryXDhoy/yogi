@@ -163,7 +163,8 @@
       await ready();
       if (run !== generation) return;
       const saved = current();
-      void load(methods[saved.provider] ? saved.provider : 'chatgpt', saved.mode || undefined);
+      const initialProvider = methods[saved.provider] ? saved.provider : 'chatgpt';
+      void load(initialProvider, methods[initialProvider].includes(saved.mode) ? saved.mode : undefined);
     }
     function lock(value) {
       busy = value;

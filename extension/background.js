@@ -1,9 +1,9 @@
-importScripts('config.js', 'agent-model.js', 'agent-vision.js', 'agent-layout.js', 'providers.js', 'destinations.js', 'tab-routing.js', 'tab-picker.js', 'agent-session.js', 'presence.js');
+importScripts('config.js', 'account-config.js', 'account.js', 'membership.js', 'agent-model.js', 'agent-vision.js', 'agent-layout.js', 'providers.js', 'destinations.js', 'tab-routing.js', 'tab-picker.js', 'agent-session.js', 'presence.js');
 
 const configStore = YeopjariConfig;
 const providers = YeopjariProviders;
 const files = ['dock.js', 'destinations.js', 'cursor.js', 'control-indicator.js', 'elements.js', 'scroll.js', 'typing.js', 'voice.js',
-  'code-task.js', 'graph-task.js', 'slides-task.js', 'tasks.js', 'model-picker.js', 'agent-keys.js', 'page-agent.js', 'agent-runner.js', 'companion.js'];
+  'code-task.js', 'graph-task.js', 'slides-task.js', 'tasks.js', 'account-ui.js', 'model-picker.js', 'agent-keys.js', 'page-agent.js', 'agent-runner.js', 'companion.js'];
 const webApps = { claude: 'https://claude.ai/new', gemini: 'https://gemini.google.com/app' };
 const inflight = new Map();
 let manualStepWrite = Promise.resolve();
@@ -59,7 +59,10 @@ function serializeModel(operation) {
   return result;
 }
 function publicSelection(state) {
-  return {info:configStore.publicInfo(configStore.profile(state)), modelRevision:state.modelRevision};
+  const account=YogiMembership.publicView(state.accountBinding || {state:'signed_out'});
+  const info=account.state==='pro' && state.personalModel ? configStore.publicInfo(configStore.profile(state)) :
+    {provider:'yogi',mode:'hosted',name:'요기 기본 모델',method:'요기 제공',model:account.defaultModel};
+  return {info,account,modelRevision:state.modelRevision};
 }
 async function modelState(expected) {
   await modelWrite;
@@ -78,7 +81,7 @@ async function modelDocument(sender) {
   const probe = await chrome.tabs.sendMessage(tab.id, {type:'routeProbe'}, {documentId:id}).catch(() => null);
   if (probe?.url !== sender.url) throw modelFailure('stale');
 }
-async function patchProfile(msg, sender) {
+async function patchProfile(msg, sender, membership) {
   const {provider, patch} = msg;
   validateProfile(provider);
   if (!patch || typeof patch !== 'object' || Array.isArray(patch) ||
@@ -94,6 +97,7 @@ async function patchProfile(msg, sender) {
     const state = await configStore.read();
     if (msg.expectedRevision !== undefined && msg.expectedRevision !== state.modelRevision) throw modelFailure('stale');
     if (sender) await modelDocument(sender);
+    await YogiMembership.unchanged(membership);
     const old = state.profiles[provider] || {};
     const next = {...old,...patch};
     const before = configStore.profile(state,provider);
@@ -105,12 +109,14 @@ async function patchProfile(msg, sender) {
     if (profile.model && (configStore.exposesBase(profile.model,profile) ||
         exposesKey(profile.model,secretBefore) || exposesKey(profile.model,msg.secret))) throw modelFailure();
     const changedSecret = hasSecret && msg.secret !== secretBefore;
-    if (!changedSecret && !msg.refreshAccount && nextProvider === state.provider &&
+    const personalModel=state.personalModel || msg.activate===true;
+    if (personalModel===state.personalModel && !changedSecret && !msg.refreshAccount && nextProvider === state.provider &&
         Object.keys(patch).every(k => patch[k] === before[k]))
       return publicSelection(state);
-    const update = {provider:nextProvider, profiles:{...state.profiles,[provider]:next}, modelRevision:state.modelRevision + 1};
+    const update = {provider:nextProvider, personalModel, profiles:{...state.profiles,[provider]:next}, modelRevision:state.modelRevision + 1};
     if (changedSecret) await configStore.secret(profile, msg.secret);
     try {
+      await YogiMembership.unchanged(membership);
       await chrome.storage.local.set(update);
     } catch (error) {
       if (changedSecret) await configStore.secret(profile,secretBefore);
@@ -157,7 +163,7 @@ async function modelChoices(msg) {
   if ((await configStore.read()).modelRevision !== state.modelRevision) throw modelFailure('stale');
   return view;
 }
-async function selectModel(msg, sender) {
+async function selectModel(msg, sender, membership) {
   validateProfile(msg.provider,msg.mode);
   if (!msg.mode || !configStore.modelId(msg.model)) throw modelFailure();
   await modelWrite;
@@ -178,7 +184,7 @@ async function selectModel(msg, sender) {
     patch.model = msg.model;
     patch.modelEntry = manual ? 'manual' : 'list';
   }
-  return patchProfile({provider:msg.provider,activate:true,patch,expectedRevision:state.modelRevision},sender);
+  return patchProfile({provider:msg.provider,activate:true,patch,expectedRevision:state.modelRevision},sender,membership);
 }
 
 async function openSettingsTab(windowId, provider, mode) {
@@ -282,6 +288,31 @@ async function handle(msg, sender) {
   if (!trusted && !content) throw Error('허용되지 않은 화면이에요.');
   const documentKey = sender.documentId;
   const expectedModel = content ? msg.expectedModelRevision : undefined;
+  if (['accountStatus','accountSignIn','accountSignOut','accountCheckout','useHosted'].includes(msg.type)) {
+    if (content) await modelDocument(sender);
+    if (msg.type==='accountSignOut' && !trusted) throw Error('설정에서 로그아웃해 주세요.');
+    if (msg.type==='accountSignIn') await YogiAccount.signIn();
+    if (msg.type==='accountSignOut') await YogiAccount.signOut();
+    const access=await YogiMembership.read();
+    if (msg.type==='accountCheckout') {
+      if (!['trial','expired','pro'].includes(access.state)) YogiMembership.check(access);
+      if (access.state!=='pro') {
+        const {url}=await YogiAccount.checkout();
+        if (access.session!==await YogiAccount.accountKey()) throw modelFailure('stale');
+        if (content) await modelDocument(sender);
+        await chrome.tabs.create({url,...(Number.isInteger(sender.tab?.windowId) ? {windowId:sender.tab.windowId} : {})});
+      }
+    }
+    if (msg.type==='useHosted') {
+      YogiMembership.check(access,true);
+      await serializeModel(async () => {
+        await YogiMembership.unchanged(access);
+        const state=await configStore.read();
+        if (state.personalModel) await chrome.storage.local.set({personalModel:false,modelRevision:state.modelRevision+1});
+      });
+    }
+    return publicSelection(await modelState());
+  }
   if (content) {
     if (msg.type === 'openFromLogo') {
       const tab = await chrome.tabs.get(sender.tab.id);
@@ -293,23 +324,31 @@ async function handle(msg, sender) {
       await chrome.tabs.sendMessage(tab.id, {type:'expandLogo'}, {documentId:sender.documentId});
       return {};
     }
+    if (['routeOptions','routeSwitch','agentArm','agentOpen','agentFollow'].includes(msg.type))
+      YogiMembership.check(await YogiMembership.read());
     if (msg.type === 'routeOptions') return YeopjariTabs.options(msg, sender);
     if (msg.type === 'routeSwitch') return YeopjariTabs.switchTo(msg, sender);
     if (msg.type === 'routeCancel') return YeopjariTabs.cancel(sender, msg.requestId);
     if (['agentArm','agentDisarm','agentOpen','agentFollow'].includes(msg.type)) return YogiAgentSession.handle(msg,sender);
   }
-  if (msg.type === 'patchProfile' && trusted) return patchProfile(msg);
+  const personalAction=['patchProfile','hasSecret','test','modelChoices','selectModel','webOpen','agentParse','parseWeb','ask'].includes(msg.type);
+  const membership=personalAction || msg.type==='agentStep' ? YogiMembership.check(await YogiMembership.read(),personalAction) : null;
+  if (msg.type === 'patchProfile' && trusted) return patchProfile(msg,null,membership);
   if (msg.type === 'hasSecret' && trusted) {
     validateProfile(msg.provider);
     await modelWrite;
     const state = await configStore.read(), p = configStore.profile(state,msg.provider);
     if (p.provider === 'custom' && typeof msg.baseUrl === 'string') p.baseUrl = msg.baseUrl;
-    return {hasSecret:!!(await configStore.secret(p))};
+    await YogiMembership.unchanged(membership);
+    const hasSecret = !!(await configStore.secret(p));
+    await YogiMembership.unchanged(membership);
+    return {hasSecret};
   }
   if (msg.type === 'modelChoices' || msg.type === 'selectModel') {
     if (content) await modelDocument(sender);
-    if (msg.type === 'selectModel') return selectModel(msg,content ? sender : null);
+    if (msg.type === 'selectModel') return selectModel(msg,content ? sender : null,membership);
     const result = await modelChoices(msg);
+    await YogiMembership.unchanged(membership);
     if (content) await modelDocument(sender);
     return result;
   }
@@ -332,9 +371,11 @@ async function handle(msg, sender) {
     if (msg.mode !== undefined) p.mode = msg.mode;
     if (p.mode === 'api') p.apiKey = await configStore.secret(p);
     try {
+      await YogiMembership.unchanged(membership);
       return await providers.test(p);
     } finally {
       await modelWrite;
+      await YogiMembership.unchanged(membership);
       if ((await configStore.read()).modelRevision !== state.modelRevision) throw modelFailure('stale');
     }
   }
@@ -348,6 +389,7 @@ async function handle(msg, sender) {
     if (content) {
       await chrome.storage.session.set({ [documentKey]:sender.tab.id, ['logo-tab:' + sender.tab.id]:new URL(sender.url).origin });
     }
+    await YogiMembership.read();
     const state = await configStore.read();
     return { color: state.color, logoCorner:state.logoCorner, ...publicSelection(state), ...configStore.approval(state) };
   }
@@ -369,6 +411,8 @@ async function handle(msg, sender) {
       configStore.profile(await modelState(expectedModel));
     if (p.mode !== 'web' || p.provider !== msg.provider || !webApps[p.provider])
       throw Error('선택한 웹앱을 다시 확인해 주세요.');
+    await YogiMembership.unchanged(membership);
+    if (content) await modelDocument(sender);
     await chrome.tabs.create({ url: webApps[p.provider] });
     return {};
   }
@@ -387,6 +431,7 @@ async function handle(msg, sender) {
         msg.answer.length > (payload.draft || agent ? 16000 : 6000)
       )
         throw Error('현재 질문의 웹앱 답변을 붙여 넣어 주세요.');
+      await YogiMembership.unchanged(membership);
       if (!agent) return { answer: providers.parse(msg.answer, payload.candidates, payload.draft) };
       const hash = await fingerprint(payload);
       return withManualStep(async () => {
@@ -396,6 +441,7 @@ async function handle(msg, sender) {
         const answer = YogiAgentModel.parse(msg.answer,payload);
         await modelState(expectedModel);
         await modelDocument(sender);
+        await YogiMembership.unchanged(membership);
         await chrome.storage.session.remove(ticketKey);
         return {answer};
       });
@@ -405,10 +451,13 @@ async function handle(msg, sender) {
     inflight.set(documentKey, current);
     try {
       if (agent) await withManualStep(() => chrome.storage.session.remove(ticketKey));
-      const p = configStore.profile(await modelState(expectedModel));
+      const state=await modelState(expectedModel);
+      const hosted=agent && (membership.state==='trial' || !state.personalModel);
+      const p=hosted ? {provider:'yogi',mode:'hosted',model:membership.defaultModel} : configStore.profile(state);
       if (p.mode === 'api') p.apiKey = await configStore.secret(p);
       if (expectedModel !== undefined) await modelState(expectedModel);
       if (current.controller.signal.aborted) throw Error('안내가 취소됐어요.');
+      await YogiMembership.unchanged(membership);
       if (p.mode === 'web') {
         if (agent) {
           const hash = await fingerprint(payload);
@@ -424,7 +473,7 @@ async function handle(msg, sender) {
         };
       }
       const options = {signal:current.controller.signal,modelRevision:expectedModel};
-      if (agent && (msg.viewportMap || msg.layoutMap) && providers.canTryImage(p,expectedModel)) {
+      if (agent && (msg.viewportMap || msg.layoutMap) && (hosted || providers.canTryImage(p,expectedModel))) {
         if (msg.viewportMap) options.image = await YogiAgentVision.capture(sender,{observationId:payload.observationId,
           candidates:payload.candidates,viewportMap:msg.viewportMap},options.signal);
         options.signal.throwIfAborted();
@@ -433,7 +482,9 @@ async function handle(msg, sender) {
         await modelState(expectedModel);
         options.signal.throwIfAborted();
       }
-      const result = await providers.request(p,payload,options);
+      await YogiMembership.unchanged(membership);
+      const result = hosted ? await YogiAccount.model(payload,options) : await providers.request(p,payload,options);
+      await YogiMembership.unchanged(membership);
       if (p.apiKey && Object.values(result.reply).some(value => typeof value === 'string' && exposesKey(value,p.apiKey)))
         throw Object.assign(Error('모델 응답에 연결 자격 정보가 포함되어 표시할 수 없어요.'),{code:'invalid'});
       if (agent) {

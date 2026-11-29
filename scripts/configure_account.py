@@ -1,0 +1,151 @@
+"""Configure the unpacked extension or build a release ZIP using public Supabase settings."""
+import argparse
+import base64
+import json
+import os
+from pathlib import Path
+import re
+from tempfile import NamedTemporaryFile
+from urllib.parse import urlsplit
+from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
+
+EXTENSION = Path(__file__).resolve().parents[1] / "extension"
+PREFIX = "// Public release settings. Generate with scripts/configure_account.py.\n"
+DECLARATION = "globalThis.YogiAccountConfig = Object.freeze("
+# Yogi ships flat scripts and pages, and PNG icons. Follow their local references
+# starting at manifest.json so that developer files never enter the archive.
+ASSET_REFERENCE = re.compile(rb"""["']((?:icons/)?[\w-]+\.(?:js|html|css|png))["']""")
+PRIVATE_KEY = re.compile(rb"(?:sb_secret_|sk-proj-|sk-ant-|GOCSPX-|ghp_|github_pat_)[A-Za-z0-9_-]{12,}|-----BEGIN [A-Z ]*PRIVATE KEY-----")
+JWT = re.compile(rb"\beyJ[A-Za-z0-9_-]+\.([A-Za-z0-9_-]+)\.[A-Za-z0-9_-]+\b")
+
+
+def claims(payload):
+    try:
+        value = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+        return value if isinstance(value, dict) else {}
+    except (ValueError, UnicodeError):
+        return {}
+
+
+def public_key(key):
+    if re.fullmatch(r"sb_publishable_[A-Za-z0-9_-]{12,}", key):
+        return True
+    parts = key.split(".")
+    return (len(parts) == 3 and all(re.fullmatch("[A-Za-z0-9_-]+", part) for part in parts)
+            and claims(parts[1]).get("role") == "anon")
+
+
+def project_origin(value):
+    url = urlsplit(value)
+    if (url.scheme != "https" or not url.hostname or url.username is not None or url.password is not None
+            or url.path not in ("", "/") or url.query or url.fragment or url.port not in (None, 443)
+            or not re.fullmatch(r"[a-z0-9-]+(?:\.[a-z0-9-]+)+", url.hostname)):
+        raise ValueError("Supabase HTTPS project origin required")
+    return "https://" + url.hostname
+
+
+def read_file(folder, name):
+    path = folder / name
+    if path.resolve() != path or not path.is_file():
+        raise ValueError(f"Missing or linked extension asset: {name}")
+    return path.read_bytes()
+
+
+def parse_config(source):
+    source = source.decode("utf-8").strip()
+    if not source.startswith(PREFIX + DECLARATION) or not source.endswith(");"):
+        raise ValueError("Unrecognized account-config.js format")
+    fields = json.loads(source[len(PREFIX + DECLARATION):-2])
+    if (not isinstance(fields, dict) or set(fields) != {"supabaseUrl", "publishableKey"}
+            or not all(isinstance(v, str) for v in fields.values())):
+        raise ValueError("Only public Supabase settings are allowed in account-config.js")
+    return fields
+
+
+def public_files(folder, url, key):
+    old = parse_config(read_file(folder, "account-config.js"))
+    if url is None and key is None:
+        url, key = old["supabaseUrl"], old["publishableKey"]
+    if not url or not key:
+        raise ValueError("Configure both SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY first")
+    origin = project_origin(url)
+    if not public_key(key):
+        raise ValueError("Provide only the publishable key or legacy anon key")
+    manifest = json.loads(read_file(folder, "manifest.json"))
+    scopes = list(manifest.get("host_permissions", []))
+    if old["supabaseUrl"]:
+        previous = project_origin(old["supabaseUrl"]) + "/*"
+        scopes = [scope for scope in scopes if scope != previous]
+    scope = origin + "/*"
+    if scope not in scopes:
+        scopes.append(scope)
+    manifest["host_permissions"] = scopes
+    settings = json.dumps({"supabaseUrl": origin, "publishableKey": key}, indent=2)
+    return {
+        "manifest.json": (json.dumps(manifest, indent=2, ensure_ascii=False) + "\n").encode(),
+        "account-config.js": (PREFIX + DECLARATION + settings + ");\n").encode(),
+    }
+
+
+def release_files(folder, configured):
+    pending = ["manifest.json"]
+    files = {}
+    while pending:
+        name = pending.pop()
+        if name in files:
+            continue
+        content = configured[name] if name in configured else read_file(folder, name)
+        files[name] = content
+        if not name.endswith(".png"):
+            if (PRIVATE_KEY.search(content) or
+                    any(claims(p.decode()).get("role") == "service_role" for p in JWT.findall(content))):
+                raise ValueError(f"Remove private credential from extension asset: {name}")
+            pending.extend(ref.decode() for ref in ASSET_REFERENCE.findall(content))
+    if "account-config.js" not in files:
+        raise ValueError("Extension does not load its public account config")
+    return files
+
+
+def release_zip(folder, destination, settings):
+    destination = destination.absolute()
+    if destination.suffix.lower() != ".zip" or folder in destination.resolve().parents:
+        raise ValueError("Choose a .zip output outside the extension source folder")
+    files = release_files(folder, settings)
+    with NamedTemporaryFile(dir=destination.parent, prefix=".yogi-", suffix=".zip", delete=False) as tmp:
+        temporary = Path(tmp.name)
+    try:
+        with ZipFile(temporary, "w") as archive:
+            for name in sorted(files):
+                info = ZipInfo("extension/" + name)  # Fixed timestamp for repeatable releases.
+                info.create_system = 3
+                info.external_attr = 0o100644 << 16
+                info.compress_type = ZIP_DEFLATED
+                archive.writestr(info, files[name])
+        with ZipFile(temporary) as archive:
+            if archive.testzip() or any(archive.read("extension/" + name) != data for name, data in settings.items()):
+                raise ValueError("Could not verify the release ZIP")
+        temporary.chmod(0o644)
+        os.replace(temporary, destination)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--url", default=os.environ.get("SUPABASE_URL"))
+    parser.add_argument("--key", default=os.environ.get("SUPABASE_PUBLISHABLE_KEY"))
+    parser.add_argument("--extension-dir", type=Path, default=EXTENSION)
+    parser.add_argument("--zip", type=Path, metavar="PATH", help="Build an installable ZIP, keeping unpacked sources unchanged")
+    args = parser.parse_args()
+    try:
+        folder = args.extension_dir.resolve()
+        settings = public_files(folder, args.url, args.key)
+        if args.zip:
+            release_zip(folder, args.zip, settings)
+            print("Verified and built the configured extension ZIP.")
+        else:
+            for name, data in settings.items():
+                (folder / name).write_bytes(data)
+            print("Configured public Supabase origin and Chrome host permission.")
+    except (ValueError, OSError) as error:
+        parser.exit(1, f"{error}\n")
