@@ -1,8 +1,14 @@
 :root {
+  --paper: #fff;
   --ink: #292824;
   --muted: #64635d;
   --line: #deddd7;
   --surface: #f7f7f4;
+  --hover: #eae9e3;
+  --button-ink: #fff;
+  --dots: #cecdc6;
+  --error-bg: #fff0ea;
+  --error: #8e3b28;
   --focus: #286ca5;
   font:
     16px/1.55 system-ui, -apple-system,
@@ -11,9 +17,23 @@
     'Malgun Gothic',
     sans-serif;
   color: var(--ink);
-  background: #fff;
+  background: var(--paper);
   color-scheme: light;
   letter-spacing: -0.025em;
+}
+:root[data-theme-resolved="dark"] {
+  color-scheme: dark;
+  --paper: #20201f;
+  --surface: #2a2a28;
+  --hover: #363633;
+  --ink: #f3f2ee;
+  --muted: #b9b8af;
+  --line: #494943;
+  --button-ink: #22221f;
+  --dots: #55554f;
+  --error-bg: #482c29;
+  --error: #ffbbae;
+  --focus: #96c8ef;
 }
 * {
   box-sizing: border-box;
@@ -57,10 +77,10 @@ h1 {
   line-height: 1.2;
   margin: 25px 0 16px;
 }
-.brand span { color:#aaa79e; margin:0 2px; }
+.brand span { color:var(--muted); margin:0 2px; }
 .sections { display:flex; flex-wrap:wrap; gap:3px; padding:0 0 18px; margin:0 0 22px; border-bottom:1px solid var(--line); }
 .sections a { display:inline-flex; align-items:center; min-height:40px; padding:5px 11px; border-radius:5px; color:var(--muted); background:var(--surface); text-decoration:none; font-size:14px; }
-.sections a:hover { background:#eae9e3; color:var(--ink); }
+.sections a:hover { background:var(--hover); color:var(--ink); }
 .sections a:focus-visible { outline:2px solid var(--focus); outline-offset:1px; }
 [id$="-title"] { scroll-margin-top:14px; }
 h2 {
@@ -92,7 +112,7 @@ button:disabled {
   padding: 6px 11px;
   font-size: 14px;
   font-weight: 650;
-  background: white;
+  background: var(--paper);
   border: 1px solid var(--line);
 }
 label {
@@ -108,16 +128,16 @@ select {
   border: 1px solid var(--line);
   border-radius: 7px;
   padding: 6px 9px;
-  background: white;
+  background: var(--paper);
   font-size: 13px;
   font-weight: 400;
   margin: 3px 0;
 }
 #color-error {
-  background: #fff0ea;
+  background: var(--error-bg);
   border-radius: 8px;
   padding: 8px 10px;
-  color: #8e3b28;
+  color: var(--error);
   margin: 9px 0 0;
   overflow-wrap: anywhere;
 }
@@ -138,7 +158,7 @@ select {
   height: 32px;
   border-radius: 50%;
   border: 1px solid #96958d;
-  box-shadow: inset 0 0 0 2px #fff;
+  box-shadow: inset 0 0 0 2px var(--paper);
 }
 .colors button[aria-pressed='true'] {
   outline: 2px solid var(--ink);
@@ -154,7 +174,7 @@ select {
   height: 32px;
   border-radius: 50%;
   border: 1px dashed #8d8c84;
-  background: #fff;
+  background: var(--paper);
   font-size: 16px;
 }
 .picker input {
@@ -183,7 +203,7 @@ input#hex {
   justify-content: space-between;
   padding: 0 52px 0 23px;
   background-color: var(--surface);
-  background-image: radial-gradient(#cecdc6 1px, transparent 1px);
+  background-image: radial-gradient(var(--dots) 1px, transparent 1px);
   background-size: 12px 12px;
   border: 1px solid var(--line);
   border-radius: 12px;
@@ -196,7 +216,7 @@ input#hex {
 }
 #sample {
   border: 1px solid var(--line);
-  background: #fff;
+  background: var(--paper);
   border-radius: 8px;
   padding: 7px 12px;
   font-size: 14px;
@@ -208,7 +228,7 @@ input#hex {
 }
 
 .logo-option { display:flex; align-items:center; gap:10px; min-height:40px; cursor:pointer; }
-.logo-option input { width:18px; height:18px; margin:0; accent-color:var(--ink); }
+.logo-option input[type=checkbox] { width:18px; height:18px; margin:0; accent-color:var(--ink); }
 #logo-note { margin:5px 0 0; color:var(--muted); font-size:14px; }
 
 #account-controls .planStatus { font-size: 16px; margin: 4px 0 10px; }
@@ -227,8 +247,8 @@ input#hex {
 .planSummary progress { width: 100%; height: 8px; accent-color: var(--ink); }
 .planSummary small { color: var(--muted); font-size: 14px; }
 .planButtons { display: flex; flex-wrap: wrap; gap: 8px; }
-.planButtons button { padding: 9px 13px; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); background: white; }
-.planButtons button:first-child, .planButtons button:nth-child(2) { background: var(--ink); color: white; }
+.planButtons button { padding: 9px 13px; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); background: var(--paper); }
+.planButtons button:first-child, .planButtons button:nth-child(2) { background: var(--ink); color: var(--button-ink); }
 .planNote { color: var(--muted); }
 .planStatus, .planNote { overflow-wrap: anywhere; }
 #account-controls { margin-bottom: 22px; }
@@ -245,3 +265,13 @@ summary:focus-visible, .picker:focus-within { outline:2px solid var(--focus); ou
   main { padding-inline: 14px; }
   .planButtons button { min-height: 40px; }
 }
+
+.theme-section { display:grid; grid-template-columns:minmax(0,1fr) minmax(145px,auto); align-items:center; gap:8px 16px; }
+.theme-section h2, .theme-section label { margin:0; }
+.theme-section label { font:inherit; }
+.theme-section select { width:auto; max-width:100%; min-height:40px; }
+#theme-note { grid-column:1/-1; margin:0; color:var(--error); font-size:14px; }
+#theme-note:empty { display:none; }
+main > p a { color: var(--focus); text-underline-offset:3px; }
+.light:hover, #sample:hover, .planButtons button:not(:first-child):not(:nth-child(2)):hover { background:var(--hover); }
+@media (max-width:300px) { .theme-section { grid-template-columns:1fr; } }

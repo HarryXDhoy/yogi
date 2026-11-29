@@ -41,14 +41,10 @@
       };
       let label=labels[state] || '이용 상태를 확인하고 있어요…';
       const active=state==='free' || state==='pro';
-      if (active) {
-        if (account.defaultModel) {
-          const name=account.defaultModel==='gpt-6.2-sol' ? 'GPT-6.2 Sol' : account.defaultModel;
-          label+=' · '+name;
-        }
-        else if (state==='pro' && account.usage?.unit==='krw' && account.usage.limit===0)
+      if (active && !account.defaultModel) {
+        if (state==='pro' && account.usage?.unit==='krw' && account.usage.limit===0)
           label+=' · 이번 결제 회차에서 사용할 AI 예산이 없어요.';
-        else label+=state==='pro' ? ' · 요기에서 Pro AI를 준비하고 있어요.' : ' · 요기에서 기본 AI를 준비하고 있어요.';
+        else label+=' · 지금은 요기에 요청을 보낼 수 없어요. 잠시 후 다시 확인해 주세요.';
       }
       const showUsage=active && !!account.usage;
       limitMessage='';

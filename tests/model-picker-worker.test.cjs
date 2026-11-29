@@ -466,3 +466,17 @@ test('only a live foreground enrolled panel may delete conversations and affecte
     assert.deepEqual(new Set(event.msg.runIds),new Set([root,child]));
   }
 });
+
+test('appearance is independent of entitlement and broadcasts only the validated preference', async () => {
+  const f = fixture({plan:'signed_out'});
+  assert.equal((await f.rpc({type:'preferences'})).theme,'system');
+  const before = f.local.data.modelRevision;
+  await assert.rejects(f.rpc({type:'setTheme',theme:'unexpected'}));
+  assert.equal(f.local.data.theme,undefined);
+  assert.deepEqual(await f.rpc({type:'setTheme',theme:'dark'}), {theme:'dark'});
+  assert.equal((await f.rpc({type:'preferences'},f.options)).theme,'dark');
+  assert.equal(f.local.data.modelRevision,before);
+  for (const fn of f.changed) fn({theme:{newValue:'dark'}},'local');
+  await new Promise(setImmediate);
+  assert.ok(f.broadcasts.some(({msg,target}) => msg.type==='theme' && msg.theme==='dark' && target.documentId==='doc'));
+});

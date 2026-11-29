@@ -160,11 +160,12 @@ test('install and update register a public removal survey and only first install
 
 test('old worker injection can probe and open update guidance, without accepting routes or model work',async()=>{
   const doc=page(), roots=[], calls=[];
+  doc.context.document.defaultView={matchMedia:()=>new EventTarget()};
   doc.context.AbortController=AbortController;
   doc.context.window=new EventTarget();
   function element() {
     const handlers=new Map();
-    return {style:{},dataset:{},handlers,hidden:false,setAttribute(){},focus(){},remove(){this.removed=true;},
+    return {ownerDocument:doc.context.document,style:{},dataset:{},handlers,hidden:false,setAttribute(){},focus(){},remove(){this.removed=true;},
       addEventListener(type,fn){handlers.set(type,fn);},
       attachShadow(){const nodes=new Map();return this.root={querySelector(sel){
         if (!nodes.has(sel)) nodes.set(sel,element());return nodes.get(sel);
@@ -233,14 +234,17 @@ function taskPanel(mode, run, grant = async () => {}, verify = async () => {}) {
   class Node extends EventTarget {
     constructor() {
       super();
+      this.ownerDocument = context.document;
       this.dataset = {};
       this.style = {setProperty:noop};
       this.classList = {add:noop,remove:noop};
       this.children = [];
       this.fields = new Map();
+      this.attributes = new Map();
     }
-    setAttribute() {}
-    removeAttribute() {}
+    setAttribute(key, value) { this.attributes.set(key, value); }
+    getAttribute(key) { return this.attributes.get(key); }
+    removeAttribute(key) { this.attributes.delete(key); }
     focus() { focuses.push(this); }
     append(...items) { this.children.push(...items); }
     replaceChildren(...items) { this.children = items; }
@@ -250,7 +254,7 @@ function taskPanel(mode, run, grant = async () => {}, verify = async () => {}) {
       return this.fields.get(selector);
     }
   }
-  const doc = Object.assign(new EventTarget(), { hidden:false, documentElement:new Node(), createElement:()=>new Node(), querySelectorAll:()=>[] });
+  const doc = Object.assign(new EventTarget(), { defaultView:{matchMedia:()=>new EventTarget()}, hidden:false, documentElement:new Node(), createElement:()=>new Node(), querySelectorAll:()=>[] });
   Object.assign(context,{document:doc,window:new EventTarget(),crypto:require('node:crypto').webcrypto,AbortController,DOMException,
     requestAnimationFrame:()=>1,clearTimeout,setTimeout,performance});
   tab.inject(files.filter(name=>name!=='companion.js'));
@@ -287,9 +291,73 @@ function taskPanel(mode, run, grant = async () => {}, verify = async () => {}) {
     doc.hidden=hidden;
     doc.dispatchEvent(new Event('visibilitychange'));
   }
-  return { send, visibility, calls, displayed, spoken, focuses, cursorMoves, doc, context,
+  return { send, visibility, calls, displayed, spoken, focuses, cursorMoves, doc, context, prefs,
     ask:q=>ask(q), guide:()=>guide, pointed:()=>pointedElement, pageOptions:()=>pageOptions, root:()=>root };
 }
+
+function trustedEvent(type, fields = {}) {
+  const event = new Event(type, {cancelable:true});
+  for (const [key, value] of Object.entries({isTrusted:true, ...fields}))
+    Object.defineProperty(event, key, {value});
+  return event;
+}
+
+test('multiline composer sends once on Enter and preserves Korean composition and Shift+Enter', async () => {
+  const panel = taskPanel('auto', async () => ({status:'done',message:'완료'}));
+  panel.send({type:'toggle'});
+  await turn();
+  const field = panel.root().querySelector('.question');
+  field.value = '두 줄 요청이에요.\n다음 줄도 읽어줘';
+  const press = flags => field.dispatchEvent(trustedEvent('keydown', {key:'Enter', ...flags}));
+  assert.ok(press({shiftKey:true}));
+  assert.ok(press({isComposing:true}));
+  assert.ok(press({keyCode:229}));
+  assert.equal(press({repeat:true}), false);
+  assert.equal(panel.calls.filter(msg => msg.type === 'agentBegin').length, 0);
+  assert.equal(press({}), false);
+  await turn();
+  const starts = panel.calls.filter(msg => msg.type === 'historyStart');
+  assert.equal(starts.length, 1);
+  assert.equal(starts[0].question, '두 줄 요청이에요.\n다음 줄도 읽어줘');
+  assert.equal(field.value, '');
+});
+
+test('the plus drawer shares the saved theme with the active panel and rolls back a failed save', async () => {
+  const panel = taskPanel('guide');
+  panel.prefs.theme = 'dark';
+  panel.send({type:'toggle'});
+  await turn();
+  const root = panel.root(), host = panel.doc.documentElement.children[0];
+  const more = root.querySelector('.moreOptions'), toggle = root.querySelector('.moreToggle');
+  more.hidden = root.querySelector('.approvalMenu').hidden = true;
+  toggle.dispatchEvent(trustedEvent('click'));
+  assert.equal(more.hidden, false);
+  assert.equal(toggle.getAttribute('aria-expanded'), 'true');
+  assert.equal(panel.focuses.at(-1), root.querySelector('.moreTitle'));
+  const select = root.querySelector('.themeChoice');
+  assert.equal(host.dataset.themeResolved, 'dark');
+  assert.equal(select.value, 'dark');
+  panel.send({type:'theme',theme:'light'});
+  assert.equal(host.dataset.themeResolved, 'light');
+  assert.equal(select.value, 'light');
+  select.value = 'system';
+  select.dispatchEvent(trustedEvent('change'));
+  await turn();
+  assert.equal(panel.calls.findLast(msg => msg.type === 'setTheme').theme, 'system');
+  assert.equal(host.dataset.theme, 'system');
+  const send = panel.context.chrome.runtime.sendMessage;
+  panel.context.chrome.runtime.sendMessage = msg => msg.type === 'setTheme' ? Promise.reject(Error('storage unavailable')) : send(msg);
+  select.value = 'dark';
+  select.dispatchEvent(trustedEvent('change'));
+  await turn();
+  assert.equal(select.disabled, false);
+  assert.equal(select.value, 'system');
+  assert.equal(host.dataset.theme, 'system');
+  toggle.dispatchEvent(trustedEvent('click'));
+  assert.equal(more.hidden, true);
+  assert.equal(toggle.getAttribute('aria-expanded'), 'false');
+  assert.equal(panel.focuses.at(-1), toggle);
+});
 
 test('one composer submission finds the current target again when the first model choice is stale',async()=>{
   const panel=taskPanel('auto');

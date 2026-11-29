@@ -49,7 +49,7 @@ async function openSettings(permissions = {}) {
 test('existing Pro users get their included AI in settings even with a saved provider and an old connection link',async()=>{
   const app=await openSettings();
   const [status,buttons]=app.nodes.get('account-controls').children;
-  assert.match(status.textContent,/Pro 이용 중.*included-pro-model/);
+  assert.equal(status.textContent,'요기 Pro 이용 중');
   assert.equal(app.nodes.has('key'),false);
   assert.equal(app.nodes.has('model-select'),false);
   assert.deepEqual(buttons.children.filter(b=>!b.hidden).map(b=>b.textContent),['로그아웃']);
@@ -63,8 +63,8 @@ test('settings refresh the included model when the server entitlement changes',a
   app.row.modelRevision++;
   Object.assign(app.account,{state:'free',defaultModel:'included-free-model',monthlyPriceKrw:4900,proAllowance:{limit:70,unit:'tasks'}});
   await app.change({modelRevision:{newValue:app.row.modelRevision}});
-  assert.match(status.textContent,/요기 무료.*included-free-model.*월 4,900원.*70건/);
-  assert.doesNotMatch(status.textContent,/included-pro-model/);
+  assert.match(status.textContent,/요기 무료.*월 4,900원.*70건/);
+  assert.doesNotMatch(status.textContent,/included-(free|pro)-model/);
   assert.deepEqual(app.calls,['accountStatus','accountStatus']);
 });
 

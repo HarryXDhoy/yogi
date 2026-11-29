@@ -3,8 +3,11 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
     <title>요기 · 설정</title>
     <link rel="stylesheet" href="settings.css" />
+    <script src="theme.js"></script>
+    <script src="theme-page.js"></script>
   </head>
   <body>
     <main>
@@ -15,7 +18,7 @@
       </header>
       <h1>설정</h1>
       <nav class="sections" aria-label="설정 바로가기">
-        <a href="#account-title">이용권</a><a href="#color-title">커서</a><a href="#tab-access-title">탭 접근</a><a href="#logo-title">로고 위치</a>
+        <a href="#account-title">이용권</a><a href="#theme-title">화면</a><a href="#color-title">커서</a><a href="#tab-access-title">탭 접근</a><a href="#logo-title">로고 위치</a>
       </nav>
       <section aria-labelledby="account-title">
         <h2 id="account-title">요기 이용권</h2>
@@ -30,6 +33,15 @@
           <p id="history-note" role="status"></p>
           <div id="history-list"></div>
         </details>
+      </section>
+      <section class="appearance theme-section" aria-labelledby="theme-title">
+        <h2 id="theme-title"><label for="theme">화면 테마</label></h2>
+        <select id="theme" disabled>
+          <option value="system">시스템 설정 따르기</option>
+          <option value="light">라이트 모드</option>
+          <option value="dark">다크 모드</option>
+        </select>
+        <p id="theme-note" role="status"></p>
       </section>
       <section class="appearance" aria-labelledby="color-title">
         <h2 id="color-title">커서 색상</h2>

@@ -9,18 +9,24 @@ test('the compact panel exposes remaining usage before the conversation and the 
   const panel=readFileSync(join(__dirname,'../extension/companion.js'),'utf8').split('<section class="panel"')[1];
   const summary=panel.indexOf('class="planSummary" role="group" aria-label="남은 사용량"');
   assert.ok(summary>=0 && summary<panel.indexOf('class="chatWorkspace"'));
-  assert.ok(summary<panel.indexOf('<details class="moreOptions">'));
+  assert.ok(summary<panel.indexOf('<section class="moreOptions"'));
 });
 test('the approval menu is available with settings closed and the stop control stays with the composer',()=>{
   const markup=readFileSync(join(__dirname,'../extension/companion.js'),'utf8').split('<section class="panel"')[1].split('</section>`;')[0];
-  const settings=markup.match(/<details class="moreOptions">([\s\S]*?)<\/details>/)[1];
+  const settings=markup.match(/<section class="moreOptions"[^>]+hidden>([\s\S]*?)<\/section>/)[1];
   assert.match(settings,/class="accountControls"/);
   assert.doesNotMatch(settings,/class="approvalToggle"/);
   assert.match(markup,/<button class="approvalToggle"[^>]*aria-controls="yj-approval-menu"/);
   const composer=markup.split('<div class="composerArea">')[1];
   assert.match(composer,/class="status" role="status"/);
   assert.match(composer,/class="stopTask"[^>]*hidden/);
-  assert.match(composer,/id="yj-question"/);
+  assert.match(composer,/<textarea class="question" id="yj-question"/);
+  const toolbar=composer.split('class="composerTools"')[1];
+  assert.ok(toolbar);
+  assert.match(toolbar,/class="moreToggle"[^>]+aria-controls="yj-more-options"/);
+  assert.match(toolbar,/class="approvalToggle"/);
+  assert.match(toolbar,/class="voiceMic"/);
+  assert.match(toolbar,/class="send" type="submit"/);
 });
 const settled = () => new Promise(resolve => setImmediate(resolve));
 const snapshot = (state, modelRevision) => ({
@@ -77,7 +83,8 @@ test('Google login opens the monthly free tier; checkout leaves it locked until 
   });
   await ui.binding.check();
   await ui.click('Google로 로그인');
-  assert.match(ui.status.textContent, /요기 무료.*기본 모델/);
+  assert.match(ui.status.textContent, /요기 무료/);
+  assert.doesNotMatch(ui.status.textContent, /기본 모델/);
   assert.match(ui.status.textContent,/월 9,900원/);
   assert.equal(ui.button('Google로 로그인').hidden, true);
   await ui.click('Pro로 업그레이드');
@@ -90,7 +97,7 @@ test('Google login opens the monthly free tier; checkout leaves it locked until 
   ui.win.dispatchEvent(new Event('focus'));
   await settled();
   assert.equal(ui.states.at(-1), 'pro');
-  assert.match(ui.status.textContent, /Pro 이용 중.*유료 모델/);
+  assert.equal(ui.status.textContent, '요기 Pro 이용 중');
   assert.equal(ui.button('Pro로 업그레이드').hidden, true);
   assert.equal(ui.note.hidden, true);
   assert.equal(ui.timers.size, 1);
@@ -191,7 +198,7 @@ test('a panel left open through the end of its paid period rechecks the server a
   const paid=snapshot('pro',2);
   paid.account.proEndsAt=ended.account.proEndsAt;
   ui.binding.apply(paid);
-  assert.match(ui.status.textContent,/Pro 이용 중.*유료 모델/);
+  assert.match(ui.status.textContent,/Pro 이용 중.*2026.*까지$/);
   assert.equal(ui.button('로그아웃').hidden,true);
   const [deadline]=ui.timers;
   assert.ok(deadline);
@@ -219,10 +226,10 @@ test('paid entitlement stays visible and refreshable when the included Pro model
   paid.account.defaultModel='';
   const ui=controls(()=>snapshot('pro',2),{settings:false});
   ui.binding.apply(paid);
-  assert.match(ui.status.textContent,/Pro 이용 중.*Pro AI를 준비/);
+  assert.match(ui.status.textContent,/Pro 이용 중.*잠시 후 다시 확인/);
   assert.equal(ui.button('Pro로 업그레이드').hidden,true);
   await ui.click('상태 다시 확인');
-  assert.match(ui.status.textContent,/Pro 이용 중.*유료 모델/);
+  assert.equal(ui.status.textContent,'요기 Pro 이용 중');
   assert.equal(ui.button('상태 다시 확인').hidden,true);
 });
 
@@ -266,7 +273,7 @@ test('paid monetary plans display won reserved for work and quote both the budge
   await ui.binding.check();
   assert.match(ui.status.textContent,/월 9,900원 \(부가세 포함\).*AI 예산 4,500원/);
   await ui.click('Pro로 업그레이드');
-  assert.match(ui.status.textContent,/GPT-6.2 Sol/);
+  assert.equal(ui.status.textContent,'요기 Pro 이용 중');
   assert.equal(ui.amount.textContent,'AI 예산 3,375원 남음');
   assert.equal(ui.share.textContent,'75%');
   assert.match(ui.period.textContent,/총 4,500원.*이번 이용 기간.*2099/);
@@ -296,7 +303,7 @@ test('a refunded paid period shows zero available budget while preserving Pro st
   const ui=controls(()=>paid);
   ui.binding.apply(paid);
   assert.match(ui.status.textContent,/Pro 이용 중.*이번 결제 회차에서 사용할 AI 예산이 없어요/);
-  assert.doesNotMatch(ui.status.textContent,/준비하고 있어요/);
+  assert.doesNotMatch(ui.status.textContent,/잠시 후 다시 확인/);
   assert.equal(ui.amount.textContent,'이번 회차에 쓸 수 있는 Pro 사용량이 없어요');
   assert.doesNotMatch(ui.binding.limitMessage,/다 썼어요/);
   assert.equal(ui.share.textContent,'0원 남음');

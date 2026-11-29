@@ -4,32 +4,34 @@
   const key = id => 'logo-tab:' + id;
   async function offer(id) {
     const [local, session] = await Promise.all([
-      chrome.storage.local.get(['logoEverywhere','color','logoCorner']), chrome.storage.session.get(key(id)),
+      chrome.storage.local.get(['logoEverywhere','color','logoCorner','theme']), chrome.storage.session.get(key(id)),
     ]);
     if (!local.logoEverywhere && !session[key(id)]) return;
     const tab = await chrome.tabs.get(id);
     if (!tab.active || tab.status !== 'complete' || !/^https?:\/\//i.test(tab.url || '') || tab.pendingUrl) return;
     const remembered = session[key(id)] === new URL(tab.url).origin;
     if (!remembered && !local.logoEverywhere) return;
-    const [frame] = await chrome.scripting.executeScript({target:{tabId:id}, files:['dock.js']});
+    const [frame] = await chrome.scripting.executeScript({target:{tabId:id}, files:['theme.js','dock.js']});
     // Pin to the document we actually injected. A navigation may race this call.
     if (!frame?.documentId) return;
     if (!remembered && !(await chrome.storage.local.get('logoEverywhere')).logoEverywhere) return;
     await chrome.scripting.executeScript({target:{tabId:id,documentIds:[frame.documentId]},
-      func:(hex, origin, corner) => { if (location.origin === origin) globalThis.YogiDock.offer(hex, corner); },
-      args:[local.color || '#8062E8', new URL(tab.url).origin, local.logoCorner || 'bottom-right']});
+      func:(hex, origin, corner, theme) => { if (location.origin === origin) globalThis.YogiDock.offer(hex, corner, theme); },
+      args:[local.color || '#8062E8', new URL(tab.url).origin, local.logoCorner || 'bottom-right', local.theme || 'system']});
   }
   const check = id => { void offer(id).catch(() => {}); };
   chrome.tabs.onUpdated.addListener((id, change) => { if (change.status === 'complete') check(id); });
   chrome.tabs.onActivated.addListener(({tabId}) => check(tabId));
   chrome.tabs.onRemoved.addListener(id => { void chrome.storage.session.remove(key(id)); });
   chrome.storage.onChanged.addListener((changes, area) => {
-    if (area !== 'local' || !(changes.logoEverywhere || changes.color || changes.logoCorner)) return;
+    if (area !== 'local' || !(changes.logoEverywhere || changes.color || changes.logoCorner || changes.theme)) return;
     void chrome.tabs.query({}).then(tabs => Promise.allSettled(tabs.map(async tab => {
       if (changes.logoEverywhere && !changes.logoEverywhere.newValue &&
           (!tab.url || (await chrome.storage.session.get(key(tab.id)))[key(tab.id)] !== new URL(tab.url).origin)) {
         await chrome.tabs.sendMessage(tab.id, {type:'clearStandby'});
       } else {
+        if (changes.theme)
+          await chrome.tabs.sendMessage(tab.id, {type:'standbyTheme', theme:changes.theme.newValue || 'system'}).catch(() => {});
         if (changes.logoCorner)
           await chrome.tabs.sendMessage(tab.id, {type:'logoCorner', corner:changes.logoCorner.newValue || 'bottom-right'}).catch(() => {});
         if (changes.color)
