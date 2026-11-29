@@ -188,6 +188,52 @@ test('a location question finishes on cursor arrival with no click and no claim 
   assert.equal(h.ops(),0);
 });
 
+test('ordinary location questions point from the selected approval mode without acting or changing tabs',async()=>{
+  for (const [goal,mode] of [
+    ['검색창이 어디 있어?',undefined],['로그인 버튼 위치만 알려줘','browser'],
+    ['설정 아이콘을 가리켜 줘','ask'],['Where is the search box?','auto'],
+  ]) {
+    const h=harness((p,n)=>{
+      assert.equal(p.actor,'user',goal);
+      assert.deepEqual(Array.from(p.candidates,c=>c.actions.join(',')),['focus'],goal);
+      if (n===1) return {action:'done',value:p.observation[0]};
+      if (n===2) return {action:'click',targetId:p.candidates[0].id};
+      return {action:'focus',targetId:p.candidates[0].id};
+    });
+    const never=()=>assert.fail('A pure location question needs no browser action');
+    h.page.waitForUser=never;
+    let pointed=0;
+    const result=await h.run({goal,...(mode ? {mode} : {}),authorize:never,control:never,arm:never,
+      tabDestinations:[{url:'https://example.org/',name:'Destination'}],openDestination:never,
+      returnTab:{name:'Original tab'},returnDestination:never,
+      point:async(hit,move,_signal,stillMatches)=>{
+        assert.equal(move.action,'focus');
+        assert.equal(stillMatches(),true);
+        pointed++;
+      }});
+    assert.equal(result.status,'guidance',goal);
+    assert.equal(pointed,1);
+    assert.equal(h.ops(),0);
+  }
+});
+
+test('execution, compound requests, document searches and physical locations retain automatic mode',async()=>{
+  for (const goal of [
+    '로그인 버튼을 눌러줘', '검색창이 어디 있는지 찾고 거기에 고양이를 입력해줘',
+    '새 탭을 열고 검색창 위치만 알려줘', '문서에서 메뉴 위치를 검색해줘',
+    '지도에서 가까운 도서관의 위치만 알려줘', '검색창은 어떤 기능이야?',
+    'Find my order and click the tracking link',
+  ]) {
+    const h=harness((p,n)=>{
+      assert.equal(p.actor,undefined,goal);
+      assert.deepEqual(Array.from(p.candidates[0].actions),['click'],goal);
+      return n===1 ? {action:'click',targetId:p.candidates[0].id} : {action:'done',value:p.observation[0]};
+    });
+    assert.equal((await h.run({goal})).status,'done',goal);
+    assert.equal(h.ops(),1,goal);
+  }
+});
+
 test('a replaced control during a location hint is looked up again before reporting its position',async()=>{
   const h=harness(p=>({action:'focus',targetId:p.candidates[0].id}));
   const old={}, replacement={};

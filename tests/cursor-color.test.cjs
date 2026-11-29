@@ -9,8 +9,8 @@ const mint = '#54DAB8';
 const violet = '#8062E8';
 const blue = '#538AE3';
 
-test('the cursor drops a recycled attached element after landing and stops tracking it',()=>{
-  let frame, matches=true, arrivals=0, lost=0;
+function pointerFlight() {
+  let frame, matches=true, inside=true, arrivals=0, lost=0;
   const makeNode=()=>({style:{setProperty(){}},dataset:{},setAttribute(){},appendChild(){},remove(){},
     getBoundingClientRect:()=>({left:0,top:0,right:800,bottom:600,width:800,height:600})});
   const doc={documentElement:makeNode(),createElement:makeNode,createElementNS:makeNode};
@@ -18,20 +18,38 @@ test('the cursor drops a recycled attached element after landing and stops track
     requestAnimationFrame:cb=>{frame=cb;return 1;},cancelAnimationFrame:()=>{frame=null;}};
   const root=Object.assign(makeNode(),{ownerDocument:doc});
   const element={parentElement:doc.documentElement,isConnected:true,getBoundingClientRect:()=>
-    ({left:80,top:20,right:160,bottom:50,width:80,height:30})};
+    ({left:80,top:inside?20:720,right:160,bottom:inside?50:750,width:80,height:30})};
   doc.elementFromPoint=()=>element;
   const cursor=vm.createContext({crypto:require('node:crypto').webcrypto});
   vm.runInContext(readFileSync(join(__dirname,'../extension/cursor.js'),'utf8'),cursor);
   const pointer=cursor.YogiCursor.create({root,onLost:target=>{assert.equal(target,element);lost++;}});
-  pointer.guide(element,{stillMatches:()=>matches,onArrive:()=>{arrivals++;}});
-  frame(100); frame(220);
-  assert.equal(arrivals,1);
-  assert.equal(pointer.isArrived(),true);
-  matches=false;
-  frame(475);
-  assert.equal(lost,1);
-  assert.equal(pointer.isArrived(),false);
-  assert.equal(frame,null);
+  pointer.guide(element,{stillMatches:()=>inside && matches,onArrive:()=>{arrivals++;}});
+  return {tick:time=>frame(time),recycle:()=>{matches=false;},setVisible:value=>{inside=value;},
+    state:()=>({arrivals,lost,arrived:pointer.isArrived(),tracking:!!frame})};
+}
+
+test('the cursor drops a recycled attached element after landing and stops tracking it',()=>{
+  const p=pointerFlight();
+  p.tick(100); p.tick(220);
+  assert.deepEqual(p.state(),{arrivals:1,lost:0,arrived:true,tracking:true});
+  p.recycle();
+  p.tick(475);
+  assert.deepEqual(p.state(),{arrivals:1,lost:1,arrived:false,tracking:false});
+});
+
+test('the cursor rechecks identity at arrival even between periodic checks',()=>{
+  const p=pointerFlight();
+  p.tick(100); p.recycle(); p.tick(220);
+  assert.deepEqual(p.state(),{arrivals:0,lost:1,arrived:false,tracking:false});
+});
+
+test('a finished location hint can leave the viewport and return on the same target',()=>{
+  const p=pointerFlight();
+  p.tick(100); p.tick(220);
+  p.setVisible(false); p.tick(525);
+  assert.deepEqual(p.state(),{arrivals:1,lost:0,arrived:false,tracking:true});
+  p.setVisible(true); p.tick(550);
+  assert.deepEqual(p.state(),{arrivals:1,lost:0,arrived:true,tracking:true});
 });
 
 function fixture() {

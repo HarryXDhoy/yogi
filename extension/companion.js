@@ -184,12 +184,9 @@
       .planSummary:has(progress[value="0"]) strong{color:var(--danger)}
       .chatWorkspace{min-width:0}.recentLabel,.chatHint{margin:8px 0 4px;color:var(--muted);font-size:14px}
       .pageLocation{display:flex;align-items:center;gap:6px;max-width:100%;margin:0 0 6px;color:var(--muted);font-size:13px}
-      .pageLocation svg,.explorePage svg{width:16px;height:16px;flex:none}
+      .pageLocation svg{width:16px;height:16px;flex:none}
       .pageLocation span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;direction:ltr}
       .chatHome h2{font-size:clamp(22px,5vw,27px);line-height:1.22;margin-bottom:12px;letter-spacing:-.055em}
-      .panel .explorePage{display:flex;align-items:center;gap:8px;width:100%;min-height:44px;padding:8px 10px;border:1px solid var(--line);border-radius:6px;background:white;color:var(--ink);text-align:left;font-size:15px}
-      .explorePage .arrow{margin-left:auto;color:var(--muted)}.panel .explorePage:hover{background:var(--surface)}
-      .panelBody:has(.manualGuide:not([hidden])) .explorePage{display:none}
       .chatRow{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-height:42px;border:none;border-radius:5px;padding:6px 5px;background:transparent;text-align:left}
       .chatRow span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.chatRow small{flex:none;color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
       .chatLog,.allChats{max-height:min(43dvh,360px);overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
@@ -207,11 +204,10 @@
       .chatDeletePrompt,.chatDeleteNotice{margin:0 0 8px;font-size:15px;overflow-wrap:anywhere}.chatDeleteNotice:empty{margin:0}.chatDeletePrompt{max-height:min(22vh,7em);overflow:auto}
       .chatDeleteActions{justify-content:flex-end}.panel .chatConfirmDelete{background:var(--danger);color:white}
       .voiceBar,.choices,.quick,.foot{flex-wrap:wrap}.voiceBar:has(button:not([hidden])),.choices:has(button:not([hidden])),.quick:not([hidden]){margin:7px 0}
-      .approvalToggle,.swatchToggle,.voiceBar button,.planButtons button,.choices button,.manualGuide button{min-height:40px;padding:6px 10px;border:1px solid var(--line);border-radius:6px;background:#fff;font-weight:550}
-      .panel :is(.choices .cta,.manualGuide .pointOnly){background:var(--ink);color:#fff;border-color:var(--ink)}
+      .approvalToggle,.swatchToggle,.voiceBar button,.planButtons button,.choices button{min-height:40px;padding:6px 10px;border:1px solid var(--line);border-radius:6px;background:#fff;font-weight:550}
+      .panel .choices .cta{background:var(--ink);color:#fff;border-color:var(--ink)}
       .panel :is(.secondary,.voiceBar button,.planButtons button,.tourBack,.tourSkip):hover{background:var(--hover)}
-      .manualGuide{display:grid;gap:6px;margin:8px 0}.manualGuide button{justify-self:start}.manualGuide select{width:100%;min-width:0}
-      .draft,.manualGuide select,.readingOption select{border:1px solid #cccac4;border-radius:5px;padding:6px;background:white}
+      .draft,.readingOption select{border:1px solid #cccac4;border-radius:5px;padding:6px;background:white}
       .draft{display:block;width:100%;min-height:64px;margin:5px 0;resize:vertical;white-space:pre;tab-size:4;font:14px/1.5 ui-monospace,monospace}
       .resultItems{padding-left:20px;margin:5px 0}.resultItems:empty{display:none}.download{display:inline-block;margin-top:5px;color:var(--focus);font-weight:600}
       .workSettings{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:6px;align-items:start;margin-top:10px;padding-top:6px;border-top:1px solid var(--line)}
@@ -291,7 +287,6 @@
           <div class="chatHome">
             <p class="pageLocation"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="2" y="3" width="16" height="14" rx="2.5"/><path d="M2 7h16"/></svg><span></span></p>
             <h2>이 페이지에서 무엇을 할까요?</h2>
-            <button type="button" class="explorePage"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M3 2.5 16 9l-6 1.5-2.7 5.6z"/></svg>버튼·입력칸 위치 찾아보기<span class="arrow" aria-hidden="true">↗</span></button>
             <p class="recentLabel" hidden>최근 대화</p><div class="recentChats"></div>
           </div>
           <section class="chatArchive" aria-label="대화 목록" id="yj-chats" hidden>
@@ -316,7 +311,6 @@
         <div class="choices motionApproval" hidden><button type="button" class="cta allowMove">이번만 허용</button><button type="button" class="secondary skipMove">취소</button></div>
         <div class="choices tabChoices" hidden aria-label="이동할 탭"></div>
         <div class="choices"><button class="cta once" hidden>한 번 보여줘</button><button class="secondary retry" hidden>다시 찾기</button></div>
-        <div class="manualGuide" hidden><label for="yj-manual-target">현재 화면에서 직접 선택</label><select id="yj-manual-target" name="local-target"></select><button type="button" class="secondary pointOnly" disabled>위치 가리키기</button></div>
         <div class="voiceBar">
           <button class="voiceRepeat" type="button" hidden>다시 듣기</button>
           <button class="voiceFold" type="button" hidden>작게 대기</button>
@@ -462,7 +456,6 @@
     let control = null;
     let flow = null, routing = null, arrival = null, agent = null, delivery = null;
     let motionDecision = null;
-    let mismatchRetried = false, manual = null;
     let retryCount = 0,
       verify = null,
       stopWatchingClick = null,
@@ -791,10 +784,6 @@
       scrollController?.abort();
       scrollController = null;
       releaseRoute();
-      manual = null;
-      $('.manualGuide').hidden = true;
-      $('#yj-manual-target').replaceChildren();
-      $('.pointOnly').disabled = true;
       if (pending)
         void message('cancel', { id: pending.payload.candidates[0].id }).catch(() => {});
       generation++;
@@ -848,18 +837,12 @@
     });
     function lost() {
       if (closed || !target || pendingControlChange) return;
-      if (target.recovery) {
-        chooseLocal(target.recovery, '가리키던 대상이 바뀌었어요.');
-        return;
-      }
-      invalidate();
-      cursor.idle(anchor);
-      if (lastQuestion && retryCount++ === 0) {
+      if (flow && lastQuestion && retryCount++ === 0) {
         void askGeneral();
         return;
       }
-      status('화면이 바뀌었어요. 현재 보이는 요소를 다시 찾아 주세요.');
-      $('.retry').hidden = false;
+      reset();
+      status('가리키던 항목이 화면에서 사라졌어요.');
     }
     function changed() {
       if (flow?.next) {
@@ -1095,7 +1078,7 @@
       }
       if (req.payload.draft) {
         if (!typing.current(c.mark)) {
-          chooseLocal(req, '초안을 요청한 뒤 입력 위치나 내용이 바뀌었어요.');
+          await recoverMismatch(req);
           return;
         }
         pending = null;
@@ -1119,7 +1102,7 @@
       if (flow) flow.scan = null;
       show(c, reply, Array.from(req.map.values()).filter(item => item.element));
     }
-    async function askModel(q, list, { route = null, retryTabs = false, draft = false, task = null, previousDraft = null, correcting = false, followUp = false, scrollSearch = false } = {}) {
+    async function askModel(q, list, { route = null, retryTabs = false, draft = false, task = null, previousDraft = null, correcting = false, followUp = false, scrollSearch = false, taskId } = {}) {
       const expectedModelRevision = flow?.modelRevision ?? modelRevision;
       if (needsModelRefresh || expectedModelRevision < 0 || expectedModelRevision !== modelRevision) {
         status('모델 설정을 확인하지 못했어요. 질문을 다시 보내 주세요.');
@@ -1139,15 +1122,15 @@
           id, name: c.appeared ? c.name + ' (방금 나타남)' : c.name, role: c.role,
         })),
       };
-      const req = { payload, map, generation, expectedModelRevision, url: location.href, route, retryTabs, task, previousDraft, correcting, followUp, scrollSearch };
+      const req = { payload, map, generation, expectedModelRevision, url: location.href, route, retryTabs, task, previousDraft, correcting, followUp, scrollSearch,
+        taskId:taskId ?? (agent?.goal === q ? agent.id : payload.observationId) };
       pending = req;
       status(
         correcting ? '현재 화면에서 대상을 다시 확인하고 있어요…' : (task ? tasks.definitions[task].name + '에 넣을 내용을 준비하고 있어요…' : draft ? '입력할 내용을 작성하고 있어요…' : '다음 행동을 고르고 있어요…'),
       );
       try {
-        const taskId = agent?.goal === q ? agent.id : payload.observationId;
-        const result = await message('ask', {taskId,payload,observedURL:req.url,expectedModelRevision});
-        if (closed || req.generation !== generation || req.url !== location.href) return;
+        const result = await message('ask', {taskId:req.taskId,payload,observedURL:req.url,expectedModelRevision});
+        if (closed || pending !== req || req.generation !== generation || req.url !== location.href) return;
         await useAnswer(result.answer, req);
       } catch (e) {
         if (!closed && req.generation === generation) await answerError(e, req);
@@ -1424,39 +1407,21 @@
         box.append(button);
       }
     }
-    function chooseLocal(req, explanation) {
-      pending = null;
-      reset();
-      const draft = req.payload.draft;
-      const list = draft ? freshFields() : elements.collect(req.payload.question, host);
-      if (!list.length) {
-        status(explanation + ' 현재 화면에 선택할 대상이 없어요. 원하는 부분이 보이도록 화면을 바꿔 주세요.');
-        return;
-      }
-      manual = { list, req, generation, url: location.href };
-      const select = $('#yj-manual-target');
-      select.add(new Option('위치를 확인할 대상을 고르세요', ''));
-      select.options[0].disabled = true;
-      const roles = { button: '버튼', link: '링크', textbox: '입력칸', searchbox: '검색칸', slider: '슬라이더',
-        checkbox: '체크박스', tab: '화면 탭', combobox: '선택 목록', radio: '선택 버튼', switch: '스위치' };
-      list.forEach((c, index) => select.add(new Option(c.name + ' · ' + (roles[c.role] || c.role), String(index))));
-      select.value = '';
-      $('.manualGuide').hidden = false;
-      status(explanation + ' 직접 고르면 커서로 위치를 가리켜요.');
-    }
     async function recoverMismatch(req) {
+      if (pending !== req || closed || generation !== req.generation || location.href !== req.url) return;
+      pending = null;
+      cursor.idle(anchor);
+      releaseRoute();
+      if (document.hidden) return;
       const original = [...req.map.values()];
       if (req.route && !original.some((c) => !c.browserTab)) {
-        pending = null;
-        reset();
         status('이번 답변에서 이동할 탭을 확인하지 못했어요. 원하는 탭 이름을 넣어 다시 질문해 주세요.');
         return;
       }
-      if (mismatchRetried || document.visibilityState !== 'visible') {
-        chooseLocal(req, '모델 답변에서 현재 화면의 대상을 확인하지 못했어요.');
+      if (req.correcting) {
+        status('화면을 다시 확인했지만 요청에 맞는 대상을 찾지 못했어요.');
         return;
       }
-      mismatchRetried = true;
       let list;
       if (!req.payload.draft) {
         list = elements.collect(req.payload.question, host);
@@ -1469,25 +1434,18 @@
         list = freshFields();
       }
       if (!list.length) {
-        chooseLocal(req, '요청한 위치가 현재 화면에서 바뀌었어요.');
+        status(req.previousDraft !== null ? '초안을 요청한 뒤 입력칸이 바뀌어 입력을 멈췄어요.' : '현재 화면에서 요청에 맞는 대상을 찾지 못했어요.');
         return;
       }
-      pending = null;
-      invalidate();
-      cursor.idle(anchor);
-      const hint = '\n다시 확인한 현재 화면 후보만 사용하세요. 맞는 후보 ID를 목록에서 그대로 선택하고, 없으면 대상 ID를 비워 두세요.';
-      const q = req.payload.question + hint.slice(0, Math.max(0, 900 - req.payload.question.length));
-      await askModel(q, list, { correcting: true, draft: req.payload.draft, previousDraft: req.previousDraft, followUp: req.followUp, scrollSearch:req.scrollSearch });
+      // Retry with new element IDs while preserving the caller's original goal and billing identity.
+      await askModel(req.payload.question, list, { correcting:true, taskId:req.taskId, draft:req.payload.draft,
+        previousDraft:req.previousDraft, followUp:req.followUp, scrollSearch:req.scrollSearch });
     }
     async function answerError(err, req) {
-      if (closed || generation !== req.generation || location.href !== req.url) return;
+      if (closed || pending !== req || generation !== req.generation || location.href !== req.url) return;
       if (err.code === 'stale') { staleModel(); return; }
       if (req.task) { pending = null; fail(err); return; }
-      if (err.code === 'target_mismatch') { await recoverMismatch(req); return; }
-      if (req.correcting && err.code === 'no_match') {
-        chooseLocal(req, '새 후보에서도 맞는 대상을 확인하지 못했어요.');
-        return;
-      }
+      if (err.code === 'target_mismatch' || (req.correcting && err.code === 'no_match')) { await recoverMismatch(req); return; }
       if (req.followUp && err.code === 'no_match') {
         reset();
         status('화면이 바뀌었어요. 더 필요한 일이 있으면 질문해 주세요.');
@@ -1735,7 +1693,7 @@
       if (typeof result.usedImage === 'boolean') host.dataset.yogiObservation = result.usedImage ? 'elements-and-image' : 'elements';
       return result.answer;
     }
-    function pointAgent(hit, answer, signal) {
+    function pointAgent(hit, answer, signal, stillMatches) {
       const run = agent;
       return new Promise((resolve,reject) => {
         let settled = false;
@@ -1757,7 +1715,10 @@
           if (backgroundAllowed(run)) done();
           else abort();
         };
-        const timer = setTimeout(() => done(Error('대상의 위치가 바뀌었어요.')),4000);
+        const timer = setTimeout(() => {
+          if (agent===run) cursor.idle(anchor);
+          done(Error('대상의 위치가 바뀌었어요.'));
+        },4000);
         if (signal.aborted) { abort(); return; }
         if (document.hidden) { visibility(); return; }
         signal.addEventListener('abort',abort,{once:true});
@@ -1769,7 +1730,7 @@
           narrate([answer.guide, answer.reason].filter(Boolean).join(' '));
           done(); return;
         }
-        cursor.guide(el, {text:answer.guide, reason:answer.reason,
+        cursor.guide(el, {text:answer.guide, reason:answer.reason, stillMatches,
           onLost:() => done(Error('안내하던 대상이 사라졌어요.')), onArrive:() => {
           if (!settled && !signal.aborted) narrate([answer.guide, answer.reason].filter(Boolean).join(' '));
           done();
@@ -2289,7 +2250,6 @@
       if (!q) { status('위 질문칸에 어떤 글이나 코드가 필요한지 적어 주세요.'); question.focus(); return; }
       const mark = writing;
       if (!typing.current(mark)) { status('입력칸이 바뀌었어요. 위치를 다시 선택해 주세요.'); return; }
-      mismatchRetried = false;
       const previousDraft = $('.draft').value;
       invalidate();
       lastQuestion = q;
@@ -2347,34 +2307,6 @@
         flow = null;
         status('');
       }
-    });
-    on($('.explorePage'), 'click', e => {
-      if (!e.isTrusted || agent || pending || control || routing || (delivery && !delivery.terminal) ||
-          closed || panel.inert || document.hidden) return;
-      chooseLocal({payload:{question:''}}, '현재 화면을 살펴봤어요.');
-      if (manual) $('#yj-manual-target').focus({preventScroll:false});
-    });
-    on($('#yj-manual-target'), 'change', (e) => { $('.pointOnly').disabled = !e.target.value; });
-    on($('.pointOnly'), 'click', (e) => {
-      const menu = manual;
-      if (!e.isTrusted || !menu || menu.generation !== generation || menu.url !== location.href ||
-          document.visibilityState !== 'visible') return;
-      const choice = $('#yj-manual-target').value;
-      const c = choice === '' ? null : menu.list[Number(choice)];
-      if (!c) return;
-      if (c.mark ? !typing.current(c.mark) : !validCandidate(c)) {
-        chooseLocal(menu.req, '고른 대상이 바뀌어 목록을 다시 확인했어요.');
-        return;
-      }
-      const spot = c.anchor || c.element;
-      const recovery = { payload: { question: menu.req.payload.question, draft: menu.req.payload.draft } };
-      reset();
-      target = { el: c.element, anchor: spot, data: { action: 'focus' }, recovery };
-      cursor.guide(spot, {text:'직접 선택한 위치예요.',reason:c.name,
-        stillMatches:() => c.mark ? typing.current(c.mark) :
-          c.element.isConnected && c.element.type!=='password' && elements.label(c.element)===c.name && elements.role(c.element)===c.role,
-        onArrive:() => narrate(c.name+' 위치예요.')});
-      status('');
     });
     on($('.retry'), 'click', (e) => {
       if (e.isTrusted) submit(lastQuestion, flow?.localOnly, arrival);

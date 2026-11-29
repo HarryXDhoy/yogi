@@ -1,6 +1,6 @@
 /* One companion, in viewport coordinates. Load in the content isolated world or options page. */
 (() => {
-  const version = '0.2.0';
+  const version = '0.2.1';
   if (globalThis.YogiCursor?.version === version) return;
   const ns = 'http://www.w3.org/2000/svg';
   const defaultColor = '#8062E8';
@@ -293,6 +293,7 @@
       mode = 'hidden';
       arrived = false;
       target = null;
+      options = null;
       current = null;
       animation?.cancel();
       set(layer, 'visibility', 'hidden');
@@ -310,16 +311,6 @@
       if (!target?.isConnected) {
         loseTarget();
         return;
-      }
-      // Virtualized lists reuse an attached control for a different item. Only
-      // local pickers that supply an identity check need to re-read its label.
-      if (mode === 'guide' && options.stillMatches &&
-          (now >= nextIdentityCheck || (!arrived && flight && now >= flight.time + flight.duration))) {
-        nextIdentityCheck = now + 250;
-        if (!options.stillMatches()) {
-          loseTarget();
-          return;
-        }
       }
       const rect = target.getBoundingClientRect(),
         area = limits();
@@ -345,7 +336,18 @@
       } else point = targetPoint(rect, area);
       if (!point) {
         set(layer, 'visibility', 'hidden');
+        nextIdentityCheck = 0;
       } else {
+        // A temporarily off-screen target can return. Check its issued identity
+        // before showing the pointer again, and once more on the arrival frame.
+        if (mode === 'guide' && options.stillMatches &&
+            (now >= nextIdentityCheck || (!arrived && flight && now >= flight.time + flight.duration))) {
+          nextIdentityCheck = now + 250;
+          if (!options.stillMatches()) {
+            loseTarget();
+            return;
+          }
+        }
         set(layer, 'visibility', 'visible');
         if (mode === 'idle') {
           current = point;
@@ -394,6 +396,7 @@
     function idle(anchor) {
       if (mode === 'destroyed' || !anchor?.getBoundingClientRect) return;
       target = anchor;
+      options = null;
       mode = 'idle';
       arrived = false;
       flight = null;

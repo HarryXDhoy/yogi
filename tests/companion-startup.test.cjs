@@ -229,7 +229,7 @@ function taskPanel(mode, run, grant = async () => {}, verify = async () => {}) {
   const tab = page();
   const { context } = tab;
   const calls = [], spoken = [], displayed = [], focuses = [], cursorMoves = [];
-  let guide, lostTarget, pointedElement, ask, pageOptions, root;
+  let guide, pointedElement, ask, pageOptions, root;
   class Node extends EventTarget {
     constructor() {
       super();
@@ -256,11 +256,8 @@ function taskPanel(mode, run, grant = async () => {}, verify = async () => {}) {
   tab.inject(files.filter(name=>name!=='companion.js'));
   context.YogiTyping = {...context.YogiTyping,capture:noop,surface:noop};
   context.YogiDock = {dismiss:noop,button:()=>new Node(),place:noop};
-  context.YogiCursor = {create:({onLost})=>{
-    lostTarget=onLost;
-    return {idle:()=>cursorMoves.push('idle'),
-      guide:(el,options)=>{cursorMoves.push('guide');pointedElement=el;guide=options;},hide:noop};
-  },colorSelection:()=>({receive:noop})};
+  context.YogiCursor = {create:()=>({idle:()=>cursorMoves.push('idle'),
+    guide:(el,options)=>{cursorMoves.push('guide');pointedElement=el;guide=options;},hide:noop}),colorSelection:()=>({receive:noop})};
   context.YogiChatPanel.attach = () => ({begin:id=>({threadId:id}),clear:noop,change:noop,refresh:noop,resume:async()=>[]});
   context.YogiVoice.attach = options => {
     ask = options.ask;
@@ -269,7 +266,7 @@ function taskPanel(mode, run, grant = async () => {}, verify = async () => {}) {
   context.YogiControlIndicator = {create:() => ({phase:noop,hide:noop,show:kind=>displayed.push(kind)})};
   context.YogiAccountUI = {bind:(_node,{onChange}) => ({apply:onChange,check:noop})};
   context.YogiPageAgent = {...context.YogiPageAgent,create:options => { pageOptions = options; return {}; }};
-  context.YogiAgentRunner = {...context.YogiAgentRunner,run,documentError:() => null};
+  context.YogiAgentRunner = {...context.YogiAgentRunner,run:run ?? context.YogiAgentRunner.run,documentError:() => null};
   tab.inject(['companion.js']);
   const prefs = {includedAI:true,monthlyQuota:true,account:{state:'pro',defaultModel:'model',usage:{used:1,limit:10}},
     info:{mode:'managed',model:'model'},modelRevision:6,approvalMode:mode,approvalRevision:4};
@@ -291,58 +288,61 @@ function taskPanel(mode, run, grant = async () => {}, verify = async () => {}) {
     doc.dispatchEvent(new Event('visibilitychange'));
   }
   return { send, visibility, calls, displayed, spoken, focuses, cursorMoves, doc, context,
-    ask:q=>ask(q), guide:()=>guide, pointed:()=>pointedElement, lose:el=>lostTarget(el), pageOptions:()=>pageOptions, root:()=>root };
+    ask:q=>ask(q), guide:()=>guide, pointed:()=>pointedElement, pageOptions:()=>pageOptions, root:()=>root };
 }
 
-test('the panel location picker re-reads replaced and relabelled controls without sending requests or clicking',async()=>{
-  const panel=taskPanel('browser',()=>assert.fail('local location picker must not start the agent'));
-  panel.doc.visibilityState='visible';
-  panel.context.queueMicrotask=queueMicrotask;
-  panel.context.Option=class {constructor(text,value) {this.text=text;this.value=value;}};
-  const first={label:'반납일',isConnected:true}, second={label:'대출 목록',isConnected:true};
-  let current=first;
-  const local=panel.context.YogiElements;
-  Object.assign(local,{
-    collect:()=>[{element:current,anchor:current,name:current.label,role:'button'}],
-    label:node=>node.label,anchor:node=>node.isConnected?node:null,role:()=>'button'
+test('one composer submission finds the current target again when the first model choice is stale',async()=>{
+  const panel=taskPanel('auto');
+  const first={id:'first',name:'대출 안내'}, second={id:'second',name:'대출 기간'};
+  const goal='이 페이지에서 대출 기간 버튼이 어디 있어?';
+  let visible=first, observations=0, releaseFirst;
+  panel.context.YogiPageAgent.create=()=>({
+    observe(question) {
+      observations++;
+      assert.equal(question,goal);
+      return {evidence:[visible.name],candidates:[{id:visible.id,name:visible.name,role:'button',actions:['click']}]};
+    },
+    resolve(id) { return id===visible.id ? {element:visible} : null; }
   });
+  const decisions=[],send=panel.context.chrome.runtime.sendMessage;
+  panel.context.chrome.runtime.sendMessage=async message=>{
+    if (message.type!=='agentStep') return send(message);
+    const {payload,taskId}=message;
+    assert.deepEqual(Array.from(payload.candidates,c=>c.actions.join(',')),['focus']);
+    decisions.push({payload,taskId});
+    const reply={action:'focus',targetId:payload.candidates[0].id,observationId:payload.observationId,
+      guide:'여기에서 확인할 수 있어요.',reason:payload.candidates[0].name};
+    if (decisions.length===1) await new Promise(resolve=>{releaseFirst=resolve;});
+    return {ok:true,value:{answer:reply}};
+  };
   panel.send({type:'toggle'});
   await turn();
-  const root=panel.root(), selector=root.querySelector('#yj-manual-target'), action=root.querySelector('.pointOnly');
-  Object.defineProperty(selector,'options',{get(){return this.children;}});
-  selector.add=opt=>selector.append(opt);
-  const initialCalls=panel.calls.length;
-  function dispatch(node,type) {
-    const event=new Event(type);
-    Object.defineProperty(event,'isTrusted',{value:true});
-    node.dispatchEvent(event);
-  }
-  function select() {
-    selector.value='0';
-    dispatch(selector,'change');
-    dispatch(action,'click');
-  }
-  dispatch(root.querySelector('.explorePage'),'click');
-  assert.equal(panel.focuses.at(-1),selector);
-  assert.match(selector.options[1].text,/반납일/);
-  first.isConnected=false; current=second;
-  select();
+  assert.equal(observations,0);
+  assert.equal(decisions.length,0);
+
+  panel.root().querySelector('.question').value=goal;
+  const submit=new Event('submit',{cancelable:true});
+  Object.defineProperty(submit,'isTrusted',{value:true});
+  panel.root().querySelector('form').dispatchEvent(submit);
+  await turn();
+  assert.equal(decisions.length,1);
   assert.equal(panel.pointed(),undefined);
-  assert.match(selector.options[1].text,/대출 목록/);
-  select();
+  visible=second;
+  releaseFirst();
+  await turn();
+  assert.deepEqual(decisions.map(({payload})=>payload.candidates[0].id),[first.id,second.id]);
+  assert.notEqual(decisions[0].payload.observationId,decisions[1].payload.observationId);
+  assert.equal(decisions[0].taskId,decisions[1].taskId);
   assert.equal(panel.pointed(),second);
+  assert.equal(panel.cursorMoves.filter(move=>move==='guide').length,1);
   assert.equal(panel.guide().stillMatches(),true);
   panel.guide().onArrive();
-  assert.equal(panel.spoken.at(-1),'대출 목록 위치예요.');
-  second.label='대출 연장';
-  assert.equal(panel.guide().stillMatches(),false);
-  panel.lose(second);
   await turn();
-  assert.match(selector.options[1].text,/대출 연장/);
-  assert.equal(action.disabled,true);
-  select();
-  assert.equal(panel.guide().reason,'대출 연장');
-  assert.deepEqual(panel.calls.slice(initialCalls),[]);
+  assert.equal(panel.calls.filter(call=>call.type==='historyStart').length,1);
+  assert.equal(panel.calls.find(call=>call.type==='historyOutcome').outcome,'여기에서 확인할 수 있어요.');
+  visible=first;
+  assert.equal(panel.guide().stillMatches(),false);
+  assert.doesNotMatch(panel.root().innerHTML,/버튼·입력칸 위치 찾아보기|id="yj-manual-target"/);
 });
 
 test('the location hint stays on its target after the runner exits and is spoken once on arrival',async()=>{
@@ -662,10 +662,7 @@ test('expired permission checkpoints remove the grant button and older workers r
   await turn();
   const button=panel.root().querySelector('.siteAccess'),status=panel.root().querySelector('.status');
   const click=new Event('click'); Object.defineProperty(click,'isTrusted',{value:true});
-  const beforeExplore=panel.calls.length;
-  panel.root().querySelector('.explorePage').dispatchEvent(click);
   assert.equal(button.hidden,false);
-  assert.deepEqual(panel.calls.slice(beforeExplore),[]);
   button.dispatchEvent(click);
   await turn();
   assert.equal(button.hidden,true); assert.match(status.textContent,/시간이 지났/);

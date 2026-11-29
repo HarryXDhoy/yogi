@@ -106,7 +106,24 @@
     if (action === 'replace') return page.canReplace?.(id,mode,goal) === true;
     return true;
   }
-  function candidateFor(row, page, mode, goal, allowNewTabs) {
+  // A location question asks for the cursor itself as the result, in any approval mode.
+  // Leave compound goals and ambiguous requests to the normal planner.
+  function asksForControlLocation(goal) {
+    const request=normalize(goal).replace(/[?!.。！？]+$/u,'').trim();
+    const multipleClauses=/[.,;:!?。！？]|\S고\s|\S[아어]서\s|(?:한|연|누른|친)\s*(?:뒤|후|다음)|\b(?:and|then|after|before)\b/iu;
+    if (multipleClauses.test(request)) return false;
+    const control=/^.*(?:검색\s*(?:창|칸)|입력\s*(?:창|칸|란)|버튼|메뉴|링크|아이콘|도구\s*모음|탭|체크\s*박스|슬라이더|드롭다운)(?:이|가|은|는|의|을|를)?\s*(.*)$/u.exec(request);
+    if (control) {
+      const ending=control[1];
+      const where=/^(?:위치(?:가|는)?\s*)?어디(?:야|예요|죠|인가요|(?:에\s*)?\s*있(?:어(?:요)?|나(?:요)?|지|죠|을까(?:요)?))?$/u;
+      const point=/^(?:위치(?:만|를)?\s*(?:알려|보여|가리켜)|가리켜|짚어)\s*(?:줘(?:요)?|주세요|줄래(?:요)?)$/u;
+      return where.test(ending) || point.test(ending);
+    }
+    return /^(?:please\s+)?(?:where (?:is|can i find)|point (?:to|out)|show me where to find)\s+(?:[\w'-]+\s+)*(?:button|field|menu|tab|link|icon|slider|checkbox|toolbar|search (?:bar|box))$/iu.test(request);
+  }
+  function candidateFor(row, page, mode, goal, allowNewTabs, pointOnly) {
+    const {id,name,role,context,state} = row;
+    if (pointOnly) return {id,name,role,context,state,actions:role==='scrollbar' ? [] : ['focus']};
     const actions = mode === 'guide' ? row.actions.filter(a=>a!=='open_tab') : row.actions.filter(action => action !== 'focus' &&
       writeAllowed(page,row.id,action,mode,goal) && (action !== 'press' || row.keys?.length));
     if (mode === 'guide' && row.role !== 'scrollbar' && !actions.includes('focus')) actions.push('focus');
@@ -118,7 +135,6 @@
       }
       return true;
     });
-    const {id,name,role,context,state} = row;
     return {id,name,role,context,state,actions:permitted,
       ...(actions.includes('select') && row.options ? {options:row.options} : {}),
       ...(actions.includes('select') && row.range ? {range:row.range} : {}),
@@ -168,6 +184,8 @@
     arm, follow, openDestination, returnDestination, returnTab, reference, tabDestinations = [], allowNewTabs = true, disarm, waitForNavigation, expectRoute, update, control, current, guideOnly = false, mode = 'auto'}) {
     if (guideOnly) mode = 'guide';
     if (!['auto','browser','ask','guide'].includes(mode)) throw Error('승인 방식을 다시 확인해 주세요.');
+    const pointOnly = asksForControlLocation(goal);
+    if (pointOnly) mode = 'guide';
     guideOnly = mode === 'guide';
     const keepScrollPosition=globalThis.YogiScroll?.parse?.(goal)?.stay === true;
     const log = history.slice();
@@ -221,7 +239,7 @@
       previousView=view;
       const clickState=row=>JSON.stringify([observedURL,row.state,lastNonScrollStep]);
       const candidates = finalCheck ? [] : frame.candidates.filter(c=>!keepScrollPosition || c.role!=='scrollbar').map(c => {
-        const choice=candidateFor(c,page,mode,goal,allowNewTabs);
+        const choice=candidateFor(c,page,mode,goal,allowNewTabs,pointOnly);
         if (failedClicks.size && failedClicks.get(page.key(c.id))===clickState(c)) {
           choice.actions=choice.actions.filter(a=>a!=='click');
           if (choice.keys && activationRole(c.role)) {
@@ -279,6 +297,11 @@
       if (!answer || answer.observationId !== payload.observationId) {
         stalls++;
         record('재관찰','','이전 화면의 응답을 버렸어요. 현재 화면에서 대상을 다시 찾으세요.');
+        continue;
+      }
+      if (pointOnly && ['recall','done'].includes(answer.action)) {
+        stalls++;
+        record('재관찰','','현재 화면에서 요청한 요소를 찾아 커서로 가리켜 주세요.');
         continue;
       }
       if (answer.action === 'recall') {
@@ -399,6 +422,7 @@
       const instruction = guideOnly && ['type','replace','select','press'].includes(answer.action) && !answer.guide.includes(answer.value)
         ? answer.guide + '\n' + answer.value : answer.guide;
       const actionLabel = guideOnly ? instruction : row.name + ' · ' + (label[answer.action] || '조작 중');
+      const stillMatches = () => page.resolve(row.id)?.element === hit.element;
       const initialNav = navigation(page,row.id,answer.action,answer.value,hit,guideOnly);
       if (!guideOnly && arrivedURL && !initialNav?.newTab && initialNav?.url===arrivedURL && location.href===arrivedURL) {
         record('재계획',row.name,'이미 이 링크의 목적지에 도착했어요. 현재 화면에서 다음 작업에 필요한 다른 대상을 찾으세요.');
@@ -423,9 +447,9 @@
           let result;
           try {
             if (answer.action==='focus') {
-              await point(hit,answer,watch.signal);
+              await point(hit,answer,watch.signal,stillMatches);
               check();
-              if (page.resolve(row.id)?.element===hit.element) {
+              if (stillMatches()) {
                 record('위치 안내',row.name,'현재 화면에서 대상의 위치를 가리켰어요.');
                 return {status:'guidance',message:instruction,history:log};
               }
@@ -434,7 +458,7 @@
               // A quick user can finish before the cursor lands. If the target
               // cannot be pointed at, don't keep waiting for an invisible click.
               const observed=page.waitForUser(row.id,answer,watch.signal);
-              const pointed=point(hit,{...answer,guide:instruction},watch.signal);
+              const pointed=point(hit,{...answer,guide:instruction},watch.signal,stillMatches);
               result=await Promise.race([observed,Promise.resolve(pointed).then(()=>observed)]);
               watch.abort();
             }
@@ -484,7 +508,7 @@
         stalls++;
         continue;
       }
-      try { await point(hit, {...answer,guide:actionLabel}, signal); }
+      try { await point(hit, {...answer,guide:actionLabel}, signal, stillMatches); }
       catch (err) {
         check();
         stalls++;
