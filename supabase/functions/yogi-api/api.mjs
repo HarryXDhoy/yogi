@@ -126,7 +126,8 @@ function monthlyBudgetLimit() {
 async function countedRequest(send,config,payload,image,signal,env,available) {
   // These fields are shared verbatim by counting and generation. There is no
   // mutable conversation, remote file, prompt template, tool or URL to resolve.
-  const content = [{type:'input_text',text:JSON.stringify(payload)}];
+  // Responses JSON mode checks input messages independently of instructions.
+  const content = [{type:'input_text',text:JSON.stringify({...payload,responseFormat:'JSON'})}];
   if (image && config.vision) content.push({type:'input_image',image_url:image,detail:'auto'});
   const input = {model:config.model,instructions:protocol.instructions,
     input:[{role:'user',content}],text:{format:{type:'json_object'}}};

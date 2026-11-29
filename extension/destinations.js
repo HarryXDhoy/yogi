@@ -1,5 +1,6 @@
 // Navigation choices are derived locally. The model receives a label and a one-use ID.
 globalThis.YogiDestinations = (() => {
+  const searchHome = 'https://www.google.com/';
   const sites = [
     ['위키백과', 'https://www.wikipedia.org/', /위키백과|위키피디아|wikipedia/i, /백과사전/],
     ['Desmos 그래핑 계산기', 'https://www.desmos.com/calculator', /데스모스|desmos/i, /그래핑\s*계산기|그래프\s*(?:계산기|그릴\s*도구)|(?:함수|포물선).{0,12}(?:그리|그려|그래프)/],
@@ -40,6 +41,25 @@ globalThis.YogiDestinations = (() => {
           !/^\s*(?:를|을|에)?\s*(?:열|방문|접속|띄워)/u.test(after)) return [];
       return [url];
     }))];
+  }
+  // Only short, non-sensitive on-screen excerpts may follow a task to another tab.
+  function shareableObservation(line) {
+    const clean=line.replace(/[\x00-\x1f\x7f\u200b-\u200f\u202a-\u202e\u2066-\u2069\s]+/gu,' ').trim();
+    if (/[\w.+-]+@[\w.-]+\.[\w-]+|\b(?:sk-|gh[pousr]_|eyJ)[\w.-]{8,}|(?:\d[ -]?){13,}|\b01[016789][- ]?\d{3,4}[- ]?\d{4}\b|[\w-]{48,}|password|passcode|private.?key|api.?key|비밀번호|인증\s*(?:코드|번호)/iu.test(clean)) return '';
+    return clean;
+  }
+  // Browser destinations are selected by observation ID. Their addresses stay
+  // local: user-specified URLs and a fixed, query-free search start page.
+  function tabDestinations(goal, currentURL) {
+    const urls = explicitURLs(goal);
+    const current = webURL(currentURL);
+    if (!current) return [];
+    const destinations = urls.slice(0,8).map((url,index) => ({
+      url, name:'요청한 주소 '+(index+1)+' · '+new URL(url).hostname,
+    })).filter(site => site.url !== current);
+    if (!urls.length && new URL(current).origin !== new URL(searchHome).origin)
+      destinations.push({url:searchHome,name:'새 탭에서 웹 검색 시작',searchHome:true});
+    return destinations;
   }
   function matches(site, href) {
     const actual = webURL(href);
@@ -101,5 +121,5 @@ globalThis.YogiDestinations = (() => {
       && (/(?:열어|띄워|가|이동해|접속해|방문해)(?:\s*(?:줘|주세요|요))?[.!\s]*$/.test(question)
         || /^(?:please\s+)?(?:open|visit|go to)\s+\S+(?:\s+in a new tab)?[.!]?$/i.test(question));
   }
-  return {webURL,explicitURLs,matches,existing,plan,openOnly};
+  return {webURL,explicitURLs,searchHome,tabDestinations,shareableObservation,matches,existing,plan,openOnly};
 })();

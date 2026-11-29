@@ -205,6 +205,20 @@ input#hex {
 #logo-note { margin:5px 0 0; color:#625a6d; font-size:12px; }
 
 #account-controls .planStatus { font-size: 16px; margin: 4px 0 10px; }
+.planSummary {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: baseline;
+  gap: 5px 10px;
+  margin: 0 0 14px;
+  color: #473956;
+  overflow-wrap: anywhere;
+}
+.planSummary strong { font-size: 20px; }
+.planSummary span { font-size: 16px; font-variant-numeric: tabular-nums; }
+.planSummary progress, .planSummary small { grid-column: 1 / -1; }
+.planSummary progress { width: 100%; height: 8px; accent-color: #674ba2; }
+.planSummary small { color: #61586a; font-size: 14px; }
 .planButtons { display: flex; flex-wrap: wrap; gap: 8px; }
 .planButtons button { padding: 9px 13px; border: 1px solid #d4c7df; border-radius: 8px; color: #483256; background: white; }
 .planButtons button:first-child, .planButtons button:nth-child(2) { background: #584071; color: white; }

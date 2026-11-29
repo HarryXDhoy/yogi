@@ -35,3 +35,13 @@ test('ambiguous project tabs lead to the service home, not an arbitrary notebook
   assert(plan('새 탭 열어줘').blank);
   assert(plan('문장을 번역할 수 있는 도구를 찾아줘').suggestions.some(s => s.name === 'Google 번역'));
 });
+
+test('new tab choices reflect only goal URLs, or a query-free public search when there is no supplied URL',()=>{
+  const {tabDestinations,searchHome}=global.YogiDestinations;
+  const here='https://example.org/current';
+  const next='https://example.net/next?q=hello';
+  assert.deepEqual(tabDestinations('compare '+here+' and '+next,here).map(s=>s.url),[next]);
+  assert.ok(!tabDestinations('compare '+here+' and '+next,here)[0].name.includes('hello'));
+  assert.deepEqual(tabDestinations('자료 좀 찾아줘',here).map(s=>s.url),[searchHome]);
+  assert.deepEqual(tabDestinations('검색해 줘',searchHome+'search?q=hello'),[]);
+});

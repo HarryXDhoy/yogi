@@ -6,6 +6,11 @@
     text.className='planStatus'; text.setAttribute('role','status'); text.tabIndex=-1;
     buttons.className='planButtons'; note.className='planNote'; note.setAttribute('role','status'); note.hidden=true;
     box.append(text,buttons,note);
+    const amount=document.createElement('strong'), share=document.createElement('span');
+    const meter=document.createElement('progress'), period=document.createElement('small');
+    // The adjacent text describes the same balance, including values below 1%.
+    meter.setAttribute('aria-hidden','true');
+    summary?.append(amount,share,meter,period);
     let view=null, busy=false, pendingUntil=0, timer, checking=null, generation=0, revision=-1, usageRevision=0, checkedEnd=0;
     const dateTime = new Intl.DateTimeFormat('ko-KR',{dateStyle:'medium',timeStyle:'short'});
     function button(label,action) {
@@ -33,7 +38,6 @@
       };
       let label=labels[state] || '이용 상태를 확인하고 있어요…';
       const active=state==='free' || state==='pro';
-      let remaining='';
       if (active) {
         if (account.defaultModel) {
           const name=account.defaultModel==='gpt-6.2-sol' ? 'GPT-6.2 Sol' : account.defaultModel;
@@ -43,22 +47,28 @@
           label+=' · 이번 결제 회차에서 사용할 AI 예산이 없어요.';
         else label+=state==='pro' ? ' · 요기에서 Pro AI를 준비하고 있어요.' : ' · 요기에서 기본 AI를 준비하고 있어요.';
       }
-      if (active && account.usage) {
+      const showUsage=active && !!account.usage;
+      if (summary) summary.hidden=!showUsage;
+      if (showUsage) {
         const {used,limit,unit,resetsAt}=account.usage;
-        if (limit>0 || unit==='krw') {
-          const left=Math.max(0,limit-used);
-          if (unit==='krw') {
-            const percent=limit ? Math.floor(100*left/limit) : 0;
-            remaining='AI 사용량 '+(left>0 && percent===0 ? '1% 미만' : percent+'%')+' 남음';
-            label+=' · '+remaining+' ('+left.toLocaleString('ko-KR')+'원 / '+limit.toLocaleString('ko-KR')+'원)';
-          } else {
-            remaining='요청 '+left.toLocaleString('ko-KR')+'건 남음';
-            label+=' · '+remaining+' (월 '+limit.toLocaleString('ko-KR')+'건)';
-          }
-          const end=dateTime.format(Date.parse(resetsAt));
-          label+=state==='free' ? ' · '+end+' 갱신' : ' · 이번 이용 기간 '+end+'까지';
-          if (left===0) label+=' · 남은 이용량이 없어 추가 요금 없이 멈춰요.';
-        }
+        const monetary=unit==='krw', left=Math.max(0,limit-used);
+        const percent=limit ? Math.floor(100*left/limit) : 0;
+        const remaining=(monetary ? 'AI 예산 ' : '요청 ')+left.toLocaleString('ko-KR')+(monetary ? '원' : '건')+' 남음';
+        const portion=monetary ? (left>0 && percent===0 ? '1% 미만' : percent+'%') : '월 '+limit.toLocaleString('ko-KR')+'건';
+        const end=dateTime.format(Date.parse(resetsAt));
+        const dates=(monetary ? '총 '+limit.toLocaleString('ko-KR')+'원 · ' : '')+
+          (state==='free' ? end+' 갱신' : '이번 이용 기간 '+end+'까지');
+        if (summary) {
+          if (amount.textContent!==remaining) amount.textContent=remaining;
+          if (share.textContent!==portion) share.textContent=portion;
+          if (period.textContent!==dates) period.textContent=dates;
+          meter.max=limit || 1;
+          meter.value=left;
+        } else label+=' · '+remaining+' · '+portion+' · '+dates;
+        if (left===0) label+=' · 남은 이용량이 없어 추가 요금 없이 멈춰요.';
+      } else if (summary && amount.textContent) {
+        amount.textContent=share.textContent=period.textContent='';
+        meter.value=0;
       }
       const canBuy=state==='free';
       const price=account.monthlyPriceKrw;
@@ -72,10 +82,6 @@
       } else if (canBuy) label+=' · Pro 구독 판매를 준비 중이에요.';
       if (settings && state==='setup') label+=' 소스에서 설치했다면 저장소의 docs/service-setup.md를 확인해 주세요.';
       if (text.textContent!==label) text.textContent=label;
-      if (summary) {
-        if (summary.textContent!==remaining) summary.textContent=remaining;
-        summary.hidden=!remaining;
-      }
       const focused=box.getRootNode?.().activeElement;
       login.hidden=state!=='signed_out'; upgrade.hidden=!canBuy || !hasPrice;
       refresh.hidden=['setup','update_required'].includes(state) || (state!=='unavailable' && !(canBuy && upgrade.hidden) && !(active && !account.defaultModel) && !pendingUntil && note.hidden);

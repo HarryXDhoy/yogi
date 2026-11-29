@@ -447,3 +447,17 @@ test('removing only a Close button, changing unrelated text, or replacing the di
     assert.equal((await page.execute({id:row.id,action:'click'})).changed,kind==='hidden');
   }
 });
+
+test('only live navigable anchors can be deliberately opened in another tab',()=>{
+  const {node,page}=environment();
+  const source=node('a','참고 문서',{href:'/reference/info'});
+  node('a','상품 결제',{href:'/checkout'});
+  const rows=page.observe('자료를 비교해줘').candidates;
+  const row=rows.find(c=>c.name==='참고 문서');
+  assert.ok(row.actions.includes('open_tab'));
+  assert.equal(page.navigation(row.id,'click').newTab,false);
+  assert.equal(page.navigation(row.id,'open_tab').newTab,true);
+  assert.ok(!rows.find(c=>c.name==='상품 결제')?.actions.includes('open_tab'));
+  source.attrs.href='/another/link';
+  assert.equal(page.navigation(row.id,'open_tab'),null);
+});

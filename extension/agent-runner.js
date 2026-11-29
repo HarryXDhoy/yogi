@@ -91,22 +91,30 @@
     if (action === 'replace') return page.canReplace?.(id,mode,goal) === true;
     return true;
   }
-  function candidateFor(row, page, mode, goal) {
-    const actions = mode === 'guide' ? (row.actions.length ? row.actions : ['focus']) : row.actions.filter(action => action !== 'focus' &&
+  function candidateFor(row, page, mode, goal, allowNewTabs) {
+    const actions = mode === 'guide' ? (row.actions.length ? row.actions.filter(a=>a!=='open_tab') : ['focus']) : row.actions.filter(action => action !== 'focus' &&
       writeAllowed(page,row.id,action,mode,goal) && (action !== 'press' || row.keys?.length));
+    // Keep new-tab links out of the choice list when the user asks to stay here.
+    const permitted = allowNewTabs ? actions : actions.filter(action => {
+      if (action==='open_tab') return false;
+      if (action==='click' || action==='press') {
+        if (page.navigation?.(row.id,action,action==='press' ? 'Enter' : '')?.newTab) return false;
+      }
+      return true;
+    });
     const {id,name,role,context,state} = row;
-    return {id,name,role,context,state,actions,
+    return {id,name,role,context,state,actions:permitted,
       ...(actions.includes('select') && row.options ? {options:row.options} : {}),
       ...(actions.includes('select') && row.range ? {range:row.range} : {}),
       ...(actions.includes('press') ? {keys:row.keys} : {})};
   }
   function navigation(page,id,action,value,hit,manual=false) {
-    if (action !== 'click' && action !== 'press') return null;
+    if (!['click','press','open_tab'].includes(action)) return null;
     return page.navigation ? page.navigation(id,action,value,manual) : action === 'click' ? hit.navigation : null;
   }
 
   async function run({goal, runId, page, signal, history = [], step = 0, decide, authorize, point,
-    arm, follow, disarm, waitForNavigation, expectRoute, update, control, current, guideOnly = false, mode = 'auto'}) {
+    arm, follow, openDestination, returnDestination, returnTab, reference, tabDestinations = [], allowNewTabs = true, disarm, waitForNavigation, expectRoute, update, control, current, guideOnly = false, mode = 'auto'}) {
     if (guideOnly) mode = 'guide';
     if (!['auto','browser','ask','guide'].includes(mode)) throw Error('승인 방식을 다시 확인해 주세요.');
     guideOnly = mode === 'guide';
@@ -121,6 +129,15 @@
       log.push({action, target:clip(target, 110), result:clip(result), key});
       update({history:log.slice(), step});
     };
+    const destinations = allowNewTabs && !guideOnly && openDestination ? await Promise.all(tabDestinations.map(async site =>
+      ({...site,action:'open_tab',key:await digest(['open_tab',site.url])}))) : [];
+    if (allowNewTabs && !guideOnly && returnDestination && returnTab?.name)
+      destinations.push({name:returnTab.name,action:'return_tab',key:await digest(['return_tab',location.href,returnTab.name])});
+    // Only the first decision on the verified original document may report a
+    // previous lookup. Later edits still need a result from the current screen.
+    const arrivalStep = step;
+    const references = reference?.source && Array.isArray(reference.evidence) ?
+      reference.evidence.slice(0,4).map(quote=>({quote,line:clip('다녀온 탭 '+reference.source+' · '+quote)})) : [];
     let stalls = 0, blockedReplans = 0, arrivedURL='';
     while (step <= maxSteps) {
       check();
@@ -128,9 +145,22 @@
       const finalCheck=step===maxSteps;
       step++;
       const frame = page.observe(goal);
-      const observation = frame.evidence.slice(0, 20).map(line => clip(line)).filter(Boolean);
-      const candidates = finalCheck ? [] : frame.candidates.map(c => candidateFor(c,page,mode,goal)).filter(c => c.actions.length);
-      const payload = {goal, ...(guideOnly ? {actor:'user'} : {}), observationId:observationId(), observation, candidates,
+      const receipts = step===arrivalStep+1 ? references : [];
+      const localEvidence = frame.evidence.slice(0,20-receipts.length).map(line=>clip(line)).filter(Boolean);
+      const observation = [...localEvidence,...receipts.map(r=>r.line)];
+      const candidates = finalCheck ? [] : frame.candidates.map(c => candidateFor(c,page,mode,goal,allowNewTabs)).filter(c => c.actions.length);
+      const observedURL = location.href;
+      const frameId = observationId();
+      const routes = new Map();
+      if (!finalCheck) {
+        for (const site of destinations) {
+          if ((site.url && site.url===observedURL) || log.some(previous=>previous.key===site.key) || candidates.length>=100) continue;
+          const id = 'tab_'+frameId+'_'+routes.size;
+          routes.set(id,site);
+          candidates.push({id,role:'browser',name:site.name,actions:[site.action]});
+        }
+      }
+      const payload = {goal, ...(guideOnly ? {actor:'user'} : {}), observationId:frameId, observation, candidates,
         history:log.slice(-12).map(h => clip([h.action, h.target, h.result].filter(Boolean).join(' · ')))};
       update({message:finalCheck ? '마지막 조작의 결과를 확인하고 있어요…' : step + '단계 · 현재 화면을 읽고 있어요…'});
       let answer;
@@ -166,12 +196,51 @@
       if (answer.action === 'done') {
         const proof = normalize(answer.value);
         // Verify again at display time. The page may have rerendered during inference.
-        if (proof && observation.some(line => normalize(line).includes(proof)) &&
+        const receipt=receipts.find(r=>r.line===answer.value || r.quote===answer.value);
+        if (proof && receipt && location.href===observedURL)
+          return {status:'done',message:answer.guide,evidence:receipt.line,history:log};
+        if (proof && localEvidence.some(line => normalize(line).includes(proof)) &&
             page.observe(goal).evidence.some(line => normalize(line).includes(proof))) {
           return {status:'done', message:answer.guide, evidence:answer.value, history:log};
         }
         record('재관찰', '', '완료를 뒷받침할 결과가 현재 화면에서 확인되지 않았습니다.');
         if (++stalls >= 3) break;
+        continue;
+      }
+      // Carry a short excerpt of the source observation so a comparison or a
+      // return to a form can use what was actually read in the previous tab.
+      function transferHistory(action, target, key) {
+        const evidence = localEvidence.map(YogiDestinations.shareableObservation)
+          .filter(Boolean).slice(0,2).map(line=>clip(line,100)).join(' / ');
+        const result = evidence ? '이동 전 화면 · '+evidence : '도착 화면에서 다음 단계를 확인하세요.';
+        return [...log,{action,target:clip(target,110),result,key}].slice(-32);
+      }
+      const site = routes.get(answer.targetId);
+      if (site && answer.action===site.action && answer.value==='') {
+        const returning = site.action==='return_tab';
+        const guide = site.name+(returning ? ' · 이 탭으로 돌아가요.' : ' · 새 탭으로 이동해요.');
+        if (mode==='ask' && !await authorize({}, {...answer,guide}))
+          return {status:'blocked',message:'탭 이동을 취소했어요.',history:log};
+        check();
+        if (location.href!==observedURL) continue;
+        const history = transferHistory(site.action,site.name,site.key);
+        update({message:guide});
+        const opened = await control('tab',async () => {
+          check();
+          if (location.href!==observedURL) return {ok:false};
+          const task = {runId,goal,step,history};
+          // Reread after model latency and any approval dialog.
+          if (returning) {
+            const latest=page.observe(goal).evidence.map(line=>clip(line));
+            task.referenceEvidence=localEvidence.filter(line=>latest.includes(line)).map(YogiDestinations.shareableObservation)
+              .filter(Boolean).slice(0,4).map(line=>clip(line,160));
+          }
+          const reply = returning ? await returnDestination(task) : await openDestination({...task,expectedURL:site.url,freshTab:true,
+            ...(site.searchHome ? {searchHome:true} : {})});
+          return {ok:reply?.opened===true,changed:reply?.opened===true};
+        });
+        if (opened.ok) return {status:'handoff',message:guide,history};
+        record('재관찰',site.name,'목적지 탭으로 이동하지 못했어요.',site.key);
         continue;
       }
       let row = candidates.find(c => c.id === answer.targetId);
@@ -194,7 +263,7 @@
           answer={action:'press',value:'Tab',commitEdit:true,guide:'Tab을 눌러 이 칸의 입력을 마쳐 주세요.',reason:'입력칸을 벗어난 뒤 결과를 확인해요.'};
         }
       }
-      const label = {click:'누르는 중',type:'입력하는 중',replace:'내용을 수정하는 중',press:'키를 누르는 중',select:'값을 선택하는 중',scroll:'스크롤하는 중'};
+      const label = {open_tab:'새 탭에서 여는 중',click:'누르는 중',type:'입력하는 중',replace:'내용을 수정하는 중',press:'키를 누르는 중',select:'값을 선택하는 중',scroll:'스크롤하는 중'};
       const instruction = guideOnly && ['type','replace','select','press'].includes(answer.action) && !answer.guide.includes(answer.value)
         ? answer.guide + '\n' + answer.value : answer.guide;
       const actionLabel = guideOnly ? instruction : row.name + ' · ' + (label[answer.action] || '조작 중');
@@ -213,7 +282,7 @@
         try {
           if (nav && !nav.fragment) {
             await arm({runId,goal,step,expectedURL:nav.url,newTab:nav.newTab,
-              ...(answer.action==='press' ? {keyboardKey:answer.value} : {}),
+              ...(answer.action==='press' ? {keyboardKey:answer.value} : {}),...(!allowNewTabs ? {allowPageTab:false} : {}),
               history:[...log,{action:'사용자 안내',target:clip(row.name,110),result:'목적지 화면에서 이동 결과를 확인하세요.'}]});
             armed=true;
             check();
@@ -283,9 +352,14 @@
         continue;
       }
       const checkpoint = nav && {runId,goal,step,expectedURL:nav.url,newTab:nav.newTab,
-        ...(move.action === 'press' ? {keyboardKey:move.value} : {}),history:[...log,
-          {action:move.action,target:clip(row.name,110),result:'이동 요청. 도착 화면에서 확인하세요.',key}].slice(-32)};
-      const followLink = !!follow && move.action === 'click' && nav?.newTab && latest.element.tagName === 'A';
+        ...(move.action === 'press' ? {keyboardKey:move.value} : {}),...(!allowNewTabs ? {allowPageTab:false} : {}),
+        history:transferHistory(move.action,row.name,key)};
+      const followLink = !!follow && ['open_tab','click'].includes(move.action) && nav?.newTab && latest.element.tagName === 'A';
+      if (move.action==='open_tab' && !followLink) {
+        record('재관찰',row.name,'새 탭으로 열 수 있는 실제 링크를 다시 확인하세요.',failedKey);
+        if (++stalls>=3) break;
+        continue;
+      }
       if (checkpoint && !followLink) await arm(checkpoint);
       let result, handedOff = false;
       try {
@@ -297,7 +371,7 @@
             const destination = link && navigation(page,row.id,move.action,move.value,link);
             if (link?.element !== latest.element || !destination?.newTab || destination.url !== nav.url)
               return {ok:false,changed:false,reason:'링크의 대상이 바뀌었습니다.'};
-            const opened = await follow(checkpoint);
+            const opened = await follow(move.action==='open_tab' ? {...checkpoint,openInNewTab:true} : checkpoint);
             return {ok:!!opened?.opened,changed:!!opened?.opened,handoff:!!opened?.opened,
               reason:'목적지 탭을 열지 못했어요.'};
           }

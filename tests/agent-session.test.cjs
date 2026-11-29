@@ -34,7 +34,7 @@ function setup() {
     remove:async k => { delete store[k]; },
   }},action:{setTitle:async()=>{},setBadgeText:async obj=>{badges.push(obj);}},
   tabs:{
-    onUpdated:event(),onActivated:event(),onReplaced:event(),onRemoved:event(),onDetached:event(),
+    onCreated:event(),onUpdated:event(),onActivated:event(),onReplaced:event(),onRemoved:event(),onDetached:event(),
     get:async id=>({...tabs.get(id),...(ctx.hideDestinationURL && id!==1 ? {url:undefined} : {})}),query:async()=>[...tabs.values()].map(t=>({...t})),
     create:async opts=>Object.assign(tab(ctx.next++,opts.url),opts),
     update:async(id, opts)=>{
@@ -285,6 +285,136 @@ test('Enter arms only the exact search recognized on the input in the active doc
   await assert.rejects(api.handle(request,f.sender));
   form.method='get';
   assert.equal((await api.handle(request,f.sender)).armed,true);
+});
+
+test('the model may open a verified ordinary anchor in its own tab without clicking its source', async () => {
+  const f=setup(), api=f.scope.YogiAgentSession;
+  const request={...f.msg,type:'agentFollow',goal:'원래 페이지를 두고 자료를 대조해 줘',newTab:true,openInNewTab:true};
+  const anchor=f.ctx.nodes[0];
+  await assert.rejects(api.handle({...request,openInNewTab:false},f.sender));
+  await assert.rejects(api.handle({...request,expectedURL:f.sourceURL+'/invented'},f.sender));
+  f.ctx.nodes=[element('button',{label:'보기',href:f.destination})];
+  await assert.rejects(api.handle(request,f.sender));
+  f.ctx.nodes=[anchor];
+  assert.equal((await api.handle(request,f.sender)).opened,true);
+  assert.equal(f.tabs.get(1).url,f.sourceURL);
+  const dest=f.tabs.get(10);assert.equal(dest.openerTabId,undefined);
+  f.grants.add(dest.url);dest.status='complete';
+  await api.resume(dest.id);
+  assert.equal(f.messages.length,1);assert.equal(f.messages[0].msg.runId,request.runId);
+});
+
+test('opening a search portal accepts the fixed public homepage only and never navigates to a model URL',async()=>{
+  const f=setup(),api=f.scope.YogiAgentSession;
+  const request={...f.msg,goal:'공개 자료를 더 찾아줘',searchHome:true};
+  for(const expectedURL of ['https://www.google.com/search?q=private','https://example.org/','https://user@www.google.com/'])
+    await assert.rejects(async()=>api.handle({...request,expectedURL},f.sender));
+  assert.equal(f.tabs.size,1);
+  const previous=f.tab(7,'https://www.google.com/');
+  assert.equal((await api.handle({...request,expectedURL:'https://www.google.com/',freshTab:true},f.sender)).opened,true);
+  assert.equal(f.tabs.get(10).url,'https://www.google.com/');
+  assert.equal(f.tabs.get(10).openerTabId,undefined);assert.equal(previous.active,false);
+});
+
+test('a site can open the issued same-tab link in a background child; only its committed page gets the original run',async()=>{
+  const f=setup(),api=f.scope.YogiAgentSession;
+  await api.handle({...f.msg,type:'agentArm'},f.sender);
+  const dest=f.tab(42,'about:blank');dest.openerTabId=1;
+  f.chrome.tabs.onCreated.emit({...dest});
+  await api.resume(dest.id);assert.equal(dest.active,false);
+  dest.pendingUrl=f.destination;dest.status='loading';
+  await api.resume(dest.id);assert.equal(dest.active,true);assert.equal(f.messages.length,0);
+  f.chrome.tabs.onActivated.emit({tabId:42,windowId:1});
+  f.grants.add(f.destination);dest.url=f.destination;dest.status='complete';delete dest.pendingUrl;
+  const restarted=f.worker().YogiAgentSession;
+  await Promise.all([restarted.resume(42),restarted.resume(42)]);
+  assert.equal(f.messages.length,1);assert.equal(f.messages[0].msg.goal,f.msg.goal);
+  assert.equal(f.messages[0].msg.runId,f.msg.runId);
+});
+
+test('an active site-opened placeholder survives until commit, revalidates its final URL, and never follows unrelated tabs',async()=>{
+  for(const scenario of ['match','redirect','preexisting','different opener','other window','expired']) {
+    const f=setup(),api=f.scope.YogiAgentSession;
+    let dst=scenario==='preexisting' ? f.tab(42,'about:blank') : null;
+    await api.handle({...f.msg,type:'agentArm'},f.sender);
+    dst ??= f.tab(42,'about:blank');
+    dst.openerTabId=scenario==='different opener' ? 2 : 1;
+    if(scenario==='other window')dst.windowId=2;
+    if(scenario==='expired')f.store['agent-navigation:1'].claimUntil=0;
+    dst.active=true;f.tabs.get(1).active=false;
+    f.chrome.tabs.onActivated.emit({tabId:dst.id,windowId:dst.windowId});
+    await api.resume(dst.id);
+    assert.equal(f.messages.length,0,scenario);
+    dst.url=scenario==='redirect' ? 'https://unrelated.example/' : f.destination;
+    f.grants.add(dst.url);await api.resume(dst.id);
+    assert.equal(f.messages.length,scenario==='match' ? 1 : 0,scenario);
+  }
+});
+
+async function visitReference(f) {
+  const api=f.scope.YogiAgentSession;
+  await api.handle(f.msg,f.sender);
+  const ref=f.tabs.get(10);
+  ref.status='complete';f.grants.add(ref.url);f.store[ref.doc]=ref.id;
+  await api.resume(ref.id);
+  assert.deepEqual(f.messages.at(-1).msg.returnTab,{name:'원래 탭 · '+new URL(f.sourceURL).hostname});
+  return {documentId:ref.doc,frameId:0,url:ref.url,tab:{id:ref.id,windowId:ref.windowId}};
+}
+function returnRequest(f,step=6) {
+  return {type:'agentReturn',runId:f.msg.runId,goal:f.msg.goal,step,history:f.msg.history};
+}
+
+test('a verified replacement reference document can return to the original unmodified form and keep a single goal',async()=>{
+  const f=setup(),sender=await visitReference(f),api=f.scope.YogiAgentSession;
+  const next=new URL('/result',f.destination).href;
+  f.ctx.nodes=[element('a',{href:next,label:'Report'})];
+  await api.handle({...f.msg,type:'agentArm',expectedURL:next,step:5},sender);
+  const ref=f.tabs.get(sender.tab.id);ref.url=next;ref.doc=randomUUID();f.store[ref.doc]=ref.id;f.grants.add(next);
+  await api.resume(ref.id);
+  assert.ok(f.messages.at(-1).msg.returnTab);
+  const worker=f.worker().YogiAgentSession, caller={...sender,documentId:ref.doc,url:next};
+  const reply=await worker.handle(returnRequest(f),caller);
+  assert.equal(reply.opened,true);assert.equal(f.tabs.size,2);assert.equal(f.tabs.get(1).active,true);
+  const resumed=f.messages.at(-1);assert.equal(resumed.id,1);assert.equal(resumed.msg.runId,f.msg.runId);
+  assert.equal(resumed.msg.expectedURL,f.sourceURL);assert.equal(resumed.msg.returnTab,undefined);
+  assert.equal(resumed.msg.reference,undefined);
+  assert.equal(f.store['agent-return:1'],undefined);
+  assert.equal((await worker.handle(returnRequest(f),caller)).opened,false);
+});
+
+test('only return to the pinned original page can deliver bounded screen evidence with the verified source hostname',async()=>{
+  const f=setup(),api=f.scope.YogiAgentSession;
+  await assert.rejects(api.handle({...f.msg,referenceEvidence:['unexpected']},f.sender));
+  const sender=await visitReference(f);
+  assert.equal(f.messages[0].msg.reference,undefined);
+  for (const invalid of [[''],['a'.repeat(161)],Array(5).fill('one'),[{text:'nested'}],'bad'])
+    await assert.rejects(api.handle({...returnRequest(f),referenceEvidence:invalid},sender));
+  assert.equal(f.tabs.get(1).active,false);
+  const reply=await api.handle({...returnRequest(f),referenceEvidence:['  입장료\n무료  ','입장료 무료','help@example.com']},sender);
+  assert.equal(reply.opened,true);
+  assert.deepEqual(f.messages.at(-1).msg.reference,{source:new URL(f.destination).hostname,evidence:['입장료 무료']});
+  assert.ok(!JSON.stringify(f.store).includes('입장료'));
+});
+
+test('return requires this run, current reference document and the exact unchanged original in its window',async()=>{
+  for (const reason of ['different run','different goal','edited path','reloaded original','moved','missing grant','expired','cancel','stale step','changed model','fake destination']) {
+    const f=setup(),sender=await visitReference(f),api=f.scope.YogiAgentSession;
+    const args=returnRequest(f);const origin=f.tabs.get(1);
+    if(reason==='different run')args.runId=randomUUID();
+    if(reason==='different goal')args.goal+=' altered';
+    if(reason==='edited path')origin.url+='/other';
+    if(reason==='reloaded original')origin.doc=randomUUID();
+    if(reason==='moved')origin.windowId=3;
+    if(reason==='missing grant')f.grants.delete(f.sourceURL);
+    if(reason==='expired')f.store['agent-return:1'].expires=0;
+    if(reason==='cancel')await api.handle({type:'agentDisarm',runId:f.msg.runId,closeRun:true},sender);
+    if(reason==='stale step')args.step=f.msg.step;
+    if(reason==='changed model')f.ctx.model++;
+    if(reason==='fake destination') {
+      await assert.rejects(api.handle({...args,expectedURL:f.sourceURL},sender));
+    } else assert.equal((await api.handle(args,sender)).opened,false,reason);
+    assert.equal(origin.active,false,reason);assert.equal(f.messages.length,1,reason);
+  }
 });
 
 test('new-tab source gets scoped progress, permission and a granted HTTP error without a success receipt',async()=>{
