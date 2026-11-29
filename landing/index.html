@@ -1,0 +1,547 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>요기 — 웹페이지에서 할 일을 맡기는 Chrome 확장</title>
+<meta name="description" content="한국어로 목표를 말하면 요기가 화면을 읽고 클릭·입력·검색을 이어가요. 직접 하고 싶을 때는 커서로 위치만 안내받을 수 있어요.">
+<meta name="theme-color" content="#0a0713">
+<link rel="icon" href="assets/logo.png">
+<style>
+  :root{
+    --bg:#0a0713; --bg2:#110c1f; --ink:#f6f3ff; --muted:#a9a1bd; --dim:#6f6885;
+    --violet:#8062E8; --lilac:#b7a2ff; --mint:#54DAB8; --coral:#FF8A72;
+    --line:#ffffff1a; --glass:#ffffff0a;
+    --ease:cubic-bezier(.2,.78,.22,1);
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth;background:var(--bg)}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font:17px/1.7 'Pretendard Variable','Pretendard',-apple-system,BlinkMacSystemFont,'Apple SD Gothic Neo','Malgun Gothic',sans-serif;
+    letter-spacing:-.02em;word-break:keep-all;overflow-wrap:anywhere;-webkit-font-smoothing:antialiased}
+  h1,h2,h3,p{margin:0}
+  h1,h2,h3{line-height:1.18;letter-spacing:-.045em;font-weight:800}
+  h1{font-size:clamp(42px,8vw,92px)}
+  h2{font-size:clamp(30px,4.6vw,56px)}
+  h3{font-size:19px;font-weight:700;letter-spacing:-.03em}
+  a{color:inherit}
+  .wrap{max-width:1160px;margin:0 auto;padding:0 28px}
+  .eyebrow{color:var(--mint);font-weight:700;font-size:14px;margin-bottom:16px}
+  .lead{color:var(--muted);font-size:clamp(16px,1.5vw,19px);margin-top:20px;max-width:30em}
+  a:focus-visible,button:focus-visible{outline:2px solid var(--lilac);outline-offset:3px;border-radius:8px}
+  .skip{position:absolute;left:-999px}.skip:focus{left:16px;top:12px;z-index:50;background:#fff;color:#000;padding:6px 12px;border-radius:8px}
+
+  /* nav */
+  nav{position:fixed;inset:0 0 auto 0;z-index:20;transition:background .3s,border-color .3s;border-bottom:1px solid transparent}
+  nav.scrolled{background:#0a0713cc;backdrop-filter:blur(14px);border-color:var(--line)}
+  nav .wrap{display:flex;align-items:center;justify-content:space-between;height:62px;max-width:none}
+  .brand{display:flex;align-items:center;gap:9px;font-weight:800;font-size:20px;text-decoration:none}
+  .brand img{width:28px;height:28px}
+  .btn{display:inline-flex;align-items:center;gap:8px;background:var(--violet);color:#fff;text-decoration:none;font-weight:700;
+    border-radius:99px;padding:14px 26px;font-size:16px;transition:transform .2s var(--ease),box-shadow .2s,background .2s;
+    box-shadow:0 0 0 0 #8062e800}
+  .btn:hover{background:#9279f0;transform:translateY(-2px);box-shadow:0 10px 34px -8px #8062e8cc}
+  .btn.small{padding:8px 18px;font-size:14px}
+  .btn.ghost{background:var(--glass);border:1px solid var(--line);color:var(--ink)}
+  .btn.ghost:hover{background:#ffffff14;box-shadow:none}
+
+  /* hero */
+  .hero{position:relative;min-height:100svh;display:grid;place-items:center;text-align:center;overflow:hidden;padding:110px 0 90px}
+  .hero .bgfx{position:absolute;inset:0;pointer-events:none}
+  .orb{position:absolute;border-radius:50%;filter:blur(90px);opacity:.55;will-change:transform}
+  .orb.a{width:46vw;height:46vw;left:-8vw;top:-10vw;background:#5b3fd0;animation:drift 16s ease-in-out infinite alternate}
+  .orb.b{width:38vw;height:38vw;right:-6vw;bottom:-14vw;background:#1f6d6a;opacity:.4;animation:drift 20s ease-in-out infinite alternate-reverse}
+  .orb.c{width:26vw;height:26vw;left:42%;top:52%;background:#a13f6b;opacity:.22;animation:drift 24s ease-in-out infinite alternate}
+  @keyframes drift{to{transform:translate3d(6vw,4vw,0) scale(1.12)}}
+  .dots{position:absolute;inset:0;background-image:radial-gradient(#ffffff17 1px,transparent 1.5px);background-size:30px 30px;
+    -webkit-mask-image:radial-gradient(ellipse 70% 60% at 50% 45%,#000 20%,transparent 75%);mask-image:radial-gradient(ellipse 70% 60% at 50% 45%,#000 20%,transparent 75%)}
+  .floater{position:absolute;width:44px;left:14%;top:30%;filter:drop-shadow(0 0 18px #8062e8);animation:roam 18s var(--ease) infinite}
+  @keyframes roam{0%,100%{transform:translate(0,0) rotate(0)}22%{transform:translate(56vw,8vh) rotate(8deg)}
+    48%{transform:translate(62vw,44vh) rotate(-4deg)}74%{transform:translate(6vw,48vh) rotate(6deg)}}
+  .hero-in{position:relative;padding:0 24px}
+  .hero .name{font-weight:800;font-size:18px;margin-bottom:22px;display:inline-flex;align-items:center;gap:8px}
+  .hero .name img{width:26px;height:26px}
+  .hero .lead{margin:26px auto 0;max-width:32em}
+  .ask{display:inline-flex;align-items:center;gap:10px;background:#ffffff0f;border:1px solid #ffffff26;border-radius:18px;
+    padding:9px 9px 9px 20px;margin-top:38px;font-size:17px;max-width:100%;backdrop-filter:blur(8px);box-shadow:0 0 60px -14px #8062e8}
+  .ask .typed{overflow:hidden;white-space:nowrap;border-right:2px solid var(--lilac);animation:type 3s steps(19) .9s both,blink 1s step-end infinite}
+  .ask .send{flex:none;width:38px;height:38px;border-radius:12px;background:var(--violet);color:#fff;display:grid;place-items:center;font-size:20px}
+  @keyframes type{from{max-width:0}to{max-width:19em}}
+  @keyframes blink{50%{border-color:transparent}}
+  .hero .cta{display:flex;flex-wrap:wrap;gap:12px;justify-content:center;margin-top:34px}
+  .scrollhint{position:absolute;left:50%;bottom:26px;transform:translateX(-50%);font-size:12px;color:var(--dim);display:grid;justify-items:center;gap:8px}
+  .scrollhint i{width:1px;height:30px;background:linear-gradient(var(--lilac),transparent);animation:hint 1.8s ease-in-out infinite;transform-origin:top}
+  @keyframes hint{0%{transform:scaleY(0)}60%{transform:scaleY(1);opacity:1}100%{transform:scaleY(1);opacity:0}}
+  .rise{opacity:0;transform:translateY(22px);animation:rise .9s var(--ease) both;animation-delay:calc(var(--d,0) * 130ms)}
+  @keyframes rise{to{opacity:1;transform:none}}
+
+  /* pinned scenes */
+  .scene{position:relative;height:calc(var(--n) * 85vh + 100vh)}
+  .pin{position:sticky;top:0;height:100svh;overflow:hidden;display:flex;align-items:center}
+  .pin::before{content:'';position:absolute;inset:0;background:radial-gradient(60vw 60vh at 78% 50%,var(--halo,#3b2a8a66),transparent 70%);pointer-events:none}
+  .pin .wrap{position:relative;width:100%;display:grid;grid-template-columns:minmax(0,.82fr) minmax(0,1.18fr);gap:56px;align-items:center}
+  .chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:30px;list-style:none;padding:0}
+  .chips button{font:inherit;font-size:14.5px;letter-spacing:-.02em;color:var(--muted);background:var(--glass);border:1px solid var(--line);
+    border-radius:12px;padding:8px 14px;cursor:pointer;transition:color .3s,border-color .3s,background .3s,box-shadow .3s}
+  .chips button:hover{color:var(--ink)}
+  .chips button[aria-current=true]{color:#fff;border-color:var(--lilac);background:#8062e82e;box-shadow:0 0 24px -6px var(--violet)}
+  .caption{color:var(--dim);font-size:12.5px;margin-top:14px;text-align:right}
+
+  /* mock browser — every size inside is relative to the screen width */
+  .screen{container-type:inline-size;position:relative;border-radius:16px;border:1px solid #ffffff24;background:#1b1530;overflow:hidden;
+    box-shadow:0 0 0 1px #0006,0 50px 120px -30px #000,0 0 110px -30px var(--violet)}
+  .mock{font-size:1.72cqw;line-height:1.5;color:#282331;letter-spacing:-.02em;position:relative;aspect-ratio:16/10.4;display:flex;flex-direction:column}
+  .mbar{display:flex;align-items:center;gap:.5em;padding:.7em 1em;background:#221b3a;flex:none}
+  .mbar i{width:.75em;height:.75em;border-radius:50%;background:#ffffff26}
+  .mbar span{margin-left:.6em;flex:1;background:#ffffff14;color:#c9c0e2;border-radius:.6em;padding:.2em 1em;font-size:.85em}
+  .view{position:relative;flex:1;background:#f8f6fc;overflow:hidden}
+  .pg{position:absolute;inset:0;padding:2.2em 2.6em;transition:opacity .5s,transform .6s var(--ease)}
+  .sk{height:.8em;border-radius:.4em;background:#e6e0ef;margin-top:.9em}
+  .site{font-weight:800;font-size:1.3em;display:flex;align-items:center;gap:.5em}
+  .site i{width:1.2em;height:1.2em;border-radius:.35em;background:#282331;display:inline-block}
+  .q{position:relative;margin-top:1.3em;width:62%;background:#fff;border:.12em solid #d7cfdf;border-radius:.8em;padding:.6em 1em;height:2.7em;
+    display:flex;align-items:center;transition:border-color .3s,box-shadow .3s}
+  .q .ph{color:#a79fb3}
+  .q .tx{display:none;font-weight:600}
+  .tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:1.1em;margin-top:1.8em}
+  .tiles div{height:7.5em;border-radius:1em;background:#ece7f4}
+  .tiles div:nth-child(2){background:#e3f3ee}.tiles div:nth-child(3){background:#fbe9e4}
+  .dd{position:absolute;left:2.6em;top:8.5em;width:54%;background:#fff;border:.1em solid #d7cfdf;border-radius:.9em;padding:.4em;
+    box-shadow:0 1.2em 3em -1em #28203266;opacity:0;transform:translateY(-.6em);transition:opacity .35s,transform .45s var(--ease);pointer-events:none}
+  .dd div{padding:.55em .8em;border-radius:.6em;display:flex;gap:.7em;align-items:baseline}
+  .dd div small{color:#8a8296;font-size:.82em}
+  .dd div:first-child{transition:background .3s .5s}
+  .art h4{margin:0;font-size:2.1em;font-weight:800;letter-spacing:-.04em}
+  .art .cols{display:grid;grid-template-columns:1.6fr 1fr;gap:1.6em;margin-top:.6em}
+  .art .box{height:11em;border-radius:1em;background:linear-gradient(160deg,#cfe6f5,#9cc4e6)}
+  .art p{font-size:.95em;color:#4a4357;margin-top:.9em}
+
+  /* Yogi's own UI inside the mock */
+  .ycur{position:absolute;z-index:5;width:2.3em;height:2.3em;left:var(--x);top:var(--y);transition:left .9s var(--ease),top .9s var(--ease);
+    filter:drop-shadow(0 .2em .5em #8062e899)}
+  .ycur svg{width:100%;height:100%;display:block}
+  .bubble{position:absolute;z-index:5;left:calc(var(--x) + 2.4em);top:calc(var(--y) + 1.6em);background:#282331;color:#fff;border-radius:.8em;
+    padding:.45em .9em;font-size:.9em;font-weight:600;opacity:0;transform:scale(.8);transform-origin:0 0;transition:opacity .3s,transform .4s var(--ease),left .9s var(--ease),top .9s var(--ease)}
+  .ypanel{position:absolute;z-index:4;right:1.2em;bottom:1.2em;width:17.5em;background:#fffdff;border:.08em solid #d7cfdf;border-radius:1.2em;
+    padding:.9em 1em;box-shadow:0 .5em 2em #28203229}
+  .ypanel .t{display:flex;align-items:center;gap:.5em;font-weight:800}
+  .ypanel .t img{width:1.7em;height:1.7em}
+  .ypanel .f{margin-top:.6em;background:#f5f2f8;border:.08em solid #e0d9e7;border-radius:.8em;padding:.45em .7em;font-size:.82em;color:#625a6d;
+    display:flex;justify-content:space-between;align-items:center;gap:.5em}
+  .ypanel .f b{flex:none;width:1.7em;height:1.7em;border-radius:.5em;background:#59407d;color:#fff;display:grid;place-items:center;font-weight:400}
+  .ypanel .mode{margin-top:.55em;font-size:.78em;font-weight:700;color:#554963;position:relative;height:1.5em}
+  .ypanel .st{position:relative;margin-top:.3em;font-size:.8em;color:#51475f;min-height:2.9em}
+  .ypanel [data-s]{position:absolute;inset:0 auto auto 0;width:100%;opacity:0;transform:translateY(.4em);transition:opacity .3s,transform .4s var(--ease)}
+  .ypanel .ok{display:inline-block;margin-top:.35em;border:.08em solid #d9cde6;background:#f3edf9;color:#49345f;border-radius:.55em;padding:.15em .7em;font-weight:700}
+  .edge{position:absolute;inset:0;z-index:3;pointer-events:none;box-shadow:inset 0 0 0 .22em var(--violet),inset 0 0 3em #8062e866;opacity:0;transition:opacity .4s}
+  .banner{position:absolute;z-index:6;left:50%;top:.9em;transform:translate(-50%,-180%);background:#282331;color:#fff;border-radius:99em;
+    padding:.35em 1.1em;font-size:.8em;font-weight:600;white-space:nowrap;transition:transform .5s var(--ease)}
+
+  /* scene 1 states */
+  #s-task{--halo:#3b2a8a70}
+  #s-task .screen{--x:74%;--y:60%}
+  #s-task[data-step="0"] .screen{--x:30%;--y:24%}
+  #s-task[data-step="1"] .screen{--x:20%;--y:28%}
+  #s-task[data-step="2"] .screen{--x:40%;--y:34%}
+  #s-task:not([data-step="-1"]) .q .ph{display:none}
+  #s-task:not([data-step="-1"]) .q .tx{display:inline-block;overflow:hidden;white-space:nowrap;animation:tx .7s steps(2) .8s both}
+  @keyframes tx{from{max-width:0}to{max-width:3em}}
+  #s-task[data-step="0"] .q{border-color:var(--violet);box-shadow:0 0 0 .3em #8062e82b}
+  #s-task[data-step="1"] .dd{opacity:1;transform:none}
+  #s-task[data-step="1"] .dd div:first-child{background:#efe9fb}
+  #s-task .art{opacity:0;transform:translateY(1.5em)}
+  #s-task[data-step="2"] .art{opacity:1;transform:none}
+  #s-task[data-step="2"] .home{opacity:0}
+  #s-task[data-step="0"] .edge,#s-task[data-step="1"] .edge{opacity:1}
+  #s-task[data-step="0"] .banner,#s-task[data-step="1"] .banner{transform:translate(-50%,0)}
+
+  /* scene 2 states */
+  #s-mode{--halo:#14595666}
+  #s-mode .screen{--x:70%;--y:58%}
+  #s-mode[data-step="1"] .screen{--x:12%;--y:42%}
+  #s-mode[data-step="2"] .screen{--x:40%;--y:26%}
+  #s-mode[data-step="3"] .screen{--x:12%;--y:42%}
+  .form label{display:block;font-weight:700;font-size:.9em;margin-top:1.2em}
+  .field{margin-top:.4em;width:58%;background:#fff;border:.12em solid #d7cfdf;border-radius:.8em;padding:.6em 1em;height:4.6em;position:relative;transition:border-color .3s,box-shadow .3s}
+  .field span{position:absolute;left:1em;top:.6em;transition:opacity .4s}
+  .field .new{opacity:0;font-weight:600}
+  .hbtn{display:inline-block;margin-top:1.4em;background:#282331;color:#fff;border-radius:.8em;padding:.55em 1.3em;font-weight:700;transition:transform .2s,box-shadow .3s}
+  .help{margin-top:.9em;width:58%;background:#efe9fb;border-radius:.8em;padding:.6em 1em;font-size:.88em;color:#49345f;opacity:0;transform:translateY(-.5em);transition:opacity .4s .7s,transform .5s var(--ease) .7s}
+  #s-mode[data-step="1"] .hbtn{animation:press .5s .85s both;box-shadow:0 0 0 .3em #8062e84d}
+  @keyframes press{40%{transform:scale(.93)}}
+  #s-mode[data-step="1"] .help{opacity:1;transform:none}
+  #s-mode[data-step="1"] .edge,#s-mode[data-step="2"] .edge{opacity:1}
+  #s-mode[data-step="1"] .banner,#s-mode[data-step="2"] .banner{transform:translate(-50%,0)}
+  #s-mode[data-step="2"] .field{border-color:var(--violet);box-shadow:0 0 0 .3em #8062e82b}
+  #s-mode[data-step="2"] .field .old{opacity:0}
+  #s-mode[data-step="2"] .field .new{opacity:1;transition-delay:.8s}
+  #s-mode[data-step="3"] .hbtn{box-shadow:0 0 0 .3em #8062e84d}
+  #s-mode[data-step="3"] .bubble{opacity:1;transform:none;transition-delay:.7s,.7s,0s,0s}
+  .scene[data-step="0"] [data-s="0"],.scene[data-step="1"] [data-s="1"],.scene[data-step="2"] [data-s="2"],.scene[data-step="3"] [data-s="3"],
+  .scene[data-step="-1"] [data-s="-1"]{opacity:1;transform:none}
+
+  /* voice */
+  section.block{padding:130px 0;position:relative}
+  .voice{text-align:center;overflow:hidden}
+  .voice::before{content:'';position:absolute;inset:0;background:radial-gradient(50vw 40vh at 50% 62%,#8062e83d,transparent 70%)}
+  .voice .wrap{position:relative}
+  .voice .lead{margin-left:auto;margin-right:auto}
+  .wave{display:flex;align-items:center;justify-content:center;gap:5px;height:150px;margin-top:54px}
+  .wave i{width:6px;border-radius:6px;background:linear-gradient(var(--lilac),var(--violet));height:calc(14px + var(--h) * 1.25px);
+    animation:wave 1.3s ease-in-out infinite alternate;animation-delay:calc(var(--k) * -90ms);transform-origin:center}
+  @keyframes wave{from{transform:scaleY(.25)}to{transform:scaleY(1)}}
+  .says{display:flex;flex-wrap:wrap;justify-content:center;gap:10px;margin-top:40px}
+  .says span{border:1px solid var(--line);background:var(--glass);border-radius:14px;padding:9px 16px;font-size:15.5px;color:#ddd6f3}
+
+  /* models + safety */
+  .head{max-width:38em;margin-bottom:48px}
+  .grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:16px}
+  .glass{background:linear-gradient(160deg,#ffffff10,#ffffff05);border:1px solid var(--line);border-radius:20px;padding:26px;
+    transition:transform .35s var(--ease),border-color .3s,background .3s}
+  .glass:hover{transform:translateY(-5px);border-color:#b7a2ff66}
+  .glass small{color:var(--lilac);font-weight:700;font-size:12.5px}
+  .glass h3{margin-top:6px}
+  .glass p{color:var(--muted);font-size:15px;margin-top:10px}
+  .safe{background:var(--bg2);border-block:1px solid var(--line)}
+  .safe h2 em{font-style:normal;color:var(--coral)}
+  .grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+  kbd{font:600 13px ui-monospace,SFMono-Regular,Menlo,monospace;background:#ffffff14;border:1px solid #ffffff2e;border-bottom-width:2px;
+    border-radius:6px;padding:2px 7px;color:var(--ink)}
+  code{font:13.5px ui-monospace,Menlo,monospace;background:#ffffff14;border-radius:5px;padding:1px 6px}
+
+  /* finale */
+  .finale{text-align:center;overflow:hidden;padding-bottom:110px}
+  .finale::before{content:'';position:absolute;inset:auto 0 0 0;height:70%;background:radial-gradient(60vw 50vh at 50% 100%,#5b3fd08c,transparent 70%)}
+  .finale .wrap{position:relative}
+  .finale .lead{margin:22px auto 0}
+  .finale ol{list-style:none;padding:0;margin:56px 0 0;display:grid;grid-template-columns:repeat(4,1fr);gap:16px;counter-reset:i;text-align:left}
+  .finale li{counter-increment:i;font-size:15px;color:var(--muted)}
+  .finale li::before{content:'0' counter(i);display:block;font:800 22px ui-monospace,Menlo,monospace;color:var(--lilac);margin-bottom:10px}
+  .finale li b{display:block;color:var(--ink);font-size:16.5px;margin-bottom:4px}
+  .finale .cta{margin-top:46px;display:flex;flex-wrap:wrap;gap:12px;justify-content:center;align-items:center}
+  .req{color:var(--dim);font-size:13.5px;margin-top:20px}
+  .limits{margin:44px auto 0;max-width:46em;color:var(--dim);font-size:13.5px}
+
+  footer{border-top:1px solid var(--line);padding:30px 0 44px;color:var(--dim);font-size:13.5px}
+  footer .wrap{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:center}
+
+  /* scroll reveal (only once the script marks the page, so content stays visible without JS) */
+  .js .reveal{opacity:0;transform:translateY(30px);transition:opacity .8s var(--ease),transform .8s var(--ease);transition-delay:calc(var(--i,0) * 90ms)}
+  .js .reveal.in{opacity:1;transform:none}
+
+  @media (max-width:900px){
+    .pin .wrap{grid-template-columns:1fr;gap:26px}
+    .pin .lead{display:none}
+    .chips{margin-top:18px}.chips button{font-size:13px;padding:6px 11px}
+    .caption{display:none}
+    .grid4,.finale ol{grid-template-columns:repeat(2,1fr)}
+    .grid3{grid-template-columns:1fr}
+    section.block{padding:90px 0}
+    .floater{width:32px}
+  }
+  @media (max-width:520px){
+    .wrap{padding:0 18px}
+    .grid4,.finale ol{grid-template-columns:1fr}
+    .ask{font-size:14.5px;padding-left:14px}
+    .wave{gap:3px}.wave i{width:4px}
+    .btn{padding:12px 22px}
+  }
+  @media (prefers-reduced-motion:reduce){
+    html{scroll-behavior:auto}
+    *,*::before,*::after{animation:none!important;transition:none!important}
+    .rise,.js .reveal{opacity:1;transform:none}
+    .ask .typed{border-right:0}
+  }
+</style>
+</head>
+<body>
+<a class="skip" href="#s-task">본문으로 건너뛰기</a>
+
+<nav>
+  <div class="wrap">
+    <a class="brand" href="#top"><img src="assets/logo.png" alt="">요기</a>
+    <a class="btn small" href="#install">설치하기</a>
+  </div>
+</nav>
+
+<header class="hero" id="top">
+  <div class="bgfx" aria-hidden="true">
+    <div class="orb a"></div><div class="orb b"></div><div class="orb c"></div>
+    <div class="dots"></div>
+    <svg class="floater" viewBox="0 0 24 24"><path d="M3.2 2.4 21 9.6l-7.6 2.9-3 7.9z" fill="#8062E8" stroke="#d9ceff" stroke-width="1.2" stroke-linejoin="round"/></svg>
+  </div>
+  <div class="hero-in">
+    <p class="name rise"><img src="assets/logo.png" alt="">요기</p>
+    <h1 class="rise" style="--d:1">웹에서 할 일,<br>말만 하세요.</h1>
+    <p class="lead rise" style="--d:2">한국어로 목표를 한 번 입력하면, 요기가 지금 화면을 읽고 클릭·입력·검색을 이어갑니다.</p>
+    <div class="rise" style="--d:3">
+      <div class="ask" aria-label="요기에게 입력하는 예시">
+        <span class="typed">고래를 검색해서 고래 문서를 열어줘</span>
+        <span class="send" aria-hidden="true">↑</span>
+      </div>
+    </div>
+    <div class="cta rise" style="--d:4">
+      <a class="btn" href="#install">Chrome에 설치하기</a>
+      <a class="btn ghost" href="#s-task">어떻게 동작하나요</a>
+    </div>
+  </div>
+  <div class="scrollhint" aria-hidden="true">스크롤<i></i></div>
+</header>
+
+<main>
+
+<!-- Scene 1: one request, step by step -->
+<section class="scene" id="s-task" data-step="-1" style="--n:3">
+  <div class="pin">
+    <div class="wrap">
+      <div>
+        <p class="eyebrow">맡기기</p>
+        <h2>목표를 말하면,<br>요기가 직접<br>움직여요.</h2>
+        <p class="lead">미리 짜 둔 순서를 재생하지 않아요. 매 단계마다 화면을 다시 읽고, 연결한 AI가 그다음 행동 하나를 고릅니다.</p>
+        <ul class="chips">
+          <li><button type="button">검색칸에 ‘고래’ 입력</button></li>
+          <li><button type="button">바뀐 화면 다시 읽기</button></li>
+          <li><button type="button">고래 문서 도착</button></li>
+        </ul>
+      </div>
+      <div>
+        <div class="screen" role="img" aria-label="예시 화면: 요기 커서가 검색칸에 고래를 입력하고, 추천 목록에서 고래를 고른 뒤, 고래 문서가 열립니다.">
+          <div class="mock" aria-hidden="true">
+            <div class="mbar"><i></i><i></i><i></i><span>baekgwa.example</span></div>
+            <div class="view">
+              <div class="pg home">
+                <div class="site"><i></i>모두의 백과</div>
+                <div class="q"><span class="ph">백과 검색</span><span class="tx">고래</span></div>
+                <div class="tiles"><div></div><div></div><div></div></div>
+                <div class="sk" style="width:80%"></div><div class="sk" style="width:64%"></div>
+              </div>
+              <div class="dd">
+                <div><b>고래</b><small>고래하목에 속하는 포유류의 총칭</small></div>
+                <div><b>고래상어</b><small>상어의 일종</small></div>
+                <div><b>고래자리</b></div>
+              </div>
+              <div class="pg art">
+                <div class="site"><i></i>모두의 백과</div>
+                <div class="cols">
+                  <div><h4>고래</h4><p>고래는 고래하목에 속하는 포유류의 총칭이다.</p>
+                    <div class="sk" style="width:96%"></div><div class="sk" style="width:88%"></div><div class="sk" style="width:92%"></div><div class="sk" style="width:60%"></div></div>
+                  <div class="box"></div>
+                </div>
+              </div>
+              <div class="edge"></div>
+              <div class="banner">요기가 조작 중 · 잠시 마우스와 키보드를 사용하지 마세요</div>
+              <div class="ycur"><svg viewBox="0 0 24 24"><path d="M3.2 2.4 21 9.6l-7.6 2.9-3 7.9z" fill="#8062E8" stroke="#2c2150" stroke-width="1.1" stroke-linejoin="round"/></svg></div>
+              <div class="ypanel">
+                <div class="t"><img src="assets/logo.png" alt="">요기</div>
+                <div class="f">고래를 검색해서 고래 문서를 열어줘<b>↑</b></div>
+                <div class="st">
+                  <span data-s="-1">이 페이지에서 무엇을 할까요?</span>
+                  <span data-s="0">백과 검색 · 입력하는 중</span>
+                  <span data-s="1">새로 나타난 목록을 읽고 ‘고래’를 골랐어요</span>
+                  <span data-s="2">완료 · “고래는 고래하목에 속하는 포유류의 총칭이다.”</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <p class="caption">이해를 돕기 위한 예시 화면입니다.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- Scene 2: approval modes -->
+<section class="scene" id="s-mode" data-step="0" style="--n:4">
+  <div class="pin">
+    <div class="wrap">
+      <div>
+        <p class="eyebrow">승인 방식</p>
+        <h2>어디까지 맡길지는<br>내가 정해요.</h2>
+        <p class="lead">질문창 아래에서 네 가지 중 하나를 고르면 됩니다. 선택은 Chrome을 다시 열어도 그대로예요.</p>
+        <ul class="chips">
+          <li><button type="button">항상 확인</button></li>
+          <li><button type="button">안전한 조작 자동 · 기본</button></li>
+          <li><button type="button">브라우저 자동 조작</button></li>
+          <li><button type="button">안내만</button></li>
+        </ul>
+      </div>
+      <div>
+        <div class="screen" role="img" aria-label="예시 화면: 선택한 승인 방식에 따라 요기가 승인을 기다리거나, 직접 누르거나, 기존 글을 고치거나, 위치만 가리킵니다.">
+          <div class="mock" aria-hidden="true">
+            <div class="mbar"><i></i><i></i><i></i><span>team.example/notice</span></div>
+            <div class="view">
+              <div class="pg form">
+                <div class="site"><i></i>공지 편집</div>
+                <label>공지 내용</label>
+                <div class="field"><span class="old">회의는 3시에 시작합니다.</span><span class="new">회의는 4시로 변경되었습니다.</span></div>
+                <div class="hbtn">도움말 열기</div>
+                <div class="help">공지는 저장 전까지 나에게만 보여요.</div>
+              </div>
+              <div class="edge"></div>
+              <div class="banner">요기가 조작 중 · 잠시 마우스와 키보드를 사용하지 마세요</div>
+              <div class="ycur"><svg viewBox="0 0 24 24"><path d="M3.2 2.4 21 9.6l-7.6 2.9-3 7.9z" fill="#8062E8" stroke="#2c2150" stroke-width="1.1" stroke-linejoin="round"/></svg></div>
+              <div class="bubble">여기를 누르면 돼요</div>
+              <div class="ypanel">
+                <div class="t"><img src="assets/logo.png" alt="">요기</div>
+                <div class="mode">
+                  <span data-s="0">◇ 항상 확인</span><span data-s="1">◇ 안전한 조작 자동</span>
+                  <span data-s="2">◇ 브라우저 자동 조작</span><span data-s="3">◇ 안내만</span>
+                </div>
+                <div class="st">
+                  <span data-s="0">‘도움말 열기’를 눌러도 될까요?<br><i class="ok" style="font-style:normal">이번 클릭 허용</i></span>
+                  <span data-s="1">도움말을 열었어요. 승인 없이 이어서 진행해요.</span>
+                  <span data-s="2">기존 내용을 다시 확인하고 요청대로 고쳤어요.</span>
+                  <span data-s="3">위치만 알려 드려요. 클릭은 직접 하세요.</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <p class="caption">이해를 돕기 위한 예시 화면입니다.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- Voice -->
+<section class="block voice">
+  <div class="wrap">
+    <p class="eyebrow reveal">목소리</p>
+    <h2 class="reveal">“요기야”라고<br>부르면 돼요.</h2>
+    <p class="lead reveal">음성 호출을 켜면 말로 부탁하고, 안내도 한국어로 들을 수 있어요. 탭을 떠나거나 패널을 닫으면 마이크는 꺼집니다.</p>
+    <div class="wave reveal" aria-hidden="true"></div>
+    <div class="says reveal">
+      <span>“요기야, 도움말 어디 있어?”</span>
+      <span>“요기야, 맨 아래로 내려줘.”</span>
+      <span>“요기야, 고래를 검색해줘.”</span>
+    </div>
+  </div>
+</section>
+
+<!-- Models -->
+<section class="block" id="models">
+  <div class="wrap">
+    <div class="head">
+      <p class="eyebrow reveal">모델 연결</p>
+      <h2 class="reveal">쓰던 AI를<br>그대로.</h2>
+      <p class="lead reveal">패널에서 모델 이름을 눌러 바꾸면 다음 질문부터 바로 적용돼요.</p>
+    </div>
+    <div class="grid4">
+      <div class="glass reveal"><small>구독 자동 연결</small><h3>ChatGPT</h3><p>구독 계정으로 연결해요. 도우미를 한 번 등록하면 공식 로그인으로 이어집니다.</p></div>
+      <div class="glass reveal"><small>공식 웹앱 · API 키</small><h3>Claude</h3><p>공식 웹앱에서 이어가거나, 본인 API 키로 직접 연결해요.</p></div>
+      <div class="glass reveal"><small>공식 웹앱 · API 키</small><h3>Gemini</h3><p>공식 웹앱에서 이어가거나, 본인 API 키로 직접 연결해요.</p></div>
+      <div class="glass reveal"><small>OpenAI 호환 서버</small><h3>커스텀 API</h3><p>Base URL만 넣으면 돼요. 내 컴퓨터의 로컬 모델 서버도 연결할 수 있어요.</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- Safety -->
+<section class="block safe" id="trust">
+  <div class="wrap">
+    <div class="head">
+      <p class="eyebrow reveal">안전</p>
+      <h2 class="reveal"><em>결제·전송·삭제</em>는<br>요기가 누르지 않아요.</h2>
+      <p class="lead reveal">어느 승인 방식에서든 결과가 남는 일과 코드 실행은 사용자가 직접 합니다.</p>
+    </div>
+    <div class="grid3">
+      <div class="glass reveal"><h3>필요한 화면 정보만 보내요</h3><p>질문과 버튼·입력칸의 이름, 역할, 주변 제목을 모델에 보냅니다. 폼에 이미 적힌 내용과 코드는 보내지 않아요.</p></div>
+      <div class="glass reveal"><h3>언제든 멈출 수 있어요</h3><p>조작 중에는 화면 가장자리가 빛나요. <kbd>Esc</kbd>를 누르면 바로 멈추고, 한 번의 요청은 최대 18단계까지만 진행합니다.</p></div>
+      <div class="glass reveal"><h3>부른 탭에서만 시작해요</h3><p>아이콘이나 단축키로 호출한 탭에서 시작하고, 다른 사이트는 Chrome에서 접근을 허용했을 때만 이어갑니다.</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- Finale / install -->
+<section class="block finale" id="install">
+  <div class="wrap">
+    <h2 class="reveal">오늘 하던 일부터<br>맡겨 보세요.</h2>
+    <p class="lead reveal">네 단계면 Chrome에서 바로 쓸 수 있어요.</p>
+    <ol>
+      <li class="reveal"><b>폴더 준비</b>받은 ZIP의 압축을 풀고 요기 폴더를 계속 보관할 위치에 둡니다.</li>
+      <li class="reveal"><b>개발자 모드</b>주소창에 <code>chrome://extensions</code>를 입력하고 개발자 모드를 켭니다.</li>
+      <li class="reveal"><b>확장 로드</b>‘압축해제된 확장 프로그램을 로드합니다’를 누르고 <code>extension</code> 폴더를 고릅니다.</li>
+      <li class="reveal"><b>요기 열기</b>웹페이지에서 퍼즐 메뉴의 요기를 누르거나 단축키를 누릅니다.</li>
+    </ol>
+    <div class="cta reveal">
+      <span><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>Y</kbd></span>
+      <span style="color:var(--dim)">macOS</span>
+      <span><kbd>⌥</kbd> <kbd>⇧</kbd> <kbd>Y</kbd></span>
+    </div>
+    <p class="req reveal">Windows · macOS · Linux의 데스크톱 Google Chrome 116 이상</p>
+    <p class="limits reveal">Chrome 내부 페이지, 닫힌 Shadow DOM과 다른 출처의 iframe 안에 있는 조작 요소, 그림으로만 표현된 버튼은 아직 지원 범위가 제한됩니다.</p>
+  </div>
+</section>
+
+</main>
+
+<footer>
+  <div class="wrap">
+    <a class="brand" href="#top"><img src="assets/logo.png" alt="">요기</a>
+    <span>요기 0.9.0 · Google Chrome 116 이상</span>
+  </div>
+</footer>
+
+<script>
+(() => {
+  const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+
+  // Voice waveform bars
+  const wave = document.querySelector('.wave');
+  for (let k = 0; k < 44; k++) {
+    const bar = document.createElement('i');
+    const h = Math.round(100 * Math.abs(Math.sin(k * 0.42)) * (0.35 + 0.65 * Math.sin((k / 43) * Math.PI)));
+    bar.style.setProperty('--h', h);
+    bar.style.setProperty('--k', k);
+    wave.append(bar);
+  }
+
+  // Pinned scenes: scroll position picks the step
+  const nav = document.querySelector('nav');
+  const scenes = [...document.querySelectorAll('.scene')].map((el) => {
+    const chips = [...el.querySelectorAll('.chips button')];
+    const idle = el.dataset.step === '-1';
+    chips.forEach((chip, i) => chip.addEventListener('click', () => {
+      const span = el.offsetHeight - innerHeight;
+      scrollTo({ top: el.offsetTop + ((i + 0.5) / chips.length) * span });
+    }));
+    return { el, chips, idle };
+  });
+  let ticking = false;
+  function update() {
+    ticking = false;
+    nav.classList.toggle('scrolled', scrollY > 8);
+    for (const { el, chips, idle } of scenes) {
+      const top = el.getBoundingClientRect().top;
+      const span = el.offsetHeight - innerHeight;
+      const n = chips.length;
+      let step = clamp(Math.floor(clamp(-top / span, 0, 0.9999) * n), 0, n - 1);
+      if (idle && top > innerHeight * 0.3) step = -1;
+      if (el.dataset.step !== String(step)) {
+        el.dataset.step = step;
+        chips.forEach((chip, i) => chip.setAttribute('aria-current', i === step));
+      }
+    }
+  }
+  addEventListener('scroll', () => { if (!ticking) { ticking = true; requestAnimationFrame(update); } }, { passive: true });
+  addEventListener('resize', update);
+  scenes.forEach(({ el }) => { el.dataset.step = 'init'; });
+  update();
+
+  // Reveal on scroll
+  if (!('IntersectionObserver' in window)) return;
+  document.documentElement.classList.add('js');
+  const items = document.querySelectorAll('.reveal');
+  const seen = new Map();
+  for (const el of items) {
+    const n = seen.get(el.parentElement) || 0;
+    seen.set(el.parentElement, n + 1);
+    el.style.setProperty('--i', n % 5);
+  }
+  const io = new IntersectionObserver((entries) => {
+    for (const e of entries) if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); }
+  }, { threshold: 0.12, rootMargin: '0px 0px -6% 0px' });
+  items.forEach((el) => io.observe(el));
+})();
+</script>
+</body>
+</html>
