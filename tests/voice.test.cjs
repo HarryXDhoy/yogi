@@ -3,7 +3,7 @@ const test = require('node:test');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
-const source = fs.readFileSync(path.join(__dirname, '../extension/voice.js'), 'utf8');
+const source = ['narration.js','voice.js'].map(name => fs.readFileSync(path.join(__dirname, '../extension',name), 'utf8')).join('\n');
 
 function harness({literal=false,shared=false,startCapture=async()=>({started:true})}={}) {
   const sessions = [], spoken = [], asked = [], states = [], wakes=[], timers = new Map();
@@ -21,7 +21,7 @@ function harness({literal=false,shared=false,startCapture=async()=>({started:tru
       start(track) { this.input = track; this.started = true; this.onstart(); }
       abort() { this.aborted = true; this.onend(); }
     },
-    speechSynthesis: {speak(u) { spoken.push(u); }, cancel() {}, getVoices:() => [{lang:'ko-KR'}]},
+    speechSynthesis: {speak(u) { spoken.push(u); }, cancel() {}, getVoices:() => [{lang:'ko-KR',name:'한국어',voiceURI:'local-ko',localService:true}]},
     SpeechSynthesisUtterance:class { constructor(text) { this.text = text; } },
   };
   const transport = [], handoffs = [];
@@ -599,4 +599,23 @@ test('pressing the mic keeps a command after an approximate Korean wake word, in
   h.results(h.sessions[0],0,'여기야, '+goal);
   h.tick(1600);
   assert.deepEqual(h.asked,['여기야, '+goal]);
+});
+
+test('live guidance and manual replay use the current voice and recover when a Korean voice becomes available', () => {
+  const h = harness();
+  const eddy = {lang:'ko-KR',name:'Eddy (Korean (South Korea))',voiceURI:'eddy',localService:true};
+  const yuna = {lang:'ko-KR',name:'Yuna',voiceURI:'yuna',localService:true};
+  h.win.speechSynthesis.getVoices = () => [];
+  h.voice.setSound(true); h.voice.say('안내를 시작해요.');
+  h.tick(2000);
+  assert.equal(h.spoken.length,0);
+  assert.equal(h.states.at(-1).sound,true);
+  assert.match(h.states.at(-1).note,/한국어 읽기 음성/);
+  h.win.speechSynthesis.getVoices = () => [eddy,yuna];
+  h.voice.say('안내를 다시 시작해요.');
+  assert.equal(h.spoken[0].voice,yuna);
+  h.spoken[0].onend();
+  h.voice.setVoice('eddy');
+  h.voice.repeat('도움말을 여세요.');
+  assert.equal(h.spoken[1].voice,eddy);
 });

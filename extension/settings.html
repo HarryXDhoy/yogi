@@ -53,6 +53,15 @@
           <label for="guideTextSize">안내 글자 크기</label>
           <select id="guideTextSize"><option value="18">크게</option><option value="22">더 크게</option></select>
         </div>
+        <div class="reading-row narration-row">
+          <label for="narrationVoice">안내 목소리</label>
+          <div class="narration-controls">
+            <select id="narrationVoice" aria-describedby="narration-hint" disabled><option value="">자동 선택</option></select>
+            <button type="button" id="narration-preview" class="light" disabled>미리 듣기</button>
+          </div>
+        </div>
+        <p id="narration-hint"></p>
+        <p id="narration-feedback" role="status"></p>
         <div class="reading-row">
           <label for="speechRate">읽어주는 속도</label>
           <select id="speechRate"><option value="0.8">천천히</option><option value="1">보통</option><option value="1.15">조금 빠르게</option></select>
@@ -103,6 +112,7 @@
     <script src="cursor.js"></script>
     <script src="account-ui.js"></script>
     <script src="history-view.js"></script>
+    <script src="narration.js"></script>
     <script src="settings.js"></script>
   </body>
 </html>

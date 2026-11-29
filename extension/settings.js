@@ -26,6 +26,120 @@
       if (area === 'local' && changes[key]) show(changes[key].newValue ?? {readAloud:false,showSuggestions:true,guideTextSize:18,speechRate:1}[key]);
     });
   }
+  function bindNarration() {
+    const field = $('narrationVoice');
+    const preview = $('narration-preview');
+    const hint = $('narration-hint');
+    const feedback = $('narration-feedback');
+    const synth = window.speechSynthesis;
+    if (!synth || !window.SpeechSynthesisUtterance) {
+      hint.textContent = '이 Chrome에서는 안내 음성을 재생할 수 없어요.';
+      return;
+    }
+
+    let preference = state.narrationVoice || '';
+    let playback = null, saving = false, initialLoad = true;
+    function finishPreview(message = '') {
+      playback = null;
+      preview.textContent = '미리 듣기';
+      preview.disabled = !YogiNarration.select(YogiNarration.voices(synth), preference);
+      feedback.textContent = message;
+    }
+    function stopPreview() {
+      playback?.cancel();
+      finishPreview();
+    }
+    function makeOption(value, label) {
+      const option = document.createElement('option');
+      option.value = value;
+      option.textContent = label;
+      return option;
+    }
+    function refreshVoices() {
+      const voices = YogiNarration.voices(synth);
+      if (voices.length) initialLoad = false;
+      const automatic = YogiNarration.select(voices, '');
+      const chosen = YogiNarration.select(voices, preference);
+      const options = [makeOption('', automatic ? '자동 선택 · ' + automatic.name : '자동 선택')];
+      for (const voice of voices) {
+        options.push(makeOption(voice.voiceURI, voice.name + (voice.localService === false ? ' · 온라인' : '')));
+      }
+      const missing = preference && !voices.some(v => v.voiceURI === preference);
+      if (missing) {
+        const unavailable = makeOption(preference, '이전에 선택한 목소리 · 현재 사용 불가');
+        unavailable.disabled = true;
+        options.push(unavailable);
+      }
+      field.replaceChildren(...options);
+      field.value = preference;
+      field.disabled = saving || (!voices.length && !missing);
+      preview.disabled = !chosen && !playback;
+      const notes = [];
+      if (!voices.length) notes.push(initialLoad ? '한국어 목소리를 불러오고 있어요.' :
+        '사용할 한국어 목소리가 없어요. 기기의 음성 설정에서 한국어 음성을 추가해 주세요.');
+      else if (!chosen) notes.push('안내를 들으려면 목록에서 사용할 목소리를 골라 주세요.');
+      else if (missing) notes.push('현재는 ' + chosen.name + ' 목소리로 읽어요.');
+      if (chosen?.localService === false) notes.push('온라인 목소리는 읽을 문장을 해당 음성 서비스로 보낼 수 있어요.');
+      hint.textContent = notes.join(' ');
+    }
+    field.onchange = async () => {
+      stopPreview();
+      const previous = preference;
+      preference = field.value;
+      saving = true;
+      refreshVoices();
+      try {
+        await chrome.storage.local.set({narrationVoice:preference});
+      } catch {
+        try { preference = (await C.read()).narrationVoice || ''; } catch { preference = previous; }
+        feedback.textContent = '목소리를 저장하지 못했어요. 다시 선택해 주세요.';
+      } finally {
+        saving = false;
+        refreshVoices();
+      }
+    };
+    preview.onclick = () => {
+      if (playback) { stopPreview(); return; }
+      feedback.textContent = '목소리를 준비하고 있어요.';
+      preview.textContent = '재생 멈추기';
+      playback = YogiNarration.speak(window, {
+        text:'안녕하세요, 요기예요. 다음 단계를 함께 살펴볼까요?',
+        voiceURI:preference, rate:Number($('speechRate').value),
+        onstart() { feedback.textContent = ''; },
+        onend() { finishPreview(); },
+        onerror(code) {
+          const message = code === 'voice-unavailable' || code === 'voice-selection-required' ?
+            '한국어 목소리를 확인한 뒤 다시 들어 주세요.' : '미리 듣기를 재생하지 못했어요. 출력 장치를 확인하거나 다른 목소리를 골라 주세요.';
+          finishPreview(message);
+          refreshVoices();
+        },
+      });
+    };
+    chrome.storage.onChanged.addListener((changes, area) => {
+      if (area !== 'local') return;
+      if (changes.speechRate && playback) stopPreview();
+      if (changes.narrationVoice && preference !== (changes.narrationVoice.newValue || '')) {
+        stopPreview();
+        preference = changes.narrationVoice.newValue || '';
+        refreshVoices();
+      }
+    });
+    synth.addEventListener('voiceschanged', refreshVoices);
+    refreshVoices();
+    const inventoryTimer = initialLoad && setTimeout(() => {
+      if (!initialLoad) return;
+      initialLoad = false;
+      refreshVoices();
+    }, 1200);
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden && playback) stopPreview();
+    });
+    window.addEventListener('pagehide', () => {
+      clearTimeout(inventoryTimer);
+      stopPreview();
+    });
+  }
+  bindNarration();
   const allSites = {origins:['http://*/*', 'https://*/*']};
   const logoSwitch = $('logo-everywhere');
   const tabAccess = $('tab-access');

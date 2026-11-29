@@ -722,6 +722,7 @@
         if (!showSuggestions) clearSuggestions();
       }
       host.style.setProperty('--yj-guide-size', value.guideTextSize === 22 ? '22px' : '18px');
+      voice.setVoice(value.narrationVoice || '');
       voice.setRate([0.8, 1, 1.15].includes(value.speechRate) ? value.speechRate : 1);
       if (typeof value.readAloud === 'boolean' && value.readAloud !== readAloud) {
         readAloud = value.readAloud;

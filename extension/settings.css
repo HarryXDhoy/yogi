@@ -278,3 +278,13 @@ main > p a { color: var(--focus); text-underline-offset:3px; }
 
 .reading-row { display:grid; grid-template-columns:1fr minmax(110px,auto); align-items:center; gap:12px; margin-bottom:6px; }
 #reading-note { color:var(--error); font-size:14px; margin:4px 0; }
+
+.narration-row { grid-template-columns:auto minmax(0,1fr); }
+.narration-controls { display:flex; align-items:center; gap:6px; min-width:0; }
+.narration-controls select { min-width:0; min-height:40px; }
+.narration-controls button { flex:none; min-height:40px; white-space:nowrap; }
+#narration-hint, #narration-feedback { margin:2px 0 10px; font-size:14px; color:var(--muted); overflow-wrap:anywhere; }
+#narration-hint:empty, #narration-feedback:empty { display:none; }
+@media (max-width:420px) {
+  .narration-row { grid-template-columns:minmax(0,1fr); gap:0; }
+}

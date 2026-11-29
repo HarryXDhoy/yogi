@@ -75,13 +75,14 @@
   function session({ win, active, update, ask, onWake, maxLength, literal = false, microphone, openVoicePage }) {
     const Recognition = microphone ? null : win.SpeechRecognition || win.webkitSpeechRecognition;
     const synth = win.speechSynthesis;
-    const canSpeak = !!(synth && win.SpeechSynthesisUtterance);
+    const narration = globalThis.YogiNarration;
+    const canSpeak = !!(narration && synth && win.SpeechSynthesisUtterance);
     let mic = false, sound = false, chosenSound = false, closed = false;
     let rec = null, collecting = false, direct = false, words = '', timer, restart, startTimer, shortEnds = 0, networkRetries = 0;
     let capture = null, localKorean = false, useLocal = false, fallbackAvailable = false;
     let prefix = '', prefixAt = 0, bareWake = false, previewingWake = false;
     let confirmingWake = false, mayOpenVoicePage = false;
-    let speech = null, queue = [], outputTimer, rate = 1, replayOnce = false;
+    let speech = null, queue = [], rate = 1, voiceURI = '', replayOnce = false;
     const ready = () => !closed && active();
     function waiting() {
       if (literal) return '받아쓰고 있어요. 입력할 내용을 말씀해 주세요.';
@@ -119,11 +120,10 @@
     }
     function cancelSpeech() {
       replayOnce = false;
-      clearTimeout(outputTimer);
       queue = [];
       const owned = speech;
       speech = null;
-      if (owned) synth.cancel();
+      owned?.cancel?.();
     }
     function stop(note = '', fallback = false) {
       mic = false;
@@ -384,35 +384,25 @@
       if (speech || !ready() || (!sound && !replayOnce) || !queue.length) return;
       stopRecognition();
       const text = queue.shift();
-      const utterance = new win.SpeechSynthesisUtterance(text);
-      utterance.lang = 'ko-KR';
-      utterance.rate = rate;
-      const korean = synth.getVoices().find(v => /^ko(?:-|$)/i.test(v.lang));
-      if (korean) utterance.voice = korean;
-      speech = utterance;
+      const entry = {text};
+      speech = entry;
       if (mic) paint('소리로 읽고 있어요. 다 읽으면 다시 들을게요.');
-      function finish(failed = false) {
-        if (speech !== utterance) return;
-        clearTimeout(outputTimer);
+      function finish(error) {
+        if (speech !== entry) return;
         speech = null;
         replayOnce = false;
-        if (failed) {
-          sound = false;
+        if (error) {
+          // Keep the user's read-aloud setting if a voice is installed or restored later.
           queue = [];
-          paint('한국어 소리를 재생하지 못했어요. Chrome의 소리 설정과 한국어 음성을 확인해 주세요.');
+          let note = '한국어 소리를 재생하지 못했어요. Chrome의 소리 설정과 한국어 음성을 확인해 주세요.';
+          if (error === 'voice-unavailable') note = '기기의 음성 설정에서 한국어 읽기 음성을 추가한 뒤 다시 들어 주세요.';
+          if (error === 'voice-selection-required') note = '요기 설정의 안내 목소리에서 사용할 한국어 음성을 선택해 주세요.';
+          paint(note);
         }
         if (queue.length) playNext();
         else listen();
       }
-      utterance.onend = () => finish();
-      utterance.onerror = () => finish(true);
-      // Some speech engines lose their completion event when the output device changes.
-      outputTimer = setTimeout(() => {
-        if (speech !== utterance) return;
-        finish(true);
-        synth.cancel();
-      }, Math.max(15000, text.length * 450));
-      try { synth.speak(utterance); } catch { finish(true); }
+      entry.cancel = narration.speak(win, {text, voiceURI, rate, onend:() => finish(), onerror:finish}).cancel;
     }
     function say(text) {
       if (!sound || !ready() || collecting || !text || !text.trim()) return;
@@ -489,11 +479,12 @@
       if (!speech) listen();
     }
     function setRate(value) { rate = [0.8, 1, 1.15].includes(value) ? value : 1; }
+    function setVoice(value) { voiceURI = typeof value === 'string' ? value : ''; }
     function close() {
       closed = true;
       stop();
     }
-    return {toggleMic, resumeWake, toggleSound, setSound, say, repeat, setRate, waitForWake, question, stop, close};
+    return {toggleMic, resumeWake, toggleSound, setSound, say, repeat, setRate, setVoice, waitForWake, question, stop, close};
   }
 
   function attach({root, on, ask, maxLength, fold, unfold, fallback, onMicChange, microphone, openVoicePage, beforeMic}) {

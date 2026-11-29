@@ -270,7 +270,7 @@ function taskPanel(mode, run, grant = async () => {}, verify = async () => {}) {
   const { context } = tab;
   const calls = [], spoken = [], displayed = [], focuses = [], cursorMoves = [];
   let guide, pointedElement, ask, pageOptions, root;
-  const readAloud = [], rates = [];
+  const readAloud = [], rates = [], voiceChoices = [];
   class Node extends EventTarget {
     constructor() {
       super();
@@ -314,7 +314,7 @@ function taskPanel(mode, run, grant = async () => {}, verify = async () => {}) {
   context.YogiChatPanel.attach = () => ({begin:id=>({threadId:id}),clear:noop,change:noop,refresh:noop,resume:async()=>[]});
   context.YogiVoice.attach = options => {
     ask = options.ask;
-    return {say:text=>spoken.push(text),setRate:v=>rates.push(v),setSound:v=>readAloud.push(v),question:noop,stop:noop,waitForWake:noop};
+    return {say:text=>spoken.push(text),setRate:v=>rates.push(v),setVoice:v=>voiceChoices.push(v),setSound:v=>readAloud.push(v),question:noop,stop:noop,waitForWake:noop};
   };
   context.YogiControlIndicator = {create:() => ({phase:noop,hide:noop,done:noop,show:kind=>displayed.push(kind)})};
   context.YogiAccountUI = {bind:(_node,{onChange}) => ({apply:onChange,check:noop})};
@@ -340,7 +340,7 @@ function taskPanel(mode, run, grant = async () => {}, verify = async () => {}) {
     doc.hidden=hidden;
     doc.dispatchEvent(new Event('visibilitychange'));
   }
-  return { send, visibility, calls, displayed, spoken, focuses, cursorMoves, doc, context, prefs, readAloud, rates,
+  return { send, visibility, calls, displayed, spoken, focuses, cursorMoves, doc, context, prefs, readAloud, rates, voiceChoices,
     ask:q=>ask(q), guide:()=>guide, pointed:()=>pointedElement, pageOptions:()=>pageOptions, root:()=>root };
 }
 
@@ -428,6 +428,7 @@ test('header settings opens preferences and the panel follows theme and reading 
   const panel = taskPanel('guide');
   panel.prefs.theme = 'dark';
   panel.prefs.readAloud = false;
+  panel.prefs.narrationVoice = 'saved-voice';
   panel.send({type:'toggle'});
   await turn();
   const settings = panel.root().querySelector('.settings'), host = panel.doc.documentElement.children[0];
@@ -438,10 +439,12 @@ test('header settings opens preferences and the panel follows theme and reading 
   assert.equal(host.dataset.themeResolved, 'dark');
   panel.send({type:'theme',theme:'light'});
   assert.equal(host.dataset.themeResolved, 'light');
-  const reading = {type:'readingOptions',guideTextSize:22,speechRate:0.8,readAloud:true};
+  assert.equal(panel.voiceChoices.at(-1), 'saved-voice');
+  const reading = {type:'readingOptions',guideTextSize:22,speechRate:0.8,narrationVoice:'new-voice',readAloud:true};
   panel.send(reading); panel.send(reading);
   assert.deepEqual(panel.readAloud,[false,true]);
   assert.equal(panel.rates.at(-1),0.8);
+  assert.equal(panel.voiceChoices.at(-1), 'new-voice');
 });
 
 test('an attachment starts only on explicit submit and reaches the runner without entering the saved goal', async () => {

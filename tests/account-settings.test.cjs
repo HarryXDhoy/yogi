@@ -9,13 +9,14 @@ const settled = () => new Promise(resolve => setImmediate(resolve));
 function element() {
   return {
     dataset:{}, style:{}, children:[], hidden:false, value:'',
-    setAttribute(){}, append(...children){ this.children.push(...children); }, addEventListener(){},
+    setAttribute(){}, append(...children){ this.children.push(...children); },
+    replaceChildren(...children){ this.children = children; }, addEventListener(){},
   };
 }
 
-async function openSettings(permissions = {}) {
+async function openSettings(permissions = {}, {window = new EventTarget(), saved = {}} = {}) {
   // Simulate opening an old bookmarked connection link after upgrading the extension.
-  const row = {provider:'custom', personalModel:true, modelRevision:4, profiles:{custom:{model:'previous-model'}}};
+  const row = {provider:'custom', personalModel:true, modelRevision:4, profiles:{custom:{model:'previous-model'}}, ...saved};
   const account = {state:'pro', defaultModel:'included-pro-model'};
   const html = source('settings.html');
   const nodes = new Map(Array.from(html.matchAll(/\bid="([^"]+)"/g), match => [match[1],element()]));
@@ -36,11 +37,11 @@ async function openSettings(permissions = {}) {
   const doc = Object.assign(new EventTarget(), {
     body:element(),getElementById:id=>nodes.get(id),querySelector:()=>element(),createElement:element,
   });
-  const ctx = vm.createContext({chrome,document:doc,window:new EventTarget(),location:{hash:'#provider=custom&mode=api'},
-    clearTimeout, setTimeout, YogiCursor:{create:()=>({idle(){},color(){}})},
+  const ctx = vm.createContext({chrome,document:doc,window,location:{hash:'#provider=custom&mode=api'},
+    clearTimeout, setTimeout, queueMicrotask, YogiCursor:{create:()=>({idle(){},color(){}})},
   });
-  for (const file of ['config.js','account-ui.js','settings.js']) await vm.runInContext(source(file),ctx);
-  return {calls, nodes, row, account, async change(details) {
+  for (const file of ['config.js','account-ui.js','narration.js','settings.js']) await vm.runInContext(source(file),ctx);
+  return {calls, nodes, row, account, doc, async change(details) {
     for (const listener of changes) listener(details,'local');
     await settled();
   }};
@@ -121,4 +122,85 @@ test('reading settings store text size, speed and speech independently and show 
   await app.change({readAloud:{newValue:false},speechRate:{newValue:1.15}});
   assert.equal(app.nodes.get('readAloud').checked,false);
   assert.equal(app.nodes.get('speechRate').value,'1.15');
+});
+
+function speechEnvironment(voices) {
+  const spoken = [];
+  const synth = Object.assign(new EventTarget(), {
+    getVoices:() => voices,
+    speak(utterance) { spoken.push(utterance); utterance.onstart?.(); },
+    cancels:0, cancel() { this.cancels++; },
+  });
+  const window = Object.assign(new EventTarget(), {
+    speechSynthesis:synth,
+    SpeechSynthesisUtterance:class { constructor(text) { this.text = text; } },
+  });
+  return {spoken, window, replaceVoices(next) {
+    voices = next;
+    synth.dispatchEvent(new Event('voiceschanged'));
+  }};
+}
+
+test('preview sends the chosen Korean voice and rate to the synthesizer even with read-aloud switched off', async () => {
+  const installed = {lang:'ko-KR', name:'기본 음성', voiceURI:'local-1', localService:true};
+  const online = {lang:'ko-KR', name:'다른 목소리', voiceURI:'remote-2', localService:false};
+  const speech = speechEnvironment([installed, online]);
+  const {nodes,row,change} = await openSettings({}, {window:speech.window});
+  const menu = nodes.get('narrationVoice'), play = nodes.get('narration-preview');
+  assert.match(menu.children[0].textContent, /자동 선택.*기본 음성/);
+  assert.match(menu.children.find(v=>v.value==='remote-2').textContent, /온라인/);
+  menu.value = 'remote-2';
+  await menu.onchange();
+  assert.equal(row.narrationVoice,'remote-2');
+  assert.match(nodes.get('narration-hint').textContent,/음성 서비스/);
+  assert.equal(nodes.get('readAloud').checked,false);
+  await change({speechRate:{newValue:0.8}});
+  play.onclick();
+  await settled();
+  assert.equal(speech.spoken.length,1);
+  assert.equal(speech.spoken[0].voice.voiceURI,'remote-2');
+  assert.equal(speech.spoken[0].rate,0.8);
+  assert.match(speech.spoken[0].text,/요기/);
+  play.onclick();
+  assert.equal(play.textContent,'미리 듣기');
+  await change({narrationVoice:{newValue:'local-1'}});
+  assert.equal(menu.value,'local-1');
+});
+
+test('late and missing Korean voices update the settings menu without erasing the previous selection', async () => {
+  const saved = {lang:'ko-KR', name:'선택한 음성', voiceURI:'chosen', localService:true};
+  const other = {lang:'ko-KR', name:'다른 기기 음성', voiceURI:'other', localService:true};
+  const speech = speechEnvironment([]);
+  const {nodes,row} = await openSettings({}, {window:speech.window, saved:{narrationVoice:'chosen'}});
+  const menu = nodes.get('narrationVoice'), play = nodes.get('narration-preview');
+  assert.equal(menu.value,'chosen');
+  assert.equal(play.disabled,true);
+  speech.replaceVoices([other]);
+  assert.match(nodes.get('narration-hint').textContent,/다른 기기 음성/);
+  assert.equal(play.disabled,false);
+  assert.equal(menu.children.find(v=>v.value==='chosen').disabled,true);
+  speech.replaceVoices([other, saved]);
+  assert.equal(menu.value,'chosen');
+  assert.equal(row.narrationVoice,'chosen');
+  assert.equal(menu.children.find(v=>v.value==='chosen').textContent,'선택한 음성');
+  speech.window.dispatchEvent(new Event('pagehide'));
+});
+
+test('switching away from the settings tab cancels its preview once and does not resume it on return', async () => {
+  const voice = {lang:'ko-KR', name:'요기 음성', voiceURI:'ko', localService:true};
+  const speech = speechEnvironment([voice]);
+  const {nodes, doc} = await openSettings({}, {window:speech.window});
+  const preview = nodes.get('narration-preview');
+  preview.onclick();
+  doc.hidden = true;
+  doc.dispatchEvent(new Event('visibilitychange'));
+  speech.window.dispatchEvent(new Event('pagehide'));
+  assert.equal(speech.window.speechSynthesis.cancels,1);
+  assert.equal(preview.textContent,'미리 듣기');
+  doc.hidden = false;
+  doc.dispatchEvent(new Event('visibilitychange'));
+  assert.equal(speech.spoken.length,1);
+  preview.onclick();
+  assert.equal(speech.spoken.length,2);
+  preview.onclick();
 });

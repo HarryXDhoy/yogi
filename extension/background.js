@@ -15,7 +15,7 @@ importScripts('handoff-permission.js');
 importScripts('voice-bridge.js','voice-capture.js');
 
 const configStore = YogiConfig;
-const files = ['attachments.js', 'theme.js', 'dock.js', 'destinations.js', 'cursor.js', 'control-indicator.js', 'elements.js', 'scroll.js', 'typing.js', 'voice.js', 'dictation.js', 'subject-selection.js',
+const files = ['attachments.js', 'theme.js', 'dock.js', 'destinations.js', 'cursor.js', 'control-indicator.js', 'elements.js', 'scroll.js', 'typing.js', 'narration.js', 'voice.js', 'dictation.js', 'subject-selection.js',
   'code-task.js', 'graph-task.js', 'slides-task.js', 'tasks.js', 'account-ui.js', 'agent-keys.js', 'page-agent.js', 'agent-model.js', 'agent-runner.js', 'first-use.js', 'chat-panel.js', 'followups.js', 'companion.js'];
 const inflight = new Map();
 const settingsURL = chrome.runtime.getURL('settings.html');
@@ -269,9 +269,9 @@ chrome.storage.onChanged.addListener((changes, area) => {
       changes.yogiCloudSession?.oldValue?.userId !== changes.yogiCloudSession?.newValue?.userId)
     void broadcast('chatAccountChanged', {});
   if (changes.theme) void broadcast('theme', {theme:configStore.theme(changes.theme.newValue)});
-  if (changes.guideTextSize || changes.speechRate || changes.readAloud || changes.showSuggestions) {
-    void configStore.read().then(({guideTextSize,speechRate,readAloud,showSuggestions}) =>
-      broadcast('readingOptions',{guideTextSize,speechRate,readAloud,showSuggestions})).catch(() => {});
+  if (changes.guideTextSize || changes.speechRate || changes.narrationVoice || changes.readAloud || changes.showSuggestions) {
+    void configStore.read().then(({guideTextSize,speechRate,narrationVoice,readAloud,showSuggestions}) =>
+      broadcast('readingOptions',{guideTextSize,speechRate,narrationVoice,readAloud,showSuggestions})).catch(() => {});
   }
   if (changes.color) void broadcast('color', { color: changes.color.newValue });
   if (changes.approvalMode && changes.approvalRevision) {
@@ -419,7 +419,7 @@ async function handle(msg, sender) {
     }
     const access = await YogiMembership.read();
     const state = await configStore.read();
-    return { color: state.color, theme:state.theme, logoCorner:state.logoCorner, guideTextSize:state.guideTextSize, speechRate:state.speechRate, readAloud:state.readAloud, showSuggestions:state.showSuggestions, ...publicSelection(state,access), ...configStore.approval(state) };
+    return { color: state.color, theme:state.theme, logoCorner:state.logoCorner, guideTextSize:state.guideTextSize, speechRate:state.speechRate, narrationVoice:state.narrationVoice, readAloud:state.readAloud, showSuggestions:state.showSuggestions, ...publicSelection(state,access), ...configStore.approval(state) };
   }
   if (msg.type === 'setTheme') {
     if (!configStore.themes.includes(msg.theme)) throw Error('화면 테마를 다시 선택해 주세요.');
