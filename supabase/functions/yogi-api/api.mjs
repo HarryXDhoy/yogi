@@ -119,8 +119,21 @@ function matchesKeys(obj, allowed) {
     Object.keys(obj).every(key=>allowed.includes(key));
 }
 
-function monthlyBudgetLimit() {
-  return problem(429,'monthly_limit','남은 AI 사용량으로 이번 단계를 진행하기 어려워요. 추가 요금 없이 멈췄어요.');
+const quotaMessages = {
+  free_exhausted:'이번 달 무료 요청 10건을 모두 사용했어요.',
+  no_allowance:'이번 결제 기간에 사용할 수 있는 Pro 이용량이 없어요.',
+  pro_tasks_exhausted:'이번 결제 기간의 Pro 요청을 모두 사용했어요.',
+  pro_budget_exhausted:'이번 결제 기간의 Pro AI 예산을 모두 사용했어요.',
+  insufficient_budget:'남은 AI 예산으로 이번 단계를 진행하기 어려워요. 추가 요금 없이 멈췄어요.',
+};
+
+function monthlyLimit(plan, usage) {
+  let quotaState = 'insufficient_budget';
+  if (plan==='free' && usage?.unit==='tasks') quotaState = 'free_exhausted';
+  else if (usage?.limit===0) quotaState = 'no_allowance';
+  else if (usage?.unit==='tasks') quotaState = 'pro_tasks_exhausted';
+  else if (usage?.unit==='krw' && usage.used>=usage.limit) quotaState = 'pro_budget_exhausted';
+  return Object.assign(problem(429,'monthly_limit',quotaMessages[quotaState]),{quotaState});
 }
 
 async function countedRequest(send,config,payload,image,signal,env,available) {
@@ -132,7 +145,7 @@ async function countedRequest(send,config,payload,image,signal,env,available) {
   const input = {model:config.model,instructions:protocol.instructions,
     input:[{role:'user',content}],text:{format:{type:'json_object'}}};
   const minimumOutput = 512;
-  if (reserveCost(env,config,1,minimumOutput)>available) throw monthlyBudgetLimit();
+  if (reserveCost(env,config,1,minimumOutput)>available) throw monthlyLimit();
   const address = new URL('/v1/responses/input_tokens',config.url);
   const res = await send(address,{method:'POST',redirect:'error',cache:'no-store',
     signal:AbortSignal.any([signal,AbortSignal.timeout(15_000)]),
@@ -145,7 +158,7 @@ async function countedRequest(send,config,payload,image,signal,env,available) {
     throw problem(502,'network','이번 단계의 AI 사용량을 확인하지 못했어요.');
   const tokens=receipt.input_tokens;
   const cost = output => reserveCost(env,config,tokens,output);
-  if (cost(minimumOutput)>available) throw monthlyBudgetLimit();
+  if (cost(minimumOutput)>available) throw monthlyLimit();
   let lo=minimumOutput, hi=MAX_COMPLETION_TOKENS;
   while (lo<hi) {
     const mid=Math.ceil((lo+hi)/2);
@@ -304,8 +317,7 @@ export function createHandler(env, send = fetch) {
             if (reservation?.reason==='duplicate') throw problem(409,'duplicate','이미 처리한 화면이에요. 현재 화면에서 다시 요청해 주세요.');
             if (reservation?.reason==='task_mismatch') throw problem(409,'task_mismatch','새 목표는 새 요청으로 시작해 주세요.');
             if (reservation?.reason==='task_limit') throw problem(429,'task_limit','이 작업의 최대 단계 수에 도달했어요.');
-            if (reservation?.reason==='monthly_limit') throw reservation.usage?.unit==='krw' ? monthlyBudgetLimit()
-              : problem(429,'monthly_limit','이번 이용 기간의 요청 횟수를 모두 사용했어요.');
+            if (reservation?.reason==='monthly_limit') throw monthlyLimit(reservation.plan,reservation.usage);
             if (reservation?.reason==='limit') throw problem(429,'limit','잠시 후 다시 이용해 주세요.');
             throw problem(503,'network','요기 모델 이용 권한을 확인하지 못했어요.');
           }
@@ -329,7 +341,7 @@ export function createHandler(env, send = fetch) {
               const bounded=await db.rpc('yogi_bound_counted_step',{p_user_id:userId,p_observation_id:payload.observationId,
                 p_bound_micro_krw:counted.hold});
               if (bounded?.allowed!==true) {
-                if (bounded?.reason==='monthly_limit') throw monthlyBudgetLimit();
+                if (bounded?.reason==='monthly_limit') throw monthlyLimit();
                 throw problem(503,'network','이번 단계의 사용량을 확정하지 못했어요. 잠시 뒤 다시 시도해 주세요.');
               }
               hold=counted.hold;
@@ -346,8 +358,11 @@ export function createHandler(env, send = fetch) {
       }
     } catch (error) {
       // Never pass through provider errors, SQL responses, request details or keys.
-      if (Number.isInteger(error.status) && error.code)
-        return json({code:error.code,message:error.message},error.status);
+      if (Number.isInteger(error.status) && error.code) {
+        const body = {code:error.code,message:error.message};
+        if (error.code==='monthly_limit') body.quotaState = error.quotaState;
+        return json(body,error.status);
+      }
       return json({code:'network',message:'요기 서버와 연결하지 못했어요. 잠시 후 다시 시도해 주세요.'},503);
     }
   };

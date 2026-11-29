@@ -224,14 +224,18 @@ test('same-revision usage updates the balance and reset date for successive mont
   assert.equal(ui.meter.value,1);
   assert.equal(ui.meter.max,10);
   row.account.usage.used=10; ui.binding.apply(row);
-  assert.equal(ui.amount.textContent,'요청 0건 남음');
-  assert.match(ui.status.textContent,/추가 요금 없이 멈춰요/);
+  assert.equal(ui.amount.textContent,'이번 달 무료 요청 10건을 다 썼어요');
+  assert.equal(ui.share.textContent,'0건 남음');
+  assert.match(ui.period.textContent,/2099.*부터 새 요청을 보낼 수 있어요/);
+  assert.equal(ui.binding.limitMessage,ui.amount.textContent+'. '+ui.period.textContent);
+  assert.equal(ui.button('Pro로 업그레이드').hidden,false);
   const next=snapshot('free',2);next.account.usage.resetsAt='2100-01-01T00:00:00Z';
   ui.binding.apply(next);
   assert.match(ui.period.textContent,/2100.*갱신/);
   ui.binding.apply({...next,usageRevision:4});
   ui.binding.apply({...row,usageRevision:3});
   assert.equal(ui.amount.textContent,'요청 10건 남음');
+  assert.equal(ui.binding.limitMessage,'');
 });
 
 test('paid monetary plans display won reserved for work and quote both the budget and the subscription price',async()=>{
@@ -249,7 +253,7 @@ test('paid monetary plans display won reserved for work and quote both the budge
     return free;
   });
   await ui.binding.check();
-  assert.match(ui.status.textContent,/월 9,900원 \(AI 예산 4,500원/);
+  assert.match(ui.status.textContent,/월 9,900원 \(부가세 포함\).*AI 예산 4,500원/);
   await ui.click('Pro로 업그레이드');
   assert.match(ui.status.textContent,/GPT-6.2 Sol/);
   assert.equal(ui.amount.textContent,'AI 예산 3,375원 남음');
@@ -260,10 +264,18 @@ test('paid monetary plans display won reserved for work and quote both the budge
   paid.account.usage.used=4499; ui.binding.apply(paid);
   assert.equal(ui.amount.textContent,'AI 예산 1원 남음');
   assert.equal(ui.share.textContent,'1% 미만');
+  assert.equal(ui.binding.limitMessage,'');
+  paid.account.usage.used=4500; ui.binding.apply(paid);
+  assert.equal(ui.amount.textContent,'이번 회차의 Pro AI 예산을 다 썼어요');
+  assert.equal(ui.share.textContent,'0원 남음');
+  assert.match(ui.period.textContent,/2099.*다음 구독 결제가 완료되면 새 사용량/);
+  assert.equal(ui.binding.limitMessage,ui.amount.textContent+'. '+ui.period.textContent);
+  assert.equal(ui.button('Pro로 업그레이드').hidden,true);
   ui.binding.apply(snapshot('signed_out',3));
   assert.equal(ui.summary.hidden,true);
   assert.equal(ui.amount.textContent,'');
   assert.equal(ui.period.textContent,'');
+  assert.equal(ui.binding.limitMessage,'');
 });
 
 test('a refunded paid period shows zero available budget while preserving Pro status',()=>{
@@ -274,8 +286,9 @@ test('a refunded paid period shows zero available budget while preserving Pro st
   ui.binding.apply(paid);
   assert.match(ui.status.textContent,/Pro 이용 중.*이번 결제 회차에서 사용할 AI 예산이 없어요/);
   assert.doesNotMatch(ui.status.textContent,/준비하고 있어요/);
-  assert.equal(ui.amount.textContent,'AI 예산 0원 남음');
-  assert.equal(ui.share.textContent,'0%');
+  assert.equal(ui.amount.textContent,'이번 회차에 쓸 수 있는 Pro 사용량이 없어요');
+  assert.doesNotMatch(ui.binding.limitMessage,/다 썼어요/);
+  assert.equal(ui.share.textContent,'0원 남음');
   assert.equal(ui.meter.value,0);
   assert.equal(ui.button('Pro로 업그레이드').hidden,true);
 });

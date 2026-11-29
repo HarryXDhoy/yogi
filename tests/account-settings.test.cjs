@@ -79,6 +79,11 @@ test('the settings usage meter follows a charge in another tab and clears after 
   assert.equal(share.textContent,'73%');
   assert.equal(meter.value,3300);
   assert.match(period.textContent,/4,500원.*2020/);
+  app.account.usage.used=4500;
+  await app.change({accountBinding:{newValue:{}}});
+  assert.match(amount.textContent,/이번 회차의 Pro AI 예산을 다 썼어요/);
+  assert.equal(share.textContent,'0원 남음');
+  assert.equal(meter.value,0);
   app.row.modelRevision++;
   app.account.state='signed_out';
   await app.change({modelRevision:{newValue:app.row.modelRevision}});

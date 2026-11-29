@@ -163,6 +163,23 @@ test('monthly quotas, task limits, duplicate steps and database errors stop the 
   assert.ok(requests.every(r=>r.url.hostname==='project.example'));
 });
 
+test('monthly limit explains exhausted plans, refunded periods, and insufficient positive balances',async()=>{
+  const {submit,state,requests}=await fixture(true);
+  for (const [plan,unit,used,limit,quotaState,expected] of [
+    ['free','tasks',10,10,'free_exhausted','이번 달 무료 요청 10건을 모두 사용했어요.'],
+    ['pro','krw',4500,4500,'pro_budget_exhausted','이번 결제 기간의 Pro AI 예산을 모두 사용했어요.'],
+    ['pro','krw',4496,4500,'insufficient_budget','남은 AI 예산으로 이번 단계를 진행하기 어려워요. 추가 요금 없이 멈췄어요.'],
+    ['pro','krw',120,0,'no_allowance','이번 결제 기간에 사용할 수 있는 Pro 이용량이 없어요.'],
+    ['pro','tasks',25,25,'pro_tasks_exhausted','이번 결제 기간의 Pro 요청을 모두 사용했어요.'],
+  ]) {
+    state.reservation={allowed:false,reason:'monthly_limit',plan,usage:{used,limit,unit}};
+    const result=await submit({action:'step',payload:sample});
+    assert.equal(result.status,429);
+    assert.deepEqual(result.value,{code:'monthly_limit',message:expected,quotaState});
+  }
+  assert.ok(requests.every(r=>r.url.hostname==='project.example'));
+});
+
 test('hosted relay validates both observation and answer and permits only configured messages and endpoint',async()=>{
   const {submit,state,requests} = await fixture();
   assert.equal((await submit({action:'step',payload:sample,model:'another'})).status,400);

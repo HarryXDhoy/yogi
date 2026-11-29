@@ -8,10 +8,12 @@
     box.append(text,buttons,note);
     const amount=document.createElement('strong'), share=document.createElement('span');
     const meter=document.createElement('progress'), period=document.createElement('small');
+    amount.setAttribute('role','status');
     // The adjacent text describes the same balance, including values below 1%.
     meter.setAttribute('aria-hidden','true');
     summary?.append(amount,share,meter,period);
     let view=null, busy=false, pendingUntil=0, timer, checking=null, generation=0, revision=-1, usageRevision=0, checkedEnd=0;
+    let limitMessage='';
     const dateTime = new Intl.DateTimeFormat('ko-KR',{dateStyle:'medium',timeStyle:'short'});
     function button(label,action) {
       const el=document.createElement('button');
@@ -48,16 +50,29 @@
         else label+=state==='pro' ? ' · 요기에서 Pro AI를 준비하고 있어요.' : ' · 요기에서 기본 AI를 준비하고 있어요.';
       }
       const showUsage=active && !!account.usage;
+      limitMessage='';
       if (summary) summary.hidden=!showUsage;
       if (showUsage) {
         const {used,limit,unit,resetsAt}=account.usage;
         const monetary=unit==='krw', left=Math.max(0,limit-used);
         const percent=limit ? Math.floor(100*left/limit) : 0;
-        const remaining=(monetary ? 'AI 예산 ' : '요청 ')+left.toLocaleString('ko-KR')+(monetary ? '원' : '건')+' 남음';
-        const portion=monetary ? (left>0 && percent===0 ? '1% 미만' : percent+'%') : '월 '+limit.toLocaleString('ko-KR')+'건';
+        let remaining=(monetary ? 'AI 예산 ' : '요청 ')+left.toLocaleString('ko-KR')+(monetary ? '원' : '건')+' 남음';
+        let portion=monetary ? (left>0 && percent===0 ? '1% 미만' : percent+'%') : '월 '+limit.toLocaleString('ko-KR')+'건';
         const end=dateTime.format(Date.parse(resetsAt));
-        const dates=(monetary ? '총 '+limit.toLocaleString('ko-KR')+'원 · ' : '')+
+        let dates=(monetary ? '총 '+limit.toLocaleString('ko-KR')+'원 · ' : '')+
           (state==='free' ? end+' 갱신' : '이번 이용 기간 '+end+'까지');
+        if (left===0) {
+          if (state==='free') {
+            remaining='이번 달 무료 요청 '+limit+'건을 다 썼어요';
+            dates=end+'부터 새 요청을 보낼 수 있어요.';
+          } else {
+            remaining=limit===0 ? '이번 회차에 쓸 수 있는 Pro 사용량이 없어요'
+              : monetary ? '이번 회차의 Pro AI 예산을 다 썼어요' : '이번 회차의 Pro 요청을 다 썼어요';
+            dates='이번 이용 기간은 '+end+'까지예요. 다음 구독 결제가 완료되면 새 사용량이 생겨요.';
+          }
+          portion=monetary ? '0원 남음' : '0건 남음';
+          limitMessage=remaining+'. '+dates;
+        }
         if (summary) {
           if (amount.textContent!==remaining) amount.textContent=remaining;
           if (share.textContent!==portion) share.textContent=portion;
@@ -65,7 +80,6 @@
           meter.max=limit || 1;
           meter.value=left;
         } else label+=' · '+remaining+' · '+portion+' · '+dates;
-        if (left===0) label+=' · 남은 이용량이 없어 추가 요금 없이 멈춰요.';
       } else if (summary && amount.textContent) {
         amount.textContent=share.textContent=period.textContent='';
         meter.value=0;
@@ -78,7 +92,7 @@
       if (canBuy && hasPrice) {
         const allowance=included.limit.toLocaleString('ko-KR');
         const detail=included.unit==='krw' ? 'AI 예산 '+allowance+'원' : '요청 '+allowance+'건';
-        label+=' · Pro 월 '+price.toLocaleString('ko-KR')+'원 ('+detail+', 상위 AI 포함)';
+        label+=' · Pro 월 '+price.toLocaleString('ko-KR')+'원 (부가세 포함) · '+detail+', 상위 AI 포함';
       } else if (canBuy) label+=' · Pro 구독 판매를 준비 중이에요.';
       if (settings && state==='setup') label+=' 소스에서 설치했다면 저장소의 docs/service-setup.md를 확인해 주세요.';
       if (text.textContent!==label) text.textContent=label;
@@ -151,7 +165,7 @@
     document.addEventListener('visibilitychange',returned,{signal});
     signal?.addEventListener('abort',()=>clearTimeout(timer),{once:true});
     draw();
-    return {apply,check};
+    return {apply,check,get limitMessage() { return limitMessage; }};
   }
   globalThis.YogiAccountUI=Object.freeze({bind});
 })();
