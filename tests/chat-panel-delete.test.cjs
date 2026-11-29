@@ -102,12 +102,12 @@ test('removing another conversation preserves the open chat; removing the active
   assert.equal(p.chat.begin('3','새 질문').threadId,'3');
 });
 
-test('bulk deletion confirms count and device scope, sends one snapshot, and handles its own worker broadcast',async () => {
+test('bulk deletion confirms count and cross-device scope, sends one snapshot, and handles its own worker broadcast',async () => {
   const p = panel();
   p.chat.begin('2','둘째 대화');
   await p.archive();
   await p.click(p.find('chatClearHistory'));
-  assert.match(p.find('chatDeletePrompt').textContent,/이 기기.*2개/);
+  assert.match(p.find('chatDeletePrompt').textContent,/2개.*다른 기기/);
   let commit;
   p.setMutation(() => new Promise(resolve => { commit = resolve; }));
   const pending = p.click(p.find('chatConfirmDelete'));

@@ -241,12 +241,15 @@ async function broadcast(type, payload) {
   );
 }
 async function notifyHistoryDeletion(result) {
-  if (result.deletedThreadIds?.length) {
+  if (result.deletedThreadIds?.length || result.runIds?.length) {
     await broadcast('chatDeleted', {threadIds:result.deletedThreadIds, runIds:result.runIds,
       ...(result.deletedThread ? {threadId:result.deletedThread} : {})}).catch(() => {});
   }
   return result;
 }
+const retryHistory = () => { void globalThis.YogiHistory?.retryPending().catch(() => {}); };
+chrome.runtime.onStartup?.addListener(retryHistory);
+globalThis.addEventListener?.('online', retryHistory);
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== 'local') return;
   if (changes.accountBinding?.oldValue?.owner !== changes.accountBinding?.newValue?.owner ||
@@ -316,13 +319,13 @@ async function handle(msg, sender) {
     const ownThread=msg.type==='panelThread' && msg.taskId===msg.runId &&
       await YogiRunGrants.forSource(sender,msg.taskId);
     const document = await modelDocument(sender,msg.observedURL,!!ownThread);
-    return YogiHistory.handle(msg, document, false);
+    return YogiHistory.handle(msg, document, false, () => modelDocument(sender,msg.observedURL,!!ownThread));
   }
   if (content && ['panelDeleteThread','panelClearHistory'].includes(msg.type)) {
     return notifyHistoryDeletion(await YogiHistory.handle(msg, sender, false,
       () => modelDocument(sender, msg.observedURL)));
   }
-  if (['historyList','historyDelete','historyStart','historyReply','historyOutcome'].includes(msg.type)) {
+  if (['historyList','historyImport','historyDelete','historyStart','historyReply','historyOutcome'].includes(msg.type)) {
     const done=content && msg.type==='historyOutcome' && typeof msg.runId==='string' && taskIdPattern.test(msg.runId);
     const [result]=await Promise.all([YogiHistory.handle(msg,sender,trusted),
       done && YogiRunGrants.end(sender,msg.runId),done && YogiAgentSession.finished(sender,msg.runId)]);

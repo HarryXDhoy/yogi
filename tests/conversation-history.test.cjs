@@ -6,10 +6,10 @@ const fs = require('node:fs');
 const path = require('node:path');
 const source = fs.readFileSync(path.join(__dirname,'../extension/conversation-history.js'),'utf8');
 
-function profile(afterRead) {
+function profile(afterRead,syncHistory) {
   let owner = 'account-a', failRemoval = false;
   const data = new Map(), session = {doc:8}, sender = {documentId:'doc',tab:{id:8}};
-  const ctx = vm.createContext({TextEncoder, YogiAccount:{userId:async()=>owner},
+  const ctx = vm.createContext({TextEncoder, crypto:require('node:crypto').webcrypto, YogiAccount:{userId:async()=>owner,syncHistory},
     YogiConfig:{read:async()=>({modelRevision:3,accountBinding:{owner}})},
     chrome:{storage:{session:{
       get:async keys=>Object.fromEntries([].concat(keys).filter(key=>key in session).map(key=>[key,session[key]])),
@@ -21,7 +21,12 @@ function profile(afterRead) {
         afterRead?.();
         return {[key]:stored};
       },
-      set:async patch=>Object.entries(patch).forEach(([key,val])=>data.set(key,structuredClone(val))),
+      set:async patch=>{
+        if (failRemoval && Object.entries(patch).some(([k,v])=>k.startsWith('yogiConversations/') && !v.length)) {
+          failRemoval=false; throw Error('storage unavailable');
+        }
+        Object.entries(patch).forEach(([key,val])=>data.set(key,structuredClone(val)));
+      },
       remove:async key=>{
         if (failRemoval) { failRemoval=false; throw Error('storage unavailable'); }
         data.delete(key);
@@ -30,7 +35,7 @@ function profile(afterRead) {
   vm.runInContext(source,ctx);
   const send = (type,fields={},settings=false,from=sender,verify=async()=>{}) =>
     ctx.YogiHistory.handle({type,expectedModelRevision:3,...fields},from,settings,verify);
-  return {send,list:async()=>(await send('historyList',{},true)).items,login:value=>{owner=value;},
+  return {send,data,retry:()=>ctx.YogiHistory.retryPending(),list:async()=>(await send('historyList',{},true)).items,login:value=>{owner=value;},
     restart:()=>vm.runInContext(source,ctx),session,failRemoval:()=>{failRemoval=true;}};
 }
 
@@ -179,4 +184,155 @@ test('a failed deletion preserves the conversation, removes newly staged markers
   assert.equal((await h.list()).length,2);
   assert.deepEqual(new Set((await h.send('panelClearHistory',{threadIds:[runId]})).runIds),new Set([runId,next]));
   assert.equal((await h.list()).length,0);
+});
+
+function sharedService() {
+  const archives = new Map(), calls = [];
+  async function sync(owner,payload) {
+    calls.push(structuredClone({owner,...payload}));
+    if (!archives.has(owner)) archives.set(owner,{rows:new Map(),runs:new Set(),threads:new Set()});
+    const {rows,runs,threads} = archives.get(owner);
+    for (const id of payload.deletedRunIds) runs.add(id);
+    for (const id of payload.deletedThreadIds) threads.add(id);
+    for (const [id,r] of rows) if (runs.has(id) || threads.has(r.threadId)) rows.delete(id);
+    for (const row of structuredClone(payload.items)) {
+      if (runs.has(row.id) || threads.has(row.threadId)) continue;
+      const existing = rows.get(row.id);
+      if (!existing) rows.set(row.id,row);
+      else {
+        const ids = new Set(existing.replies.map(r=>r.id));
+        existing.replies.push(...row.replies.filter(r=>!ids.has(r.id)));
+        if (row.outcome && !existing.outcome.startsWith('완료 · ')) existing.outcome = row.outcome;
+      }
+    }
+    const items = [...rows.values()].sort((a,b)=>b.at-a.at);
+    for (const row of items.splice(30)) { runs.add(row.id); rows.delete(row.id); }
+    return structuredClone({items});
+  }
+  return {calls,sync};
+}
+
+test('two profiles reopen and continue the same conversation and a deletion wins over late offline work',async()=>{
+  const cloud = sharedService(), a = profile(undefined,cloud.sync);
+  let online = true;
+  const b = profile(undefined,(owner,payload)=>{
+    if (!online) throw Error('offline');
+    return cloud.sync(owner,payload);
+  });
+  const runId=randomUUID(), child=randomUUID(), replyId=randomUUID();
+  await a.send('historyStart',{runId,question:'지난 일정'});
+  await a.send('historyReply',{runId,replyId,guide:'첫 기기 답변',reason:'표에서 확인',draft:'금요일'});
+  await a.list();
+  const reopened=await b.send('panelThread',{runId});
+  assert.equal(reopened.items[0].replies[0].draft,'금요일');
+  await b.send('historyStart',{runId:child,threadId:runId,question:'어디에서 해?'});
+  await b.list();
+  assert.deepEqual(Array.from((await a.send('panelThread',{runId})).items,row=>row.question),['지난 일정','어디에서 해?']);
+  online=false;
+  await b.send('historyOutcome',{runId:child,outcome:'오프라인에서 추가된 답변'});
+  assert.equal((await b.send('historyList',{},true)).syncPending,true);
+  await a.send('panelDeleteThread',{runId});
+  online=true;
+  b.restart();
+  await b.retry();
+  assert.equal((await b.list()).length,0);
+  b.login('account-b');
+  assert.equal((await b.list()).length,0);
+  assert.ok(!cloud.calls.filter(x=>x.owner==='account-b').some(x=>x.items.length));
+});
+
+test('writes arriving while a request is in flight survive the ACK including a concurrent deletion',async()=>{
+  const cloud=sharedService(), runId=randomUUID(), keep=randomUUID();
+  let release,started;
+  const gated=new Promise(resolve=>{started=resolve;});
+  let hold=true;
+  const h=profile(undefined,async(owner,payload)=>{
+    const reply=await cloud.sync(owner,payload);
+    if (hold && payload.items.some(r=>r.id===runId)) {
+      hold=false;started();
+      await new Promise(resolve=>{release=resolve;});
+    }
+    return reply;
+  });
+  await h.send('historyStart',{runId,question:'오래 걸리는 작업'});
+  await gated;
+  await h.send('historyReply',{runId,replyId:randomUUID(),guide:'나중에 온 답변',reason:''});
+  await h.send('historyStart',{runId:keep,question:'다음 작업'});
+  const deletion=h.send('panelDeleteThread',{runId});
+  await new Promise(resolve=>setImmediate(resolve));
+  release();
+  await deletion;
+  const second=profile(undefined,cloud.sync);
+  assert.deepEqual(Array.from(await second.list(),r=>r.id),[keep]);
+});
+
+test('local-only archives need explicit consent and a migration from an old account cannot be replayed',async()=>{
+  const cloud=sharedService(), h=profile(undefined,cloud.sync), id=randomUUID(), other=randomUUID();
+  const archive={id,at:Date.now()-1000,question:'기기에만 있는 질문',replies:[],outcome:''};
+  h.data.set('yogiConversations/account-a',[archive]);
+  h.data.set('yogiConversations/account-b',[{...archive,id:other}]);
+  const previous=await h.send('historyList',{},true);
+  assert.equal(previous.localOnlyCount,1);
+  assert.equal(previous.historyOwner,'account-a');
+  const follow=randomUUID();
+  await h.send('historyStart',{runId:follow,threadId:id,question:'새 질문'});
+  await h.list();
+  assert.ok(!JSON.stringify(cloud.calls).includes(archive.question));
+  assert.equal((await h.send('panelHistory')).migrationToken,undefined);
+  await assert.rejects(h.send('historyImport',{migrationToken:previous.migrationToken},false));
+  h.login('account-b');
+  await assert.rejects(h.send('historyImport',{migrationToken:previous.migrationToken},true));
+  await assert.rejects(h.send('historyDelete',{runId:other,expectedOwner:previous.historyOwner},true));
+  h.login('account-a');
+  const migrated=await h.send('historyImport',{migrationToken:previous.migrationToken},true);
+  assert.equal(migrated.localOnlyCount,0);assert.equal(migrated.syncPending,false);
+  const b=profile(undefined,cloud.sync);
+  assert.deepEqual(Array.from((await b.send('panelThread',{runId:id})).items,r=>r.question),[archive.question,'새 질문']);
+});
+
+test('offline approval of a full archive uploads outstanding and approved turns in bounded batches after restart',async()=>{
+  const cloud=sharedService(), sent=[], h=profile(undefined,async(owner,payload)=>{
+    if (!online) throw Error('offline');
+    if (payload.items.length) sent.push(structuredClone(payload.items));
+    return cloud.sync(owner,payload);
+  });
+  let online=false;
+  const archive=Array.from({length:30},(_,i)=>({id:randomUUID(),at:Date.now()-10000-i,
+    question:'기존 질문 '+i,replies:[],outcome:''}));
+  h.data.set('yogiConversations/account-a',archive);
+  const {migrationToken}=await h.send('historyList',{},true);
+  const newIds=[];
+  for (let i=0;i<30;i++) {
+    const id=randomUUID();newIds.push(id);
+    await h.send('historyStart',{runId:id,question:'새 질문 '+i});
+  }
+  const confirmed=await h.send('historyImport',{migrationToken},true);
+  assert.equal(confirmed.syncPending,true);
+  assert.equal(confirmed.items.length,60);
+  h.restart();
+  online=true;
+  await h.retry();
+  assert.ok(sent.every(batch=>batch.length<=30 && Buffer.byteLength(JSON.stringify(batch))<=1024*1024+32));
+  const ids=new Set(sent.flat().map(r=>r.id));
+  assert.deepEqual(ids,new Set([...newIds,...archive.map(r=>r.id)]));
+  assert.deepEqual(new Set((await h.list()).map(r=>r.id)),new Set(newIds));
+});
+
+test('a late server response and untrusted or private callers cannot cross account boundaries',async()=>{
+  let release,began;
+  const started=new Promise(resolve=>{began=resolve;});
+  let calls=0;
+  const h=profile(undefined,async()=>{
+    calls++;began();await new Promise(resolve=>{release=resolve;});
+    return {items:[{id:randomUUID(),at:123,question:'다른 계정의 비밀',replies:[],outcome:''}]};
+  });
+  const from={documentId:'doc',tab:{id:8,incognito:true}};
+  await h.send('historyStart',{runId:randomUUID(),question:'시크릿'},false,from);
+  await h.send('historyList',{},true,from);
+  await assert.rejects(h.send('panelHistory',{expectedModelRevision:42}));
+  assert.equal(calls,0);
+  const pending=h.send('historyList',{},true);
+  await started;h.login('account-b');release();
+  assert.deepEqual(Array.from((await pending).items),[]);
+  assert.ok(!JSON.stringify([...h.data.values()]).includes('다른 계정의 비밀'));
 });

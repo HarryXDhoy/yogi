@@ -96,8 +96,8 @@
       const title = Array.from(item?.title || '');
       const displayTitle = title.length > 64 ? title.slice(0,64).join('')+'…' : item?.title;
       find('chatDeletePrompt').textContent = item ?
-        '이 기기에 저장된 ‘'+displayTitle+'’ 대화를 삭제할까요? 삭제하면 복구할 수 없어요.' :
-        '이 기기에 저장된 내 대화 '+ids.length+'개를 모두 삭제할까요? 삭제하면 복구할 수 없어요.';
+        '‘'+displayTitle+'’ 대화를 삭제할까요? 동기화된 대화는 다른 기기에서도 삭제돼요.' :
+        '목록에 있는 대화 '+ids.length+'개를 모두 삭제할까요? 동기화된 대화는 다른 기기에서도 삭제돼요.';
       confirmDelete.textContent = item ? '삭제' : '전체 삭제';
       paintRemoval();
       cancelDelete.focus();
@@ -130,7 +130,7 @@
         if (removal !== request) return;
         removal = null;
         const ids = result.deletedThreadIds || [];
-        deleteNotice.textContent = ids.length ? '대화 '+ids.length+'개를 삭제했어요.' : '이미 삭제된 대화예요.';
+        deleteNotice.textContent = result.syncPending ? '이 기기에서 삭제했어요. 연결되면 다른 기기에도 반영돼요.' : ids.length ? '대화 '+ids.length+'개를 삭제했어요.' : '이미 삭제된 대화예요.';
       } catch {
         if (removal !== request) return;
         removal = null;
@@ -192,10 +192,14 @@
         }
         for (const item of (archiveOpen ? items : items.slice(0,3))) choose(item, container);
         if (!archiveOpen) find('recentLabel').hidden = !items.length;
-        if (archiveOpen && !items.length) container.append(element('p',result.privateWindow ? '시크릿 창에서는 대화를 저장하지 않아요.' :
-          result.signedOut ? '로그인하면 이 기기에 저장한 대화가 보여요.' : '아직 저장된 대화가 없어요.','chatHint'));
+        if (archiveOpen && result.syncPending) container.append(element('p','동기화 대기 중이에요. 지금은 이 기기의 기록을 표시해요.','chatHint'));
+        if (archiveOpen && !items.length && !result.syncPending) container.append(element('p',result.privateWindow ? '시크릿 창에서는 대화를 저장하지 않아요.' :
+          result.signedOut ? '같은 요기 계정으로 로그인하면 내 대화가 보여요.' : '아직 저장된 대화가 없어요.','chatHint'));
       } catch { if (ticket === generation && archiveOpen) container.replaceChildren(element('p','대화를 불러오지 못했어요. 목록을 다시 열어 주세요.','chatHint')); }
     }
+    on(document,'visibilitychange',event => {
+      if (event.isTrusted && !document.hidden && archiveOpen && !removal) void list();
+    });
     function clear() {
       generation++; threadId = null; turns = []; archiveOpen = false;
       dismissArchive(); log.replaceChildren(); find('recentChats').replaceChildren();

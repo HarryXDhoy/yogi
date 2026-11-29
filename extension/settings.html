@@ -29,8 +29,12 @@
       <section aria-labelledby="history-title">
         <details id="chat-history">
           <summary><h2 id="history-title">대화 기록</h2></summary>
-          <p>이 Chrome 프로필에 저장한 내 질문과 답변이에요. 요기 패널의 대화 목록을 열면 이전 대화에 이어서 질문할 수 있어요.</p>
+          <p>새 대화는 내 요기 계정에 저장돼요. 다른 기기에서도 같은 계정으로 로그인해 대화를 이어갈 수 있어요.</p>
           <p id="history-note" role="status"></p>
+          <div id="history-import" hidden>
+            <p id="history-import-note"></p>
+            <button id="history-import-button" class="light" type="button">이전 대화도 동기화</button>
+          </div>
           <div id="history-list"></div>
         </details>
       </section>

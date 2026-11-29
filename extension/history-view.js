@@ -3,7 +3,14 @@
   const list = document.querySelector('#history-list');
   const note = document.querySelector('#history-note');
   const dates = new Intl.DateTimeFormat('ko-KR',{dateStyle:'medium',timeStyle:'short'});
-  let revision = 0;
+  const importBox = document.querySelector('#history-import');
+  const importNote = document.querySelector('#history-import-note');
+  const importButton = document.querySelector('#history-import-button');
+  let revision = 0, migrationToken = null;
+  function clearImport() {
+    migrationToken = null;
+    importBox.hidden = true;
+  }
   function element(tag,text) {
     const el = document.createElement(tag);
     el.textContent = text;
@@ -11,10 +18,10 @@
   }
   async function rpc(type, fields) {
     const response = await chrome.runtime.sendMessage({type,...fields});
-    if (!response?.ok) throw Error('기기의 대화 기록에 접근할 수 없어요. 다시 열어 주세요.');
+    if (!response?.ok) throw Error('대화 기록을 확인하지 못했어요. 목록을 다시 열어 주세요.');
     return response.value;
   }
-  function row(turns, open) {
+  function row(turns, open, owner) {
     const details = document.createElement('details');
     const first = turns[0], id = first.threadId || first.id;
     details.dataset.id = id;
@@ -37,9 +44,10 @@
     }
     const remove = element('button','이 대화 삭제');
     remove.type='button'; remove.className='light';
-    remove.onclick = async () => {
+    remove.onclick = async event => {
+      if (!event.isTrusted || !window.confirm('‘'+first.question.slice(0,64)+'’ 대화를 삭제할까요? 동기화된 대화는 다른 기기에서도 삭제돼요.')) return;
       remove.disabled=true;
-      try { await rpc('historyDelete',{runId:id,wholeThread:true}); await refresh(); }
+      try { await rpc('historyDelete',{runId:id,wholeThread:true,expectedOwner:owner}); await refresh(); }
       catch (error) { note.textContent=error.message; remove.disabled=false; }
     };
     details.append(remove);
@@ -49,7 +57,8 @@
     const version = ++revision;
     if (!panel.open) return;
     try {
-      const {items,signedOut,privateWindow} = await rpc('historyList');
+      const data = await rpc('historyList');
+      const {items,signedOut,privateWindow,historyOwner,syncPending} = data;
       if (version!==revision || !panel.open) return;
       const opened = new Set([...list.querySelectorAll('details[open]')].map(d=>d.dataset.id));
       const groups = new Map();
@@ -58,20 +67,35 @@
         if (!groups.has(id)) groups.set(id,[]);
         groups.get(id).unshift(turn);
       }
-      list.replaceChildren(...[...groups].map(([id,turns])=>row(turns,opened.has(id))));
+      list.replaceChildren(...[...groups].map(([id,turns])=>row(turns,opened.has(id),historyOwner)));
+      migrationToken = data.migrationToken || null;
+      importBox.hidden = !migrationToken || !data.localOnlyCount;
+      if (!importBox.hidden) importNote.textContent = '업데이트 전에 이 기기에만 저장한 질문이 '+data.localOnlyCount+'개 있어요. 계정에 추가하면 다른 기기에서도 볼 수 있어요.';
       note.textContent = privateWindow ? '시크릿 창의 대화는 저장하지 않아요.' :
-        signedOut ? '요기에 로그인하면 이 기기에 저장된 내 대화를 볼 수 있어요.' :
+        signedOut ? '요기에 로그인하면 내 대화를 볼 수 있어요.' :
+        syncPending ? '동기화 대기 중이에요. 지금은 이 기기에 있는 기록을 표시해요.' :
         items.length ? '최근 대화 '+groups.size+'개' : '아직 저장된 대화가 없어요.';
     } catch (error) {
-      if (version===revision) { list.replaceChildren(); note.textContent=error.message; }
+      if (version===revision) { clearImport(); list.replaceChildren(); note.textContent=error.message; }
     }
   }
+  importButton.addEventListener('click', async event => {
+    if (!event.isTrusted || importButton.disabled || !migrationToken) return;
+    const token = migrationToken;
+    importButton.disabled = true;
+    try { await rpc('historyImport',{migrationToken:token}); await refresh(); }
+    catch (error) { if (migrationToken === token) note.textContent = error.message; }
+    finally { importButton.disabled = false; }
+  });
   panel.addEventListener('toggle',refresh);
+  document.addEventListener('visibilitychange',() => {
+    if (!document.hidden && panel.open) void refresh();
+  });
   chrome.storage.onChanged.addListener((changes,area) => {
     if (area!=='local') return;
     if (changes.yogiCloudSession || changes.accountBinding?.oldValue?.owner!==changes.accountBinding?.newValue?.owner) {
-      revision++; list.replaceChildren(); note.textContent='';
+      revision++; clearImport(); list.replaceChildren(); note.textContent='';
       void refresh();
-    } else if (panel.open && Object.keys(changes).some(key => key.startsWith('yogiConversations/'))) void refresh();
+    } else if (panel.open && Object.keys(changes).some(key => key.startsWith('yogiConversations/') || key.startsWith('yogiHistorySync/'))) void refresh();
   });
 })();

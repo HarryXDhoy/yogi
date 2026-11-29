@@ -167,4 +167,5 @@ YOGI_TEST_DB='postgresql://postgres:postgres@127.0.0.1:54322/postgres'
 psql "$YOGI_TEST_DB" -X -v ON_ERROR_STOP=1 -f supabase/tests/entitlements.sql
 psql "$YOGI_TEST_DB" -X -v ON_ERROR_STOP=1 -f supabase/tests/subscription_lifecycle.sql
 psql "$YOGI_TEST_DB" -X -v ON_ERROR_STOP=1 -f supabase/tests/monthly_quotas.sql
+psql "$YOGI_TEST_DB" -X -v ON_ERROR_STOP=1 -f supabase/tests/conversation_sync.sql
 ```

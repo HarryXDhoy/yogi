@@ -76,6 +76,10 @@ function setup({store = {},config = {supabaseUrl:project,publishableKey:key}}={}
         if(url.includes('grant_type=pkce')) return api.tokenResponse();
         if(url.includes('grant_type=refresh_token')) return api.oauthRefresh();
         if(url.includes('/auth/v1/logout?scope=local')) return new Response(null,{status:204});
+        if (new URL(url).pathname === '/rest/v1/rpc/yogi_sync_history') {
+          assert.match(options.headers.Authorization,/^Bearer access-/);
+          return api.history(req);
+        }
         assert.equal(new URL(url).pathname,'/functions/v1/yogi-api');
         assert.match(options.headers.Authorization,/^Bearer access-/);
         return api[req.action](req);
@@ -105,6 +109,59 @@ test('Google PKCE login, stored session on worker restart, presentation data exc
   assert.equal(await w.userId(),a.user);
   assert.ok(!JSON.stringify(a.store).match(/google-token|private@example|opaque-authorization-code|code_verifier/));
   assert.ok(!JSON.stringify(s).match(/access-|refresh-|filtered-out|loginKey|userId/));
+});
+test('history RPC only sends conversation fields under the current user and does not expose database credentials',async()=>{
+  const a=setup(), w=a.worker, runId=randomUUID(), replyId=randomUUID();
+  const row={id:runId,at:Date.now(),question:'글을 읽어줘',image:'do not sync',
+    replies:[{id:replyId,guide:'읽었어요',reason:'요청',draft:'초안🌙\ud83d\u0000',url:'do not sync'}]};
+  const clean={id:runId,threadId:runId,at:row.at,question:row.question,
+    replies:[{id:replyId,guide:'읽었어요',reason:'요청',draft:'초안🌙\ufffd\ufffd'}],outcome:''};
+  const body={items:[row],deletedRunIds:[randomUUID()],deletedThreadIds:[],userId:randomUUID(),token:'do not sync'};
+  await assert.rejects(w.syncHistory(a.user,body),{code:'login'});
+  await w.signIn();
+  a.history=req=>json({items:[{...req.p_items[0],authorization:'private'}],userId:'private'});
+  const before=a.requests.length;
+  await assert.rejects(w.syncHistory(randomUUID(),body),{code:'stale'});
+  await assert.rejects(w.syncHistory(a.user,{items:[],deletedRunIds:['bad-id']}),{code:'invalid'});
+  assert.equal(a.requests.length,before);
+  const view=await w.syncHistory(a.user,body), last=a.requests.at(-1);
+  assert.deepEqual(JSON.parse(JSON.stringify(view)),{items:[clean]});
+  assert.deepEqual(last.req,{p_items:[clean],p_deleted_runs:body.deletedRunIds,p_deleted_threads:[]});
+  assert.equal(last.url,project+'/rest/v1/rpc/yogi_sync_history');
+  assert.equal(last.token,'Bearer '+a.store.yogiCloudSession.accessToken);
+});
+
+test('history refreshes an expired JWT once and rejects malformed snapshots without clearing the cache',async()=>{
+  const a=setup(), w=a.worker;
+  await w.signIn();
+  let attempts=0;
+  a.history=()=>++attempts===1 ? json({code:'PGRST301'},401) : json({items:[]});
+  assert.equal((await w.syncHistory(a.user)).items.length,0);
+  assert.equal(attempts,2);
+  assert.equal(a.requests.filter(r=>r.url.includes('grant_type=refresh_token')).length,1);
+  a.history=()=>json({items:[{id:'malformed'}]});
+  await assert.rejects(w.syncHistory(a.user),{code:'invalid'});
+  a.history=()=>json({message:'private database error'},503);
+  await assert.rejects(w.syncHistory(a.user),e=>e.code==='network' && !e.message.includes('database'));
+  assert.equal(await w.userId(),a.user);
+});
+
+test('logout cancels a history download even after signing back in and discards a response for a replaced session',async()=>{
+  const a=setup(), w=a.worker; await w.signIn();
+  for (const logout of [true,false]) {
+    const started=pending(), finish=pending();
+    a.history=()=>{started.resolve();return finish.promise;};
+    const request=w.syncHistory(a.user);
+    await started.promise;
+    const signal=a.requests.at(-1).signal;
+    if (logout) {
+      await w.signOut(); assert.ok(signal.aborted); await w.signIn();
+    } else {
+      a.store.yogiCloudSession={...a.store.yogiCloudSession,loginKey:randomUUID(),userId:randomUUID()};
+    }
+    finish.resolve(json({items:[]}));
+    await assert.rejects(request,{code:'stale'});
+  }
 });
 test('wrong OAuth callback, duplicate code and unfinished login cannot write an access token',async()=>{
   for (const end of ['https://evil.example/supabase?code=a',callback+'-another-path?code=a',callback+'?code=a&code=b',

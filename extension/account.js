@@ -123,7 +123,7 @@ globalThis.YogiAccount = (() => {
     const promise = (async () => {
       const current = await read();
       check(owner);
-      if (current?.loginKey !== row.loginKey) throw problem('stale');
+      if (current?.loginKey !== row.loginKey || current.userId !== row.userId) throw problem('stale');
       if (current.accessToken !== row.accessToken || current.refreshToken !== row.refreshToken) return current;
       const {response,data} = await send('/auth/v1/token?grant_type=refresh_token',
         {refresh_token:row.refreshToken},{owner});
@@ -156,17 +156,18 @@ globalThis.YogiAccount = (() => {
     if (code === 'limit' || response.status === 429) return problem('service_busy');
     return problem(response.status >= 500 ? 'network' : 'invalid');
   }
-  async function rpc(action, fields, signal) {
+  async function authenticatedPost(path, body, {signal, timeout, expectedUserId} = {}) {
     if (!service) throw problem('setup');
     const owner = lifetime;
     let row = await read();
     check(owner);
     if (!row) throw problem('login');
+    if (expectedUserId !== undefined && row.userId !== expectedUserId) throw problem('stale');
     if (row.expiresAt-Date.now() < 60000) row = await refresh(row,owner);
     const call = () => {
       check(owner);
-      return send('/functions/v1/yogi-api',{...fields,action},
-        {token:row.accessToken,owner,signal,timeout:action === 'step' ? 90000 : 20000});
+      if (expectedUserId !== undefined && row.userId !== expectedUserId) throw problem('stale');
+      return send(path,body,{token:row.accessToken,owner,signal,timeout});
     };
     let result = await call();
     if (result.response.status === 401) {
@@ -178,8 +179,45 @@ globalThis.YogiAccount = (() => {
         await dropIfCurrent(row,owner);
       throw apiError(result.response,result.data);
     }
+    if (expectedUserId !== undefined) {
+      const active = await read();
+      if (active?.loginKey !== row.loginKey || active.userId !== expectedUserId) throw problem('stale');
+    }
     check(owner);
     return result.data;
+  }
+  function rpc(action, fields, signal) {
+    return authenticatedPost('/functions/v1/yogi-api', {...fields,action}, {signal,timeout:action === 'step' ? 90000 : 20000});
+  }
+
+  // The worker shares only saved conversation fields. Page captures, observation
+  // IDs, account bindings and any additional fields must stay outside this RPC.
+  const historyId = value => typeof value === 'string' && uuid.test(value);
+  // PostgreSQL jsonb cannot store NUL or lone UTF-16 surrogates. A draft
+  // trimmed at its length limit can split the final emoji.
+  const historyText = text => text.replace(/[\u0000\uD800-\uDFFF]/gu,'\uFFFD');
+  function historyRows(rows) {
+    if (!Array.isArray(rows) || rows.length > 30) throw problem('invalid');
+    return rows.map(row => {
+      if (!historyId(row?.id) || !historyId(row.threadId ?? row.id) || !Number.isSafeInteger(row.at) || row.at < 0 ||
+          typeof row.question !== 'string' || !row.question.trim() || (row.outcome != null && typeof row.outcome !== 'string') ||
+          !Array.isArray(row.replies ?? []) || (row.replies?.length ?? 0) > 32) throw problem('invalid');
+      const replies = (row.replies ?? []).map(reply => {
+        if (!historyId(reply?.id) || typeof reply.guide !== 'string' || typeof reply.reason !== 'string' ||
+            (reply.draft != null && typeof reply.draft !== 'string')) throw problem('invalid');
+        return {id:reply.id,guide:historyText(reply.guide),reason:historyText(reply.reason),draft:historyText(reply.draft ?? ''),
+          ...(reply.action === 'blocked' ? {action:'blocked'} : {})};
+      });
+      return {id:row.id,threadId:row.threadId ?? row.id,at:row.at,question:historyText(row.question),replies,outcome:historyText(row.outcome ?? '')};
+    });
+  }
+  async function syncHistory(expectedUserId, {items=[],deletedRunIds=[],deletedThreadIds=[]} = {}) {
+    if (!historyId(expectedUserId)) throw problem('login');
+    if (![deletedRunIds,deletedThreadIds].every(ids => Array.isArray(ids) && ids.every(historyId)))
+      throw problem('invalid');
+    const body = {p_items:historyRows(items), p_deleted_runs:deletedRunIds, p_deleted_threads:deletedThreadIds};
+    const result = await authenticatedPost('/rest/v1/rpc/yogi_sync_history',body,{expectedUserId,timeout:7000});
+    return {items:historyRows(result?.items)};
   }
   async function status({signal} = {}) {
     if (!service) return {state:'setup'};
@@ -287,5 +325,5 @@ globalThis.YogiAccount = (() => {
   }
   const accountKey = async () => (await read())?.loginKey || '';
   const userId = async () => (await read())?.userId || '';
-  return Object.freeze({signIn,signOut,status,checkout,model,accountKey,userId});
+  return Object.freeze({signIn,signOut,status,checkout,model,accountKey,userId,syncHistory});
 })();
