@@ -1,6 +1,7 @@
 """Configure the unpacked extension or build a release ZIP using public Supabase settings."""
 import argparse
 import base64
+from decimal import Decimal
 import json
 import os
 from pathlib import Path
@@ -94,6 +95,31 @@ def public_files(folder, url, key):
     }
 
 
+def paid_allowance_ready(values):
+    # Check the same public offer as the Edge Function. Older contracts can
+    # continue on their stored terms without becoming available for new orders.
+    model = "gpt-6.2-sol"
+    endpoint = (values.get("YOGI_MODEL_BASE_URL") or "https://api.openai.com/v1").rstrip("/")
+    if (values.get("GROBLE_PRICE_KRW") != "9900"
+            or (values.get("YOGI_PRO_MONTHLY_BUDGET_KRW") or "4500") != "4500"
+            or values.get("YOGI_PRO_MONTHLY_TASKS")
+            or values.get("YOGI_PRO_MODEL", model) != model
+            or values.get("YOGI_PRO_PRICED_MODEL", model) != model
+            or endpoint not in ("https://api.openai.com/v1", "https://api.openai.com/v1/chat/completions")
+            or not re.fullmatch(r"[1-9][0-9]{0,7}", values.get("YOGI_PRO_CONTEXT_TOKENS", "922000"))):
+        return False
+
+    def rate(name, fallback):
+        raw = values.get(name, fallback)
+        return Decimal(raw) if re.fullmatch(r"[0-9]{1,9}(?:\.[0-9]{1,6})?", raw) else Decimal(-1)
+
+    input_rate = rate("YOGI_PRO_INPUT_KRW_PER_MILLION", "2800")
+    output_rate = rate("YOGI_PRO_OUTPUT_KRW_PER_MILLION", "14000")
+    cached_rate = rate("YOGI_PRO_CACHED_INPUT_KRW_PER_MILLION", "140")
+    return (input_rate > 0 and output_rate > 0 and 0 <= cached_rate <= input_rate
+            and input_rate + 512 * output_rate <= 4500 * 1_000_000)
+
+
 def check_local_settings(folder, env_file, archive):
     print("로컬 설정 입력 여부를 점검합니다. Google 로그인, 배포, 모델 응답, 결제는 별도 확인이 필요합니다.")
     print("\n[확장 프로그램 · Google 로그인]")
@@ -115,6 +141,7 @@ def check_local_settings(folder, env_file, archive):
         print(f"  {name} — {'있음' if present else '없음 또는 형식 확인 필요'}")
 
     supplied = {}
+    plan_settings = {}
     try:
         for line in env_file.read_text(encoding="utf-8-sig").splitlines():
             match = re.fullmatch(r"\s*(?:export\s+)?([A-Z0-9_]+)\s*=\s*(.*?)\s*", line)
@@ -122,9 +149,13 @@ def check_local_settings(folder, env_file, archive):
                 raw = match[2]
                 if raw.startswith(("'", '"')):
                     end = raw.find(raw[0], 1)
-                    supplied[match[1]] = end > 0 and bool(raw[1:end].strip())
+                    value = raw[1:end].strip() if end > 0 else ""
                 else:
-                    supplied[match[1]] = bool(raw.partition("#")[0].strip())
+                    value = raw.partition("#")[0].strip()
+                name = match[1]
+                supplied[name] = bool(value)
+                if name.startswith("YOGI_PRO_") or name in ("YOGI_DEFAULT_MODEL", "YOGI_MODEL_BASE_URL", "GROBLE_PRICE_KRW"):
+                    plan_settings[name] = value
     except FileNotFoundError:
         print("\n서버 .env 파일이 없습니다. supabase/.env.example을 supabase/functions/.env로 복사해 채우세요.")
     except (OSError, UnicodeError):
@@ -132,13 +163,23 @@ def check_local_settings(folder, env_file, archive):
 
     ready = bool(public and origin and scoped)
     for title, names in (
-            ("14일 무료 체험 · 운영자 기본 모델", ("YOGI_DEFAULT_MODEL", "YOGI_MODEL_API_KEY")),
+            ("요기가 제공하는 AI", ("YOGI_MODEL_API_KEY", "YOGI_DEFAULT_MODEL", "YOGI_PRO_MODEL")),
             ("Pro 월간 구독 · 그로블 결제", ("GROBLE_CHECKOUT_URL", "GROBLE_PRODUCT_ID", "GROBLE_PRICE_KRW", "GROBLE_WEBHOOK_SECRET"))):
         print(f"\n[{title}]")
         for name in names:
             present = supplied.get(name, False)
+            default_model = {"YOGI_DEFAULT_MODEL": "gpt-6-luna", "YOGI_PRO_MODEL": "gpt-6.2-sol"}.get(name)
+            if name not in supplied and default_model and paid_allowance_ready(plan_settings):
+                print(f"  {name} — 기본 모델 {default_model}")
+                continue
             print(f"  {name} — {'입력됨' if present else '미입력'}")
             ready = ready and present
+    if plan_settings.get("YOGI_PRO_MODEL") and plan_settings["YOGI_PRO_MODEL"] == plan_settings.get("YOGI_DEFAULT_MODEL"):
+        print("  Pro에는 무료 플랜과 다른 상위 모델 ID를 입력하세요.")
+        ready = False
+    if not paid_allowance_ready(plan_settings):
+        print("  Pro 판매 설정을 확인하세요. 월 9,900원, AI 예산 4,500원, 공식 GPT-6.2 Sol 모델과 단가가 필요합니다.")
+        ready = False
     return ready
 
 

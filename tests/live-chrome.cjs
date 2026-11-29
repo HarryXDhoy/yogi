@@ -462,6 +462,57 @@ async function checkNewTabs(context, page) {
   console.log('실제 모델이 이름 없는 번역 요청에 Google 번역을 선택해 새 탭 열기 통과');
 }
 
+// A deterministic provider in an isolated Chrome profile lets us inspect exactly
+// which earlier turns the panel shares. It never uses a real account or API key.
+async function checkChatHistory(context,page,worker) {
+  const previous='지난주에 질문한 페이지 제목은?';
+  await worker.evaluate(async previous => {
+    const owner='isolated-chat-test', old=crypto.randomUUID();
+    const resetsAt=new Date(Date.now()+86400000).toISOString();
+    const status=async()=>({state:'free',usage:{used:0,limit:10,resetsAt},defaultModel:'chat-test'});
+    globalThis.chatRequests=[];
+    globalThis.YogiAccount={...YogiAccount, userId:async()=>owner, accountKey:async()=>'test-session',status,
+      model:async payload=>{
+        chatRequests.push({goal:payload.goal,history:payload.history});
+        const value=payload.observation.find(line=>line.includes('Example Domain')) || payload.observation[0];
+        const reply={observationId:payload.observationId,targetId:'',action:'done',
+          guide:'페이지 제목은 Example Domain이에요.',reason:'페이지에 표시된 제목이에요.',value};
+        return {reply:YogiAgentModel.parse(JSON.stringify(reply),payload),model:'chat-test',usedImage:false};
+      }};
+    await chrome.storage.local.set({['yogiConversations/'+owner]:[
+      {id:old,at:Date.now()-86400000,question:previous,replies:[],outcome:'완료 · 이전 제목은 요기였어요.'}
+    ]});
+    await YogiMembership.read();
+  },previous);
+  await page.route('https://example.org/',route=>route.fulfill({contentType:'text/html',body:
+    '<!doctype html><html lang="en"><title>Example Domain</title><main><h1>Example Domain</h1><p>This is a page for the conversation test.</p><button aria-expanded="false">Details</button></main></html>'}));
+  await page.goto('https://example.org/',{waitUntil:'domcontentloaded'});
+  let ui=await companion(context,page);
+  await waitFor(async()=>(await ui.control('.recentChats .chatRow span'))?.text.includes(previous),'기존 질문 복원',7000);
+  await ui.click('.chatHistory');
+  await ui.click('.allChats .chatRow');
+  await waitFor(async()=>(await ui.control('.chatLog'))?.text.includes('이전 제목은 요기였어요.'),'이전 대화 읽기',5000);
+  assert.equal(await worker.evaluate(()=>chatRequests.length),0);
+  await ui.ask('지금 이 페이지의 제목은 뭐야?');
+  await waitFor(async()=>(await ui.control('.chatAssistant:last-child'))?.text.includes('Example Domain'),'후속 질문 답변',12000);
+  const first=await worker.evaluate(()=>chatRequests[0]);
+  assert.ok(first.history.some(line=>line.includes(previous)));
+  assert.ok(first.history.some(line=>line.includes('이전 제목은 요기')));
+  await ui.click('.chatNew');
+  assert.equal((await ui.control('.chatLog')).text,'');
+  await ui.ask('새로운 대화에서 제목 알려줘');
+  await waitFor(async()=>(await ui.control('.chatAssistant:last-child'))?.text.includes('Example Domain'),'새 대화 답변',12000);
+  assert.deepEqual(await worker.evaluate(()=>chatRequests.at(-1).history),[]);
+  await page.reload();
+  ui=await companion(context,page);
+  await waitFor(async()=>(await ui.control('.recentChats .chatRow:nth-child(2) span'))?.text.includes(previous),'페이지 재진입 후 대화 목록',7000);
+  await ui.click('.chatHistory');
+  await ui.click('.allChats .chatRow:nth-child(2)');
+  await waitFor(async()=>(await ui.control('.chatLog'))?.text.includes('지금 이 페이지의 제목은 뭐야?'),'저장한 후속 질문',5000);
+  assert.equal(await worker.evaluate(()=>chatRequests.length),2);
+  console.log('실제 Chrome에서 예전 대화, 후속 질문, 빈 새 대화, 새로고침 복원 통과 (테스트 모델)');
+}
+
 async function run() {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'yogi-live-'));
   let context;
@@ -486,7 +537,7 @@ async function run() {
     const onboarding = process.argv.includes('--onboarding') || process.argv.includes('--onboarding-skip');
     const launchOptions = {
       channel: 'chrome',
-      headless: onboarding,
+      headless: onboarding || process.argv.includes('--chat-history'),
       viewport: { width: 1220, height: 850 },
       ignoreDefaultArgs: ['--disable-extensions'],
       args: ['--enable-unsafe-extension-debugging', '--no-first-run', '--no-default-browser-check'],
@@ -524,6 +575,7 @@ async function run() {
     // These scenarios exercise the regular workspace of a returning user.
     const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
     await worker.evaluate(() => chrome.storage.local.set({firstUseShown:true}));
+    if (process.argv.includes('--chat-history')) return await checkChatHistory(context,page,worker);
     if (process.argv.includes('--editing-keys')) return await checkEditingKeys(context, page);
     if (process.argv.includes('--logo')) return await checkLogo(context, page);
     if (process.argv.includes('--new-tabs')) return await checkNewTabs(context, page);

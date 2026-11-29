@@ -206,12 +206,11 @@
 
   /* models + safety */
   .head{max-width:38em;margin-bottom:48px}
-  .grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:16px}
-  .grid4.two{grid-template-columns:minmax(0,560px)}
+  .plan-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:16px}
   .glass{background:var(--tint,var(--bg2));border:1px solid transparent;border-radius:22px;padding:30px;
     transition:transform .35s var(--ease),border-color .3s,background .3s,box-shadow .3s}
   .glass:hover{transform:translateY(-5px);box-shadow:0 22px 40px -28px #00000059}
-  .grid4 .glass:nth-child(1){--tint:var(--t-violet)}.grid4 .glass:nth-child(2){--tint:var(--t-blue)}
+  .plan-grid .glass:nth-child(1){--tint:var(--t-violet)}.plan-grid .glass:nth-child(2){--tint:var(--t-blue)}
   .grid3 .glass:nth-child(1){--tint:var(--t-mint)}.grid3 .glass:nth-child(2){--tint:var(--t-yellow)}.grid3 .glass:nth-child(3){--tint:var(--t-peach)}
   .glass p{color:#4a4946}
   .glass small{color:var(--lilac);font-weight:700;font-size:12.5px}
@@ -234,10 +233,6 @@
   .finale li::before{content:'0' counter(i);display:block;font:700 14px ui-monospace,Menlo,monospace;color:var(--dim);margin-bottom:10px;padding-top:16px;border-top:1px solid var(--ink)}
   .finale li b{display:block;color:var(--ink);font-size:16.5px;margin-bottom:4px}
   .finale .cta{margin-top:46px;display:flex;flex-wrap:wrap;gap:12px;justify-content:center;align-items:center}
-  .helper-note{margin:34px auto 0;max-width:48em;text-align:left;padding:22px 26px}
-  .helper-note{--tint:#fff;border-color:var(--line)}
-  .helper-note h3{font-size:16px;color:var(--ink)}
-  .helper-note p{margin-top:8px;font-size:14.5px;color:var(--muted)}
   .req{color:var(--dim);font-size:13.5px;margin-top:20px}
   .limits{margin:24px auto 0;max-width:46em;color:var(--dim);font-size:13.5px}
 
@@ -353,7 +348,7 @@
     .pin .lead{display:none}
     .chips{margin-top:18px}.chips button{font-size:13px;padding:6px 11px}
     .caption{display:none}
-    .grid4,.finale ol{grid-template-columns:repeat(2,1fr)}
+    .plan-grid,.finale ol{grid-template-columns:repeat(2,1fr)}
     .grid3{grid-template-columns:1fr}
     section.block{padding:90px 0}
     .floater{width:32px}
@@ -364,7 +359,7 @@
   }
   @media (max-width:520px){
     .wrap{padding:0 18px}
-    .grid4,.finale ol{grid-template-columns:1fr}
+    .plan-grid,.finale ol{grid-template-columns:1fr}
     .ask{font-size:14.5px;padding-left:14px}
     .wave{gap:3px}.wave i{width:4px}
     .btn{padding:12px 22px}
@@ -569,6 +564,21 @@
   </div>
 </section>
 
+<!-- Plans -->
+<section class="block" id="models">
+  <div class="wrap">
+    <div class="head">
+      <p class="eyebrow reveal">이용 요금</p>
+      <h2 class="reveal">무료로 시작하세요</h2>
+      <p class="lead reveal">Google로 로그인하면 요기에서 AI를 쓸 수 있어요. 이용권에서 남은 사용량과 갱신일을 확인하세요.</p>
+    </div>
+    <div class="plan-grid">
+      <div class="glass reveal"><h3>무료</h3><p>매달 웹 작업 10건. 한 가지 부탁에 여러 단계가 필요해도 한 건이에요.</p></div>
+      <div class="glass reveal"><h3>요기 Pro · 월 9,900원</h3><p>부가세 포함. GPT-6.2 Sol과 결제 회차당 AI 예산 4,500원이 포함돼요. 한도에 도달하면 추가 청구 없이 멈춰요.</p></div>
+    </div>
+  </div>
+</section>
+
 <!-- Safety -->
 <section class="block safe" id="trust">
   <div class="wrap">
@@ -613,10 +623,6 @@
       <span><kbd>⌥</kbd> <kbd>⇧</kbd> <kbd>Y</kbd></span>
     </div>
     <p class="req reveal">Windows · macOS · Linux의 데스크톱 Google Chrome 116 이상 · 단축키는 <code>chrome://extensions/shortcuts</code>에서 바꿀 수 있어요.</p>
-    <div class="glass helper-note reveal">
-      <h3>ChatGPT 구독으로 연결한다면</h3>
-      <p>확장 설치 후 요기 폴더에서 Windows는 <code>도우미 연결.cmd</code>, macOS는 <code>도우미 연결.command</code>, Linux는 <code>python3 helper/install.py</code>를 한 번 실행하세요. macOS에서 “확인되지 않은 개발자” 경고가 뜨면 파일을 마우스 오른쪽 버튼으로 눌러 <b>열기</b>를 선택하면 됩니다.</p>
-    </div>
     <p class="limits reveal">Chrome 내부 페이지, 닫힌 Shadow DOM과 다른 출처의 iframe 안에 있는 조작 요소, 그림으로만 표현된 버튼은 아직 지원 범위가 제한됩니다.</p>
   </div>
 </section>

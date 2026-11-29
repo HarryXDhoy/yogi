@@ -230,6 +230,7 @@
         mic.setAttribute('aria-pressed', String(state.mic));
         speaker.setAttribute('aria-pressed', String(state.sound));
         label.textContent = state.mic ? '마이크 끄기' : '말로 부탁하기';
+        note.hidden = !state.mic && !state.note;
         note.textContent = state.note || (state.mic ? '“요기야”라고 불러 주세요.' : '마이크 꺼짐');
       },
     });

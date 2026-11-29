@@ -4,75 +4,66 @@ const vm = require('node:vm');
 const {readFileSync} = require('node:fs');
 const {join} = require('node:path');
 const source = name => readFileSync(join(__dirname,'../extension',name),'utf8');
-const settled = () => new Promise(resolve=>setImmediate(resolve));
+const settled = () => new Promise(resolve => setImmediate(resolve));
 
-async function settings() {
-  const row = {accountBinding:{owner:'user-a',session:'login-a',state:'pro'},provider:'custom',profiles:{},
-    personalModel:true,modelRevision:4};
-  const elements = new Map(), changes=[], messages=[];
-  function element(id) {
-    if (!elements.has(id)) elements.set(id,{
-      value:'',dataset:{},style:{},children:[],options:[],setAttribute(){},append(el){this.children.push(el);},
-      replaceChildren(){this.options=[];},add(option){this.options.push(option);},focus(){},
-    });
-    return elements.get(id);
-  }
-  const noEvents={addListener(){}};
-  const chrome={
+function element() {
+  return {
+    dataset:{}, style:{}, children:[], hidden:false, value:'',
+    setAttribute(){}, append(...children){ this.children.push(...children); }, addEventListener(){},
+  };
+}
+
+async function openSettings() {
+  // Simulate opening an old bookmarked connection link after upgrading the extension.
+  const row = {provider:'custom', personalModel:true, modelRevision:4, profiles:{custom:{model:'previous-model'}}};
+  const account = {state:'pro', defaultModel:'included-pro-model'};
+  const html = source('settings.html');
+  const nodes = new Map(Array.from(html.matchAll(/\bid="([^"]+)"/g), match => [match[1],element()]));
+  const changes = [], calls = [];
+  const noEvents = {addListener(){}};
+  const chrome = {
     storage:{local:{
       setAccessLevel:async()=>{},
-      get:async keys=>Object.fromEntries([keys].flat().map(k=>[k,structuredClone(row[k])])),
+      get:async keys => Object.fromEntries([keys].flat().map(k=>[k,structuredClone(row[k])])),
     },onChanged:{addListener:f=>changes.push(f)}},
     permissions:{contains:async()=>false,onAdded:noEvents,onRemoved:noEvents},
     runtime:{sendMessage:async msg=>{
-      messages.push(msg);
-      if(msg.type==='patchProfile')return {ok:true,value:{}};
-      if(msg.type==='hasSecret')return {ok:true,value:{hasSecret:false}};
-      throw Error('Unexpected '+msg.type);
+      calls.push(msg.type);
+      assert.equal(msg.type,'accountStatus');
+      return {ok:true,value:{account:{...account},modelRevision:row.modelRevision,info:{provider:'yogi'},includedAI:true,monthlyQuota:true}};
     }},
   };
-  const document={body:{},getElementById:element,querySelector:element,querySelectorAll:()=>[],
-    createElement:()=>element(Symbol())};
-  const ctx=vm.createContext({chrome,document,window:new EventTarget(),URL,URLSearchParams,
-    location:{hash:''},Option:class {constructor(text,value){Object.assign(this,{text,value});}},
-    YogiCursor:{create:()=>({idle(){},color(){}})},YogiProviders:{},
-    YogiAccountUI:{bind:(_,opts)=>({check:async()=>opts.onChange({account:{state:row.accountBinding.state},
-      info:{provider:row.provider,name:'커스텀 API',model:'model'}})})},
+  const doc = Object.assign(new EventTarget(), {
+    body:element(),getElementById:id=>nodes.get(id),querySelector:()=>element(),createElement:element,
   });
-  vm.runInContext(source('config.js'),ctx);
-  await vm.runInContext(source('settings.js'),ctx);
-  await settled();
-  return {row,el:element,messages,changes};
+  const ctx = vm.createContext({chrome,document:doc,window:new EventTarget(),location:{hash:'#provider=custom&mode=api'},
+    clearTimeout, setTimeout, YogiCursor:{create:()=>({idle(){},color(){}})},
+  });
+  for (const file of ['config.js','account-ui.js','settings.js']) await vm.runInContext(source(file),ctx);
+  return {calls, nodes, row, account, async change(details) {
+    for (const listener of changes) listener(details,'local');
+    await settled();
+  }};
 }
 
-test('settings keep queued credential writes tied to the login where the key was entered',async()=>{
-  const app=await settings();
-  app.el('key').value='test-only-first-user-value';
-  await app.el('save').onclick();
-  const first=app.messages.find(m=>m.type==='patchProfile');
-  assert.equal(first.secret,'test-only-first-user-value');
-  assert.equal(first.expectedRevision,4);
-  app.messages.length=0;
-  app.el('key').value='test-only-stale-value';
-  const saving=app.el('save').onclick();
-  app.row.accountBinding={owner:'user-b',session:'login-b',state:'pro'};
-  app.row.modelRevision=5;
-  await saving;await settled();
-  assert.equal(app.messages.some(m=>m.type==='patchProfile'),false);
-  assert.equal(app.el('key').value,'');
-  app.el('key').value='test-only-new-value';
-  await app.el('save').onclick();
-  const next=app.messages.find(m=>m.type==='patchProfile');
-  assert.equal(next.secret,'test-only-new-value');assert.equal(next.expectedRevision,5);
+test('existing Pro users get their included AI in settings even with a saved provider and an old connection link',async()=>{
+  const app=await openSettings();
+  const [status,buttons]=app.nodes.get('account-controls').children;
+  assert.match(status.textContent,/Pro 이용 중.*상위 AI 포함.*included-pro-model/);
+  assert.equal(app.nodes.has('key'),false);
+  assert.equal(app.nodes.has('model-select'),false);
+  assert.deepEqual(buttons.children.filter(b=>!b.hidden).map(b=>b.textContent),['로그아웃']);
+  await app.change({profiles:{newValue:{custom:{model:'other-personal-model'}}}});
+  assert.deepEqual(app.calls,['accountStatus']);
 });
 
-test('switching between active Pro accounts clears the unsaved API key even with the same provider and endpoint',async()=>{
-  const app=await settings();
-  app.el('key').value='test-only-unsaved-value';
+test('settings refresh the included model when the server entitlement changes',async()=>{
+  const app=await openSettings();
+  const [status]=app.nodes.get('account-controls').children;
   app.row.modelRevision++;
-  app.row.accountBinding={owner:'user-b',session:'login-b',state:'pro'};
-  for(const listener of app.changes) listener({modelRevision:{newValue:app.row.modelRevision}},'local');
-  await settled();
-  assert.equal(app.el('key').value,'');
-  assert.equal(app.messages.some(m=>m.type==='patchProfile'),false);
+  Object.assign(app.account,{state:'free',defaultModel:'included-free-model',monthlyPriceKrw:4900,proAllowance:{limit:70,unit:'tasks'}});
+  await app.change({modelRevision:{newValue:app.row.modelRevision}});
+  assert.match(status.textContent,/요기 무료.*included-free-model.*월 4,900원.*70건/);
+  assert.doesNotMatch(status.textContent,/included-pro-model/);
+  assert.deepEqual(app.calls,['accountStatus','accountStatus']);
 });

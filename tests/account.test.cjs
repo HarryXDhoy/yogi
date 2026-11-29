@@ -29,15 +29,16 @@ test('Google session exposes only supported monthly KRW offers including a serve
         {currency:'KRW',amount:'4900',intervalMonths:1},{currency:'KRW',amount:4900,intervalMonths:12}]) {
     a.status=()=>json({...base,offer});
     const view=await w.status();
-    assert.equal(view.state,'trial');
+    assert.equal(view.state,'free');
     assert.equal(view.monthlyPriceKrw,null);
   }
-  a.status=()=>json({...base,offer:{currency:'KRW',amount:4900,intervalMonths:1,extra:'private'}});
+  a.status=()=>json({...base,offer:{currency:'KRW',amount:4900,intervalMonths:1,allowance:{limit:70,unit:'tasks',private:'secret'},extra:'private'}});
   const view=await w.status();
   assert.equal(view.monthlyPriceKrw,4900);
+  assert.deepEqual({...view.proAllowance},{limit:70,unit:'tasks'});
   assert.ok(!JSON.stringify(view).includes('private'));
-  await w.checkout(view.monthlyPriceKrw);
-  assert.deepEqual(a.requests.at(-1).req,{expectedPriceKrw:4900,action:'checkout'});
+  await w.checkout(view.monthlyPriceKrw,view.proAllowance);
+  assert.deepEqual(a.requests.at(-1).req,{monthlyQuota:true,includedAI:true,expectedPriceKrw:4900,expectedAllowance:{limit:70,unit:'tasks'},action:'checkout'});
 });
 function setup({store = {},config = {supabaseUrl:project,publishableKey:key}}={}) {
   const api = {store,requests:[],popups:[],user:randomUUID(),next:1};
@@ -45,7 +46,8 @@ function setup({store = {},config = {supabaseUrl:project,publishableKey:key}}={}
     user:{id:api.user,email:'private@example.invalid'},provider_token:'google-token'});
   api.tokenResponse = () => json(tokens());
   api.redirect = () => callback+'?code=opaque-authorization-code';
-  api.status = () => json({plan:'trial',trialEndsAt:'2026-12-13T00:00:00Z',proUntil:null,defaultModel:'trial-model',
+  api.status = () => json({includedAI:true,monthlyQuota:true,plan:'free',proUntil:null,defaultModel:'free-model',
+    usage:{used:3,limit:10,unit:'tasks',resetsAt:'2099-12-01T00:00:00Z',private:'secret'},
     secretExtra:'filtered-out'});
   api.checkout = () => json({url:'https://www.groble.im/pay/order?ref=abc'});
   api.oauthRefresh = () => api.tokenResponse();
@@ -89,7 +91,8 @@ test('Google PKCE login, stored session on worker restart, presentation data exc
   assert.equal((await w.status()).state,'signed_out');
   const [s,t]=await Promise.all([w.signIn(),w.signIn()]);
   assert.deepEqual(s,t);
-  assert.equal(s.state,'trial');
+  assert.equal(s.state,'free');
+  assert.deepEqual({...s.usage},{used:3,limit:10,unit:'tasks',resetsAt:'2099-12-01T00:00:00Z'});
   assert.equal(a.level,'TRUSTED_CONTEXTS');assert.equal(a.popups.length,1);
   const url=new URL(a.popups[0].url), params=url.searchParams;
   assert.equal(url.origin,project);assert.equal(params.get('provider'),'google');
@@ -97,7 +100,7 @@ test('Google PKCE login, stored session on worker restart, presentation data exc
   const exchange=a.requests.find(r=>r.url.includes('grant_type=pkce')).req;
   assert.equal(exchange.auth_code,'opaque-authorization-code');
   assert.equal(params.get('code_challenge'),createHash('sha256').update(exchange.code_verifier).digest('base64url'));
-  assert.equal((await a.restart().status()).state,'trial');
+  assert.equal((await a.restart().status()).state,'free');
   assert.equal(await a.restart().accountKey(),await w.accountKey());
   assert.equal(await w.userId(),a.user);
   assert.ok(!JSON.stringify(a.store).match(/google-token|private@example|opaque-authorization-code|code_verifier/));
@@ -153,7 +156,7 @@ test('401 refreshes once, provider rotation for a different user is rejected, 42
   await w.signIn();
   let count=0; const status=a.status;
   a.status=()=> ++count === 1 ? json({code:'login'},401) : status();
-  assert.equal((await w.status()).state,'trial'); assert.equal(count,2);
+  assert.equal((await w.status()).state,'free'); assert.equal(count,2);
   a.status=()=>json({code:'limit',message:'untrusted'},429);
   const throttled=await w.status();
   assert.equal(throttled.state,'unavailable');assert.equal(throttled.issue,'limit');
@@ -165,12 +168,14 @@ test('401 refreshes once, provider rotation for a different user is rejected, 42
 test('only HTTPS Groble checkout addresses and results from the same model observation are accepted',async()=>{
   const a=setup(),w=a.worker; await w.signIn();
   assert.equal((await w.checkout()).url,'https://www.groble.im/pay/order?ref=abc');
+  assert.equal(a.requests.find(r=>r.req.action==='checkout').req.includedAI,true);
   for(const url of ['https://www.groble.im.evil.example','https://name@groble.im/a','http://groble.im',
                     'https://groble.im:4040','javascript:alert(1)']){
     a.checkout=()=>json({url}); await assert.rejects(w.checkout(),{code:'invalid'});
   }
   const p={observationId:randomUUID(),observation:['결과'],goal:'보기',history:[],candidates:[]};
   assert.equal((await w.model(p)).reply.action,'done');
+  assert.equal(a.requests.find(r=>r.req.action==='step').req.includedAI,true);
   a.step=()=>json({answer:{observationId:randomUUID(),action:'done',targetId:'',value:'결과',guide:'결과',reason:'결과'},
     model:'trial-model',usedImage:false});
   await assert.rejects(w.model(p),{code:'target_mismatch'});
@@ -221,13 +226,28 @@ test('offline readiness checks the installed folder or chosen ZIP without leakin
     assert.match(empty.stdout,/서버 .env 파일이 없습니다/);
     assert.match(empty.stdout,/GROBLE_WEBHOOK_SECRET — 미입력/);
     assert.equal(run('--url',project,'--key',key,'--zip',archive).status,0);
-    const all=['YOGI_DEFAULT_MODEL','YOGI_MODEL_API_KEY','GROBLE_CHECKOUT_URL','GROBLE_PRODUCT_ID','GROBLE_PRICE_KRW','GROBLE_WEBHOOK_SECRET'];
-    const entries=['private-example-model','unique-key-do-not-print','https://groble.im/unique-private-url','private-test-product','4900','unique-webhook-secret'];
-    writeFileSync(envFile,all.map((name,i)=>name+'="'+entries[i]+'"').join('\n'));
+    const all=['YOGI_DEFAULT_MODEL','YOGI_PRO_MODEL','YOGI_MODEL_API_KEY','GROBLE_CHECKOUT_URL','GROBLE_PRODUCT_ID','GROBLE_PRICE_KRW','GROBLE_WEBHOOK_SECRET'];
+    const entries=['private-trial-model','gpt-6.2-sol','unique-key-do-not-print','https://groble.im/unique-private-url','private-test-product','9900','unique-webhook-secret'];
+    const configured=all.map((name,i)=>name+'="'+entries[i]+'"').join('\n');
+    writeFileSync(envFile,configured);
     const complete=check('--zip',archive);
     assert.equal(complete.status,0,complete.stderr);
     for (const name of all) assert.ok(complete.stdout.includes(name+' — 입력됨'));
-    for (const secret of [...entries,project,key]) assert.ok(!(complete.stdout+complete.stderr).includes(secret));
+    for (const secret of [entries[0],entries[2],entries[3],entries[4],entries[6],project,key]) assert.ok(!(complete.stdout+complete.stderr).includes(secret));
+    for (const incompatible of ['YOGI_PRO_MONTHLY_TASKS=20','YOGI_PRO_MONTHLY_BUDGET_KRW=5000','GROBLE_PRICE_KRW=4900',
+      'YOGI_PRO_INPUT_KRW_PER_MILLION=0','YOGI_MODEL_BASE_URL=https://custom.example/v1','YOGI_PRO_PRICED_MODEL=other']) {
+      writeFileSync(envFile,configured+'\n'+incompatible);
+      assert.equal(check('--zip',archive).status,1,incompatible);
+    }
+    writeFileSync(envFile,configured.replace('gpt-6.2-sol',''));
+    const missingPro=check('--zip',archive);
+    assert.equal(missingPro.status,1);
+    assert.match(missingPro.stdout,/YOGI_PRO_MODEL — 미입력/);
+    writeFileSync(envFile,configured.replace('gpt-6.2-sol','private-trial-model'));
+    const duplicate=check('--zip',archive);
+    assert.equal(duplicate.status,1);
+    assert.match(duplicate.stdout,/Pro에는 무료 플랜과 다른 상위 모델 ID/);
+    assert.ok(!duplicate.stdout.includes('private-trial-model'));
     writeFileSync(envFile,'YOGI_MODEL_API_KEY="" # 아직 비어 있음\n');
     const partial=check('--zip',archive);
     assert.equal(partial.status,1);
@@ -247,7 +267,7 @@ test('release ZIP is reproducible, carries only runtime assets, and preserves th
     assert.notEqual(run('--zip',archive).status,0);
     assert.equal(readFileSync(archive,'utf8'),'previous release');
     const initial=readFileSync(join(folder,'account-config.js'),'utf8');
-    const files=readdirSync(folder,{recursive:true,withFileTypes:true}).filter(f=>f.isFile() && !f.name.startsWith('.'))
+    const files=readdirSync(folder,{recursive:true,withFileTypes:true}).filter(f=>f.isFile() && !f.name.startsWith('.') && !['providers.js','model-picker.js'].includes(f.name))
       .map(f=>'extension/'+join(f.parentPath || f.path,f.name).slice(folder.length+1).replaceAll('\\','/')).sort();
     writeFileSync(join(folder,'.env'),'PRIVATE_TEST_VALUE');
     writeFileSync(join(folder,'unused-debug.js'),'PRIVATE_TEST_VALUE');
@@ -294,6 +314,26 @@ test('Google login survives hosted service setup failure and a retry can resolve
   assert.ok(!JSON.stringify(view).includes('private'));
   assert.equal(await a.worker.userId(),a.user);
   a.status=status;
-  assert.equal((await a.restart().status()).state,'trial');
+  assert.equal((await a.restart().status()).state,'free');
   assert.equal(a.popups.length,1);
+});
+
+test('monthly accounts reject older and malformed access and send only the current task binding',async()=>{
+  const a=setup();
+  const current=await (await a.status()).json();
+  await a.worker.signIn();
+  for (const old of [{plan:'trial',includedAI:true},{...current,monthlyQuota:false},
+    {...current,usage:{used:1,limit:10,resetsAt:'bad'}},{...current,usage:{...current.usage,limit:11}},
+    {...current,plan:'pro',proUntil:null}]){
+    a.status=()=>json(old);
+    assert.equal((await a.worker.status()).state,'unavailable');
+  }
+  a.status=()=>json({...current,offer:{amount:4900,currency:'KRW',intervalMonths:1}});
+  assert.equal((await a.worker.status()).monthlyPriceKrw,null);
+  const taskId=randomUUID(), taskGoal='확인';
+  const page={observationId:randomUUID(),goal:taskGoal,observation:['결과'],history:[],candidates:[]};
+  assert.equal((await a.worker.model(page,{taskId,taskGoal,apiKey:'untrusted'})).reply.action,'done');
+  assert.deepEqual(a.requests.at(-1).req,{action:'step',includedAI:true,monthlyQuota:true,taskId,taskGoal,payload:page});
+  a.step=()=>json({code:'monthly_limit'},429);
+  await assert.rejects(a.worker.model(page,{taskId,taskGoal}),{code:'monthly_limit'});
 });

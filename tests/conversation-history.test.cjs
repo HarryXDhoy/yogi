@@ -67,3 +67,29 @@ test('a settings read ending after an account switch withholds the former accoun
   switchOnRead=true;
   assert.equal((await h.list()).length,0);
 });
+
+test('the enrolled panel can list a legacy thread and reopen only its own turns',async()=>{
+  const h=profile(), first=randomUUID(), second=randomUUID(), other=randomUUID();
+  await h.send('historyStart',{runId:first,question:'첫 번째 질문'});
+  await h.send('historyStart',{runId:second,threadId:first,question:'이어서 물어보기'});
+  await h.send('historyStart',{runId:other,threadId:randomUUID(),question:'새 질문'});
+  const {items}=await h.send('panelHistory');
+  assert.deepEqual(Array.from(items,r=>[r.id,r.count,r.title]),[[other,1,'새 질문'],[first,2,'첫 번째 질문']]);
+  assert.ok(items.every(r=>!r.replies && !r.outcome));
+  assert.deepEqual(Array.from((await h.send('panelThread',{runId:second})).items,r=>r.id),[first,second]);
+  await assert.rejects(h.send('panelThread',{runId:first,expectedModelRevision:1}));
+  await assert.rejects(h.send('panelHistory',{},false,{documentId:'other',tab:{id:8}}));
+  assert.equal((await h.send('panelHistory',{},false,{documentId:'doc',tab:{id:8,incognito:true}})).items.length,0);
+  h.login('account-b');
+  assert.equal((await h.send('panelThread',{runId:first})).items.length,0);
+});
+
+test('removing one thread in settings deletes its follow-ups but keeps a separate thread',async()=>{
+  const h=profile(), thread=randomUUID(), followup=randomUUID(), separate=randomUUID();
+  await h.send('historyStart',{runId:thread,question:'첫 질문'});
+  await h.send('historyStart',{runId:followup,threadId:thread,question:'후속 질문'});
+  await h.send('historyStart',{runId:separate,question:'별도 대화'});
+  assert.equal((await h.send('historyDelete',{runId:thread,wholeThread:true},true)).deletedThread,thread);
+  await h.send('historyOutcome',{runId:followup,outcome:'뒤늦은 답변'});
+  assert.deepEqual(Array.from(await h.list(),row=>row.id),[separate]);
+});

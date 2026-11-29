@@ -4,9 +4,9 @@
   // A standby logo has a listener of its own even when the panel never loaded.
   if (!inbox || (globalThis.__yogiPanelListener && inbox.hasListener(globalThis.__yogiPanelListener))) return;
   const { YogiElements: elements, YogiTyping: typing, YogiScroll: scroll,
-    YogiCursor, YogiControlIndicator, YogiModelPicker, YogiDestinations } = globalThis;
-  if (!elements || !typing || !scroll || !YogiCursor || !YogiControlIndicator || !YogiModelPicker || !YogiDestinations) return;
-  if (!globalThis.YogiVoice || !globalThis.YogiDock) return;
+    YogiCursor, YogiControlIndicator, YogiDestinations } = globalThis;
+  if (!elements || !typing || !scroll || !YogiCursor || !YogiControlIndicator || !YogiDestinations) return;
+  if (!globalThis.YogiVoice || !globalThis.YogiDock || !globalThis.YogiChatPanel) return;
   const {YogiTasks: tasks, YogiCodeTask: codeTask, YogiGraphTask: graphTask, YogiSlidesTask: slidesTask} = globalThis;
   if (!tasks || !codeTask || !graphTask || !slidesTask) return;
   async function message(type, data = {}) {
@@ -155,10 +155,9 @@
       :host{all:initial!important;position:fixed!important;inset:0!important;display:block!important;pointer-events:none!important;z-index:2147483647!important;color-scheme:light!important}
       *{box-sizing:border-box} [hidden]{display:none!important}
       .panel{--ink:#282331;--muted:#625a6d;--violet:#6246ab;position:fixed;right:18px;bottom:18px;width:min(312px,calc(100vw - 28px));max-height:calc(100vh - 28px);overflow:auto;pointer-events:auto;background:#fffdff;color:var(--ink);border:1px solid #d7cfdf;border-radius:19px;box-shadow:0 7px 32px #28203229,0 2px 6px #33293912;padding:13px 14px 12px;font:13px/1.5 -apple-system,BlinkMacSystemFont,'Apple SD Gothic Neo','Malgun Gothic',sans-serif;text-align:left;letter-spacing:-.02em}
-      header,.identity,.tools,.quick,.foot,.choices,.pasteActions{display:flex;align-items:center}header,.foot{justify-content:space-between;gap:8px}
+      header,.identity,.tools,.quick,.foot,.choices{display:flex;align-items:center}header,.foot{justify-content:space-between;gap:8px}
       .anchor{width:40px;height:40px;flex:none}.identity{gap:7px}.identity b{font-size:17px;letter-spacing:-.06em}.identity small{display:block;font-size:10px;color:var(--muted);line-height:1.4}
-      .identity,.identity>div{min-width:0}.tools{flex:none}.modelToggle{display:flex;align-items:center;gap:3px;max-width:100%;min-width:0;border:0;border-radius:4px;padding:2px 1px;background:transparent;text-align:left;color:var(--muted)}
-      .modelToggle:hover,.modelToggle[aria-expanded=true]{background:#f2edf7;color:#493463}.modelToggle .mode{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.modelToggle svg{flex:none;width:9px;height:9px}.modelToggle[aria-expanded=true] svg{transform:rotate(180deg)}
+      .identity,.identity>div{min-width:0}.tools{flex:none}
       button,input,textarea{font:inherit;color:inherit}button{cursor:pointer}button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid #8967d9;outline-offset:2px}
       .tools{gap:3px}.icon{width:29px;height:29px;border:0;background:transparent;border-radius:8px;color:#6e6774;display:grid;place-items:center;font-size:21px}.icon:hover{background:#f1edf6}.icon svg{width:18px;height:18px}
       form{display:flex;align-items:center;background:#f5f2f8;border:1px solid #e0d9e7;border-radius:12px;padding:5px;margin:10px 0 7px;gap:3px}form:focus-within{border-color:#ad99d5}input{width:100%;min-width:0;border:0;background:transparent;padding:5px 4px;outline:none!important;font-size:13px}.send{width:31px;height:31px;flex:none;border:none;border-radius:9px;background:#59407d;color:white;font-size:19px}
@@ -168,10 +167,9 @@
       .approvalMenu{display:grid;gap:2px;margin:6px 0 2px;padding:4px;border:1px solid #dbd3e4;border-radius:12px;background:#fff;box-shadow:0 3px 10px #32283e12}
       .approvalMenu button{position:relative;display:grid;gap:1px;width:100%;padding:7px 26px 7px 8px;border:0;border-radius:8px;background:none;color:#342c40;text-align:left;line-height:1.4;word-break:keep-all;overflow-wrap:anywhere}
       .approvalMenu button strong{font-size:12px}.approvalMenu button small{font-size:11px;color:#645b6c}.approvalMenu button:hover,.approvalMenu button:focus-visible{background:#f5f1f8}.approvalMenu button[aria-checked=true]{background:#f2edf7}.approvalMenu button[aria-checked=true]::after{content:'';position:absolute;right:10px;top:50%;width:10px;height:6px;border:solid #684a88;border-width:0 0 2px 2px;transform:translateY(-65%) rotate(-45deg)}.approvalNotice{margin:5px 1px;color:#694830;font-size:11px}
-      .accountControls{margin-top:6px}.planStatus,.planNote{margin:3px 0;color:#584e65;font-size:12px}.planButtons{display:flex;gap:8px;flex-wrap:wrap}.planButtons button{padding:3px 6px;border:0;border-radius:5px;background:#f0eaf8;color:#513675;font-size:12px;font-weight:600}.planButtons button[hidden]{display:none}.modelToggle:disabled{cursor:default}.modelToggle:disabled svg{display:none}
+      .accountControls{margin-top:6px}.planStatus,.planNote{margin:3px 0;color:#584e65;font-size:12px}.planButtons{display:flex;gap:8px;flex-wrap:wrap}.planButtons button{padding:3px 6px;border:0;border-radius:5px;background:#f0eaf8;color:#513675;font-size:12px;font-weight:600}.planButtons button[hidden]{display:none}
       .status{margin:9px 1px 5px;color:#51475f;line-height:1.55;font-size:12px;overflow-wrap:anywhere}.choices{gap:7px;flex-wrap:wrap}.cta,.secondary{border:1px solid #d9cde6;background:#f3edf9;color:#49345f;border-radius:8px;padding:5px 9px;font-size:12px;font-weight:600}.cta:disabled{opacity:.55;cursor:default}
       .quick{margin-top:8px;gap:7px}.quick button{height:22px;width:22px;border-radius:50%;border:1px solid #a59bad;box-shadow:inset 0 0 0 2px white}.quick button[aria-pressed=true]{outline:2px solid #50415f}
-      .web{margin:8px 0;display:grid;gap:6px}.web textarea{width:100%;min-height:44px;resize:vertical;border:1px solid #dacfdf;border-radius:8px;padding:7px;background:white}.pasteActions{gap:8px}
       .manualGuide{display:grid;gap:6px;margin:8px 0}.manualGuide label{font-weight:600}.manualGuide select{width:100%;min-width:0;padding:5px;border:1px solid #dacfdf;border-radius:7px;background:white;font:inherit}.manualGuide button{justify-self:start}.manualGuide button:disabled{opacity:.5;cursor:default}
       .result{margin:9px 0 3px;padding:9px 10px;background:#f7f4fa;border-radius:9px;overflow-wrap:anywhere}
       .resultItems{padding-left:20px;margin:5px 0}.resultItems:empty{display:none}
@@ -188,14 +186,39 @@
       .voiceNote,.planStatus,.planNote{margin:6px 0 12px;font-size:16px;color:#51475f;overflow-wrap:anywhere}
       .questionLabel{display:block;font-size:16px;font-weight:600}
       form{margin:4px 0 8px}.question,.status,.result{font-size:var(--yj-guide-size,18px)}.send{width:auto;min-width:58px;height:44px;padding:0 9px;font-size:16px;font-weight:650}.send:disabled{background:#e2dce9;color:#52495e}
-      .tools .icon,.voiceBar button,.choices button,.planButtons button,.approvalToggle,.modelToggle,.swatchToggle{min-width:44px;min-height:44px}
+      .tools .icon,.voiceBar button,.choices button,.planButtons button,.approvalToggle,.swatchToggle{min-width:44px;min-height:44px}
       .voiceBar{display:flex;flex-wrap:wrap;align-items:center;gap:6px}.voiceBar:has(>button:not([hidden])){margin:6px 0}
       .voiceBar button,.planButtons button{border:1px solid #c7bed1;background:#faf8fd;border-radius:8px;padding:5px 12px;color:#483457;font-size:16px}
       .voiceBar button[aria-pressed=true]{background:#ece4fb}.voiceBar .stopTask{border-color:#a65453;color:#752624}
       .moreOptions{margin-top:6px;border-top:1px solid #e8e3ed}.moreOptions summary{cursor:pointer;padding:10px 0;min-height:44px;font-size:16px}
-      .moreOptions .mode,.moreOptions .approvalToggle,.moreOptions .swatchToggle,.choices button{font-size:15px}
+      .moreOptions .approvalToggle,.moreOptions .swatchToggle,.choices button{font-size:15px}
       .readingOption{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:4px 0;font-size:16px}.readingOption select{min-height:44px;border:1px solid #c7bed1;background:#fff;color:var(--ink);border-radius:8px;padding:4px 8px;font:inherit}
       .moreOptions summary:focus-visible{outline:2px solid #6246ab;outline-offset:1px}
+      .panel{width:min(380px,calc(100vw - 28px));padding:14px 16px 12px;border-radius:20px;background:#fffefd}
+      .panel header{border-bottom:1px solid #eeeaf0;padding-bottom:9px}
+      .tools{gap:0}.tools .icon{min-width:32px;min-height:36px;width:32px}.tools .icon[aria-expanded=true]{background:#eee8f6;color:#583689}
+      .tools .chatHistory{display:flex;align-items:center;gap:4px;width:auto;padding:0 6px;font-size:12px;font-weight:600}
+      @media(max-width:330px){.chatHistory span{display:none}}
+      .chatWorkspace{margin:6px 0 9px}.panel .chatWorkspace h2{margin:20px 0 13px;font-size:21px;font-weight:700}
+      .recentLabel,.chatHint{color:var(--muted);font-size:13px;margin:10px 0 3px}
+      .chatRow{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-height:38px;padding:7px 6px;border:0;border-bottom:1px solid #f0edf2;border-radius:4px;background:none;color:#463f4c;text-align:left;font-size:14px}
+      .chatRow:hover{background:#f5f1f9}.chatRow span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.chatRow small{color:#766e7d;flex:none;font-size:11px}
+      .allChats,.chatLog{max-height:min(46vh,345px);overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+      .chatLog{display:flex;flex-direction:column;gap:11px;margin:12px 0;padding:3px 5px 4px 1px;font-size:var(--yj-guide-size,18px);line-height:1.48}
+      .chatUser,.chatAssistant{max-width:96%;margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+      .chatUser{align-self:flex-end;background:#efe9f8;color:#423151;padding:7px 12px;border-radius:15px 15px 4px 15px}
+      .chatAssistant{align-self:flex-start;padding:2px 4px}.chatAssistant p{margin:0 0 4px}
+      .chatSteps{font-size:13px;color:#62566d}.chatSteps summary{cursor:pointer}.chatSteps p,.chatSteps pre{white-space:pre-wrap;margin:5px 0}
+      .visuallyHidden,.micLabel{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+      .composerArea form{gap:3px;margin:7px 0 0;padding:5px;border-radius:15px;background:#f8f6fa}
+      .composerArea .question{font-size:16px;min-height:36px;padding-left:9px}
+      .composerArea .voiceMic,.composerArea .send{display:grid;place-items:center;flex:none;border:0;border-radius:11px;width:37px;min-width:37px;height:38px;min-height:38px;padding:0}
+      .composerArea .voiceMic{background:transparent;color:#695879}.voiceMic svg{width:19px;height:19px}.composerArea .voiceMic[aria-pressed=true]{background:#e4f4ee;color:#20614d}
+      .voiceNote,.planStatus,.planNote{font-size:14px}.moreOptions summary{font-size:13px;min-height:32px;padding:6px 0;color:#61556d}
+      .planSummary{margin-inline-start:10px;color:#513675;font-size:14px;font-weight:600}
+      .voiceBar button{min-height:32px;font-size:13px;padding:4px 8px}.panel .status{margin:7px 0;color:#594969}
+      .historyOpen>:not(header):not(.chatWorkspace):not(.firstUse){display:none!important}
+      .tourOpen .chatNew,.tourOpen .chatHistory{display:none}
       .panel{transform-origin:0 0;transition:transform 360ms cubic-bezier(.2,.78,.22,1),border-radius 360ms ease-out,opacity 90ms ease-out,visibility 0s}
       .panel>*{transition:opacity 155ms ease-out 75ms}
       .panel[inert]{transform:var(--fold-transform);border-radius:34%;opacity:0;visibility:hidden;pointer-events:none;
@@ -227,27 +250,18 @@
     </style>
     <section class="panel" id="yj-panel" aria-label="요기 AI 도우미">
       <header><div class="identity"><span class="anchor" aria-hidden="true"></span><div><b>요기</b></div></div>
-      <div class="tools"><button class="icon minimize" type="button" title="로고로 접기 (Esc)" aria-label="로고로 접기" aria-keyshortcuts="Escape">−</button><button class="icon settings" title="설정" aria-label="설정">${gear}</button><button class="icon close" title="닫기" aria-label="닫기">×</button></div></header>
-      <h2>무엇을 하고 싶으세요?</h2>
-      <button class="voiceMic" type="button" aria-pressed="false" aria-describedby="yj-mic-note" title="이 탭에서 음성을 듣습니다. Chrome 음성 서비스가 음성을 처리할 수 있어요.">
-        <svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0m-7 7v4m-4 0h8"/></svg><span class="micLabel">말로 부탁하기</span>
-      </button>
-      <p class="voiceNote" id="yj-mic-note" role="status">마이크 꺼짐</p>
-      <label class="questionLabel" for="yj-question">글로 부탁하기</label>
-      <form><input class="question" id="yj-question" maxlength="1000" placeholder="부탁할 일을 적어 주세요" autocomplete="off"><button class="send" type="submit">보내기</button></form>
-      <div class="voiceBar">
-        <button class="stopTask" type="button" hidden>멈추기</button>
-        <button class="voiceRepeat" type="button" hidden>다시 듣기</button>
-        <button class="voiceFold" type="button" hidden>작게 대기</button>
+      <div class="tools"><button class="icon chatHistory" type="button" title="대화 목록" aria-label="대화 목록" aria-controls="yj-chats" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M4 8a9 9 0 1 1-1 7M3 3v6h6m3-3v6l4 2"/></svg><span>대화 목록</span></button><button class="icon chatNew" type="button" title="새 대화" aria-label="새 대화"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M12 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-6m-9 1 8.5-8.5 2 2L12 15l-3 1z"/></svg></button><button class="icon minimize" type="button" title="로고로 접기 (Esc)" aria-label="로고로 접기" aria-keyshortcuts="Escape">−</button><button class="icon settings" title="설정" aria-label="설정">${gear}</button><button class="icon close" title="닫기" aria-label="닫기">×</button></div></header>
+      <div class="chatWorkspace">
+        <div class="chatHome"><h2>무엇을 도와드릴까요?</h2><p class="recentLabel" hidden>최근 대화</p><div class="recentChats"></div></div>
+        <section class="chatArchive" aria-label="대화 목록" id="yj-chats" hidden><h2>대화 목록</h2><div class="allChats"></div></section>
+        <section class="chatLog" role="region" aria-label="현재 대화" tabindex="0" hidden></section>
       </div>
-      <div class="accountControls" aria-label="요기 이용권"></div>
       <p class="historyWarning" role="status" hidden>이 대화를 기기에 저장하지 못했어요.</p>
-      <details class="moreOptions"><summary>사용 설정</summary>
+      <details class="moreOptions"><summary>사용 설정<span class="planSummary" hidden></span></summary>
+        <div class="accountControls" aria-label="요기 이용권"></div>
         <label class="readingOption">안내 글자 크기<select class="guideTextSize"><option value="18">크게</option><option value="22">더 크게</option></select></label>
         <label class="readingOption">읽어주는 속도<select class="speechRate"><option value="0.8">천천히</option><option value="1" selected>보통</option><option value="1.15">조금 빠르게</option></select></label>
         <div class="voiceBar"><button class="voiceSound" type="button" aria-pressed="false">소리로 듣기</button></div>
-        <button class="modelToggle" type="button" aria-label="모델 선택" aria-controls="yj-model-picker" aria-expanded="false"><small class="mode">모델 선택</small><svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m2 3.5 3 3 3-3"/></svg></button>
-        <section class="modelPicker" id="yj-model-picker" aria-label="모델 선택" hidden></section>
       <div class="foot"><button class="approvalToggle" type="button" aria-haspopup="menu" aria-controls="yj-approval-menu" aria-expanded="false" aria-label="승인 방식: 항상 확인" data-ready="false"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m10 2.3 6.3 2.5v4.1c0 3.6-2.7 6.5-6.3 8.6-3.6-2.1-6.3-5-6.3-8.6V4.8z"/><path d="m7 9.5 2 2.1 4-4"/></svg><span class="approvalLabel">항상 확인</span><svg class="chevron" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m2.5 4.5 3.5 3.3 3.5-3.3"/></svg></button><button class="swatchToggle" aria-expanded="false"><span class="dot"></span>커서 색상</button></div>
       <div class="approvalMenu" id="yj-approval-menu" role="menu" aria-label="승인 방식" hidden></div>
       <p class="approvalNotice" role="status" hidden></p>
@@ -265,7 +279,18 @@
       <div class="choices tabChoices" hidden aria-label="이동할 탭"></div>
       <div class="choices"><button class="cta once" hidden>한 번 보여줘</button><button class="secondary retry" hidden>다시 찾기</button></div>
       <div class="manualGuide" hidden><label for="yj-manual-target">현재 화면에서 직접 선택</label><select id="yj-manual-target" name="local-target"></select><button type="button" class="secondary pointOnly" disabled>위치 가리키기</button></div>
-      <div class="web" hidden><div class="pasteActions"><button class="cta handoff"></button></div><textarea class="answer" aria-label="공식 웹앱 답변" placeholder="웹앱에서 받은 JSON 답변을 붙여 넣으세요"></textarea><button class="secondary apply">답변으로 안내받기</button></div>
+      <div class="voiceBar">
+        <button class="stopTask" type="button" hidden>멈추기</button>
+        <button class="voiceRepeat" type="button" hidden>다시 듣기</button>
+        <button class="voiceFold" type="button" hidden>작게 대기</button>
+      </div>
+      <div class="composerArea">
+        <p class="voiceNote" id="yj-mic-note" role="status" hidden></p>
+        <form><label class="questionLabel visuallyHidden" for="yj-question">글로 부탁하기</label><input class="question" id="yj-question" maxlength="1000" placeholder="요기에게 물어보기" autocomplete="off">
+        <button class="voiceMic" type="button" aria-pressed="false" aria-describedby="yj-mic-note" title="이 탭에서 음성을 듣습니다. Chrome 음성 서비스가 음성을 처리할 수 있어요.">
+        <svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0m-7 7v4m-4 0h8"/></svg><span class="micLabel">말로 부탁하기</span>
+      </button><button class="send" type="submit" aria-label="보내기" title="보내기"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6"/></svg></button></form>
+      </div>
     </section>`;
 
   let ui, incoming, updateNotice, olderWorker=false;
@@ -354,18 +379,16 @@
     }
     const anchor = $('.anchor'),
       question = $('.question'),
-      once = $('.once'),
-      web = $('.web');
+      once = $('.once');
     let generation = 0,
       target = null,
       pending = null,
-      awaiting = null,
       currentURL = location.href;
-    let info = { provider: '', name: '', mode: '', method: '', model: '' },
+    let info = { model: '' },
       lastQuestion = '',
       closed = false;
-    let memberState = 'loading';
-    let modelRevision = -1, reportedModel = '', needsModelRefresh = false;
+    let memberState = 'loading', canUseAI = false;
+    let modelRevision = -1, needsModelRefresh = false;
     let approvalMode = 'ask';
     let approvalReady = false;
     let savedApproval = null, approvalSaving = false, approvalSaveFailed = false;
@@ -394,30 +417,25 @@
         }),
     });
     cursor.idle(anchor);
-    const modelPicker = YogiModelPicker.create({
-      root, on, message,
-      current: () => ({...info, revision:modelRevision}),
-      ready: () => preferencesReady,
-      beforeOpen() {
-        closeApprovalMenu();
-        $('.quick').hidden = true;
-        $('.swatchToggle').setAttribute('aria-expanded', 'false');
-      },
-      saving(busy) {
-        $('.send').disabled = busy || !['trial','pro'].includes(memberState);
-        if (busy && !closed) clearModelWork();
-      },
-      committed: receiveModel,
+    const chat = YogiChatPanel.attach({root,on,focusInput:()=>question.focus({preventScroll:true}),
+      read:(type, fields)=>message(type,{...fields,observedURL:location.href,expectedModelRevision:modelRevision}),
+      pauseWork(){ if (agent) { reset(); status(''); } },
+      resetWork(){ reset(); traceAgent([]); status(''); flow=arrival=incoming=null; question.value=''; }
     });
-    const accountControls=YogiAccountUI.bind($('.accountControls'),{send:message,signal:listeners.signal,
+    const accountControls=YogiAccountUI.bind($('.accountControls'),{send:message,summary:$('.planSummary'),signal:listeners.signal,
       onChange(value) {
+        const previousState=memberState, previousRevision=modelRevision, wasReady=canUseAI;
         memberState=value.account.state;
-        $('.modelToggle').disabled=memberState!=='pro';
-        if(memberState!=='pro') modelPicker.close();
-        $('.send').disabled=modelPicker.busy || !['trial','pro'].includes(memberState);
+        canUseAI=['free','pro'].includes(memberState) && Boolean(value.account.defaultModel) &&
+          value.account.usage?.used < value.account.usage?.limit;
+        if (previousState!==memberState || wasReady!==canUseAI) {
+          if (!canUseAI) $('.moreOptions').open=true;
+          if (memberState==='signed_out') chat.clear();
+        }
+        $('.send').disabled=!canUseAI;
         receiveModel(value);
+        if (previousState!==memberState || previousRevision!==modelRevision) chat.refresh();
       }});
-    $('.modelToggle').disabled=true;
     $('.send').disabled=true;
     const panel = $('.panel');
     let firstUse = null;
@@ -440,7 +458,6 @@
     function fold(focusLogo = false) {
       if (panel.inert || closed) return;
       previousFocus = panel.contains(root.activeElement) ? root.activeElement : question;
-      modelPicker.close();
       closeApprovalMenu();
       measureFold();
       panel.inert = true;
@@ -512,9 +529,6 @@
       $('.status').hidden = !text;
       if (text && !text.includes('…')) narrate(text);
     }
-    function labelMode() {
-      modelPicker.label(info, reportedModel);
-    }
     function clearModelWork() {
       reset();
       flow = arrival = incoming = null;
@@ -527,24 +541,16 @@
       const revision = value.modelRevision;
       if (revision < modelRevision) return;
       const changed = modelRevision >= 0 && (revision > modelRevision ||
-        next.provider !== info.provider || next.mode !== info.mode || next.model !== info.model);
-      if (changed) {
-        if (!startingQuestion) clearModelWork();
-        reportedModel = '';
-        if (modelPicker.isOpen() && !modelPicker.busy) {
-          modelPicker.close($('.modelPicker').contains(root.activeElement));
-          status('모델 설정이 바뀌었어요. 현재 선택은 요기 아래에서 확인할 수 있어요.');
-        }
-      }
+        next.model !== info.model);
+      if (changed && !startingQuestion) clearModelWork();
       modelRevision = revision;
       needsModelRefresh = false;
       info = next;
-      labelMode();
     }
     function staleModel() {
       clearModelWork();
       needsModelRefresh = true;
-      status('모델 설정이 바뀌었어요. 질문을 다시 보내면 현재 모델로 안내해요.');
+      status('이용 상태가 바뀌었어요. 질문을 다시 보내 주세요.');
     }
     function approvalNote(text = '') {
       $('.approvalNotice').textContent = text;
@@ -705,11 +711,10 @@
       $('.manualGuide').hidden = true;
       $('#yj-manual-target').replaceChildren();
       $('.pointOnly').disabled = true;
-      if (pending && !awaiting)
+      if (pending)
         void message('cancel', { id: pending.payload.candidates[0].id }).catch(() => {});
       generation++;
       pending = null;
-      awaiting = null;
       target = null;
       clearVerify();
       picking = false;
@@ -722,8 +727,6 @@
       $('.draft').value = '';
       once.hidden = true;
       once.disabled = false;
-      web.hidden = true;
-      $('.answer').value = '';
       $('.retry').hidden = true;
     }
     function reset() {
@@ -1003,21 +1006,15 @@
       if (req.task) {
         const result = tasks.read(reply.text);
         await applyTask(req, c, result);
-        if (req.generation === generation) {
-          pending = awaiting = null;
-          web.hidden = true;
-        }
+        if (req.generation === generation) pending = null;
         return;
       }
       if (req.payload.draft) {
         if (!typing.current(c.mark)) {
-          if (awaiting?.req === req) rejectPaste(req, true);
-          else chooseLocal(req, '초안을 요청한 뒤 입력 위치나 내용이 바뀌었어요.');
+          chooseLocal(req, '초안을 요청한 뒤 입력 위치나 내용이 바뀌었어요.');
           return;
         }
         pending = null;
-        awaiting = null;
-        web.hidden = true;
         preview(c.mark, reply.text, req.previousDraft === null && certainField(req.payload.question, [...req.map.values()]) === c);
         return;
       }
@@ -1028,13 +1025,10 @@
         return;
       }
       if (!validCandidate(c)) {
-        if (awaiting?.req === req) { rejectPaste(req, true); return; }
         await recoverMismatch(req);
         return;
       }
       pending = null;
-      awaiting = null;
-      web.hidden = true;
       status('');
       $('.retry').hidden = true;
       releaseRoute();
@@ -1042,7 +1036,6 @@
       show(c, reply, Array.from(req.map.values()).filter(item => item.element));
     }
     async function askModel(q, list, { route = null, retryTabs = false, draft = false, task = null, previousDraft = null, correcting = false, followUp = false, scrollSearch = false } = {}) {
-      if (modelPicker.busy) return;
       const expectedModelRevision = flow?.modelRevision ?? modelRevision;
       if (needsModelRefresh || expectedModelRevision < 0 || expectedModelRevision !== modelRevision) {
         status('모델 설정을 확인하지 못했어요. 질문을 다시 보내 주세요.');
@@ -1055,6 +1048,7 @@
       const map = new Map();
       for (const [i, c] of list.entries()) map.set(id + '_' + i, c);
       const payload = {
+        observationId: requestUuid(),
         draft,
         question: q,
         candidates: Array.from(map, ([id, c]) => ({
@@ -1064,27 +1058,13 @@
       const req = { payload, map, generation, expectedModelRevision, url: location.href, route, retryTabs, task, previousDraft, correcting, followUp, scrollSearch };
       pending = req;
       status(
-        correcting ? '모델이 고른 대상을 확인할 수 없어 현재 화면의 후보로 한 번 더 묻고 있어요…' : info.mode === 'web'
-          ? '웹앱에 가져갈 질문을 준비하고 있어요.'
-          : (info.name ? info.name + '에서 ' : '') + (task ? tasks.definitions[task].name + '에 넣을 내용을 준비하고 있어요…' : draft ? '입력할 내용을 작성하고 있어요…' : '다음 행동을 고르고 있어요…'),
+        correcting ? '현재 화면에서 대상을 다시 확인하고 있어요…' : (task ? tasks.definitions[task].name + '에 넣을 내용을 준비하고 있어요…' : draft ? '입력할 내용을 작성하고 있어요…' : '다음 행동을 고르고 있어요…'),
       );
       try {
-        const result = await message('ask', { payload, expectedModelRevision });
+        const taskId = agent?.goal === q ? agent.id : payload.observationId;
+        const result = await message('ask', {taskId,payload,observedURL:req.url,expectedModelRevision});
         if (closed || req.generation !== generation || req.url !== location.href) return;
-        if (result.prompt) {
-          awaiting = { ...result, req };
-          web.hidden = false;
-          $('.handoff').textContent = result.label + '에서 이어가기';
-          status(route
-            ? '버튼을 누르면 질문과 화면 요소·참여 탭 후보를 복사하고 공식 웹앱을 열어요.'
-            : '버튼을 누르면 질문과 후보를 복사하고 공식 웹앱을 열어요.');
-        } else {
-          if (result.model) {
-            reportedModel = result.model;
-            labelMode();
-          }
-          await useAnswer(result.answer, req);
-        }
+        await useAnswer(result.answer, req);
       } catch (e) {
         if (!closed && req.generation === generation) await answerError(e, req);
       }
@@ -1095,8 +1075,6 @@
       if (duplicate && !(tab.previous && asksForPrevious(flow.first))) {
         releaseRoute();
         pending = null;
-        awaiting = null;
-        web.hidden = true;
         fail(Error('이름이 같은 참여 탭이 여러 개예요. 원하는 탭을 직접 열고 거기서 질문해 주세요.'));
         return;
       }
@@ -1116,8 +1094,6 @@
       }
       ticket.switching = true;
       pending = null;
-      awaiting = null;
-      web.hidden = true;
       status(tab.name + ' · 이동하고 있어요.');
       try {
         ticket.choice = tab;
@@ -1147,9 +1123,7 @@
     }
     function offerTabs(text) {
       releaseRoute();
-      awaiting = null;
       pending = null;
-      web.hidden = true;
       status(text + ' 이동할 탭의 이름이나 사이트 주소를 질문에 넣어 주세요.');
       $('.retry').hidden = false;
     }
@@ -1386,27 +1360,7 @@
       $('.manualGuide').hidden = false;
       status(explanation + ' 직접 고르면 커서로 위치를 가리켜요.');
     }
-    function rejectPaste(req, staleTarget = false) {
-      if (awaiting?.req !== req || req.generation !== generation || req.url !== location.href) return;
-      $('.answer').value = '';
-      const anyLive = [...req.map.values()].some((c) => c.browserTab || (req.task
-        ? c.element?.isConnected && (!c.mark || typing.current(c.mark))
-        : req.payload.draft ? typing.current(c.mark) : validCandidate(c)));
-      if (staleTarget || !anyLive) {
-        invalidate();
-        cursor.idle(anchor);
-        status(req.payload.draft && req.previousDraft !== null
-          ? '입력 위치가 바뀌었어요. 원하는 칸을 선택하고 다시 요청해 주세요.'
-          : '답변을 받는 동안 대상이 바뀌었어요. ‘다시 찾기’를 누른 뒤 새 웹앱 답변을 붙여 넣으세요.');
-        $('.retry').hidden = req.payload.draft && req.previousDraft !== null;
-        return;
-      }
-      status('붙여 넣은 대상 ID가 이번 질문과 달라요. ‘' + awaiting.label +
-        '에서 이어가기’를 눌러 현재 질문을 다시 복사하고 새 JSON 답변을 붙여 넣으세요.');
-      $('.handoff').focus({ preventScroll: true });
-    }
     async function recoverMismatch(req) {
-      if (awaiting?.req === req) { rejectPaste(req); return; }
       const original = [...req.map.values()];
       if (req.route && !original.some((c) => !c.browserTab)) {
         pending = null;
@@ -1458,7 +1412,7 @@
       if (req.previousDraft !== null) {
         const c = req.map.values().next().value;
         if (typing.current(c?.mark)) {
-          pending = null; awaiting = null; web.hidden = true;
+          pending = null;
           preview(c.mark, req.previousDraft);
           status(err.message);
           return;
@@ -1466,8 +1420,6 @@
       }
       if (err.code !== 'no_match') { fail(err); return; }
       pending = null;
-      awaiting = null;
-      web.hidden = true;
       if (req.scrollSearch || (!req.route && flow?.scan)) {
         await scanFurther();
       } else if (req.retryTabs && !flow?.localOnly) {
@@ -1664,7 +1616,6 @@
       run.controller.abort();
       if (run.observationId) void message('cancel', {id:run.observationId}).catch(() => {});
       if (!keepHandoff) void message('agentDisarm', {runId:run.id}).catch(() => {});
-      run.webReject?.(new DOMException('취소', 'AbortError'));
       motionDecision?.(false);
       stopControl();
     }
@@ -1681,24 +1632,18 @@
     }
     async function saveHistory(run, type, fields) {
       if (type==='historyOutcome') run.historyFinished=true;
+      if (!closed && type!=='historyStart') chat.change(run.id,fields);
       try { await message(type,{runId:run.id,expectedModelRevision:run.revision,...fields}); }
       catch { if (!closed) $('.historyWarning').hidden=false; }
     }
     async function decideAgent(run, payload, viewportMap, layoutMap) {
+      if (run.context?.length) payload={...payload,history:[...run.context,...payload.history].slice(-12)};
       run.observationId = payload.observationId;
       const observedURL=location.href;
-      const result = await message('agentStep', {payload,viewportMap,layoutMap,observedURL,expectedModelRevision:run.revision});
+      const result = await message('agentStep', {taskId:run.id,payload,viewportMap,layoutMap,observedURL,expectedModelRevision:run.revision});
       run.controller.signal.throwIfAborted();
-      if (result.model) { reportedModel = result.model; labelMode(); }
       if (typeof result.usedImage === 'boolean') host.dataset.yogiObservation = result.usedImage ? 'elements-and-image' : 'elements';
-      if (!result.prompt) return result.answer;
-      web.hidden = false;
-      $('.handoff').textContent = result.label + '에서 이어가기';
-      status('웹앱의 답변을 붙여 넣으면 이 단계부터 이어가요.');
-      return new Promise((resolve,reject) => {
-        run.webReject = reject;
-        awaiting = {...result, req:{agent:run,payload,observedURL,expectedModelRevision:run.revision}, resolve};
-      });
+      return result.answer;
     }
     function pointAgent(hit, answer, signal) {
       return new Promise((resolve,reject) => {
@@ -1772,7 +1717,8 @@
       {
         const prefs = await message('preferences');
         signal.throwIfAborted();
-        if (!['trial','pro'].includes(prefs.account?.state)) throw Error('계정의 이용 상태를 확인해 주세요.');
+        if (!['free','pro'].includes(prefs.account?.state) || !prefs.account.defaultModel) throw Error('이용권에 포함된 AI의 준비 상태를 확인해 주세요.');
+        if (prefs.includedAI!==true || prefs.monthlyQuota!==true) throw Error('요기를 다시 로드하고 이 페이지를 새로고침해 주세요.');
         receiveModel(prefs,true);
         receiveApproval(prefs);
       }
@@ -1781,7 +1727,8 @@
       run.revision = modelRevision;
       if (!current() || !approvalReady || modelRevision < 0) throw Error('현재 탭의 모델과 승인 방식을 확인해 주세요.');
       run.historyStarted = true;
-      if (!resume) await saveHistory(run,'historyStart',{question:run.goal});
+      if (resume) run.context=await chat.resume(run.id);
+      else await saveHistory(run,'historyStart',{question:run.goal,threadId:run.threadId});
       signal.throwIfAborted();
       const log = resume?.history || [];
       traceAgent(log);
@@ -1851,12 +1798,13 @@
       if (result.status !== 'guidance') cursor.idle(anchor);
       if (result.status==='handoff' && delivery?.state) return;
       const prefix = result.status === 'done' ? '완료 · ' : result.status === 'blocked' ? '멈춤 · ' : '';
-      status(prefix + result.message + (result.evidence ? '\n화면에서 확인 · ' + result.evidence : ''));
+      if (result.evidence) chat.change(run.id,{evidence:result.evidence});
+      if (result.status==='handoff') status(result.message);
+      else { status(''); narrate(result.message); }
       if (result.status!=='handoff') await saveHistory(run,'historyOutcome',{outcome:prefix + result.message});
     }
     function submit(q, localOnly = false, arrivedId = null, resumed = null) {
-      if (!resumed && !['trial','pro'].includes(memberState)) { status($('.planStatus').textContent || '요기 이용 상태를 확인하고 있어요.'); return false; }
-      if (modelPicker.busy) { status('모델 적용이 끝나면 질문을 보내 주세요.'); return false; }
+      if (!resumed && !canUseAI) { status($('.planStatus').textContent || '요기 이용 상태를 확인하고 있어요.'); return false; }
       q = q.trim();
       if (!q) { question.focus(); return false; }
       reset();
@@ -1867,6 +1815,9 @@
       $('.historyWarning').hidden=true;
       currentURL=location.href;
       const run = {id:resumed?.runId || requestUuid(), goal:q, route:YogiAgentRunner.documentRoute(currentURL), controller:new AbortController(), revision:modelRevision};
+      if (resumed) chat.clear();
+      Object.assign(run,chat.begin(run.id,q));
+      status('');
       agent = run;
       $('.stopTask').hidden = false;
       void runGoal(run,resumed).catch(async err => {
@@ -1877,7 +1828,11 @@
           if (run.historyStarted) await saveHistory(run,'historyOutcome',{outcome:detail});
         }
       }).finally(() => {
-        if (agent === run) { agent = null; $('.stopTask').hidden = true; }
+        if (agent === run) {
+          agent = null;
+          $('.stopTask').hidden = true;
+          if (!closed) void accountControls.check();
+        }
       });
       return true;
     }
@@ -1887,7 +1842,6 @@
       const pagehide = departedRequestId?.type === 'pagehide';
       stopAgent(pagehide);
       voice.close();
-      modelPicker.close();
       incoming = null;
       if (!replacingPanel) void message('closed', {pagehide, departedRequestId: typeof departedRequestId === 'string' ? departedRequestId : undefined }).catch(() => {});
       listeners.abort();
@@ -1906,7 +1860,6 @@
       if (location.href !== currentURL) {
         currentURL = location.href;
         voice.stop();
-        modelPicker.close();
         reset();
         lastQuestion = '';
         flow = null;
@@ -1917,7 +1870,7 @@
       if (!closed) routeFrame = requestAnimationFrame(route);
     }
     function stopScrolling() {
-      if (!scrollController && !(pending?.scrollSearch && !awaiting)) {
+      if (!scrollController && !pending?.scrollSearch) {
         if (pending && flow) flow.scan = null;
         return;
       }
@@ -1968,7 +1921,7 @@
     }
     on(document, 'visibilitychange', () => {
       if (document.hidden) {
-        if (agent && !agent.transferring && !agent.webReject) {
+        if (agent && !agent.transferring) {
           stopAgent(); cursor.idle(anchor); status('탭이 바뀌어 작업을 멈췄어요.');
         }
         suspendControl();
@@ -2210,81 +2163,6 @@
       });
       $('.quick').append(b);
     }
-    on($('.handoff'), 'click', async (e) => {
-      if (!e.isTrusted || !awaiting) return;
-      const transfer = awaiting;
-      const openWeb = async () => {
-        if (transfer !== awaiting) return;
-        try {
-          await message('webOpen', {provider:transfer.provider, expectedModelRevision:transfer.req.expectedModelRevision});
-        } catch (err) {
-          if (transfer !== awaiting) return;
-          if (err.code === 'stale') staleModel();
-          else status(err.message);
-        }
-      };
-      try {
-        await navigator.clipboard.writeText(transfer.prompt);
-      } catch {
-        if (transfer !== awaiting) return;
-        const field = $('.answer');
-        field.value = transfer.prompt;
-        field.focus();
-        field.select();
-        status(
-          '이 페이지에서 자동 복사가 차단됐어요. 선택한 질문을 복사하고 공식 웹앱에서 답을 받아 주세요.',
-        );
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.className = 'link';
-        button.textContent = '공식 웹앱 열기 ↗';
-        on(button, 'click', event => { if (event.isTrusted) void openWeb(); });
-        $('.status').append(' ', button);
-        return;
-      }
-      await openWeb();
-    });
-    on($('.apply'), 'click', async (e) => {
-      if (!e.isTrusted || !awaiting) return;
-      const transfer = awaiting;
-      if (transfer.applying) return;
-      transfer.applying = true;
-      const pasted = $('.answer').value;
-      if (transfer.req.agent) {
-        try {
-          const r = await message('agentParse',{provider:transfer.provider, observedURL:transfer.req.observedURL, expectedModelRevision:transfer.req.expectedModelRevision,
-            payload:transfer.req.payload,answer:pasted});
-          if (awaiting !== transfer || agent !== transfer.req.agent) return;
-          awaiting = null;
-          agent.webReject = null;
-          web.hidden = true;
-          $('.answer').value = '';
-          transfer.resolve(r.answer);
-        } catch (err) { if (awaiting === transfer) status(err.message); }
-        finally { transfer.applying = false; }
-        return;
-      }
-      const stillCurrent = () => transfer === awaiting && $('.answer').value === pasted &&
-        transfer.req.generation === generation && transfer.req.url === location.href;
-      try {
-        const r = await message('parseWeb', {
-          provider: transfer.provider,
-          expectedModelRevision: transfer.req.expectedModelRevision,
-          payload: transfer.req.payload,
-          answer: pasted,
-        });
-        if (stillCurrent()) await useAnswer(r.answer, transfer.req);
-      } catch (err) {
-        if (stillCurrent()) {
-          if (err.code === 'stale') staleModel();
-          else if (err.code === 'target_mismatch') rejectPaste(transfer.req);
-          else if (err.code === 'no_match') await answerError(err, transfer.req);
-          else status(err.message);
-        }
-      } finally {
-        transfer.applying = false;
-      }
-    });
     async function clickTarget() {
       if (approvalMode === 'guide' || !cursor.isArrived() || !target || once.disabled || document.hidden) return;
       const { el, data, name } = target;
@@ -2325,7 +2203,7 @@
       close,
       showFirstUse() {
         if (!offerFirstUse || !globalThis.YogiFirstUse || !host.isConnected || panel.inert ||
-            document.hidden || agent || arrival || question.value || root.activeElement !== $('.voiceMic')) return false;
+            document.hidden || agent || arrival || question.value || root.activeElement !== question) return false;
         firstUse=YogiFirstUse.show({panel,question,closeMenus() {
           closeApprovalMenu();
           $('.quick').hidden=true;
@@ -2346,6 +2224,8 @@
         return {ok:submit(msg.goal,true,msg.runId,msg)};
       },
       deliveryUpdate,
+      clearChat(){ chat.clear(); clearModelWork(); traceAgent([]); question.value=''; chat.refresh(); },
+      deletedChat:chat.deleted,
       toggle() { if (panel.inert) unfold(true); else close(); },
       expand() { unfold(true); },
       permissionResult(msg) {
@@ -2382,7 +2262,6 @@
         reset();
         indicator.done('tab');
         arrival = msg.requestId;
-        labelMode();
         const guard = generation;
         void preferencesReady.then(() => {
           if (!closed && generation === guard && arrival === msg.requestId && location.href === msg.expectedURL)
@@ -2395,13 +2274,12 @@
       model: value => accountControls.apply(value),
     };
     routeFrame = requestAnimationFrame(route);
-    labelMode();
     if (fromLogo) {
       panel.classList.add('initialFold');
       fold();
       unfold();
     }
-    $('.voiceMic').focus({ preventScroll: true });
+    question.focus({ preventScroll: true });
     if (offerFirstUse && globalThis.YogiFirstUse && !document.hidden)
       void message('firstUse').catch(() => {});
     const preferencesReady = (verifiedPreferences ? Promise.resolve(verifiedPreferences) : message('preferences'))
@@ -2487,6 +2365,12 @@
     } else if (msg.type === 'toggle') {
       if (ui) ui.toggle();
       else open();
+      respond({ok:true});
+    } else if (msg.type === 'chatAccountChanged') {
+      ui?.clearChat();
+      respond({ok:true});
+    } else if (msg.type === 'chatDeleted') {
+      ui?.deletedChat(msg.threadId);
       respond({ok:true});
     } else if (msg.type === 'color') {
       // The worker unregisters a document whose message is not answered.

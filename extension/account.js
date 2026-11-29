@@ -8,11 +8,14 @@ globalThis.YogiAccount = (() => {
     login:'Google로 로그인해 주세요.',
     cancelled:'Google 로그인을 취소했어요.',
     stale:'로그인 계정이 바뀌었어요. 다시 시도해 주세요.',
-    expired:'이용 기간이 끝났어요. 요기 이용권에서 Pro를 구독하거나 갱신해 주세요.',
-    limit:'요기 기본 모델의 사용 한도에 도달했어요. 잠시 뒤 다시 시도해 주세요.',
+    monthly_limit:'남은 이용량으로 이 요청을 계속할 수 없어 멈췄어요. 추가 요금은 없어요. 사용 설정에서 남은 이용량과 이용 기간을 확인해 주세요.',
+    task_limit:'이 작업의 최대 단계 수에 도달했어요. 남은 일을 새 요청으로 맡겨 주세요.',
+    task_mismatch:'기존 작업의 목표가 바뀌었어요. 새로운 요청으로 시작해 주세요.',
+    limit:'요기 AI의 사용 한도에 도달했어요. 잠시 뒤 다시 시도해 주세요.',
     duplicate:'이미 처리한 요청이에요. 현재 화면에서 다시 시도해 주세요.',
     already_pro:'이미 Pro를 사용하고 있어요. 계정 상태를 새로고침해 주세요.',
-    price_changed:'구독료가 변경됐어요. 새 월 구독료를 확인한 뒤 다시 눌러 주세요.',
+    price_changed:'구독 조건이 변경됐어요. 월 구독료와 포함된 사용량을 확인한 뒤 다시 눌러 주세요.',
+    update_required:'요기를 최신 버전으로 업데이트한 뒤 다시 열어 주세요.',
     store_unavailable:'지금은 Pro 구독 판매를 준비 중이에요.',
     network:'요기 서버에 연결할 수 없어요. 네트워크를 확인하고 다시 시도해 주세요.',
     invalid:'요기 서버의 요청 또는 응답 형식을 확인할 수 없어요.',
@@ -169,14 +172,23 @@ globalThis.YogiAccount = (() => {
     const owner = lifetime;
     try {
       const data = await rpc('status',{},signal);
-      if (!['trial','expired','pro'].includes(data?.plan) || typeof data.defaultModel !== 'string' ||
-          !Number.isFinite(Date.parse(data.trialEndsAt)) ||
-          (data.proUntil != null && !Number.isFinite(Date.parse(data.proUntil)))) throw problem('invalid');
-      return {state:data.plan,trialEndsAt:data.trialEndsAt,proEndsAt:data.proUntil ?? null,
-        defaultModel:data.defaultModel,
-        monthlyPriceKrw:data.offer?.currency==='KRW' && data.offer.intervalMonths===1 &&
-          Number.isSafeInteger(data.offer.amount) && data.offer.amount>0 && data.offer.amount<=2147483647
-          ? data.offer.amount : null};
+      if (data?.monthlyQuota!==true || data.includedAI!==true) throw problem('setup');
+      const {plan,usage,defaultModel,offer,proUntil}=data;
+      const unitSupported=unit=>unit==='tasks' || unit==='krw';
+      if (!['free','pro'].includes(plan) || typeof defaultModel!=='string' ||
+          ((plan==='pro' || proUntil!=null) && !Number.isFinite(Date.parse(proUntil))) ||
+          !usage || !Number.isSafeInteger(usage.used) || usage.used<0 ||
+          !Number.isSafeInteger(usage.limit) || usage.limit<0 ||
+          !unitSupported(usage.unit) || (plan==='free' && (usage.limit!==10 || usage.unit!=='tasks')) ||
+          !Number.isFinite(Date.parse(usage.resetsAt)))
+        throw problem('invalid');
+      const forSale=offer?.currency==='KRW' && offer.intervalMonths===1 &&
+        Number.isSafeInteger(offer.amount) && offer.amount>0 && offer.amount<=2147483647 &&
+        Number.isSafeInteger(offer.allowance?.limit) && offer.allowance.limit>0 && unitSupported(offer.allowance.unit);
+      return {state:plan,proEndsAt:proUntil ?? null,defaultModel,
+        usage:{used:usage.used,limit:usage.limit,unit:usage.unit,resetsAt:usage.resetsAt},
+        monthlyPriceKrw:forSale ? offer.amount : null,
+        proAllowance:forSale ? {limit:offer.allowance.limit,unit:offer.allowance.unit} : null};
     } catch (err) {
       if (err.code === 'login') return {state:'signed_out'};
       check(owner);
@@ -243,17 +255,17 @@ globalThis.YogiAccount = (() => {
     }
     return {state:service ? 'signed_out' : 'setup'};
   }
-  async function checkout(expectedPriceKrw) {
-    const {url} = await rpc('checkout',expectedPriceKrw===undefined ? {} : {expectedPriceKrw}) || {};
+  async function checkout(expectedPriceKrw,expectedAllowance) {
+    const {url} = await rpc('checkout',{monthlyQuota:true,includedAI:true,expectedPriceKrw,expectedAllowance}) || {};
     let dest;
     try { dest = new URL(url); } catch { throw problem('invalid'); }
     if (dest.protocol !== 'https:' || dest.username || dest.password || dest.port ||
         !(dest.hostname === 'groble.im' || dest.hostname.endsWith('.groble.im'))) throw problem('invalid');
     return {url:dest.href};
   }
-  async function model(payload,{signal,image} = {}) {
-    const data = await rpc('step',{payload,...(image ? {image} : {})},signal);
-    // Re-check model output against only this observation just like the personal providers.
+  async function model(payload,{signal,image,taskId,taskGoal} = {}) {
+    const data = await rpc('step',{monthlyQuota:true,includedAI:true,taskId,taskGoal,payload,...(image ? {image} : {})},signal);
+    // Only a response for this particular observation can reach its page.
     if (typeof data?.model !== 'string' || !data.model.trim() || typeof data.usedImage !== 'boolean' ||
         !data.answer) throw problem('invalid');
     return {reply:YogiAgentModel.parse(JSON.stringify(data.answer),payload),model:data.model,usedImage:data.usedImage};
