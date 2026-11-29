@@ -1,5 +1,5 @@
 // Loaded only in extension-owned pages and the service worker.
-globalThis.YeopjariConfig = (() => {
+globalThis.YogiConfig = (() => {
   const firstColor = '#8062E8';
   const logoCorners = ['top-left','top-right','bottom-left','bottom-right'];
   const approvalModes = ['ask', 'auto', 'guide', 'browser'];
@@ -39,7 +39,7 @@ globalThis.YeopjariConfig = (() => {
   }
   function secret(p, value) {
     return new Promise((resolve, reject) => {
-      const request = indexedDB.open('yeopjari-credentials', 1);
+      const request = indexedDB.open('yogi-credentials', 1);
       request.onupgradeneeded = () => request.result.createObjectStore('keys');
       request.onerror = () => reject(new Error('키 저장소를 열 수 없어요.'));
       request.onsuccess = () => {

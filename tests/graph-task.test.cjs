@@ -8,7 +8,7 @@ const source = readFileSync(join(__dirname, '../extension/graph-task.js'), 'utf8
 function graphAt(url) {
   const context = vm.createContext({location: new URL(url)});
   vm.runInContext(source, context);
-  return context.YeopjariGraphTask;
+  return context.YogiGraphTask;
 }
 const graph = graphAt('https://www.desmos.com/calculator?lang=ko');
 

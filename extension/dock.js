@@ -17,7 +17,16 @@
     :host([data-yogi-corner$="-left"]) :is(.yogi-logo,.panel){--dock-right:auto;--dock-left:var(--dock-gap)}
     .panel.away,.panel.picking{inset:var(--dock-bottom) var(--dock-left) var(--dock-top) var(--dock-right)}
     .yogi-logo[data-dragging]{inset:var(--drag-top) auto auto var(--drag-left);transform:none;transition:none;cursor:grabbing}
-    @media(max-width:420px){.yogi-logo,.panel{--dock-gap:10px}}
+    .yogi-dock-note{all:initial;box-sizing:border-box;position:fixed;max-width:248px;padding:8px 11px;border-radius:11px;
+      border:1px solid #d7cfdf;background:#fffdff;color:#282331;word-break:keep-all;pointer-events:none;
+      font:500 12.5px/1.45 -apple-system,BlinkMacSystemFont,'Apple SD Gothic Neo','Malgun Gothic',sans-serif;
+      box-shadow:0 6px 18px #2820322e,0 1px 3px #33293918;
+      --note-gap:18px;--note-offset:70px;--note-top:auto;--note-right:var(--note-gap);--note-bottom:var(--note-offset);--note-left:auto;
+      inset:var(--note-top) var(--note-right) var(--note-bottom) var(--note-left)}
+    .yogi-dock-note[hidden]{display:none}
+    :host([data-yogi-corner^="top-"]) .yogi-dock-note{--note-top:var(--note-offset);--note-bottom:auto}
+    :host([data-yogi-corner$="-left"]) .yogi-dock-note{--note-right:auto;--note-left:var(--note-gap)}
+    @media(max-width:420px){.yogi-logo,.panel{--dock-gap:10px}.yogi-dock-note{--note-gap:10px;--note-offset:62px}}
     @media(prefers-reduced-motion:reduce){.yogi-logo{transition:none}.yogi-logo:hover,.yogi-logo:active{transform:none}}
   `;
   let dormant, dismissed = false, corner = 'bottom-right';
@@ -84,6 +93,7 @@
   }
   function remove() {
     if (!dormant) return;
+    clearTimeout(dormant.noteTimer);
     dormant.events.abort();
     chrome.runtime.onMessage.removeListener(dormant.receive);
     dormant.host.remove();
@@ -91,21 +101,36 @@
   }
   function dismiss() { dismissed = true; remove(); }
   function offer(hex, position) {
-    if (dismissed || document.querySelector('[data-yeopjari]')) return;
+    if (dismissed || document.querySelector('[data-yogi]')) return;
     if (dormant) { color(dormant.logo, hex); place(dormant.logo.getRootNode(), position); return; }
     const host = document.createElement('div');
     host.setAttribute('data-yogi-standby', '');
     host.style.cssText = 'all:initial!important;position:fixed!important;inset:0!important;pointer-events:none!important;z-index:2147483647!important';
     const root = host.attachShadow({mode:'closed'});
+    const note = document.createElement('p');
+    note.className = 'yogi-dock-note';
+    note.setAttribute('role', 'status');
+    note.hidden = true;
+    function showNote(text) {
+      if (!dormant) return;
+      clearTimeout(dormant.noteTimer);
+      note.textContent = text;
+      note.hidden = !text;
+      if (text) dormant.noteTimer = setTimeout(() => { note.hidden = true; }, 4500);
+    }
     const logo = button(root, async () => {
       logo.disabled = true;
+      note.hidden = true;
       try {
         const reply = await chrome.runtime.sendMessage({type:'openFromLogo'});
         if (!reply?.ok) throw Error();
       } catch {
-        logo.title = '요기를 다시 열려면 확장 아이콘을 눌러 주세요.';
+        const guidance = '요기를 다시 열려면 도구 모음의 확장 아이콘을 눌러 주세요.';
+        logo.title = guidance;
+        showNote(guidance);
       } finally { logo.disabled = false; }
     });
+    root.append(note);
     color(logo, hex);
     place(root, position);
     const events = new AbortController();
@@ -115,7 +140,7 @@
       if (msg.type === 'standbyColor') color(logo, msg.color);
       if (msg.type === 'logoCorner') place(root, msg.corner);
     };
-    dormant = {host, logo, events, receive};
+    dormant = {host, logo, note, noteTimer: 0, events, receive};
     chrome.runtime.onMessage.addListener(receive);
     window.addEventListener('pagehide', remove, {once:true, signal:events.signal});
     document.documentElement.append(host);

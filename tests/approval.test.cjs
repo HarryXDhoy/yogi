@@ -18,13 +18,13 @@ function worker(state = {}) {
       storage: { local, onChanged: event },
     },
     importScripts() {},
-    YeopjariProviders: {},
+    YogiProviders: {},
   });
   for (const file of ['config.js', 'background.js']) {
     const source = readFileSync(path.join(__dirname, '../extension', file), 'utf8');
     vm.runInContext(source, context);
   }
-  return { config: context.YeopjariConfig, save: context.saveApproval, local };
+  return { config: context.YogiConfig, save: context.saveApproval, local };
 }
 
 test('a fresh install uses safe automatic actions and an unknown stored setting falls back to confirmation', async () => {

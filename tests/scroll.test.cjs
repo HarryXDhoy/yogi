@@ -3,9 +3,9 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
-const context = vm.createContext({ YeopjariElements: {} });
+const context = vm.createContext({ YogiElements: {} });
 vm.runInContext(fs.readFileSync(path.resolve(__dirname, '../extension/scroll.js'), 'utf8'), context);
-const { parse } = context.YeopjariScroll;
+const { parse } = context.YogiScroll;
 
 test('separates a movement request from the label of a control or text to insert', () => {
   assert.equal(parse('화면을 조금 내려줘').direct, true);

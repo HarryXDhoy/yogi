@@ -22,7 +22,7 @@
       /\bappend\b.{0,250}\b(?:at|to) the (?:very )?end\b/iu.test(instruction);
   }
   function request(question) {
-    if (typeof question !== 'string' || !question.trim() || globalThis.YeopjariTyping.literalRequest(question)) return false;
+    if (typeof question !== 'string' || !question.trim() || globalThis.YogiTyping.literalRequest(question)) return false;
     const text = outsideQuotes(question);
     if (/(?:검색창|검색칸|검색란|검색어).{0,140}(?:입력해|검색해|넣어)\s*(?:줘|주세요)?[.?!\s]*$/u.test(text) ||
         /(?:이?라고|라는\s*(?:글|문구)).{0,12}(?:입력|검색|적어|써|넣어)/u.test(text) ||
@@ -37,14 +37,14 @@
     if (el.matches(editor)) return true;
     if (location.hostname === 'colab.research.google.com' && el.matches('.cell.code .inputarea > .editor')) return true;
     if (!el.matches('textarea,[contenteditable="true"],[contenteditable="plaintext-only"]')) return false;
-    const label = [globalThis.YeopjariTyping.name(el), el.id, el.getAttribute('name'), el.getAttribute('placeholder')].filter(Boolean).join(' ');
+    const label = [globalThis.YogiTyping.name(el), el.id, el.getAttribute('name'), el.getAttribute('placeholder')].filter(Boolean).join(' ');
     if (/인증\s*코드|검색(?:창|어|칸)|password|passcode|verification|one.time|\bsearch\b/iu.test(label)) return false;
     return /코드\s*(?:편집기|셀)|소스\s*코드|(?:파이썬|자바스크립트)\s*코드|(?:source[\s_-]*code|code[\s_-]*(?:editor|cell)|(?:python|javascript|typescript)\s+(?:code|source|editor))/iu.test(label) ||
       /^(?:python|py|javascript|js|typescript|ts|jsx|tsx|html|css|java|rust|sql|cpp|csharp|go)$/iu.test(el.getAttribute('data-language') || '');
   }
 
   function targets({preferred} = {}) {
-    const typing = globalThis.YeopjariTyping;
+    const typing = globalThis.YogiTyping;
     let active = document.activeElement;
     while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
     const focused = !active?.closest?.(tools) && typing.surface(active);
@@ -95,7 +95,7 @@
         typeof result.code !== 'string' || !result.code.trim() || result.code.length > 6000 || result.code.includes('\0'))
       throw Error('편집기에 넣을 프로그램 형식을 확인할 수 없어요. 6,000자 이내의 소스 코드로 다시 요청해 주세요.');
     const mark = choice?.mark;
-    if (!mark || choice.element !== mark.el || !isCodeSurface(mark.el) || !globalThis.YeopjariTyping.current(mark))
+    if (!mark || choice.element !== mark.el || !isCodeSurface(mark.el) || !globalThis.YogiTyping.current(mark))
       throw Error('코드 편집기나 내용이 바뀌었어요. 사용할 셀을 다시 선택해 주세요.');
     if (endAppend(question)) {
       let before;
@@ -113,10 +113,10 @@
   async function appendAtEnd(mark, before, code) {
     const text = before && !before.endsWith('\n') && !code.startsWith('\n') ? '\n' + code : code;
     if (mark.el.matches('textarea')) {
-      return globalThis.YeopjariTyping.insert({...mark,start:before.length,end:before.length},text);
+      return globalThis.YogiTyping.insert({...mark,start:before.length,end:before.length},text);
     }
     const field = mark.field;
-    const unchanged = () => document.visibilityState === 'visible' && globalThis.YeopjariTyping.current(mark) &&
+    const unchanged = () => document.visibilityState === 'visible' && globalThis.YogiTyping.current(mark) &&
       readCodeMirror(mark) === before;
     if (!unchanged()) throw Error('코드 편집기의 기존 내용이 바뀌었어요. 다시 확인해 주세요.');
     field.focus({preventScroll:true});
@@ -156,7 +156,7 @@
   }
 
   async function insert(prepared, text = prepared?.code) {
-    const typing = globalThis.YeopjariTyping, mark = prepared?.mark;
+    const typing = globalThis.YogiTyping, mark = prepared?.mark;
     if (!mark || !isCodeSurface(mark.el) || !typing.current(mark)) throw Error('코드 셀이나 기존 내용이 바뀌어 입력을 멈췄어요.');
     if (!mark.field) throw Error('코드 셀 안을 눌러 편집기를 연 뒤 입력 위치를 다시 선택해 주세요.');
     if (typeof text !== 'string' || !text.trim() || text.length > 6000 || text.includes('\0')) throw Error('입력할 코드를 확인해 주세요.');

@@ -12,8 +12,8 @@ function workerFiles() {
   const event = { addListener() {} };
   const worker = vm.createContext({
     importScripts() {},
-    YeopjariConfig: {},
-    YeopjariProviders: {},
+    YogiConfig: {},
+    YogiProviders: {},
     chrome: {
       action: { onClicked: event },
       storage: { onChanged: event },
@@ -46,7 +46,7 @@ function page(url = 'https://example.test/help') {
   }
   function assertReady() {
     assert.equal(listeners.length, 1);
-    assert.equal(context.__yeopjariLoaded, true);
+    assert.equal(context.__yogiLoaded, true);
     let reply;
     listeners[0]({ type: 'routeProbe' }, { id: runtime.id }, (value) => { reply = value; });
     assert.equal(reply?.url, url);
@@ -68,7 +68,7 @@ for (const missing of ['typing.js', 'model-picker.js', 'voice.js']) {
     const doc = page();
     doc.inject(files.filter(name => name !== missing));
     assert.equal(doc.listeners.length, 0);
-    assert.notEqual(doc.context.__yeopjariLoaded, true);
+    assert.notEqual(doc.context.__yogiLoaded, true);
     doc.inject();
     doc.assertReady();
   });
@@ -76,7 +76,7 @@ for (const missing of ['typing.js', 'model-picker.js', 'voice.js']) {
 
 test('a legacy loaded flag without a working listener does not block recovery', () => {
   const doc = page();
-  doc.context.__yeopjariLoaded = true;
+  doc.context.__yogiLoaded = true;
   doc.inject();
   doc.assertReady();
 });
@@ -85,7 +85,7 @@ test('opening the tab picker as a local file does not initialize the companion',
   const doc = page('file:///tmp/extension/tab-picker.html');
   doc.inject();
   assert.equal(doc.listeners.length, 0);
-  assert.notEqual(doc.context.__yeopjariLoaded, true);
+  assert.notEqual(doc.context.__yogiLoaded, true);
 });
 
 test('the companion answers color and logo-corner broadcasts so the worker keeps the document registered', () => {
@@ -96,4 +96,39 @@ test('the companion answers color and logo-corner broadcasts so the worker keeps
     doc.listeners[0](msg, { id: 'yogi' }, (value) => { reply = value; });
     assert.equal(reply?.ok, true, msg.type);
   }
+});
+
+test('first install opens the settings tab once without touching updates', async () => {
+  const event = { addListener() {} };
+  const installed = [];
+  const created = [];
+  const worker = vm.createContext({
+    importScripts() {},
+    URL,
+    URLSearchParams,
+    YogiConfig: { defaults: { chatgpt: { mode: 'subscription' } } },
+    YogiProviders: {},
+    chrome: {
+      action: { onClicked: event },
+      storage: { onChanged: event },
+      tabs: {
+        async query() { return []; },
+        async create(opts) { created.push({ ...opts }); return { id: 1 }; },
+        async update() {},
+      },
+      runtime: {
+        onMessage: event,
+        onInstalled: { addListener: (fn) => installed.push(fn) },
+        getURL: (name) => 'chrome-extension://yogi/' + name,
+      },
+    },
+  });
+  vm.runInContext(read('background.js'), worker, { filename: 'background.js' });
+  assert.equal(installed.length, 1);
+  installed[0]({ reason: 'update' });
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(created.length, 0);
+  installed[0]({ reason: 'install' });
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(created, [{ url: 'chrome-extension://yogi/settings.html', active: true }]);
 });

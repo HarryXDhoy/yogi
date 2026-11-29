@@ -1,6 +1,6 @@
 (async () => {
-  const C = YeopjariConfig,
-    P = YeopjariProviders,
+  const C = YogiConfig,
+    P = YogiProviders,
     $ = (id) => document.getElementById(id);
   const state = await C.read();
   const allSites = {origins:['http://*/*', 'https://*/*']};
@@ -78,7 +78,7 @@
     const base = active.provider === 'custom' ? (active.baseUrl || '').trim().replace(/\/+$/, '') : '';
     return JSON.stringify([active.provider, active.mode, base]);
   }
-  const preview = YeopjariCursor.create({
+  const preview = YogiCursor.create({
     root: document.body,
     bounds: document.querySelector('.preview'),
   });

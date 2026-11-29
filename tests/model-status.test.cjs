@@ -8,7 +8,7 @@ const code = fs.readFileSync(path.join(__dirname, '../extension/providers.js'), 
 function providers(globals) {
   const ctx = vm.createContext({ URL, AbortSignal, setTimeout, clearTimeout, ...globals });
   vm.runInContext(code, ctx);
-  return ctx.YeopjariProviders;
+  return ctx.YogiProviders;
 }
 
 function catalog(respond, allowed = true) {

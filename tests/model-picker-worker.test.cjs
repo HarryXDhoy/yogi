@@ -30,7 +30,7 @@ function fixture() {
     }},
   };
   const ctx=vm.createContext({chrome,URL,AbortController,TextEncoder,crypto:require('node:crypto').webcrypto,importScripts(){},
-    YogiAgentVision:{capture:(...args)=>state.capture(...args)},YeopjariProviders:{
+    YogiAgentVision:{capture:(...args)=>state.capture(...args)},YogiProviders:{
     canTryImage:()=>state.allowImage !== false,
     test:async config => {calls.push({...config});return typeof state.response==='function' ? state.response(config) : state.response;},
     request:(config,payload,options)=>{
@@ -44,7 +44,7 @@ function fixture() {
   const run = name=>vm.runInContext(fs.readFileSync(path.join(__dirname,'../extension',name),'utf8'),ctx,{filename:name});
   run('config.js');
   run('agent-model.js');
-  ctx.YeopjariConfig.secret=async(p,value)=>{
+  ctx.YogiConfig.secret=async(p,value)=>{
     if (value === undefined && state.beforeSecretRead) await state.beforeSecretRead(p);
     const k=p.provider+':'+(p.provider==='custom' ? p.baseUrl : '');
     if(value!==undefined)credentials.set(k,value);

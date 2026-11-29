@@ -8,7 +8,7 @@ const page = vm.createContext({location: new URL('https://example.test')});
 for (const name of ['typing.js', 'destinations.js']) {
   vm.runInContext(readFileSync(join(__dirname, '../extension', name), 'utf8'), page);
 }
-const {literalText} = page.YeopjariTyping;
+const {literalText} = page.YogiTyping;
 const {plan} = page.YogiDestinations;
 
 test('literal input keeps the text belonging to the writing verb', () => {

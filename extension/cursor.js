@@ -1,7 +1,7 @@
 /* One companion, in viewport coordinates. Load in the content isolated world or options page. */
 (() => {
   const version = '0.1.1';
-  if (globalThis.YeopjariCursor?.version === version) return;
+  if (globalThis.YogiCursor?.version === version) return;
   const ns = 'http://www.w3.org/2000/svg';
   const defaultColor = '#8062E8';
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(v, hi));
@@ -443,5 +443,5 @@
       isArrived: () => mode === 'guide' && arrived && layer.style.visibility === 'visible',
     };
   }
-  globalThis.YeopjariCursor = Object.freeze({ create, version });
+  globalThis.YogiCursor = Object.freeze({ create, version });
 })();

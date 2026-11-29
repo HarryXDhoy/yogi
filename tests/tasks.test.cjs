@@ -73,7 +73,7 @@ test('JSON text uses the existing candidate-bound response parser before the tas
   const candidate = {id:'current',name:'코드 결과',role:'textbox'};
   const content = JSON.stringify({title:'테스트',language:'python',code:'print("<a>")\n'});
   const answer = {targetId:'current',action:'input',guide:'코드를 작성해요.',reason:'요청하신 프로그램이에요.',text:content};
-  const parser = page.YeopjariProviders.parse;
+  const parser = page.YogiProviders.parse;
   const decoded = read(parser(JSON.stringify(answer),[candidate],true).text);
   assert.equal(decoded.title,'테스트');
   assert.equal(decoded.code,'print("<a>")\n');

@@ -11,7 +11,7 @@ function modules(extra={}) {
   const ctx = vm.createContext({URL,AbortSignal,TextEncoder,atob,setTimeout,clearTimeout,...extra});
   for (const name of ['agent-model','providers'])
     vm.runInContext(readFileSync(path.resolve(__dirname,'../extension/'+name+'.js'),'utf8'),ctx);
-  return {agent:ctx.YogiAgentModel,providers:ctx.YeopjariProviders};
+  return {agent:ctx.YogiAgentModel,providers:ctx.YogiProviders};
 }
 test('only scoped data is sent and one grounded typed action is accepted',()=>{
   const {agent}=modules();

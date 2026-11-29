@@ -61,7 +61,7 @@ function environment() {
     innerWidth:800,innerHeight:600,devicePixelRatio:2,clearTimeout:clearImmediate,setTimeout:fn=>setImmediate(fn),
     MutationObserver:class {observe(){}disconnect(){}takeRecords(){return [];}},
     getComputedStyle:()=>({display:'block',visibility:'visible',cursor:'default',backgroundImage:'none',maskImage:'none',filter:'none'}),
-    YeopjariElements:elements,YeopjariTyping:typing,YeopjariScroll:{move:n=>{n.scrollTop+=20;}}});
+    YogiElements:elements,YogiTyping:typing,YogiScroll:{move:n=>{n.scrollTop+=20;}}});
   vm.runInContext(readFileSync(path.join(__dirname,'../extension/agent-keys.js'),'utf8'),context);
   vm.runInContext(readFileSync(path.join(__dirname,'../extension/page-agent.js'),'utf8'), context);
   return {node,document,context,api:context.YogiPageAgent,page:context.YogiPageAgent.create()};

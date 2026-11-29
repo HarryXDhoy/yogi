@@ -387,7 +387,7 @@ def server_environment():
 
 
 def initialize(s):
-    s.call("initialize", {"clientInfo": {"name": "yeopjari", "title": "요기", "version": "1.0.0"},
+    s.call("initialize", {"clientInfo": {"name": "yogi", "title": "요기", "version": "1.0.0"},
                           "capabilities": {"experimentalApi": True}})
     s.send({"method": "initialized"})
 
@@ -722,7 +722,7 @@ def handle(req, request=None):
         q, clean = guide_input(req)
     request = request or Request(operation, effort=req.get("effort", ""))
     env = server_environment()
-    with tempfile.TemporaryDirectory(prefix="yeopjari-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="yogi-") as tmp:
         folder = Path(tmp)
         binary = find_binary(env=env, request=request)
         args = server_args(binary, env)

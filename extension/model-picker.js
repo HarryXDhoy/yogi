@@ -1,11 +1,11 @@
 (() => {
-  if (globalThis.YeopjariModelPicker) return;
+  if (globalThis.YogiModelPicker) return;
   const methods = {
     chatgpt: ['subscription'], claude: ['web', 'api'], gemini: ['web', 'api'], custom: ['api'],
   };
   const names = {chatgpt:'ChatGPT', claude:'Claude', gemini:'Gemini', custom:'커스텀 API'};
   const methodNames = {subscription:'ChatGPT 구독', web:'공식 웹앱', api:'API'};
-  // Same names as YeopjariConfig.effortNames, which content scripts cannot load.
+  // Same names as YogiConfig.effortNames, which content scripts cannot load.
   const effortNames = {none:'생각 안 함', minimal:'최소', low:'낮음', medium:'보통', high:'높음', xhigh:'매우 높음'};
   const effortLabel = id => id === 'none' ? effortNames.none : '생각 ' + effortNames[id];
   const markup = `
@@ -246,5 +246,5 @@
     on(root.ownerDocument, 'pointerdown', e => { if (!busy && !e.composedPath().includes(root.host)) close(); }, {capture:true});
     return { label, isOpen, close, get busy() {return busy;} };
   }
-  globalThis.YeopjariModelPicker = Object.freeze({create});
+  globalThis.YogiModelPicker = Object.freeze({create});
 })();

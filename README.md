@@ -9,7 +9,7 @@ Windows, macOS, Linux에서 데스크톱 **Google Chrome 116 이상**을 사용�
 1. 받은 파일이 ZIP이면 압축을 풀고, 요기 폴더를 계속 보관할 위치에 둡니다.
 2. Chrome 주소창에 `chrome://extensions`를 입력하고 **개발자 모드 → 압축해제된 확장 프로그램을 로드합니다**를 누릅니다.
 3. 요기 폴더 안에서 **`manifest.json`이 들어 있는 `extension` 폴더**를 선택합니다.
-4. 안내받고 싶은 웹페이지를 열고 도구 모음의 퍼즐 메뉴에서 **요기**를 누릅니다. 자주 쓰면 핀으로 고정하세요. 단축키는 Windows·Linux에서 **Alt+Shift+Y**, macOS에서 **⌥⇧Y**입니다.
+4. 처음 설치하면 요기 설정 탭이 자동으로 열립니다. 사용할 AI 제공자(ChatGPT 구독, Claude, Gemini, 커스텀 API)를 연결한 뒤, 안내받고 싶은 웹페이지에서 도구 모음의 퍼즐 메뉴의 **요기**를 누르세요. 자주 쓰면 핀으로 고정하세요. 단축키는 Windows·Linux에서 **Alt+Shift+Y**, macOS에서 **⌥⇧Y**이며 `chrome://extensions/shortcuts`에서 변경할 수 있습니다.
 
 같은 폴더의 파일을 업데이트했으면 `chrome://extensions`의 요기 카드에서 **새로고침(↻)**을 누르세요.
 
@@ -50,7 +50,7 @@ HTTPS 페이지에서 요기를 열고 **음성 호출**을 켜세요. Chrome이
 
 | 설정에서 고를 방식 | 실행 방법 |
 |---|---|
-| **ChatGPT · 구독 자동 연결** | **ChatGPT 구독 연결**을 누르면 Codex의 계정 상태를 확인하고, 필요할 때 공식 OpenAI 로그인 탭을 엽니다. **연결 상태 확인**은 구독 계정, 사용 한도, 모델 목록을 조회합니다. **사용할 모델**에서 고른 모델은 다음 안내부터 사용합니다. |
+| **ChatGPT · 구독 자동 연결** | **ChatGPT 구독 연결**을 누르면 Codex의 계정 상태를 확인하고, 필요할 때 공식 OpenAI 로그인 탭을 엽니다. **연결 상태 확인**은 구독 계정, 사용 한도, 모델 목록을 조회합니다. **사용할 모델**에서 고른 모델은 다음 안내부터 사용합니다. Codex가 해당 모델의 **생각 깊이**를 알려 주면 설정과 패널에서 고를 수 있습니다. 깊을수록 신중하게 답하지만 느려지고 구독 사용 한도를 더 씁니다. **자동**은 주로 **낮음**을 사용합니다. 이 선택을 쓰려면 도우미를 이번 버전으로 다시 등록하세요. |
 | **Claude / Gemini · 공식 웹앱에서 이어가기** | 로그인과 모델 선택은 해당 공식 웹앱에서 합니다. 안내를 요청한 뒤 **Claude에서 이어가기** 또는 **Gemini에서 이어가기**를 눌러 질문과 후보를 복사합니다. 웹앱에서 받은 JSON을 원래 탭의 요기에 붙여 넣으면 커서 안내가 이어집니다. |
 | **Claude / Gemini · API 키 사용** | 설정에서 **API 키 사용**을 고르고 본인의 키를 입력합니다. **모델 목록 조회**를 누르면 해당 키로 조회한 목록에서 고르거나 모델 ID를 직접 입력할 수 있습니다. 실제 안내 요청에는 계정의 API 요금제가 적용됩니다. |
 | **커스텀 API** | 사용할 OpenAI 호환 서버의 Base URL을 넣습니다. 예를 들어 로컬 서버가 `http://localhost:11434/v1`을 제공한다면 그 주소를 입력하세요. 인증이 필요한 서버에서만 키를 넣습니다. 연결 확인은 `GET /models`를 사용합니다. 목록을 제공하지 않는 서버에는 모델 ID를 직접 입력해 실제 안내에 사용할 수 있습니다. |
@@ -64,12 +64,12 @@ HTTPS 페이지에서 요기를 열고 **음성 호출**을 켜세요. Chrome이
 | 운영체제 | 해당 사용자의 Chrome에 한 번 등록하는 방법 |
 |---|---|
 | Windows | python.org의 Python 3.11 이상(표준 `venv`와 `ensurepip` 포함)을 설치한 뒤, 요기 폴더의 **도우미 연결.cmd**를 실행합니다. |
-| macOS | Python 3.11 이상을 설치한 뒤, 요기 폴더의 **도우미 연결.command**를 실행합니다. |
+| macOS | Python 3.11 이상을 설치한 뒤, 요기 폴더의 **도우미 연결.command**를 실행합니다. 인터넷에서 내려받은 ZIP 파일에서 “확인되지 않은 개발자” 경고가 뜨면 파일을 오른쪽 클릭해 **열기**를 누르거나, 터미널에서 `xattr -d com.apple.quarantine "도우미 연결.command"`를 실행한 뒤 다시 열어 주세요. |
 | Linux | 요기 폴더에서 터미널을 열고 `python3 helper/install.py`를 실행합니다. |
 
 구독 연결에 사용하는 Codex CLI 버전은 **0.167.1**입니다. 설치기가 해당 버전을 찾으면 실행 경로를 기록합니다. 찾지 못하면 사용자의 환경에 맞는 `npm install --prefix …` 명령을 표시합니다. 이 경우 Node.js와 npm을 준비하고 그 명령을 실행하면 요기 전용 폴더에 호환 버전이 설치됩니다. 기존 전역 Codex 버전은 계속 사용할 수 있습니다.
 
-0.9 이전 버전에서 ChatGPT 구독용 도우미를 설치했다면 위 설치기를 한 번 더 실행하고 Chrome의 확장 관리 화면에서 요기를 새로고침하세요. 등록 후 요기 설정에서 **ChatGPT → ChatGPT 구독 연결**을 누릅니다. 로그인과 자격 증명은 공식 Codex App Server가 처리합니다. [공식 브라우저 로그인 흐름](https://developers.openai.com/codex/app-server/#3-log-in-with-chatgpt-browser-flow)
+이전 버전에서 ChatGPT 구독용 도우미를 설치했다면(호스트 이름 `com.yogi.codex` 변경 포함) 위 설치기를 한 번 더 실행하고 Chrome의 확장 관리 화면에서 요기를 새로고침하세요. 등록 후 요기 설정에서 **ChatGPT → ChatGPT 구독 연결**을 누릅니다. 로그인과 자격 증명은 공식 Codex App Server가 처리합니다. [공식 브라우저 로그인 흐름](https://developers.openai.com/codex/app-server/#3-log-in-with-chatgpt-browser-flow)
 
 ## 화면 접근과 클릭
 
@@ -82,7 +82,16 @@ HTTPS 페이지에서 요기를 열고 **음성 호출**을 켜세요. Chrome이
 ## 함께 개발하기
 
 - `./run-tests.sh`는 확장의 Node 테스트와 도우미의 Python 테스트를 한 번에 실행합니다(Node.js 18 이상, Python 3.11 이상). 실제 Chrome을 띄우는 `tests/live-chrome.cjs`와 `tests/blind_trials.py`는 포함하지 않습니다.
-- `extension.zip`은 바이너리라서 Git이 두 사람의 변경을 합치지 못합니다. 데모나 배포 직전에 공유할 브랜치에서 한 명만 `./package-extension.sh`로 다시 만드세요. 테스트를 통과하고 `extension/`의 변경이 모두 커밋된 상태에서만 만들어집니다.
+- `./package-extension.sh`는 테스트 통과 후 배포용 ZIP을 생성합니다.
+  - `./package-extension.sh` — 저장소 내 `extension.zip`을 다시 만듭니다(`extension/`이 모두 커밋된 상태여야 함).
+  - `./package-extension.sh --store` — Chrome Web Store 업로드용 `dist/yogi-chrome-web-store.zip`을 만듭니다(루트에 `manifest.json` 배치, `"key"` 필드 자동 제거).
+  - `./package-extension.sh --release` — 직접 배포용 `dist/yogi-release.zip`을 만듭니다(`extension/`, `helper/`, `도우미 연결.*`, 문서 포함).
+  - `./package-extension.sh --all` — 위 세 아카이브를 한 번에 만듭니다.
+
+## 개인정보처리방침 및 라이선스
+
+- 개인정보처리방침: [PRIVACY.md](PRIVACY.md)
+- 라이선스: 비공개/독점 라이선스 ([LICENSE](LICENSE), All Rights Reserved)
 
 ## 블라인드 검증
 

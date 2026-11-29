@@ -7,7 +7,7 @@ const { chromium } = require('playwright-core');
 
 const extension = path.resolve(__dirname, '../extension');
 const id = 'pkdhonmhnimkehmfdklgkgjieaeiiolc';
-const hostManifest = 'com.yeopjari.codex.json';
+const hostManifest = 'com.yogi.codex.json';
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function waitFor(read, why, timeout = 85000) {
@@ -20,7 +20,7 @@ async function waitFor(read, why, timeout = 85000) {
   throw Error(why);
 }
 
-async function companion(context, page, invoke = true, host = '[data-yeopjari]') {
+async function companion(context, page, invoke = true, host = '[data-yogi]') {
   const browser = await context.browser().newBrowserCDPSession();
   const { targetInfos } = await browser.send('Target.getTargets', { filter: [{ type: 'tab' }] });
   const tab = targetInfos.find((t) => t.url === page.url());
@@ -240,11 +240,11 @@ async function checkLogo(context, page) {
   const folded = await calculator.control('.panel');
   for (const edge of ['x','y','width','height']) assert(Math.abs(folded[edge] - logo[edge]) < 1, edge);
   assert((await calculator.control('.yogi-logo')).visible);
-  assert(!(await calculator.control('[data-yj-cursor] svg')).visible, '접힌 로고 옆에 대기 중인 짝꿍이 남았어요.');
+  assert(!(await calculator.control('[data-yj-cursor] svg')).visible, '접힌 로고 옆에 대기 중인 요기 커서가 남았어요.');
   await calculator.click('.yogi-logo');
   await waitFor(moving, '로고에서 펼쳐지는 중간 프레임', 1600);
   await waitFor(async () => (await calculator.control('[data-yj-cursor] svg')).visible &&
-    !(await calculator.control('.yogi-logo')).visible, '펼친 뒤 짝꿍 복원');
+    !(await calculator.control('.yogi-logo')).visible, '펼친 뒤 요기 복원');
   await page.goto('https://www.wikipedia.org/');
   let ui = await companion(context, page);
   const original = await ui.control('.panel');
@@ -292,13 +292,13 @@ async function checkLogo(context, page) {
   await ui.pointsAt(search);
   assert.equal((await ui.control('[data-yj-bubble]')).text, guide);
   await ui.click('.close');
-  await page.locator('[data-yeopjari]').waitFor({state:'detached'});
+  await page.locator('[data-yogi]').waitFor({state:'detached'});
   console.log('정식 Chrome · 바깥 클릭과 페이지 입력, 미전송 질문과 실제 모델 안내 복원, 동작 줄이기·키보드·Esc 통과');
   await page.reload();
   ui = await companion(context, page, false, '[data-yogi-standby]');
-  assert.equal(await page.locator('[data-yeopjari]').count(), 0);
+  assert.equal(await page.locator('[data-yogi]').count(), 0);
   await ui.click('.yogi-logo');
-  await page.locator('[data-yeopjari]').waitFor({state:'attached'});
+  await page.locator('[data-yogi]').waitFor({state:'attached'});
   assert.equal(await page.locator('[data-yogi-standby]').count(), 0);
   console.log('같은 사이트 새로고침 후 툴바 없이 로고 클릭으로 시작 통과');
   await page.goto('https://example.org/');
@@ -318,9 +318,9 @@ async function checkLogo(context, page) {
   await page.bringToFront();
   await page.goto('https://www.python.org/');
   ui = await companion(context, page, false, '[data-yogi-standby]');
-  assert.equal(await page.locator('[data-yeopjari]').count(), 0);
+  assert.equal(await page.locator('[data-yogi]').count(), 0);
   await ui.click('.yogi-logo');
-  await page.locator('[data-yeopjari]').waitFor({state:'attached'});
+  await page.locator('[data-yogi]').waitFor({state:'attached'});
   const another = await context.newPage();
   await another.goto('https://example.org/');
   await another.locator('[data-yogi-standby]').waitFor({state:'attached'});
@@ -362,7 +362,7 @@ async function checkNewTabs(context, page) {
       }
       const found = pages.find(p => (!before.has(p) || p === options.existing) && matches(new URL(p.url())));
       if (found && await found.evaluate(() => document.visibilityState === 'visible').catch(() => false) &&
-          !await source.locator('[data-yeopjari]').count()) {
+          !await source.locator('[data-yogi]').count()) {
         assert(!options.checkFirstPrompt, '새 프로필에서 사이트 권한 요청을 확인하기 전에 탭이 열렸어요.');
         return found;
       }
@@ -396,7 +396,7 @@ async function checkNewTabs(context, page) {
   console.log('열려 있는 사이트 재사용, 중복 생성 방지 통과');
 
   await wiki.reload();
-  assert.equal(await wiki.locator('[data-yeopjari]').count(), 0);
+  assert.equal(await wiki.locator('[data-yogi]').count(), 0);
   ui = await companion(context, page);
   assert.equal(await destination(page, ui, question, isWiki, {existing:wiki}), wiki);
   ui = await companion(context, wiki, false);

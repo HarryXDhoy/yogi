@@ -1,7 +1,7 @@
 // DOM references, field contents and navigation URLs stay in this isolated world.
 (() => {
   if (globalThis.YogiPageAgent) return;
-  const E = globalThis.YeopjariElements, T = globalThis.YeopjariTyping;
+  const E = globalThis.YogiElements, T = globalThis.YogiTyping;
   const headings = 'h1,h2,h3,h4,h5,h6,[role=heading]';
   const outputs = 'output,[role=status],[role=alert],[aria-live=polite],[aria-live=assertive],caption,figcaption';
   const readings = 'article p,main p,[role=main] p,table tr,[role=row]';
@@ -660,7 +660,7 @@
         } else if (action==='scroll') {
           if (!['up','down'].includes(step.direction)) return failure('스크롤 방향을 확인해 주세요.');
           remember();
-          await globalThis.YeopjariScroll.move(el,{sign:step.direction==='up'?-1:1,pages:1,small:false},signal);
+          await globalThis.YogiScroll.move(el,{sign:step.direction==='up'?-1:1,pages:1,small:false},signal);
         }
         const result=await verify(mark,{signal});
         if (result.ok && m.written) writes.set(el,m.written);

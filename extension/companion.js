@@ -2,12 +2,12 @@
   if (!['https:', 'http:'].includes(location.protocol)) return;
   const inbox = globalThis.chrome?.runtime?.onMessage;
   // Older builds could leave this flag set before installing their listener.
-  if (!inbox || (globalThis.__yeopjariLoaded && inbox.hasListeners())) return;
-  const { YeopjariElements: elements, YeopjariTyping: typing, YeopjariScroll: scroll,
-    YeopjariCursor, YeopjariControlIndicator, YeopjariModelPicker, YogiDestinations } = globalThis;
-  if (!elements || !typing || !scroll || !YeopjariCursor || !YeopjariControlIndicator || !YeopjariModelPicker || !YogiDestinations) return;
+  if (!inbox || (globalThis.__yogiLoaded && inbox.hasListeners())) return;
+  const { YogiElements: elements, YogiTyping: typing, YogiScroll: scroll,
+    YogiCursor, YogiControlIndicator, YogiModelPicker, YogiDestinations } = globalThis;
+  if (!elements || !typing || !scroll || !YogiCursor || !YogiControlIndicator || !YogiModelPicker || !YogiDestinations) return;
   if (!globalThis.YogiVoice || !globalThis.YogiDock) return;
-  const {YogiTasks: tasks, YogiCodeTask: codeTask, YeopjariGraphTask: graphTask, YogiSlidesTask: slidesTask} = globalThis;
+  const {YogiTasks: tasks, YogiCodeTask: codeTask, YogiGraphTask: graphTask, YogiSlidesTask: slidesTask} = globalThis;
   if (!tasks || !codeTask || !graphTask || !slidesTask) return;
   async function message(type, data = {}) {
     const r = await chrome.runtime.sendMessage({ type, ...data });
@@ -197,11 +197,11 @@
         .panel[inert]~.yogi-logo svg{animation:none}
       }
     </style>
-    <section class="panel" id="yj-panel" aria-label="요기 AI 짝꿍">
+    <section class="panel" id="yj-panel" aria-label="요기 AI 도우미">
       <header><div class="identity"><span class="anchor" aria-hidden="true"></span><div><b>요기</b><button class="modelToggle" type="button" aria-label="모델 선택" aria-controls="yj-model-picker" aria-expanded="false"><small class="mode">모델 선택</small><svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m2 3.5 3 3 3-3"/></svg></button></div></div>
       <div class="tools"><button class="icon minimize" type="button" title="로고로 접기 (Esc)" aria-label="로고로 접기" aria-keyshortcuts="Escape">−</button><button class="icon settings" title="설정" aria-label="설정">${gear}</button><button class="icon close" title="닫기" aria-label="닫기">×</button></div></header>
       <section class="modelPicker" id="yj-model-picker" aria-label="모델 선택" hidden></section>
-      <form><input class="question" aria-label="짝꿍에게 질문" maxlength="1000" placeholder="이 페이지에서 무엇을 할까요?" autocomplete="off"><button class="send" type="submit" aria-label="질문하기">↑</button></form>
+      <form><input class="question" aria-label="요기에게 질문" maxlength="1000" placeholder="이 페이지에서 무엇을 할까요?" autocomplete="off"><button class="send" type="submit" aria-label="질문하기">↑</button></form>
       <div class="voiceBar">
         <button class="voiceMic" type="button" aria-pressed="false" title="이 탭의 마이크로 ‘요기야’ 호출을 들어요. 음성은 Chrome 음성 서비스에서 처리될 수 있어요.">음성 호출</button>
         <button class="voiceSound" type="button" aria-pressed="false" title="질문과 요기의 안내를 한국어로 읽어요.">소리로 듣기</button>
@@ -231,7 +231,7 @@
   function open(fromLogo = false) {
     YogiDock.dismiss();
     const host = document.createElement('div');
-    host.setAttribute('data-yeopjari', '');
+    host.setAttribute('data-yogi', '');
     host.dataset.yogiVersion = chrome.runtime.getManifest().version;
     host.style.cssText =
       'all:initial!important;position:fixed!important;inset:0!important;pointer-events:none!important;z-index:2147483647!important';
@@ -273,7 +273,7 @@
     while (activeField?.shadowRoot?.activeElement) activeField = activeField.shadowRoot.activeElement;
     lastCaret = typing.capture(typing.surface(activeField));
     let scrollController = null, lastPageElement = activeField;
-    const indicator = YeopjariControlIndicator.create(root);
+    const indicator = YogiControlIndicator.create(root);
     let control = null;
     let flow = null, routing = null, arrival = null, agent = null;
     let motionDecision = null;
@@ -283,7 +283,7 @@
       stopWatchingClick = null,
       pendingControlChange = false,
       routeFrame = 0;
-    const cursor = YeopjariCursor.create({
+    const cursor = YogiCursor.create({
       root,
       onLost: (el) =>
         queueMicrotask(() => {
@@ -291,7 +291,7 @@
         }),
     });
     cursor.idle(anchor);
-    const modelPicker = YeopjariModelPicker.create({
+    const modelPicker = YogiModelPicker.create({
       root, on, message,
       current: () => ({...info, revision:modelRevision}),
       ready: () => preferencesReady,
@@ -2224,5 +2224,5 @@
       respond({ok:true});
     }
   });
-  globalThis.__yeopjariLoaded = true;
+  globalThis.__yogiLoaded = true;
 })();

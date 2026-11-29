@@ -1,5 +1,5 @@
 // This script runs in the service worker and the extension's own settings page.
-globalThis.YeopjariProviders = (() => {
+globalThis.YogiProviders = (() => {
   const actions = ['click', 'input', 'drag', 'focus'];
   const instructions = [
     '당신은 한국어 웹페이지 안내 도우미 요기입니다.',
@@ -107,7 +107,7 @@ globalThis.YeopjariProviders = (() => {
     return new Promise((resolve, reject) => {
       let port;
       try {
-        port = chrome.runtime.connectNative('com.yeopjari.codex');
+        port = chrome.runtime.connectNative('com.yogi.codex');
       } catch {
         reject(problem('setup', helperSetup));
         return;

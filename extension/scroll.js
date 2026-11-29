@@ -1,7 +1,7 @@
 // Runs in the active document's isolated world.
 (() => {
-  if (globalThis.YeopjariScroll) return;
-  const elements = globalThis.YeopjariElements;
+  if (globalThis.YogiScroll) return;
+  const elements = globalThis.YogiElements;
   if (!elements) return;
   const parent = (el) => el.assignedSlot || el.parentElement || el.getRootNode().host;
   const tidy = (text) => text.normalize('NFKC').trim().toLowerCase();
@@ -287,5 +287,5 @@
       elements.visible(candidate.el)
     );
   }
-  globalThis.YeopjariScroll = { parse, container, destination, move, reveal };
+  globalThis.YogiScroll = { parse, container, destination, move, reveal };
 })();

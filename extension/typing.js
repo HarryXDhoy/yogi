@@ -1,5 +1,5 @@
 (() => {
-  if (globalThis.YeopjariTyping) return;
+  if (globalThis.YogiTyping) return;
   const fields =
     'input,textarea,[contenteditable="true" i],[contenteditable=""],[contenteditable="plaintext-only" i]';
   const colab =
@@ -60,7 +60,7 @@
     if (
       !el?.isConnected ||
       el.closest('.xterm,[role=log],.terminal-wrapper') ||
-      !YeopjariElements.visible(el) ||
+      !YogiElements.visible(el) ||
       el.closest(
         '[inert],[aria-readonly=true],[aria-disabled=true],.cm-readonly,.monaco-editor.readonly,.CodeMirror-nocursor',
       )
@@ -86,8 +86,8 @@
       const number = el.closest('.cell.code')?.getAttribute('aria-label')?.match(/\d+/)?.[0];
       return number ? 'Colab 코드 셀 ' + number : 'Colab 코드 셀';
     }
-    if (el.matches(editors)) return YeopjariElements.label(receiver(el) || el) || '코드 편집기';
-    return YeopjariElements.label(el) || (el.matches('input') ? '텍스트 입력칸' : '본문 입력칸');
+    if (el.matches(editors)) return YogiElements.label(receiver(el) || el) || '코드 편집기';
+    return YogiElements.label(el) || (el.matches('input') ? '텍스트 입력칸' : '본문 입력칸');
   }
   function candidates(preferred) {
     const list = [],
@@ -238,7 +238,7 @@
     if (!ok || (expected !== undefined ? field.value !== expected : contents(el) === mark.before))
       throw Error('페이지에서 입력 결과를 확인하지 못했어요. 입력칸의 내용을 확인해 주세요.');
   }
-  globalThis.YeopjariTyping = {
+  globalThis.YogiTyping = {
     intents,
     literalText,
     literalRequest,
