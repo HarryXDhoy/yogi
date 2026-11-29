@@ -206,7 +206,7 @@
   /* models + safety */
   .head{max-width:38em;margin-bottom:48px}
   .grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:16px}
-  .grid4.two{grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}
+  .grid4.two{grid-template-columns:minmax(0,560px)}
   .glass{background:linear-gradient(160deg,#ffffff10,#ffffff05);border:1px solid var(--line);border-radius:20px;padding:26px;
     transition:transform .35s var(--ease),border-color .3s,background .3s}
   .glass:hover{transform:translateY(-5px);border-color:#b7a2ff66}
@@ -559,21 +559,6 @@
       <span>“요기야, 도움말 어디 있어?”</span>
       <span>“요기야, 맨 아래로 내려줘.”</span>
       <span>“요기야, 고래를 검색해줘.”</span>
-    </div>
-  </div>
-</section>
-
-<!-- Models -->
-<section class="block" id="models">
-  <div class="wrap">
-    <div class="head">
-      <p class="eyebrow reveal">모델 연결</p>
-      <h2 class="reveal">쓰던 AI를<br>그대로.</h2>
-      <p class="lead reveal">패널에서 모델 이름을 눌러 바꾸면 다음 질문부터 바로 적용돼요.</p>
-    </div>
-    <div class="grid4 two">
-      <div class="glass reveal"><small>구독 자동 연결</small><h3>ChatGPT</h3><p>구독 계정으로 연결해요. 도우미를 한 번 등록하면 공식 로그인으로 이어집니다.</p></div>
-      <div class="glass reveal"><small>OpenAI 호환 서버</small><h3>커스텀 API</h3><p>Base URL만 넣으면 돼요. 내 컴퓨터의 로컬 모델 서버도 연결할 수 있어요.</p></div>
     </div>
   </div>
 </section>
