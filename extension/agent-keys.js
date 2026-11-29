@@ -3,7 +3,7 @@
   if (globalThis.YogiAgentKeys) return;
 
   function navigationFor(el, key) {
-    if (key !== 'Enter' || !el?.matches('input')) return null;
+    if (key !== 'Enter' || !el?.matches('input,textarea')) return null;
     return globalThis.YogiPageAgent?.searchNavigation(el) || null;
   }
 

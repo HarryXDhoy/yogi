@@ -618,3 +618,42 @@ test('accordion IDs and year tables are readable while card fields and card numb
   for (const shown of ['배송 안내','교환 안내','자주 묻는 질문','2026 2025 2024 2023']) assert.ok(text.includes(shown),shown);
   for (const hidden of ['카드 칸','유효기간','4111']) assert.ok(!text.includes(hidden),hidden);
 });
+
+test('painted text outside paragraphs is read in page order, while private, covered and written areas stay out',()=>{
+  function screen(withComposer) {
+    const {node,page,document}=environment(), body=node('body'), placed=[];
+    document.body=body;
+    let y=10;
+    const put=(parent,data,covered=false)=>{
+      const el=node('div',data,{},parent);
+      const text={data,length:data.length,nodeType:3,parentElement:el};
+      el.childNodes=[text];placed.push({text,top:y,covered});y+=18;
+      return el;
+    };
+    document.createRange=()=>{
+      let text,start,end;
+      const box=()=>{const p=placed.find(l=>l.text===text),left=10+start*2,width=(end-start)*2;
+        return {left,right:left+width,width,top:p.top,bottom:p.top+16,height:16};};
+      return {setStart(t,i){text=t;start=i;},setEnd(t,i){end=i;},getBoundingClientRect:box,getClientRects:()=>[box()]};
+    };
+    document.elementFromPoint=(_,top)=>placed.find(l=>!l.covered && top>=l.top && top<l.top+16)?.text.parentElement;
+    const card=node('article','',{},body);
+    put(card,'고래 책');put(card,'£51.77');put(body,'7.8°');
+    put(body,'Covered material',true);put(body,'9,000원 team@example.org');
+    for (const [tag,attrs] of [['form',{}],['pre',{}],['nav',{}],['div',{'data-private':''}],['div',{role:'dialog'}]])
+      put(node(tag,'',attrs,body),'Confidential material');
+    const split=node('li','',{},body);
+    for (const part of ['4111','1111','1111','1111']) put(split,part);
+    if (withComposer==='message') node('textarea','',{},body);
+    if (withComposer==='log') put(node('div','',{role:'log'},body),'Confidential material');
+    if (withComposer==='search') node('textarea','',{role:'combobox'},body);
+    for (const el of body.querySelectorAll('*')) el.childNodes ||= [];
+    return page.observe('가장 싼 책을 찾아줘').evidence.join(' / ');
+  }
+  for (const kind of ['none','search']) {
+    const text=screen(kind);
+    assert.ok(text.includes('고래 책 · £51.77 | 7.8°'),text);
+    assert.doesNotMatch(text,/Confidential|Covered|example\.org|4111/);
+  }
+  for (const kind of ['message','log']) assert.doesNotMatch(screen(kind),/7\.8°|Confidential/);
+});

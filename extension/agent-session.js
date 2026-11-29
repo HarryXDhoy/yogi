@@ -137,7 +137,7 @@ globalThis.YogiAgentSession = (() => {
         if (!checkLink) return location.href;
         for (const el of globalThis.YogiElements.controls()) {
           if (requireAnchor && !el.matches('a[href]')) continue;
-          if (key ? !el.matches('input') : !el.matches('a[href],button,input[type=submit]')) continue;
+          if (key ? !el.matches('input,textarea') : !el.matches('a[href],button,input[type=submit]')) continue;
           const nav = key ? globalThis.YogiAgentKeys?.navigationFor(el,key) : globalThis.YogiPageAgent.navigationFor(el);
           if (nav?.url === href && (nav.newTab === opensNew || forceNew && requireAnchor)) return location.href;
         }

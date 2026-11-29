@@ -649,3 +649,25 @@ test('inaccessible URLs and provisional locations never produce a confirmed redi
   assert.deepEqual(f.notices.map(n=>n.msg.state),['permission','redirected']);
   assert.equal(f.ctx.loads,0);assert.equal(f.messages.length,0);
 });
+
+test('an Enter search with hidden defaults continues on its own site only',async()=>{
+  for (const kind of ['added','article','origin']) {
+    const f=setup(), api=f.scope.YogiAgentSession, value='고래 수명';
+    // Fixed routes: a random ID can contain a long number, which the landing check refuses.
+    const action=new URL('/find',f.sourceURL).href;
+    const field=element('input',{type:'search',attrs:{name:'q'},value,label:'검색'});
+    const hidden=element('input',{type:'hidden',attrs:{name:'hl'},value:'ko'});
+    hidden.matches=s=>s==='input[type=hidden]';
+    field.form={method:'get',action,getAttribute:()=>null,querySelector:()=>null,elements:[field,hidden]};
+    f.ctx.nodes=[field];
+    const url=new URL(action);url.search=new URLSearchParams([['q',value]]);
+    assert.equal((await api.handle({...f.msg,type:'agentArm',expectedURL:url.href,keyboardKey:'Enter'},f.sender)).armed,true,kind);
+    const arrived=new URL(url);
+    arrived.searchParams.set('hl','ko');arrived.searchParams.set('ei','a1b2');
+    if(kind==='article'){arrived.pathname='/wiki/article';arrived.search='';}
+    const final=kind==='origin' ? 'https://'+randomUUID()+'.example'+arrived.pathname+arrived.search : arrived.href;
+    Object.assign(f.tabs.get(1),{url:final,doc:randomUUID()});f.grants.add(final);
+    assert.equal(await api.resume(1),kind!=='origin',kind);
+    assert.equal(f.messages.some(m=>m.msg.type==='agentResume'),kind!=='origin',kind);
+  }
+});

@@ -43,8 +43,8 @@
   }
   // A paragraph can span several screens. Only send text whose own painted
   // lines are on screen, including when the user's language differs from the page.
-  function visiblePassages(block, budget) {
-    if (!document.createRange || block.closest(nonReading) || privateElement(block) || !E.visible(block)) return [];
+  function visiblePassages(block, budget, separate = null) {
+    if (!document.createRange || block.closest(nonReading) || privateElement(block) || !(separate ? painted(block) : E.visible(block))) return [];
     const fragments=[], range=document.createRange(), root=block.getRootNode();
     const inViewport=r=>r.width>0 && r.height>0 && r.left>=0 && r.top>=0 && r.right<=innerWidth && r.bottom<=innerHeight;
     function collect(text,start,end) {
@@ -64,7 +64,12 @@
       }
       // Stop at whole words near a clipped/covered edge. Long unbroken CJK
       // text can still be divided without including the hidden prefix.
-      if (end-start<2) { fragments.push(null); return; }
+      // A space collapsed at a line break paints nothing; it must not split a sentence.
+      // The edge of a narrow letter can belong to its neighbor, so check its center.
+      if (end-start<2) {
+        const seen=inViewport(box) && root.elementFromPoint(box.left+box.width/2,box.top+box.height/2)===text.parentElement;
+        fragments.push(!text.data[start].trim() ? ' ' : seen ? text.data[start] : null); return;
+      }
       let middle=start+Math.floor((end-start)/2);
       const breakAt=text.data.slice(middle,Math.min(end-1,middle+20)).search(/\s/u);
       if (breakAt>=0) middle+=breakAt+1;
@@ -79,7 +84,7 @@
           if (secret(child.data) || sensitive.test(child.data)) { fragments.push(null); continue; }
           collect(child,0,child.length);
         } else if (child.nodeType===1) {
-          if (child.matches(readings+','+nonReading) || privateElement(child) || !child.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}))
+          if (child.matches(separate ? nonReading : readings+','+nonReading) || separate?.(child) || privateElement(child) || !child.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}))
             fragments.push(null);
           else visit(child);
         }
@@ -90,18 +95,62 @@
     for (const part of fragments.map(v=>v===null?'\n':v.replace(/\s+/gu,' ')).join('').split('\n')) {
       let line=part.replace(/[\x00-\x1f\x7f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/gu,' ').replace(/\s+/gu,' ').trim();
       if (secret(line) || sensitive.test(line)) continue;
-      while (line && result.length<8) {
+      while (line && result.length<(separate ? 24 : 8)) {
         let end=Math.min(line.length,240);
         if (end<line.length) {
           const boundary=line.lastIndexOf(' ',end);
           if (boundary>100) end=boundary;
         }
         const snippet=line.slice(0,end).trim();
-        if (snippet.length>=8) result.push(snippet);
+        if (snippet.length>=(separate ? 1 : 8)) result.push(snippet);
         line=line.slice(end).trim();
       }
     }
     return result;
+  }
+  function painted(el) {
+    return el.isConnected && el.checkVisibility({checkOpacity:true,checkVisibilityCSS:true});
+  }
+  const inlineBox = el => /^(?:inline|contents)/u.test(getComputedStyle(el).display);
+  // Products, posts and weather are often plain boxes, outside paragraphs and lists.
+  // Read the painted text of the current screen in page order, one item per line.
+  // Forms, code, conversations and pages with a writing area stay excluded.
+  function screenText(tree, safe, budget) {
+    const root=tree.body || (tree.host ? tree : null), groups=[];
+    if (!root || !document.createRange) return [];
+    const blocks=new Set();
+    let scanned=0;
+    for (const el of root.querySelectorAll('*')) {
+      if (++scanned>6000 || blocks.size>=160 || !budget.ranges) break;
+      if (![...el.childNodes].some(n=>n.nodeType===3 && n.data.trim())) continue;
+      const box=el.getBoundingClientRect();
+      if (box.bottom<=0 || box.top>=innerHeight || box.right<=0 || box.left>=innerWidth) continue;
+      let block=el;
+      while (block!==root && block.parentElement && inlineBox(block)) block=block.parentElement;
+      if (blocks.has(block)) continue;
+      blocks.add(block);
+      if (block.closest(nonReading+','+privateArea) || !safe(block.closest(documentArea) || root)) continue;
+      const text=visiblePassages(block,budget,child=>!inlineBox(child)).join(' ');
+      if (!text || secret(text) || sensitive.test(text)) continue;
+      const item=block.closest('li,[role=listitem],tr,[role=row],article,dl,p,'+headings) || block;
+      const last=groups.at(-1);
+      if (last?.item===item) last.parts.push(text);
+      else groups.push({item,parts:[text]});
+    }
+    const lines=[];
+    for (const {parts} of groups) {
+      let text=parts.join(' · ');
+      // Parts that are harmless alone can form an identifier once joined.
+      if (secret(parts.join(' ')) || secret(text) || sensitive.test(text)) continue;
+      while (text) {
+        const last=lines.at(-1), joined=last && last+' | '+text;
+        if (joined && joined.length<=280 && !secret(joined)) { lines[lines.length-1]=joined; break; }
+        const boundary=text.length>280 ? text.lastIndexOf(' ',280) : -1, end=boundary>140 ? boundary : 280;
+        lines.push(text.slice(0,end).trim());
+        text=text.slice(end).trim();
+      }
+    }
+    return lines.slice(0,12);
   }
   function relatedContext(el) {
     const parts = [];
@@ -290,19 +339,27 @@
     if (!el?.isConnected || !E.visible(el) || privateElement(el) || blocked(el,E.label(el))) return null;
     // Only a GET search with one named search field and no extra successful controls.
     const form = el.form;
-    const implicit=el.matches('input[type=search],input[type=text],input:not([type])');
+    const textbox='input[type=search],input[type=text],input:not([type])';
+    // Search boxes such as Google's are a one-line textarea.
+    const implicit=el.matches(textbox) || el.matches('textarea') && !/[\r\n]/u.test(el.value) &&
+      (/^(?:combobox|searchbox)$/u.test(el.getAttribute('role') || '') || form?.getAttribute('role')==='search');
     if (!form || !implicit && (!el.matches('button,input[type=submit]') || el.type!=='submit') ||
         (el.getAttribute('formmethod') || form.method).toLowerCase() !== 'get') return null;
     if (implicit && ['formaction','formmethod','formtarget','formenctype'].some(k=>el.hasAttribute(k))) return null;
     if (implicit && [...form.elements].some(b=>b!==el && (!b.disabled && b.type==='image' || b.type==='submit' &&
-        (b.name || ['formaction','formmethod','formtarget','formenctype'].some(k=>b.hasAttribute(k)) || blocked(b,E.label(b)))))) return null;
+        (['formaction','formmethod','formtarget','formenctype'].some(k=>b.hasAttribute(k)) || blocked(b,E.label(b)))))) return null;
     const u = publicURL(el.getAttribute('formaction') || form.action || location.href), target = navTarget(el,form);
     if (!u || u.origin !== location.origin || target === null) return null;
     const fields = [...form.elements].filter(field => field.name && !field.disabled &&
       !field.matches('button,input[type=submit],input[type=button],input[type=reset]'));
-    if (fields.length !== 1 || (implicit ? fields[0]!==el : el.name)) return null;
-    const field = fields[0];
-    if (!field.matches('input[type=search],input[type=text],input:not([type])') || privateElement(field) ||
+    const field = implicit ? el : fields[0];
+    if (!fields.includes(field) || !implicit && (fields.length!==1 || el.name)) return null;
+    // Sites add hidden defaults such as a language. Enter may submit them like the
+    // browser does, but not credentials, and never keeps or reports their values.
+    const extras=fields.filter(f=>f!==field);
+    if (extras.length>30 || extras.some(f=>!f.matches('input[type=hidden]') || f.hasAttribute('dirname') || f.name===field.name ||
+        sensitive.test(f.name) || /token|auth|session|secret|signature|^key$|credential|password|^_?[cx]srf/iu.test(f.name))) return null;
+    if (!(implicit || field.matches(textbox)) || privateElement(field) ||
         !E.visible(field) || field.hasAttribute('dirname') || !field.value.trim() ||
         sensitive.test(field.value) || secret(field.value)) return null;
     const searchForm=form.getAttribute('role')==='search';
@@ -312,15 +369,20 @@
       if (!searchForm && !searchField && !/검색|찾기|\bsearch\b|\bfind\b/iu.test([E.label(el),E.label(field)].join(' '))) return null;
     } else {
       // A GET alone can still change state. Accept alternate query parameters
-      // only on an explicit search destination, with independent form/field semantics.
+      // only on an explicit search destination, with independent form/field semantics
+      // and nothing else in the submission.
       const lookup=/\/(?:search|find|lookup|results)(?:\.(?:html?|php|aspx?))?\/?$/iu.test(u.pathname);
       const queryParam=/^(?:s|k|wd|text|keywords|full[-_]?text|(?:search|query)[-_]?(?:text|terms?|keywords?|words?|phrase|string))$/iu.test(field.name);
       const homeSearch=u.pathname==='/' && field.name==='s' && searchForm && searchField;
-      if (!queryParam || !(searchForm || searchField) || !(lookup || homeSearch)) return null;
+      if (extras.length || !queryParam || !(searchForm || searchField) || !(lookup || homeSearch)) return null;
     }
     // The browser encodes a GET submission in the form's charset (e.g. EUC-KR); URLSearchParams always uses UTF-8.
     const charset = String(form.acceptCharset || '').trim().split(/[\s,]+/u)[0] || form.ownerDocument?.characterSet || 'UTF-8';
     if (!/^utf-?8$/iu.test(charset) && /[^\x00-\x7f]/u.test(field.value)) return null;
+    if (extras.length) {
+      u.search = new URLSearchParams(extras.map(f=>[f.name,f.value])).toString();
+      if (!publicURL(u.href)) return null;
+    }
     u.search = new URLSearchParams([[field.name,field.value]]).toString();
     return {url:u.href,newTab:target === '_blank'};
   }
@@ -668,8 +730,16 @@
         if (details && !r.scroll && !r.section && evidence.length<14) evidence.push(r.name+' · '+details);
         if (actions.includes('type')) lastObserved.set(r.element,{batch, mark:T.capture(r.element)});
       }
-      const structure = [], content=[], passages=[], readouts=[], safeAreas=new Map(), budget={ranges:600,readouts:60};
+      const structure = [], content=[], passages=[], readouts=[], screen=[], safeAreas=new Map(), budget={ranges:600,readouts:60};
+      // A search box is not a place where private messages are written.
+      const safe=area=>{
+        if (!safeAreas.has(area)) safeAreas.set(area,![...area.querySelectorAll(composer)].some(el=>
+          !el.matches('textarea[role=combobox],[role=searchbox]') && !el.closest('[role=search],search') && painted(el)));
+        return safeAreas.get(area);
+      };
+      const screenBudget={ranges:900};
       for (const tree of E.roots(host)) {
+        if (screen.length<12) screen.push(...screenText(tree,safe,screenBudget).slice(0,12-screen.length));
         // Public calculators sometimes render a numeric result in a plain div.
         for (const node of tree.querySelectorAll('[id*="result" i],.result,.results,[role=meter]')) {
           if (readouts.length>=4 || budget.readouts--<=0) break;
@@ -685,8 +755,7 @@
           if (!area && !table || node.closest(privateArea+','+nonReading)) continue;
           // Editable documents and conversation threads frequently use ordinary
           // article/list/paragraph markup for private text alongside a composer.
-          if (area && !safeAreas.has(area)) safeAreas.set(area,!area.querySelector(composer));
-          if (area && !safeAreas.get(area)) continue;
+          if (area && !safe(area)) continue;
           for (const text of visiblePassages(node,budget)) {
             if (!area && !terms.some(t=>text.toLowerCase().includes(t))) continue;
             if (!passages.includes(text)) passages.push(text);
@@ -715,7 +784,7 @@
       const active=evidence.filter(s=>/checked=true|selected=true| · 선택 |현재 값 /.test(s)).slice(0,5);
       const retained=recentFacts();
       const summary=retained.length>1 ? ['조작 결과 재확인 · '+retained.slice(0,4).join(' / ').slice(0,276)] : [];
-      const result={candidates,evidence:[...new Set([...summary,...readouts,...retained,...edited,...active,...content.slice(0,4),...passages,...content,...structure,...evidence])].slice(0,24)};
+      const result={candidates,evidence:[...new Set([...summary,...readouts,...retained,...edited,...active,...content.slice(0,4),...screen,...[...passages,...content,...structure].filter(text=>!screen.some(line=>line.includes(text))),...evidence])].slice(0,24)};
       if (typeof innerWidth==='number' && typeof innerHeight==='number' && innerWidth>0 && innerHeight>0) {
         const items=[];
         for (const c of candidates) {
