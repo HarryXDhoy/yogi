@@ -698,7 +698,10 @@
       const selectionMoved=subject?.mode==='explain' && !live?.length;
       const selected=selectionMoved ? subject.excerpt?.() : live;
       if (subject && !selected?.length) throw Error('선택한 부분이 바뀌었어요. 현재 화면에서 다시 선택해 주세요.');
-      const selectedEvidence=selected?.map(row=>['사용자가 선택한 '+row.role,row.name,row.context].filter(Boolean).join(' · ').slice(0,295));
+      const selectedEvidence=selected?.map(row=>{
+        const target='사용자가 선택한 '+row.role+'의 표시 문구 '+JSON.stringify(row.name);
+        return (row.context ? target+' | 주변 구역 제목 및 위치 '+JSON.stringify(row.context) : target).slice(0,295);
+      });
       if (subject?.mode==='explain') return {candidates:[],evidence:selectedEvidence,selectionMoved};
       const related=selected && subject.mode==='locate' && !selected.some(row=>row.control) ?
         selected.map(row=>row.element.closest('li,section,article,fieldset,[role=region],tr')).filter(Boolean) : [];

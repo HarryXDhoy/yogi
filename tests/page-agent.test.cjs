@@ -90,6 +90,15 @@ test('a selected control and its fresh candidates use the rendered label without
   assert.equal(page.resolve(b.candidates[0].id).element,el);
 });
 
+test('a follow-up explanation identifies the selected label separately from the surrounding heading',()=>{
+  const {api}=environment();
+  const row={role:'link',name:'IETF',context:'main · The official home of RFCs'};
+  const page=api.create({subject:{mode:'explain',read:()=>[row]}});
+  const observation=page.observe('지금 선택한 부분이 무엇인지 설명해 줘.');
+  assert.equal(observation.evidence[0],'사용자가 선택한 link의 표시 문구 "IETF" | 주변 구역 제목 및 위치 "main · The official home of RFCs"');
+  assert.equal(observation.candidates.length,0);
+});
+
 test('automated recovery can scroll a visible text-only reader in a fixed page',async()=>{
   const {node,document,context,page}=environment();
   document.scrollingElement=node('html');
