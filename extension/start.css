@@ -12,6 +12,8 @@
 .tools { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 #add-file, #mic { display: grid; place-items: center; flex: none; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--ink); }
 #add-file:hover, #mic:hover { background: var(--hover, var(--surface)); }
+#mic { display: inline-flex; align-items: center; gap: 5px; width: auto; padding: 0 8px; border-radius: 8px; font: inherit; font-size: 14px; white-space: nowrap; }
+#mic::after { content: attr(aria-label); }
 #mic[aria-pressed="true"] { background: var(--ink); color: var(--button-ink); }
 #mic-note { margin: 12px 0 0; color: var(--ink); }
 .yogi-file-list { display: flex; flex-wrap: wrap; gap: 4px; }

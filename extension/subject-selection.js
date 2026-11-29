@@ -20,7 +20,7 @@
     const r=el.getBoundingClientRect();
     return {left:r.left+f.left*r.width,right:r.left+f.right*r.width,top:r.top+f.top*r.height,bottom:r.top+f.bottom*r.height};
   }
-  function capture(elements, rect, url, describe) {
+  function capture(elements, rect, url, describe, makeRoom) {
     const marks=[];
     for (const el of new Set(elements)) {
       const info=describe(el,rect);
@@ -29,9 +29,21 @@
       if (marks.length===8) break;
     }
     if (!marks.length) return null;
-    return {label:marks[0].name+(marks.length>1 ? ' 외 '+(marks.length-1)+'개' : ''),
+    function reveal() {
+      if (!makeRoom || location.href!==url) return;
+      const regions=[];
+      for (const mark of marks) {
+        if (!mark.element.isConnected) continue;
+        const r=mark.element.getBoundingClientRect(), clip=project(mark.element,mark.fraction);
+        regions.push(clip ? {left:Math.max(r.left,clip.left),right:Math.min(r.right,clip.right),
+          top:Math.max(r.top,clip.top),bottom:Math.min(r.bottom,clip.bottom)} : r);
+      }
+      makeRoom(regions);
+    }
+    return {reveal,label:marks[0].name+(marks.length>1 ? ' 외 '+(marks.length-1)+'개' : ''),
       read() {
         if (location.href!==url) return [];
+        reveal();
         const rows=[];
         for (const mark of marks) {
           if (!mark.element.isConnected) return [];
@@ -43,21 +55,69 @@
       }
     };
   }
-  function attach({root,host,on,ask,notice}) {
+  // Only move our own panel. The page's hit tests still reject covered or replaced controls.
+  function panelPlacement(box, regions, width, height, gap) {
+    const visible=regions.filter(r=>r.right>0 && r.left<width && r.bottom>0 && r.top<height);
+    const overlaps=(a,b)=>a.left<b.right+4 && a.right>b.left-4 && a.top<b.bottom+4 && a.bottom>b.top-4;
+    if (!visible.some(r=>overlaps(box,r))) return null;
+    const candidates=[];
+    for (const right of [true,false]) for (const bottom of [true,false]) {
+      const left=right ? width-gap-box.width : gap;
+      const top=bottom ? height-gap-box.height : gap;
+      const area={left,right:left+box.width,top,bottom:top+box.height};
+      const hits=visible.filter(r=>overlaps(area,r));
+      // On a narrow screen, keep as much of the chat as fits above or below the target.
+      const maxHeight=!hits.length ? box.height : bottom ?
+        height-gap-Math.max(...hits.map(r=>r.bottom))-5 : Math.min(...hits.map(r=>r.top))-gap-5;
+      if (hits.length && maxHeight<100) continue;
+      const distance=Math.hypot(left-box.left,top-box.top);
+      candidates.push({right,bottom,maxHeight,distance});
+    }
+    candidates.sort((a,b)=>b.maxHeight-a.maxHeight || a.distance-b.distance);
+    return candidates[0] || null;
+  }
+  function attach({root,host,on,ask,notice,signal}) {
     const page=globalThis.YogiPageAgent;
     const box=root.querySelector('.subjectOverlay'), area=root.querySelector('.subjectRect');
     const trigger=root.querySelector('.subjectPick'), options=root.querySelector('.subjectOptions');
     const label=root.querySelector('.subjectLabel');
     let selection=null, lastGuided=null, origin=null, pointer=null, picking=false;
-    function clear() { selection=lastGuided=null; options.hidden=true; label.textContent=''; }
+    const panel=root.querySelector('.panel');
+    function restorePlacement() {
+      if (Object.hasOwn(panel.dataset,'subjectMoved')) {
+        delete panel.dataset.subjectMoved; panel.style.removeProperty('inset'); panel.style.removeProperty('max-height');
+      }
+    }
+    function makeRoom(regions) {
+      if (!regions.length || picking || panel.inert || document.hidden) return;
+      const box=panel.getBoundingClientRect();
+      const gap=parseFloat(getComputedStyle(panel).getPropertyValue('--dock-gap')) || 0;
+      const placement=panelPlacement(box,regions,document.documentElement.clientWidth,document.documentElement.clientHeight,gap);
+      if (!placement) return;
+      const {right,bottom,maxHeight}=placement, g='var(--dock-gap)';
+      panel.dataset.subjectMoved='';
+      panel.style.inset=[bottom?'auto':g,right?g:'auto',bottom?g:'auto',right?'auto':g].join(' ');
+      if (maxHeight<box.height) panel.style.maxHeight=Math.floor(maxHeight)+'px';
+    }
+    function revealSelection() { (selection || lastGuided)?.reveal(); }
+    if (globalThis.ResizeObserver) {
+      const observer=new ResizeObserver(revealSelection);
+      observer.observe(panel);
+      signal?.addEventListener('abort',()=>observer.disconnect(),{once:true});
+    }
+    on(window,'resize',revealSelection);
+    on(window,'scroll',revealSelection,{capture:true,passive:true});
+    function clear() { restorePlacement(); selection=lastGuided=null; options.hidden=true; label.textContent=''; }
     function cancel(restoreFocus=false) {
       if (!picking) return;
       picking=false; pointer=null; origin=null; area.hidden=true; box.hidden=true;
       host.removeAttribute('data-picking-subject');
+      revealSelection();
       if (restoreFocus) trigger.focus({preventScroll:true});
     }
     function set(elements, rect=null) {
-      selection=capture(elements,rect,location.href,page.describeSubject);
+      restorePlacement();
+      selection=capture(elements,rect,location.href,page.describeSubject,makeRoom);
       options.hidden=!selection;
       label.textContent=selection?.label || '';
       if (!selection) notice('그 부분에서 공개된 글이나 컨트롤을 확인하지 못했어요. 화면의 글 또는 버튼을 다시 선택해 주세요.');
@@ -145,7 +205,11 @@
       return target && {read:target.read,mode:intent || 'custom'};
     }
     return {clear, cancel, selectElement, startAction, reference, get picking(){return picking;},
-      rememberGuidance(el) {lastGuided=el ? capture([el],null,location.href,page.describeSubject) : null;}};
+      rememberGuidance(el) {
+        if (!selection && el?.isConnected) makeRoom([el.getBoundingClientRect()]);
+        if (!selection && !el) restorePlacement();
+        lastGuided=el ? capture([el],null,location.href,page.describeSubject,makeRoom) : null;
+      }};
   }
-  globalThis.YogiSubjectSelection=Object.freeze({goals,capture,attach});
+  globalThis.YogiSubjectSelection=Object.freeze({goals,capture,panelPlacement,attach});
 })();

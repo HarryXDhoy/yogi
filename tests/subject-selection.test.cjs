@@ -29,3 +29,41 @@ test('a rectangle stays bound to the same live elements and relative area while 
   location.href='https://example.test/read'; element.isConnected=false;
   assert.equal(selected.read().length,0);
 });
+
+test('the expanded panel uncovers the same link before each read, but an actual page overlay still blocks it',()=>{
+  const location={href:'https://example.test/'};
+  const context=vm.createContext({location}); vm.runInContext(source,context);
+  const {capture,panelPlacement}=context.YogiSubjectSelection;
+  const target={left:1081,right:1268,top:97,bottom:147,width:187,height:50};
+  const el={isConnected:true,getBoundingClientRect:()=>target};
+  let panel={left:856,right:1262,top:550,bottom:882,width:406,height:332};
+  let siteOverlay=false, moves=0;
+  const describe=()=>!siteOverlay && !(panel.left<target.right && panel.right>target.left &&
+    panel.top<target.bottom && panel.bottom>target.top) ? {name:'RFC',role:'link',context:'Main'} : null;
+  const subject=capture([el],target,location.href,describe,regions=>{
+    const placement=panelPlacement(panel,regions,1280,900,18);
+    if (!placement) return;
+    moves++;
+    const left=placement.right ? 1280-18-panel.width : 18;
+    const top=placement.bottom ? 900-18-placement.maxHeight : 18;
+    panel={left,top,right:left+panel.width,bottom:top+placement.maxHeight,width:panel.width,height:placement.maxHeight};
+  });
+  assert.equal(subject.read().length,1);
+  assert.equal(moves,0);
+  panel.top=64; panel.height=818; // Chat grew as the first response arrived.
+  assert.equal(subject.read()[0].element,el);
+  assert.equal(moves,1);
+  assert.equal(subject.read()[0].element,el);
+  assert.equal(moves,1);
+  siteOverlay=true;
+  assert.equal(subject.read().length,0);
+});
+
+test('a narrow screen can keep a shortened chat and a selected button visible together',()=>{
+  const ctx=vm.createContext({}); vm.runInContext(source,ctx);
+  const box={left:10,right:380,top:20,bottom:780,width:370,height:760};
+  const button={left:150,right:250,top:340,bottom:380};
+  const pos=ctx.YogiSubjectSelection.panelPlacement(box,[button],390,800,10);
+  assert.equal(pos.bottom,true);
+  assert.equal(pos.maxHeight,405);
+});

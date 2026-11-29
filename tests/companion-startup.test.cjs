@@ -282,6 +282,7 @@ function taskPanel(mode, run, grant = async () => {}, verify = async () => {}) {
       this.fields = new Map();
       this.attributes = new Map();
     }
+    getBoundingClientRect() { return {left:800,right:1200,top:500,bottom:850,width:400,height:350}; }
     setAttribute(key, value) { this.attributes.set(key, value); }
     getAttribute(key) { return this.attributes.get(key); }
     removeAttribute(key) { this.attributes.delete(key); }
@@ -304,7 +305,7 @@ function taskPanel(mode, run, grant = async () => {}, verify = async () => {}) {
   }
   const doc = Object.assign(new EventTarget(), { defaultView:{matchMedia:()=>new EventTarget()}, hidden:false, documentElement:new Node(), createElement:()=>new Node(), querySelectorAll:()=>[] });
   Object.assign(context,{document:doc,window:new EventTarget(),crypto:require('node:crypto').webcrypto,AbortController,DOMException,TextDecoder,
-    requestAnimationFrame:()=>1,clearTimeout,setTimeout,performance});
+    requestAnimationFrame:()=>1,getComputedStyle:()=>({getPropertyValue:()=> '18px'}),clearTimeout,setTimeout,performance});
   tab.inject(files.filter(name=>name!=='companion.js'));
   context.YogiTyping = {...context.YogiTyping,capture:noop,surface:noop};
   context.YogiDock = {dismiss:noop,button:()=>new Node(),place:noop};
@@ -588,7 +589,7 @@ test('the location hint stays on its target after the runner exits and is spoken
 });
 
 test('a spoken delegation after a location reply binds that same live control and asks once in guide mode',async()=>{
-  const el={isConnected:true}, modes=[];
+  const el={isConnected:true,getBoundingClientRect:()=>({left:30,right:120,top:50,bottom:75,width:90,height:25})}, modes=[];
   let approved=false, picker;
   const panel=taskPanel('guide',async controls=>{
     modes.push(controls.mode);

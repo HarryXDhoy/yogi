@@ -258,11 +258,12 @@
       .subjectOptions{display:flex;flex-wrap:wrap;align-items:center;gap:4px;padding:5px}
       .subjectLabel{flex:1 1 70%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--muted);font-size:14px}
       .subjectOptions button{min-height:36px;padding:4px 7px;border:1px solid var(--line);border-radius:5px;background:var(--paper)}
-      .composerTools .voiceMic{margin-left:auto}
+      .composerTools .voiceMic{display:inline-flex;align-items:center;justify-content:center;gap:4px;width:auto;margin-left:auto;padding:0 8px;border-radius:8px;color:var(--ink)}
+      .micLabel{font-size:14px;font-weight:550;white-space:nowrap}
       .composerTools .send{background:var(--primary);color:var(--on-primary)}.composerTools .send:disabled{opacity:.5}
       .composerTools :is(.attachFile,.subjectPick,.voiceMic):hover{background:var(--hover);color:var(--ink)}
       .composerTools .voiceMic[aria-pressed=true],.voiceBar button[aria-pressed=true]{background:var(--voice-on);color:var(--voice-ink)}
-      .visuallyHidden,.micLabel{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+      .visuallyHidden{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
       .taskRow{justify-content:space-between;margin:0 0 8px;gap:10px}
       .taskRow:has(.status[hidden]):has(.stopTask[hidden]),.taskRow:has(.stopTask[hidden]) .taskLabel,.taskRow:has(.status:not([hidden])) .taskLabel{display:none}
       .taskLabel{display:flex;align-items:center;gap:7px;font-size:15px;font-weight:600}.taskLabel::before{content:'';width:8px;height:8px;background:var(--progress)}
@@ -275,7 +276,7 @@
       .firstUse :is(.tourSkip,.tourBack,.tourNext,.tourExample){min-height:44px;padding:6px 11px;border:0;border-radius:5px;background:var(--surface);font-weight:600}
       .firstUse .tourNext{margin-left:auto;background:var(--primary);color:var(--on-primary)}.tourExample{width:100%;text-align:left}.tourNav{border-top:1px solid var(--line);margin-top:15px;padding-top:8px}
       @media(max-width:380px){.tools .icon{min-width:32px;padding:0 4px}.panel header{padding-inline:7px}.composerTools .foot .approvalToggle>svg:first-child{display:none}}
-      @media(max-width:320px){.tools .chatHistory span,.tools .chatNew span{display:none}.composerTools :is(.attachFile,.voiceMic,.send){height:36px;width:36px}.panelBody,.firstUse{padding-inline:11px}}
+      @media(max-width:320px){.tools .chatHistory span,.tools .chatNew span{display:none}.composerTools :is(.attachFile,.subjectPick,.send){height:36px;width:36px}.panelBody,.firstUse{padding-inline:11px}}
       @media(max-height:350px){.panel{max-height:calc(100dvh - 20px)}.panel header{min-height:38px;padding-block:0}.panelBody,.firstUse{padding-block:6px}.composerArea{max-height:48dvh;padding-block:4px}.panel .status{max-height:18dvh}}
       @media(max-height:200px){.panel{overflow:auto}.panelBody,.firstUse,.composerArea{flex:none;max-height:none;overflow:visible}}
       @media(forced-colors:active){.composerArea form,.panel,.panel .send,.panel .stopTask{border:1px solid ButtonText}.taskLabel::before{background:CanvasText}}
@@ -511,7 +512,7 @@
     const syncSend = () => { $('.send').disabled = !canUseAI || !!attachments?.busy(); };
     attachments = YogiAttachments.bind({button:$('.attachFile'),input:$('.fileInput'),
       list:$('.yogi-file-list'),note:$('.yogi-file-note'),onChange:syncSend});
-    const subjectPicker=globalThis.YogiSubjectSelection?.attach({root,host,on,
+    const subjectPicker=globalThis.YogiSubjectSelection?.attach({root,host,on,signal:listeners.signal,
       ask:(goal,mode)=>askFromPanel(goal,false,mode),notice:text=>status(text,false)});
     let modelRevision = -1, needsModelRefresh = false;
     let approvalMode = 'ask';
