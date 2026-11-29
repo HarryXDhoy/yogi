@@ -100,7 +100,7 @@ def paid_allowance_ready(values):
     # continue on their stored terms without becoming available for new orders.
     model = "gpt-6.2-sol"
     endpoint = (values.get("YOGI_MODEL_BASE_URL") or "https://api.openai.com/v1").rstrip("/")
-    if (values.get("GROBLE_PRICE_KRW") != "9900"
+    if (values.get("GROBLE_PRICE_KRW") != "4900"
             or (values.get("YOGI_PRO_MONTHLY_BUDGET_KRW") or "4500") != "4500"
             or values.get("YOGI_PRO_MONTHLY_TASKS")
             or values.get("YOGI_PRO_MODEL", model) != model
@@ -176,7 +176,7 @@ def check_local_settings(folder, env_file, archive):
             print(f"  {name} — {'입력됨' if present else '미입력'}")
             ready = ready and present
     if not paid_allowance_ready(plan_settings):
-        print("  Pro 판매 설정을 확인하세요. 월 9,900원, AI 예산 4,500원, 공식 GPT-6.2 Sol 모델과 단가가 필요합니다.")
+        print("  Pro 판매 설정을 확인하세요. 월 4,900원, AI 예산 4,500원, 공식 GPT-6.2 Sol 모델과 단가가 필요합니다.")
         ready = False
     return ready
 

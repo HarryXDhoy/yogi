@@ -258,20 +258,21 @@ test('same-revision usage updates the balance and reset date for successive mont
 
 test('paid monetary plans display won reserved for work and quote both the budget and the subscription price',async()=>{
   const free=snapshot('free',1);
+  free.account.monthlyPriceKrw=4900;
   free.account.proAllowance={unit:'krw',limit:4500};
   const paid=snapshot('pro',2);
   paid.account.defaultModel='gpt-6.2-sol';
   paid.account.usage={unit:'krw',limit:4500,used:1125,resetsAt:'2099-12-01T00:00:00Z'};
   const ui=controls((action,fields)=>{
     if(action==='accountCheckout') {
-      assert.equal(fields.expectedPriceKrw,9900);
+      assert.equal(fields.expectedPriceKrw,4900);
       assert.deepEqual({...fields.expectedAllowance},{unit:'krw',limit:4500});
       return paid;
     }
     return free;
   });
   await ui.binding.check();
-  assert.match(ui.status.textContent,/월 9,900원 \(부가세 포함\).*AI 예산 4,500원/);
+  assert.match(ui.status.textContent,/월 4,900원 \(부가세 포함\).*AI 예산 4,500원/);
   await ui.click('Pro로 업그레이드');
   assert.equal(ui.status.textContent,'요기 Pro 이용 중');
   assert.equal(ui.amount.textContent,'AI 예산 3,375원 남음');

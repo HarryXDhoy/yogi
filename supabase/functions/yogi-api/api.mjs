@@ -4,7 +4,7 @@ import {createSupabase, problem} from '../_shared/supabase.mjs';
 
 const protocol = globalThis.YogiAgentModel;
 const publicModelName = '요기 AI';
-const monthlyPriceKrw = 9900;
+const monthlyPriceKrw = 4900;
 const monthlyBudgetKrw = 4500;
 const extensionOrigin = 'chrome-extension://pkdhonmhnimkehmfdklgkgjieaeiiolc';
 const invalid = () => problem(400, 'invalid', '요기에서 현재 화면을 다시 확인해 주세요.');

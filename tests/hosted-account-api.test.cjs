@@ -19,7 +19,6 @@ async function fixture(launch=false) {
     GROBLE_CHECKOUT_URL:'https://www.groble.im/checkout/foobar?src=app', GROBLE_WEBHOOK_SECRET:'fixture-signature-secret',
     YOGI_PRO_MONTHLY_TASKS:'25',YOGI_DEFAULT_MODEL:'configured-model-id',YOGI_PRO_MODEL:'pro-model-id',YOGI_MODEL_API_KEY:'test-model-credential'};
   if (launch) {
-    settings.GROBLE_PRICE_KRW='9900';
     delete settings.YOGI_PRO_MONTHLY_TASKS;
     delete settings.YOGI_PRO_MODEL;
   }
@@ -71,7 +70,7 @@ async function fixture(launch=false) {
   const submit = async (body,extra={},signal) => {
     const res = await handler(new Request('https://project.example/functions/v1/yogi-api',{
       method:'POST',signal,headers:{authorization:'Bearer user-jwt','content-type':'application/json',origin,...extra},
-      body:JSON.stringify(body.action==='checkout' ? {includedAI:true,monthlyQuota:true,expectedPriceKrw:launch ? 9900 : 4900,expectedAllowance:launch ? {limit:4500,unit:'krw'} : {limit:25,unit:'tasks'},...body} :
+      body:JSON.stringify(body.action==='checkout' ? {includedAI:true,monthlyQuota:true,expectedPriceKrw:4900,expectedAllowance:launch ? {limit:4500,unit:'krw'} : {limit:25,unit:'tasks'},...body} :
         body.action==='step' ? {includedAI:true,monthlyQuota:true,taskId,taskGoal:sample.goal,...body} : body),
     }));
     return {status:res.status,value:await res.json(),headers:res.headers};
@@ -133,7 +132,7 @@ test('status verifies a Google session, uses the server account clock and return
   const {modelRevisionKey,...fields}=r.value;
   assert.match(modelRevisionKey,/^[a-f0-9]{64}$/);
   assert.deepEqual(fields,{plan:'free',proUntil:null,usage:{used:0,limit:10,unit:'tasks',resetsAt:reset},monthlyQuota:true,defaultModel:'요기 AI',includedAI:true,
-    offer:{amount:9900,currency:'KRW',intervalMonths:1,allowance:{limit:4500,unit:'krw'}}});
+    offer:{amount:4900,currency:'KRW',intervalMonths:1,allowance:{limit:4500,unit:'krw'}}});
   assert.equal(r.headers.get('cache-control'),'no-store');
   assert.equal(requests[0].opts.headers.authorization,'Bearer user-jwt');
   assert.equal(requests[0].opts.headers.apikey,'test-public');
@@ -204,7 +203,7 @@ test('checkout uses the server-owned SKU, amount and random ref, never a client-
   assert.equal(r.status,200); assert.equal(url.origin,'https://www.groble.im');
   assert.equal(url.searchParams.get('ref'),'407b6a0c-281e-4597-a67f-ac56ce1e8d6f');
   assert.equal(url.searchParams.get('src'),'app');
-  assert.deepEqual(requests.at(-1).body,{p_user_id:userId,p_product_id:'468',p_amount:9900,p_pro_limit:0,p_pro_budget_krw:4500});
+  assert.deepEqual(requests.at(-1).body,{p_user_id:userId,p_product_id:'468',p_amount:4900,p_pro_limit:0,p_pro_budget_krw:4500});
   state.plan='pro';
   assert.equal((await submit({action:'checkout'})).status,409);
   settings.GROBLE_CHECKOUT_URL='https://groble.im.bad.example/';
@@ -219,14 +218,14 @@ test('checkout uses the server-owned SKU, amount and random ref, never a client-
 test('published monthly price follows the checkout configuration and a stale quote cannot open a checkout',async()=>{
   const {submit,requests,settings,state}=await fixture(true);
   assert.deepEqual((await submit({action:'status'})).value.offer,
-    {amount:9900,currency:'KRW',intervalMonths:1,allowance:{limit:4500,unit:'krw'}});
-  assert.equal((await submit({action:'checkout',expectedPriceKrw:4900})).value.code,'price_changed');
-  for (const stale of ['4900','7300','9900x']) {
+    {amount:4900,currency:'KRW',intervalMonths:1,allowance:{limit:4500,unit:'krw'}});
+  assert.equal((await submit({action:'checkout',expectedPriceKrw:9900})).value.code,'price_changed');
+  for (const stale of ['9900','7300','4900x']) {
     settings.GROBLE_PRICE_KRW=stale;
     assert.equal((await submit({action:'status'})).value.offer,null);
     assert.equal((await submit({action:'checkout'})).value.code,'store_unavailable');
   }
-  settings.GROBLE_PRICE_KRW='9900';
+  settings.GROBLE_PRICE_KRW='4900';
   assert.equal(requests.some(r=>r.url.pathname.endsWith('/yogi_monthly_checkout')),false);
   for(const key of ['GROBLE_CHECKOUT_URL','GROBLE_PRICE_KRW','GROBLE_WEBHOOK_SECRET','GROBLE_PRODUCT_ID']) {
     const saved=settings[key]; delete settings[key];
@@ -441,7 +440,7 @@ test('free and Pro default to Sol while only the paid period reserves a won budg
     assert.equal(status.defaultModel,'요기 AI');
     assert.equal(status.usage.unit,plan==='free' ? 'tasks' : 'krw');
     assert.equal(status.usage.limit,plan==='free' ? 10 : 4500);
-    assert.equal(status.offer.amount,9900);
+    assert.equal(status.offer.amount,4900);
     const before=requests.length;
     const step=(await submit({action:'step',payload:sample})).value;
     assert.equal(step.model,'요기 AI');

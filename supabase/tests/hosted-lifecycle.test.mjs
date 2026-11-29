@@ -25,11 +25,11 @@ Deno.test('free goals recur monthly and only a verified paid period spends its p
     const sessions = new Map([['Bearer first-session', first], ['Bearer second-session', second]]);
     const settings = {
       SUPABASE_URL:'https://project.invalid', SUPABASE_ANON_KEY:'public', SUPABASE_SECRET_KEYS:'{"default":"sb_secret_test"}',
-      YOGI_DEFAULT_MODEL:'gpt-6.2-sol',GROBLE_PRICE_KRW:'9900', GROBLE_PRODUCT_ID:'monthly',
+      YOGI_DEFAULT_MODEL:'gpt-6.2-sol',GROBLE_PRICE_KRW:'4900', GROBLE_PRODUCT_ID:'monthly',
       GROBLE_CHECKOUT_URL:'https://www.groble.im/checkout/yogi', GROBLE_WEBHOOK_SECRET:crypto.randomUUID(),
     };
     const env = name => settings[name];
-    const rpcs = new Set(['yogi_monthly_access','yogi_monthly_checkout','yogi_reserve_monthly_step','yogi_settle_monthly_step','yogi_begin_counted_step','yogi_bound_counted_step','yogi_fail_monthly_step','yogi_apply_billing']);
+    const rpcs = new Set(['yogi_monthly_access','yogi_monthly_checkout','yogi_reserve_monthly_step','yogi_settle_monthly_step','yogi_begin_counted_step','yogi_bound_counted_step','yogi_fail_monthly_step','yogi_apply_billing','yogi_known_billing_product']);
     const modelCalls = [];
     let modelDown = false;
     const send = async (address,{headers,body}) => {
@@ -70,14 +70,15 @@ Deno.test('free goals recur monthly and only a verified paid period spends its p
       return Response.json({model:input.model,choices:[{message:{content:JSON.stringify(answer)}}]});
     };
     const handler = createHandler(env,send), service = createSupabase(env,send);
-    const webhook = createWebhook({env,apply:args=>service.rpc('yogi_apply_billing',args)});
+    const webhook = createWebhook({env,apply:args=>service.rpc('yogi_apply_billing',args),
+      knowsProduct:product=>service.rpc('yogi_known_billing_product',{p_product_id:product})});
     const call = async (action, session = 'first-session', fields = {}) => {
       const payload = {goal:'도움말 열기',observationId:crypto.randomUUID(),observation:[],history:[],
         candidates:[{id:'target',name:'도움말',role:'button',actions:['click']}]};
       const result = await handler(new Request('https://project.invalid/functions/v1/yogi-api', {
         method:'POST',headers:{authorization:'Bearer '+session},
         body:JSON.stringify({action,...(action==='status' ? {} : {includedAI:true,monthlyQuota:true}),
-          ...(action==='checkout' ? {expectedPriceKrw:9900,expectedAllowance:{unit:'krw',limit:4500}} : {}),
+          ...(action==='checkout' ? {expectedPriceKrw:4900,expectedAllowance:{unit:'krw',limit:4500}} : {}),
           ...(action==='step' ? {taskId:crypto.randomUUID(),taskGoal:payload.goal,payload} : {}),...fields}),
       }));
       return {status:result.status, data:await result.json()};
@@ -90,8 +91,8 @@ Deno.test('free goals recur monthly and only a verified paid period spends its p
     const free=(await call('status')).data;
     assert.equal(free.plan,'free');
     assert.equal(free.monthlyQuota,true);
-    assert.equal(free.defaultModel,'gpt-6.2-sol');
-    assert.deepEqual(free.offer,{amount:9900,currency:'KRW',intervalMonths:1,allowance:{unit:'krw',limit:4500}});
+    assert.equal(free.defaultModel,'요기 AI');
+    assert.deepEqual(free.offer,{amount:4900,currency:'KRW',intervalMonths:1,allowance:{unit:'krw',limit:4500}});
     assert.equal((await call('status','second-session')).data.usage.used,0);
     const taskId = crypto.randomUUID();
     modelDown = true;
@@ -108,19 +109,25 @@ Deno.test('free goals recur monthly and only a verified paid period spends its p
     assert.equal((await call('checkout','first-session',{monthlyQuota:undefined})).data.code,'update_required');
     assert.equal((await db.query('select * from yogi_private.checkouts')).rows.length,0);
     assert.equal((await call('checkout','first-session',{expectedPriceKrw:1})).data.code,'price_changed');
+    // A saved 9,900-won link remains tied to its own SKU when the new SKU goes on sale.
+    const legacyQuote = {p_user_id:first,p_product_id:'former-pro',p_amount:9900,p_pro_limit:0,p_pro_budget_krw:4500};
+    const earlierRef = (await service.rpc('yogi_monthly_checkout',legacyQuote)).ref;
+    const legacyRef = (await service.rpc('yogi_monthly_checkout',{...legacyQuote,p_user_id:second})).ref;
     const checkout = await call('checkout');
     assert.equal(checkout.status,200,JSON.stringify(checkout));
     const ref = new URL(checkout.data.url).searchParams.get('ref');
+    assert.notEqual(ref,earlierRef);
+    assert.equal(new URL((await call('checkout')).data.url).searchParams.get('ref'),ref);
     assert.equal((await call('status')).data.plan,'free');
 
     const now = new Date();
     const body = JSON.stringify({id:crypto.randomUUID(),type:'subscription_payment.completed',occurredAt:now.toISOString(),
       data:{object:{content:{id:'monthly',paymentType:'SUBSCRIPTION'}, merchantUid:crypto.randomUUID(), sellerReference:ref,
-        pricing:{currency:'KRW',finalAmount:9900}, subscription:{status:'ACTIVE',billingReason:'INITIAL',billingCycleMonths:1,
+        pricing:{currency:'KRW',finalAmount:4900}, subscription:{status:'ACTIVE',billingReason:'INITIAL',billingCycleMonths:1,
           activatedAt:now.toISOString(),nextBillingDate:new Date(now.getTime()+30*86400_000).toISOString().slice(0,10)}}}});
     const ts = String(Math.floor(now.getTime()/1000)), delivery = crypto.randomUUID();
-    const post = sig => webhook(new Request('https://project.invalid/functions/v1/groble-webhook',{method:'POST',body,
-      headers:{'x-groble-timestamp':ts,'x-groble-idempotency-key':delivery,'x-groble-signature':sig}}));
+    const post = (sig,payload=body,key=delivery) => webhook(new Request('https://project.invalid/functions/v1/groble-webhook',{method:'POST',body:payload,
+      headers:{'x-groble-timestamp':ts,'x-groble-idempotency-key':key,'x-groble-signature':sig}}));
     assert.equal((await post('00'.repeat(32))).status,401);
     assert.equal((await call('status')).data.plan,'free');
     const sig = createHmac('sha256',settings.GROBLE_WEBHOOK_SECRET).update(ts+'.'+body).digest('hex');
@@ -129,7 +136,7 @@ Deno.test('free goals recur monthly and only a verified paid period spends its p
     const pro = (await call('status')).data;
     assert.equal(pro.plan,'pro');
     assert.equal(pro.includedAI,true);
-    assert.equal(pro.defaultModel,'gpt-6.2-sol');
+    assert.equal(pro.defaultModel,'요기 AI');
     assert.equal(pro.usage.unit,'krw'); assert.equal(pro.usage.limit,4500); assert.equal(pro.usage.used,0);
     settings.YOGI_PRO_MODEL='';
     assert.equal((await call('step')).data.code,'setup');
@@ -174,5 +181,35 @@ Deno.test('free goals recur monthly and only a verified paid period spends its p
     assert.equal((await call('step','second-session',{taskId:lastFreeTask})).status,200);
     assert.equal((await call('status','second-session')).data.usage.used,10);
     assert.equal(modelCalls.length,15);
+
+    const activeSince = new Date(now.getTime()-10*86400_000);
+    async function receipt(product, checkoutRef, amount, renewal=false) {
+      const event=JSON.parse(body);
+      event.id=crypto.randomUUID();
+      const order=event.data.object;
+      order.content.id=product;
+      order.sellerReference=checkoutRef;
+      order.pricing.finalAmount=amount;
+      order.merchantUid=crypto.randomUUID();
+      order.subscription.billingReason=renewal ? 'RENEWAL' : 'INITIAL';
+      order.subscription.activatedAt=activeSince.toISOString();
+      const sentAt=renewal ? now : activeSince;
+      event.occurredAt=sentAt.toISOString();
+      order.subscription.nextBillingDate=new Date(sentAt.getTime()+30*86400_000).toISOString().slice(0,10);
+      const payload=JSON.stringify(event);
+      const signature=createHmac('sha256',settings.GROBLE_WEBHOOK_SECRET).update(ts+'.'+payload).digest('hex');
+      return (await post(signature,payload,crypto.randomUUID())).status;
+    }
+    assert.equal(await receipt('monthly',legacyRef,4900),400);
+    assert.equal(await receipt('former-pro',legacyRef,4900),400);
+    assert.equal(await receipt('monthly',ref,9900),400);
+    assert.equal((await call('status','second-session')).data.plan,'free');
+    assert.equal(await receipt('former-pro',legacyRef,9900),204);
+    assert.equal(await receipt('former-pro',legacyRef,9900,true),204);
+    const legacyAccount=(await call('status','second-session')).data;
+    assert.equal(legacyAccount.plan,'pro');
+    assert.equal(legacyAccount.usage.limit,4500);
+    const amounts=await db.query("select amount_krw from yogi_private.billing_events where kind='paid' order by amount_krw");
+    assert.deepEqual(amounts.rows.map(row=>row.amount_krw),[4900,9900,9900]);
   } finally { await db.close(); }
 });

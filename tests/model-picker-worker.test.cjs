@@ -65,12 +65,12 @@ function fixture({plan='pro',realHistory=false}={}) {
 
 test('worker projects server pricing independently of model entitlement and forwards the buyer quote to checkout', async()=>{
   const f=fixture({plan:'free'});
-  f.account.monthlyPriceKrw=9900;
+  f.account.monthlyPriceKrw=4900;
   f.account.proAllowance={unit:'krw',limit:4500};
   const first=await f.rpc({type:'accountStatus'});
-  assert.equal(first.account.monthlyPriceKrw,9900);
+  assert.equal(first.account.monthlyPriceKrw,4900);
   await f.rpc({type:'accountCheckout',expectedPriceKrw:first.account.monthlyPriceKrw,expectedAllowance:first.account.proAllowance});
-  assert.deepEqual(f.checkoutPrices,[[9900,{unit:"krw",limit:4500}]]);
+  assert.deepEqual(f.checkoutPrices,[[4900,{unit:"krw",limit:4500}]]);
   f.account.monthlyPriceKrw=null;
   const next=await f.rpc({type:'accountStatus'});
   assert.equal(next.account.monthlyPriceKrw,null);

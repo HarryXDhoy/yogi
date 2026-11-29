@@ -284,14 +284,14 @@ test('offline readiness checks the installed folder or chosen ZIP without leakin
     assert.match(empty.stdout,/GROBLE_WEBHOOK_SECRET — 미입력/);
     assert.equal(run('--url',project,'--key',key,'--zip',archive).status,0);
     const all=['YOGI_DEFAULT_MODEL','YOGI_PRO_MODEL','YOGI_MODEL_API_KEY','GROBLE_CHECKOUT_URL','GROBLE_PRODUCT_ID','GROBLE_PRICE_KRW','GROBLE_WEBHOOK_SECRET'];
-    const entries=['private-trial-model','gpt-6.2-sol','unique-key-do-not-print','https://groble.im/unique-private-url','private-test-product','9900','unique-webhook-secret'];
+    const entries=['private-trial-model','gpt-6.2-sol','unique-key-do-not-print','https://groble.im/unique-private-url','private-test-product','4900','unique-webhook-secret'];
     const configured=all.map((name,i)=>name+'="'+entries[i]+'"').join('\n');
     writeFileSync(envFile,configured);
     const complete=check('--zip',archive);
     assert.equal(complete.status,0,complete.stderr);
     for (const name of all) assert.ok(complete.stdout.includes(name+' — 입력됨'));
     for (const secret of [entries[0],entries[2],entries[3],entries[4],entries[6],project,key]) assert.ok(!(complete.stdout+complete.stderr).includes(secret));
-    for (const incompatible of ['YOGI_PRO_MONTHLY_TASKS=20','YOGI_PRO_MONTHLY_BUDGET_KRW=5000','GROBLE_PRICE_KRW=4900',
+    for (const incompatible of ['YOGI_PRO_MONTHLY_TASKS=20','YOGI_PRO_MONTHLY_BUDGET_KRW=5000','GROBLE_PRICE_KRW=9900',
       'YOGI_PRO_INPUT_KRW_PER_MILLION=0','YOGI_MODEL_BASE_URL=https://custom.example/v1','YOGI_PRO_PRICED_MODEL=other']) {
       writeFileSync(envFile,configured+'\n'+incompatible);
       assert.equal(check('--zip',archive).status,1,incompatible);
