@@ -26,12 +26,23 @@
         --yj-control-accent:#8062e8;
         --yj-rim:color-mix(in srgb,#728dff 65%,var(--yj-control-accent));
       }
-      [data-yj-control] *,[data-yj-control] *::before { box-sizing:border-box; pointer-events:none; }
+      [data-yj-control] *,[data-yj-control] *::before,[data-yj-control] *::after { box-sizing:border-box; pointer-events:none; }
       [data-state="idle"] .yj-control-edge,[data-state="idle"] .yj-control-pill { display:none; }
       .yj-control-edge {
         position:absolute; inset:0; opacity:.64;
-        border:2px solid color-mix(in srgb,var(--yj-rim) 76%,transparent);
-        box-shadow:inset 0 0 13px 1px #7a9dffa3,inset 0 0 42px 4px #8aa7ff62;
+        border:1px solid color-mix(in srgb,var(--yj-rim) 72%,transparent);
+        box-shadow:inset 0 0 12px 1px #7a9dff7a,inset 0 0 38px 3px #8aa7ff45;
+      }
+      /* One fixed, static texture for the viewport. Keep ink and controls legible in the middle.
+         Paired light/dark dots also stay visible on sites with a dark background. */
+      .yj-control-edge::after {
+        content:''; position:absolute; inset:0;
+        background-image:radial-gradient(circle,var(--yj-dot) .85px,transparent 1.15px),
+          radial-gradient(circle,#ffffffa8 .75px,transparent 1.2px);
+        --yj-dot:color-mix(in srgb,#4668b2 80%,var(--yj-control-accent));
+        background-size:12px 12px; background-position:0 0,0 1px;
+        mask-image:radial-gradient(ellipse farthest-side at center,#0003 25%,#0007 76%,#000 100%);
+        opacity:.68;
       }
       .yj-control-edge::before {
         content:''; position:absolute; inset:-1px;
@@ -85,7 +96,7 @@
       @media (prefers-reduced-motion:reduce) { .yj-control-edge::before { animation:none; opacity:.75; } }
       @media (forced-colors:active) {
         .yj-control-edge { border:3px solid Highlight; }
-        .yj-control-edge::before { display:none; }
+        .yj-control-edge::before,.yj-control-edge::after { display:none; }
         .yj-control-pill,.yj-control-mark { background:Canvas; color:CanvasText; border:1px solid CanvasText; }
         .yj-control-caution,[data-yj-control] .yj-control-stop { color:CanvasText; }
       }
@@ -94,7 +105,7 @@
     <div class="yj-control-pill">
       <span class="yj-control-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path></path></svg></span>
       <span class="yj-control-lines" aria-hidden="true"><span class="yj-control-title"></span><span class="yj-control-caution"></span></span>
-      <button class="yj-control-stop" type="button" aria-label="요기 작업 중지" aria-keyshortcuts="Escape">중지 <kbd aria-hidden="true">Esc</kbd></button>
+      <button class="yj-control-stop" type="button" aria-label="요기 작업 멈추기" aria-keyshortcuts="Escape">멈추기 <kbd aria-hidden="true">Esc</kbd></button>
     </div>
     <span class="yj-control-live" role="status" aria-live="polite" aria-atomic="true"></span>`;
 

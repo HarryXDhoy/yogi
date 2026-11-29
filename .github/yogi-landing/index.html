@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="요기에게 한국어로 물어보세요. Chrome에서 요기 커서가 누를 곳을 알려 주고 웹페이지 작업을 도와줘요.">
+  <title>요기 — 어디를 누를지 알려 주는 AI 짝꿍</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --paper: #fffefa; --surface: #fff; --ink: #262520; --muted: #5f5d56;
+      --line: #ddd9cf; --violet: #6543b1; --lavender: #e8dfff; --tint: #f5f2e9;
+      --font: "Inter", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
+      --cursor: url("data:image/png;base64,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");
+    }
+    * { box-sizing: border-box; }
+    html { scroll-padding-top: 24px; }
+    body { margin: 0; color: var(--ink); background: var(--paper); font: 400 17px/1.65 var(--font); word-break: keep-all; overflow-wrap: anywhere; }
+    a { color: inherit; text-underline-offset: 4px; }
+    a:focus-visible, input:focus-visible + label { outline: 3px solid var(--violet); outline-offset: 4px; }
+    h1, h2, h3, p, fieldset, figure { margin: 0; }
+    h1, h2, h3 { line-height: 1.24; text-wrap: balance; }
+    .wrap { width: min(1160px, 100% - 2 * clamp(18px, 5vw, 72px)); margin-inline: auto; }
+    .skip { position: absolute; left: 12px; top: -70px; z-index: 10; padding: 8px 14px; background: var(--ink); color: white; }
+    .skip:focus { top: 8px; }
+    .top { border-bottom: 1px solid var(--line); }
+    .nav, .foot { min-height: 74px; display: flex; align-items: center; justify-content: space-between; gap: 18px; }
+    .brand { display: inline-flex; align-items: center; gap: 8px; font-size: 24px; font-weight: 800; letter-spacing: -.07em; text-decoration: none; }
+    .mark { width: 32px; height: 32px; flex: none; display: inline-block; background: var(--cursor) center / contain no-repeat; }
+    .nav-links, .foot-links { display: flex; gap: clamp(12px, 2vw, 26px); align-items: center; }
+    .nav-links a, .foot-links a { font-size: 15px; font-weight: 600; text-decoration: none; }
+    .nav-links a:hover, .foot-links a:hover { text-decoration: underline; }
+    .nav-install { padding: 7px 16px; border: 1px solid var(--ink); border-radius: 6px; }
+    .hero { display: grid; grid-template-columns: .92fr 1.08fr; align-items: center; gap: clamp(32px, 5vw, 78px); padding-block: clamp(56px, 8vw, 104px); }
+    h1 { font-size: clamp(40px, 4.9vw, 71px); line-height: 1.16; letter-spacing: -.078em; }
+    .lede { max-width: 31ch; margin-top: 22px; font-size: clamp(17px, 1.6vw, 22px); color: var(--muted); letter-spacing: -.035em; }
+    .actions { margin-top: 30px; display: flex; flex-wrap: wrap; align-items: center; gap: 14px 22px; }
+    .button { min-height: 46px; display: inline-flex; align-items: center; justify-content: center; gap: 10px; padding: 9px 20px; border-radius: 7px; background: var(--ink); color: #fff; font-weight: 680; text-decoration: none; }
+    .button:hover { background: #424039; }
+    .button span { font-size: 20px; line-height: 1; }
+    .quiet { text-decoration-thickness: 1px; font-weight: 580; }
+    .fine { margin-top: 10px; font-size: 14px; color: var(--muted); }
+    .example { position: relative; min-width: 0; padding: clamp(17px, 2.3vw, 32px); background: #f1eee5; border: 1px solid #ded9ca; border-radius: 16px; }
+    .example:before { content: ""; pointer-events: none; position: absolute; inset: 0; opacity: .26; background: radial-gradient(#a29983 .7px, transparent .9px) 0 0 / 9px 9px; border-radius: inherit; }
+    .example > * { position: relative; }
+    figcaption { display: flex; justify-content: space-between; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; font-size: 14px; font-weight: 700; }
+    .demo { border: 0; padding: 0; min-inline-size: 0; }
+    .switch { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 15px; }
+    .switch label { cursor: pointer; display: inline-flex; align-items: center; min-height: 42px; padding: 6px 13px; font-size: 15px; font-weight: 620; border: 1px solid #bbb5a7; border-radius: 6px; }
+    .switch label:hover { background: #fff9; }
+    .sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+    .switch input:checked + label { background: var(--ink); color: white; border-color: var(--ink); }
+    .page { overflow: hidden; border: 1px solid #bcb8ad; border-radius: 10px; background: var(--surface); box-shadow: 0 5px 0 -1px #e1dccc, 0 5px 0 #cfc9b9; }
+    .browser-bar { background: #faf9f6; border-bottom: 1px solid #dfdcd3; padding: 8px 15px; display: flex; align-items: center; gap: 13px; color: var(--muted); font-size: 13px; }
+    .window-dots { display: inline-block; width: 30px; height: 8px; background: radial-gradient(circle at 4px 4px, #a9a599 3px, transparent 3.5px), radial-gradient(circle at 15px 4px, #a9a599 3px, transparent 3.5px), radial-gradient(circle at 26px 4px, #a9a599 3px, transparent 3.5px); }
+    .sheet { padding: clamp(15px, 2.8vw, 38px); position: relative; }
+    .book { display: flex; gap: 8px; align-items: center; font-size: 14px; font-weight: 650; color: #625c4c; }
+    .book:before { content: ""; width: 16px; height: 19px; border-radius: 2px 3px 3px 2px; border: 1.5px solid currentColor; box-shadow: inset 3px 0 #e4dcc1; transform: rotate(-7deg); }
+    .guide-title { margin: 8px 0 15px; font-size: clamp(24px, 2.35vw, 34px); line-height: 1.2; font-weight: 780; letter-spacing: -.06em; }
+    .question { position: relative; }
+    .question summary { display: block; cursor: pointer; list-style: none; padding: 10px 17px; }
+    .question summary:focus-visible { outline: 3px solid var(--violet); outline-offset: 3px; }
+    .question summary::-webkit-details-marker { display: none; }
+    .question summary:after { content: "+"; position: absolute; top: 8px; right: 15px; font-size: 21px; color: var(--violet); }
+    .question[open] summary:after { content: "−"; }
+    .question[open] .guide-pointer { display: none; }
+    .first { border: 2px solid #8366bc; border-radius: 6px; background: #f7f3ff; }
+    .question strong { display: block; padding-right: 15px; font-size: 17px; }
+    .answer { padding: 0 17px 12px; color: #494650; font-size: 15px; }
+    .under { width: 58%; height: 1px; margin: 18px 0 0 3px; background: var(--line); box-shadow: 0 8px 0 var(--line); }
+    .guide-pointer { position: absolute; display: block; width: 37px; height: 37px; top: calc(100% - 9px); right: 13%; pointer-events: none; background: var(--cursor) center / contain no-repeat; transform: rotate(8deg); }
+    .sheet:after { content: ""; position: absolute; inset: 0; pointer-events: none; opacity: 0; background: radial-gradient(#70569c55 .7px, transparent .95px) 0 0 / 10px 10px; }
+    @media (prefers-reduced-motion: no-preference) {
+      .example:has(#auto:checked) .sheet:after { animation: operate 950ms ease-out both; }
+      @keyframes operate { 0%, 62% { opacity: 1; } 100% { opacity: 0; } }
+    }
+    .companion { border-top: 1px solid var(--line); background: #fbfaf7; margin-top: 6px; padding: 13px clamp(15px, 2.8vw, 38px) 15px; }
+    .companion .speaks { display: flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 720; }
+    .companion .mark { width: 20px; height: 20px; }
+    .companion p { margin-top: 4px; font-size: 16px; }
+    .section { border-top: 1px solid var(--line); padding-block: clamp(42px, 6vw, 80px); }
+    .section-header { display: grid; grid-template-columns: .8fr 1.2fr; align-items: end; gap: 20px; margin-bottom: 28px; }
+    h2 { font-size: clamp(29px, 3.5vw, 49px); letter-spacing: -.065em; }
+    .section-header p { color: var(--muted); max-width: 41ch; justify-self: end; }
+    .uses { display: grid; grid-template-columns: 1fr 1fr; gap: 22px 50px; }
+    .uses h3 { border-top: 1px solid var(--line); padding-top: 17px; font-size: 22px; letter-spacing: -.05em; }
+    .uses p { margin-top: 8px; color: var(--muted); }
+    .uses b { color: var(--ink); }
+    .plans { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+    .plan { padding: clamp(23px, 3.3vw, 42px); background: var(--surface); }
+    .plan + .plan { border-left: 1px solid var(--line); background: #f4f0fa; }
+    .plan h3 { font-size: 24px; letter-spacing: -.05em; }
+    .price { margin: 12px 0 2px; font-size: clamp(28px, 3.2vw, 43px); letter-spacing: -.05em; line-height: 1.2; font-weight: 750; }
+    .terms { color: var(--muted); font-size: 14px; }
+    .plan ul { margin: 22px 0 0; padding: 16px 0 0 1.15em; border-top: 1px solid var(--line); }
+    .plan li + li { margin-top: 7px; }
+    .install { display: grid; grid-template-columns: .8fr 1.2fr; gap: clamp(24px, 5vw, 70px); }
+    .install h2 { margin-bottom: 12px; }
+    .install p { color: var(--muted); }
+    .install .button { margin-top: 22px; }
+    .steps { list-style: none; counter-reset: install; margin: 0; padding: 0; }
+    .steps li { counter-increment: install; position: relative; padding: 16px 0 16px 39px; border-bottom: 1px solid var(--line); }
+    .steps li:first-child { padding-top: 0; }
+    .steps li:last-child { border: 0; }
+    .steps li:before { content: counter(install); position: absolute; left: 0; top: auto; display: inline-grid; place-items: center; width: 25px; height: 25px; border: 1px solid var(--line); border-radius: 50%; font: 600 14px/1 var(--font); }
+    code { padding: .08em .3em; border: 1px solid var(--line); border-radius: 4px; background: #f6f4ee; font-size: .9em; }
+    footer { border-top: 1px solid var(--line); }
+    .foot { min-height: 86px; flex-wrap: wrap; padding-block: 14px; }
+    @media (max-width: 760px) {
+      .nav { min-height: 58px; }
+      .hero, .section-header, .install { grid-template-columns: 1fr; }
+      .hero { gap: 30px; padding-block: 44px; }
+      h1 { font-size: clamp(39px, 8vw, 54px); }
+      .section-header { gap: 10px; }
+      .section-header p { justify-self: start; }
+      .section { padding-block: 40px; }
+    }
+    @media (max-width: 520px) {
+      .plans, .uses { grid-template-columns: 1fr; }
+      .plan + .plan { border-left: 0; border-top: 1px solid var(--line); }
+      .nav-links a { font-size: 14px; }
+      .nav-install { padding: 5px 10px; }
+      .terms, .fine { font-size: 14px; }
+    }
+    @media (forced-colors: active) {
+      .button, .switch input:checked + label { border: 2px solid ButtonText; }
+      .switch input:checked + label { outline: 2px solid Highlight; }
+      .guide-pointer, .mark { forced-color-adjust: none; }
+    }
+  </style>
+</head>
+<body>
+  <a class="skip" href="#main">본문으로 건너뛰기</a>
+  <header class="top">
+    <nav class="nav wrap" aria-label="주 메뉴">
+      <a class="brand" href="#main"><span class="mark" aria-hidden="true"></span>요기</a>
+      <div class="nav-links"><a href="#plans">이용 요금</a><a class="nav-install" href="#install">설치 방법</a></div>
+    </nav>
+  </header>
+  <main id="main" tabindex="-1">
+    <div class="hero wrap">
+      <div>
+        <h1>어디를 누를지,<br>요기에게 물어보세요.</h1>
+        <p class="lede">낯선 웹사이트에서 하고 싶은 일을 한국어로 말해 보세요. 요기 커서가 누를 곳을 가리키고, 맡기면 클릭과 입력도 도와줘요.</p>
+        <div class="actions"><a class="button" href="#install">Chrome에 무료로 설치 <span aria-hidden="true">↓</span></a><a class="quiet" href="#example">안내 예시 보기</a></div>
+        <p class="fine">데스크톱 Chrome용 · 무료 월 10건 · 카드 등록 없이 시작</p>
+      </div>
+      <figure class="example" id="example" aria-labelledby="example-title">
+        <figcaption id="example-title">조작 예시 · “빌린 책을 더 오래 보려면 어디를 눌러?”</figcaption>
+        <fieldset class="demo">
+          <legend class="sr">예시에서 요기의 조작 방식 선택</legend>
+          <div class="switch">
+            <input class="sr" type="radio" name="mode" id="guide" checked><label for="guide">안내만</label>
+            <input class="sr" type="radio" name="mode" id="auto"><label for="auto">안전한 조작 자동</label>
+          </div>
+          <div class="page">
+            <div class="browser-bar"><span class="window-dots" aria-hidden="true"></span>도서관 이용 안내</div>
+            <div class="sheet">
+              <div class="book">이용 가이드</div>
+              <p class="guide-title">자주 묻는 질문</p>
+              <details class="question first" id="renewal">
+                <summary><strong>대출 기간을 연장하려면?</strong><span class="guide-pointer" aria-hidden="true"></span></summary>
+                <p class="answer">내 서재에서 빌린 책을 선택해 주세요.</p>
+              </details>
+              <div class="under" aria-hidden="true"></div>
+            </div>
+            <div class="companion" aria-live="polite" aria-atomic="true">
+              <div class="speaks"><span class="mark" aria-hidden="true"></span>요기</div>
+              <p id="demo-status">보라색 커서가 가리키는 질문을 누르면 연장 방법이 나와요.</p>
+            </div>
+          </div>
+        </fieldset>
+      </figure>
+    </div>
+    <section class="section wrap" aria-labelledby="control-heading">
+      <div class="section-header"><h2 id="control-heading">직접 해보고,<br>필요할 땐 맡기세요.</h2><p>입력창 위의 <b>조작 방식</b>에서 언제든 바꿀 수 있어요. 요기가 움직이는 중에도 <b>멈추기</b>를 누를 수 있어요.</p></div>
+      <div class="uses">
+        <div><h3>누를 곳이 궁금할 때</h3><p>“신청서 작성은 어디서 시작해?” 하고 물어보세요. <b>안내만</b>을 고르면 요기가 현재 페이지의 버튼을 가리키고, 클릭은 내가 해요.</p></div>
+        <div><h3>단계를 대신 밟아줄 때</h3><p><b>안전한 조작 자동</b>으로 바꾸고 “이 사이트에서 이용 시간을 찾아줘”라고 맡겨 보세요. 요기가 검색하고 화면을 확인해요. 결제·전송·삭제는 직접 해요.</p></div>
+      </div>
+    </section>
+    <section class="section wrap" id="plans" aria-labelledby="plans-heading">
+      <div class="section-header"><h2 id="plans-heading">얼마나 자주<br>맡기고 싶으세요?</h2><p>두 플랜 모두 GPT-6.2 Sol을 사용해요. 별도 AI 구독이나 API 키 없이 Google 계정으로 시작하세요.</p></div>
+      <div class="plans">
+        <article class="plan">
+          <h3>무료</h3><p class="price">월 10건</p><p class="terms">0원 · 매월 1일 한국 시간 갱신</p>
+          <ul><li>검색창 찾기, 검색어 입력, 결과 확인까지 한 가지 목표로 맡기면 요청 한 건이에요.</li><li>요기 패널에서 남은 요청 수를 볼 수 있어요.</li></ul>
+        </article>
+        <article class="plan">
+          <h3>요기 Pro</h3><p class="price">월 9,900원</p><p class="terms">부가세 포함 · 매월 자동 결제</p>
+          <ul><li>결제 회차마다 AI 예산 4,500원이 포함돼요. 화면을 읽고 조작하는 양에 따라 쓸 수 있는 횟수가 달라져요.</li><li>예산이 부족하면 추가 요금 없이 멈춰요. 구독은 요기 설정의 <b>Pro로 업그레이드</b>에서 시작해요.</li></ul>
+        </article>
+      </div>
+    </section>
+    <section class="section install wrap" id="install" aria-labelledby="install-heading">
+      <div>
+        <h2 id="install-heading">Chrome에서 시작하기</h2>
+        <p>컴퓨터에서 ZIP을 받아 아래 순서대로 설치하세요.</p>
+        <a class="button" href="https://github.com/HarryXDhoy/yogi/raw/refs/heads/main/extension.zip">요기 ZIP 내려받기 <span aria-hidden="true">↓</span></a>
+      </div>
+      <ol class="steps">
+        <li>내려받은 <b>extension.zip</b>의 압축을 풀어요.</li>
+        <li>Chrome 주소창에 <code>chrome://extensions</code>를 입력해요. <b>개발자 모드</b>를 켜고 <b>압축해제된 확장 프로그램을 로드합니다</b>를 눌러요.</li>
+        <li><code>manifest.json</code>이 들어 있는 <b>extension</b> 폴더를 골라요. 설정에서 Google로 로그인한 뒤, 원하는 웹사이트에서 Chrome의 퍼즐 메뉴를 열고 <b>요기</b>를 눌러요.</li>
+      </ol>
+    </section>
+  </main>
+  <footer><div class="foot wrap">
+    <a class="brand" href="#main"><span class="mark" aria-hidden="true"></span>요기</a>
+    <div class="foot-links"><a href="https://github.com/HarryXDhoy/yogi/blob/main/PRIVACY.md">개인정보 처리방침</a><a href="https://github.com/HarryXDhoy/yogi">GitHub</a></div>
+  </div></footer>
+  <script>
+    const demo = document.querySelector('.demo');
+    const question = document.getElementById('renewal');
+    const status = document.getElementById('demo-status');
+    const auto = document.getElementById('auto');
+    const initialHint = status.textContent;
+    function describeResult() {
+      if (question.open) {
+        status.textContent = auto.checked
+          ? '질문을 펼쳤어요. 기간 연장은 ‘내 서재’에서 시작해요.'
+          : '찾았어요! 펼친 답변에서 ‘내 서재’로 가라고 안내하고 있어요.';
+      } else {
+        status.textContent = initialHint;
+      }
+    }
+    demo.addEventListener('change', () => {
+      question.open = auto.checked;
+      describeResult();
+    });
+    question.addEventListener('toggle', describeResult);
+  </script>
+</body>
+</html>

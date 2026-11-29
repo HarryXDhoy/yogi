@@ -10,12 +10,15 @@
     <main>
       <header class="mast">
         <div class="brand">
-          <img src="icons/icon-48.png" width="28" height="28" alt="" /><strong>요기</strong>
+          <img src="icons/icon-48.png" width="28" height="28" alt="" /><strong>요기</strong><span aria-hidden="true">/</span> 설정
         </div>
-        <span>요기 설정</span>
       </header>
+      <h1>설정</h1>
+      <nav class="sections" aria-label="설정 바로가기">
+        <a href="#account-title">이용권</a><a href="#color-title">커서</a><a href="#tab-access-title">탭 접근</a><a href="#logo-title">로고 위치</a>
+      </nav>
       <section aria-labelledby="account-title">
-        <h1 id="account-title">요기 이용권</h1>
+        <h2 id="account-title">요기 이용권</h2>
         <div class="planSummary" id="plan-summary" role="group" aria-label="남은 사용량" hidden></div>
         <div id="account-controls" aria-label="계정 및 결제"></div>
         <p id="settings-error" role="alert" hidden></p>

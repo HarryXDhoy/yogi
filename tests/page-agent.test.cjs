@@ -148,6 +148,36 @@ test('a non-submitting wizard button can continue its same-site route, while for
   assert.equal(page.canArmClick(issued(privateNext)),false);
 });
 
+test('an ordinary Next gives control back when its form changes to verification or payment',async()=>{
+  const {node,page}=environment(),form=node('form');
+  const next=node('button','계속',{type:'button'},form);
+  // A form-associated field outside the form still participates in the same step.
+  const field=node('input','',{type:'text',autocomplete:'off'});
+  next.form=field.form=form;form.elements=[next,field];
+  const candidate=()=>page.observe('다음 단계로 진행해 줘').candidates.find(c=>c.name==='계속');
+  for (const purpose of ['section-login one-time-code','section-card billing CC-NUMBER','username webauthn','transaction-amount']) {
+    field.attrs.autocomplete='off';
+    const issued=candidate();
+    assert.ok(issued.actions.includes('click'));
+    field.attrs.autocomplete=purpose;
+    assert.equal(page.canArmClick(issued.id),false,purpose);
+    assert.equal((await page.execute({id:issued.id,action:'click'})).ok,false,purpose);
+    assert.deepEqual([...candidate().actions],[],purpose);
+  }
+  form.elements=node('input','',{type:'text',name:'elements'},form);
+  assert.deepEqual([...candidate().actions],[]);
+  assert.equal(next.events.length,0);
+});
+
+test('closing an ordinary help dialog stays available but a verification dialog is left to its user',()=>{
+  const {node,page}=environment(),dialog=node('div','',{role:'dialog'});
+  node('button','닫기',{type:'button'},dialog);
+  const close=()=>page.observe('창을 닫아 줘').candidates.find(c=>c.name==='닫기');
+  assert.ok(close().actions.includes('click'));
+  node('input','',{type:'text',autocomplete:'one-time-code'},dialog);
+  assert.deepEqual([...close().actions],[]);
+});
+
 test('structural div disclosure, delayed related panel state, stale, aborted and consequential controls',async()=>{
   const {node,page}=environment(),div=node('div','차례',{'aria-expanded':'false','aria-controls':'pane'});
   const panel=node('section','',{id:'pane'});panel.visible=false;

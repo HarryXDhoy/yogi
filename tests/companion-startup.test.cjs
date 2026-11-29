@@ -220,8 +220,8 @@ const turn = () => new Promise(resolve => setImmediate(resolve));
 function taskPanel(mode, run, grant = async () => {}, verify = async () => {}) {
   const tab = page();
   const { context } = tab;
-  const calls = [], spoken = [], displayed = [], focuses = [];
-  let guide, ask, pageOptions, root;
+  const calls = [], spoken = [], displayed = [], focuses = [], cursorMoves = [];
+  let guide, lostTarget, pointedElement, ask, pageOptions, root;
   class Node extends EventTarget {
     constructor() {
       super();
@@ -242,13 +242,17 @@ function taskPanel(mode, run, grant = async () => {}, verify = async () => {}) {
       return this.fields.get(selector);
     }
   }
-  const doc = Object.assign(new EventTarget(), { hidden:false, documentElement:new Node(), createElement:()=>new Node() });
+  const doc = Object.assign(new EventTarget(), { hidden:false, documentElement:new Node(), createElement:()=>new Node(), querySelectorAll:()=>[] });
   Object.assign(context,{document:doc,window:new EventTarget(),crypto:require('node:crypto').webcrypto,AbortController,DOMException,
     requestAnimationFrame:()=>1,clearTimeout,setTimeout,performance});
   tab.inject(files.filter(name=>name!=='companion.js'));
   context.YogiTyping = {...context.YogiTyping,capture:noop,surface:noop};
   context.YogiDock = {dismiss:noop,button:()=>new Node(),place:noop};
-  context.YogiCursor = {create:()=>({idle:noop,guide:(_el,options)=>{guide=options;},hide:noop}),colorSelection:()=>({receive:noop})};
+  context.YogiCursor = {create:({onLost})=>{
+    lostTarget=onLost;
+    return {idle:()=>cursorMoves.push('idle'),
+      guide:(el,options)=>{cursorMoves.push('guide');pointedElement=el;guide=options;},hide:noop};
+  },colorSelection:()=>({receive:noop})};
   context.YogiChatPanel.attach = () => ({begin:id=>({threadId:id}),clear:noop,change:noop,refresh:noop,resume:async()=>[]});
   context.YogiVoice.attach = options => {
     ask = options.ask;
@@ -278,9 +282,79 @@ function taskPanel(mode, run, grant = async () => {}, verify = async () => {}) {
     doc.hidden=hidden;
     doc.dispatchEvent(new Event('visibilitychange'));
   }
-  return { send, visibility, calls, displayed, spoken, focuses, doc, context,
-    ask:q=>ask(q), guide:()=>guide, pageOptions:()=>pageOptions, root:()=>root };
+  return { send, visibility, calls, displayed, spoken, focuses, cursorMoves, doc, context,
+    ask:q=>ask(q), guide:()=>guide, pointed:()=>pointedElement, lose:el=>lostTarget(el), pageOptions:()=>pageOptions, root:()=>root };
 }
+
+test('the panel location picker re-reads replaced and relabelled controls without sending requests or clicking',async()=>{
+  const panel=taskPanel('browser',()=>assert.fail('local location picker must not start the agent'));
+  panel.doc.visibilityState='visible';
+  panel.context.queueMicrotask=queueMicrotask;
+  panel.context.Option=class {constructor(text,value) {this.text=text;this.value=value;}};
+  const first={label:'반납일',isConnected:true}, second={label:'대출 목록',isConnected:true};
+  let current=first;
+  const local=panel.context.YogiElements;
+  Object.assign(local,{
+    collect:()=>[{element:current,anchor:current,name:current.label,role:'button'}],
+    label:node=>node.label,anchor:node=>node.isConnected?node:null,role:()=>'button'
+  });
+  panel.send({type:'toggle'});
+  await turn();
+  const root=panel.root(), selector=root.querySelector('#yj-manual-target'), action=root.querySelector('.pointOnly');
+  Object.defineProperty(selector,'options',{get(){return this.children;}});
+  selector.add=opt=>selector.append(opt);
+  const initialCalls=panel.calls.length;
+  function dispatch(node,type) {
+    const event=new Event(type);
+    Object.defineProperty(event,'isTrusted',{value:true});
+    node.dispatchEvent(event);
+  }
+  function select() {
+    selector.value='0';
+    dispatch(selector,'change');
+    dispatch(action,'click');
+  }
+  dispatch(root.querySelector('.explorePage'),'click');
+  assert.equal(panel.focuses.at(-1),selector);
+  assert.match(selector.options[1].text,/반납일/);
+  first.isConnected=false; current=second;
+  select();
+  assert.equal(panel.pointed(),undefined);
+  assert.match(selector.options[1].text,/대출 목록/);
+  select();
+  assert.equal(panel.pointed(),second);
+  assert.equal(panel.guide().stillMatches(),true);
+  panel.guide().onArrive();
+  assert.equal(panel.spoken.at(-1),'대출 목록 위치예요.');
+  second.label='대출 연장';
+  assert.equal(panel.guide().stillMatches(),false);
+  panel.lose(second);
+  await turn();
+  assert.match(selector.options[1].text,/대출 연장/);
+  assert.equal(action.disabled,true);
+  select();
+  assert.equal(panel.guide().reason,'대출 연장');
+  assert.deepEqual(panel.calls.slice(initialCalls),[]);
+});
+
+test('the location hint stays on its target after the runner exits and is spoken once on arrival',async()=>{
+  const answer={guide:'여기에서 글씨 크기를 바꿀 수 있어요.',reason:'가나다 버튼이에요.'};
+  const panel=taskPanel('guide',async controls=>{
+    controls.update({message:answer.guide,cursorInstruction:true});
+    await controls.point({element:{}},answer,controls.signal);
+    return {status:'guidance',message:answer.guide};
+  });
+  panel.send({type:'toggle'});
+  await turn();
+  panel.ask('글씨 크기 메뉴가 어디 있어요?');
+  await turn();
+  assert.deepEqual(panel.spoken,[]);
+  panel.guide().onArrive();
+  await turn();
+  assert.equal(panel.cursorMoves.at(-1),'guide');
+  assert.deepEqual(panel.spoken,[answer.guide+' '+answer.reason]);
+  assert.equal(panel.calls.find(call=>call.type==='historyOutcome').outcome,answer.guide);
+});
 
 test('automatic panel run survives switching tabs before the worker responds and during cursor flight',async()=>{
   let admit, finish, controls, writes=0;
@@ -356,6 +430,31 @@ for (const mode of ['ask','guide']) {
     await turn();
   });
 }
+
+test('an actual pointer press in the active task’s embedded document stops it, a tab switch or script focus does not',async()=>{
+  let controls, finish;
+  const panel=taskPanel('auto',options=>{controls=options; return new Promise(resolve=>{finish=resolve;});});
+  const embedded=new EventTarget();
+  panel.doc.querySelectorAll=sel=>sel==='iframe' ? [{contentDocument:embedded},{contentDocument:null}] : [];
+  panel.send({type:'toggle'});
+  await turn();
+  panel.ask('목록을 펼쳐줘');
+  await turn();
+  embedded.dispatchEvent(new Event('focus'));
+  embedded.dispatchEvent(new Event('pointerdown'));
+  panel.visibility(true);
+  panel.context.window.dispatchEvent(new Event('blur'));
+  assert.equal(controls.signal.aborted,false);
+  panel.visibility(false);
+  const press=new Event('pointerdown');
+  Object.defineProperty(press,'isTrusted',{value:true});
+  embedded.dispatchEvent(press);
+  assert.equal(controls.signal.aborted,true);
+  assert.ok(panel.calls.some(m=>m.type==='agentDisarm' && m.closeRun));
+  finish({status:'done',message:'이전 결과'});
+  await turn();
+  assert.ok(!panel.calls.some(m=>m.type==='historyOutcome' && m.outcome.includes('이전 결과')));
+});
 
 test('a same-tab link handled by a new child yields ownership while the child is still loading',async()=>{
   let options,finish;
@@ -555,6 +654,10 @@ test('expired permission checkpoints remove the grant button and older workers r
   await turn();
   const button=panel.root().querySelector('.siteAccess'),status=panel.root().querySelector('.status');
   const click=new Event('click'); Object.defineProperty(click,'isTrusted',{value:true});
+  const beforeExplore=panel.calls.length;
+  panel.root().querySelector('.explorePage').dispatchEvent(click);
+  assert.equal(button.hidden,false);
+  assert.deepEqual(panel.calls.slice(beforeExplore),[]);
   button.dispatchEvent(click);
   await turn();
   assert.equal(button.hidden,true); assert.match(status.textContent,/시간이 지났/);

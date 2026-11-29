@@ -11,6 +11,7 @@
     const date = new Intl.DateTimeFormat('ko-KR',{month:'short',day:'numeric'});
     let threadId = null, turns = [], generation = 0, archiveOpen = false;
     let archiveItems = [], archiveRevision, removal = null;
+    const rendered = new Map();
 
     function element(tag, text, name) {
       const node = document.createElement(tag);
@@ -27,24 +28,52 @@
       home.hidden = archiveOpen || turns.length > 0;
       archive.hidden = !archiveOpen;
       log.hidden = archiveOpen || !turns.length;
+      if (!turns.length) {
+        rendered.clear();
+        log.replaceChildren();
+      }
       if (log.hidden) return;
       const nearEnd = log.scrollHeight-log.scrollTop-log.clientHeight < 32;
-      log.replaceChildren();
+      const ids = new Set(turns.map(row => row.id));
+      for (const [id, view] of rendered) {
+        if (ids.has(id)) continue;
+        view.block.remove();
+        rendered.delete(id);
+      }
       for (const row of turns) {
-        log.append(element('p',row.question,'chatUser'));
-        const body = element('div','','chatAssistant');
-        const text = answer(row);
-        if (text) body.append(element('p',text));
-        const details = element('details','','chatSteps');
-        details.append(element('summary','안내 자세히 보기'));
-        for (const reply of row.replies || []) {
-          if (reply.guide && reply.guide !== text) details.append(element('p',reply.guide));
-          if (reply.reason && reply.reason !== reply.guide && reply.reason !== text) details.append(element('p',reply.reason));
-          if (reply.draft) details.append(element('pre',reply.draft));
+        let view = rendered.get(row.id);
+        if (!view) {
+          const block = element('div','','chatTurn');
+          const body = element('div','','chatAssistant');
+          const response = element('p');
+          const details = element('details','','chatSteps');
+          const lines = element('div');
+          details.append(element('summary','안내 자세히 보기'),lines);
+          body.append(response,details);
+          block.append(element('p',row.question,'chatUser'),body);
+          log.append(block);
+          view = {block, body, response, details, lines};
+          rendered.set(row.id, view);
         }
-        if (row.evidence) details.append(element('p',row.evidence));
-        if (details.children.length > 1) body.append(details);
-        if (body.childNodes.length) log.append(body);
+        const text = answer(row);
+        if (view.response.textContent !== text) view.response.textContent = text;
+        view.response.hidden = !text;
+        // Keep the disclosure and its summary mounted while the agent reports
+        // progress. Keyboard focus and the reader's open/closed choice survive.
+        const content = [];
+        for (const reply of row.replies || []) {
+          if (reply.guide && reply.guide !== text) content.push(['p',reply.guide]);
+          if (reply.reason && reply.reason !== reply.guide && reply.reason !== text) content.push(['p',reply.reason]);
+          if (reply.draft) content.push(['pre',reply.draft]);
+        }
+        if (row.evidence) content.push(['p',row.evidence]);
+        const key = JSON.stringify(content);
+        if (view.contentKey !== key) {
+          view.lines.replaceChildren(...content.map(([tag, value]) => element(tag,value)));
+          view.contentKey = key;
+        }
+        view.details.hidden = !content.length;
+        view.body.hidden = !text && !content.length;
       }
       if (nearEnd || scroll) log.scrollTop = log.scrollHeight;
     }

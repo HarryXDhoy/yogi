@@ -1,6 +1,6 @@
 /* One companion, in viewport coordinates. Load in the content isolated world or options page. */
 (() => {
-  const version = '0.1.2';
+  const version = '0.2.0';
   if (globalThis.YogiCursor?.version === version) return;
   const ns = 'http://www.w3.org/2000/svg';
   const defaultColor = '#8062E8';
@@ -114,7 +114,7 @@
       lastShape = -1,
       angle = 0,
       arrived = false;
-    let clips = [];
+    let clips = [], nextIdentityCheck = 0;
     const reduced = win.matchMedia('(prefers-reduced-motion: reduce)');
     const set = (node, key, value) => {
       if (node.style[key] !== value) node.style[key] = value;
@@ -298,15 +298,28 @@
       set(layer, 'visibility', 'hidden');
       set(bubble, 'display', 'none');
     }
+    function loseTarget() {
+      const lost = target;
+      const notify = mode === 'guide' && (options?.onLost || onLost);
+      hide();
+      if (notify) notify(lost);
+    }
     function tick(now) {
       frameId = 0;
       if (mode === 'hidden' || mode === 'destroyed') return;
       if (!target?.isConnected) {
-        const lost = target,
-          wasGuiding = mode === 'guide';
-        hide();
-        if (wasGuiding) onLost?.(lost);
+        loseTarget();
         return;
+      }
+      // Virtualized lists reuse an attached control for a different item. Only
+      // local pickers that supply an identity check need to re-read its label.
+      if (mode === 'guide' && options.stillMatches &&
+          (now >= nextIdentityCheck || (!arrived && flight && now >= flight.time + flight.duration))) {
+        nextIdentityCheck = now + 250;
+        if (!options.stillMatches()) {
+          loseTarget();
+          return;
+        }
       }
       const rect = target.getBoundingClientRect(),
         area = limits();
@@ -319,9 +332,7 @@
           style.visibility === 'collapse' ||
           style.opacity === '0')
       ) {
-        const lost = target;
-        hide();
-        onLost?.(lost);
+        loseTarget();
         return;
       }
       const origin = layer.getBoundingClientRect();
@@ -400,6 +411,7 @@
       mode = 'guide';
       target = element;
       options = guidance;
+      nextIdentityCheck = 0;
       clips = clippingParents(element);
       arrived = false;
       flight = null;

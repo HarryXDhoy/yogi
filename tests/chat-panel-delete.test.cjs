@@ -66,6 +66,24 @@ test('individual deletion names the conversation and cancel returns keyboard foc
   assert.deepEqual(p.calls,[]);
 });
 
+test('reading earlier instructions keeps the disclosure open and focused through a new answer', () => {
+  const p = panel();
+  p.chat.begin('first','첫 줄은 어디에 쓰지?');
+  p.chat.change('first',{replyId:'a',guide:'제목을 눌러요.',reason:'문서 위에 있어요.'});
+  const log = p.find('chatLog');
+  const details = log.children[0].children[1].children[1];
+  const summary = details.children[0];
+  details.open = true;
+  summary.focus();
+  p.chat.begin('next','그다음은?');
+  p.chat.change('next',{replyId:'b',guide:'본문을 눌러요.'});
+  assert.equal(log.children[0].children[1].children[1],details);
+  assert.equal(details.open,true);
+  assert.equal(p.focus(),summary);
+  p.chat.clear();
+  assert.equal(log.children.length,0);
+});
+
 test('removing another conversation preserves the open chat; removing the active one clears its context',async () => {
   const p = panel();
   p.chat.begin('1','첫 대화');

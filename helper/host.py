@@ -57,7 +57,7 @@ PAGE_INSTRUCTIONS = (
     "select는 해당 후보 options의 정확한 표시 문자열 또는 range의 범위와 간격에 맞는 숫자 문자열, scroll은 up 또는 down이며 "
     "click과 focus의 value는 빈 문자열입니다. guide에는 한 가지 행동, reason에는 성공 시 다음 화면에서 확인할 구체적 단서를 한국어 한 줄씩 적으세요. "
     "실제 클릭이 필요하면 click을 고르고 다음 관찰에서 효과를 확인하세요. history의 예상과 최신 observation이 다르면 실패한 조작을 반복하지 말고 화면에 따라 다른 한 단계로 재계획하세요. "
-    "focus는 위치 안내 요청 또는 직접 조작이 필요한 경우에만 후보 actions에서 골라요. focus로 실행 요청을 완료했다고 말하지 마세요. "
+    "안내 모드에서 위치만 물으면 focus로 가리키고 끝내세요. 단계별로 직접 조작하는 목표는 후보에 있는 click/type/select/press/scroll 등 실제 동작을 골라 사용자의 행동 뒤 결과를 확인하세요. "
     "done은 목표 결과가 현재 observation에 실제로 보일 때만 고르고, value에 결과를 입증하는 연속된 원문을 한 줄에서 그대로 인용하세요. "
     "컨트롤 이름이나 존재, 이전 행동을 시도했다는 기록만으로 완료하지 마세요. 근거가 없으면 더 관찰하거나 blocked를 고르세요. "
     "done과 blocked는 targetId가 빈 문자열이고, blocked의 value도 빈 문자열입니다."

@@ -9,6 +9,31 @@ const mint = '#54DAB8';
 const violet = '#8062E8';
 const blue = '#538AE3';
 
+test('the cursor drops a recycled attached element after landing and stops tracking it',()=>{
+  let frame, matches=true, arrivals=0, lost=0;
+  const makeNode=()=>({style:{setProperty(){}},dataset:{},setAttribute(){},appendChild(){},remove(){},
+    getBoundingClientRect:()=>({left:0,top:0,right:800,bottom:600,width:800,height:600})});
+  const doc={documentElement:makeNode(),createElement:makeNode,createElementNS:makeNode};
+  doc.defaultView={innerWidth:800,innerHeight:600,matchMedia:()=>({matches:true}),getComputedStyle:()=>({}),
+    requestAnimationFrame:cb=>{frame=cb;return 1;},cancelAnimationFrame:()=>{frame=null;}};
+  const root=Object.assign(makeNode(),{ownerDocument:doc});
+  const element={parentElement:doc.documentElement,isConnected:true,getBoundingClientRect:()=>
+    ({left:80,top:20,right:160,bottom:50,width:80,height:30})};
+  doc.elementFromPoint=()=>element;
+  const cursor=vm.createContext({crypto:require('node:crypto').webcrypto});
+  vm.runInContext(readFileSync(join(__dirname,'../extension/cursor.js'),'utf8'),cursor);
+  const pointer=cursor.YogiCursor.create({root,onLost:target=>{assert.equal(target,element);lost++;}});
+  pointer.guide(element,{stillMatches:()=>matches,onArrive:()=>{arrivals++;}});
+  frame(100); frame(220);
+  assert.equal(arrivals,1);
+  assert.equal(pointer.isArrived(),true);
+  matches=false;
+  frame(475);
+  assert.equal(lost,1);
+  assert.equal(pointer.isArrived(),false);
+  assert.equal(frame,null);
+});
+
 function fixture() {
   const writes = [], rendered = [], errors = [];
   const selection = context.YogiCursor.colorSelection({

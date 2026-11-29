@@ -401,6 +401,18 @@
   }
   const dialogs='dialog,[role=dialog],[role=alertdialog],[aria-modal=true]';
   const closeLabel=/^(?:(?:close|dismiss)(?: (?:the )?(?:dialog|modal|popup|window))?|(?:(?:대화\s*상자|창|팝업|모달)\s*)?닫기)$/iu;
+  function containsCredentialOrPaymentField(scope) {
+    if (!scope) return false;
+    // A form's controls can live outside its DOM subtree. Inspect their semantics only.
+    const fields = scope.elements || scope.querySelectorAll('input[type=password],input[autocomplete],textarea[autocomplete],select[autocomplete]');
+    // A form control named "elements" can shadow the native collection.
+    if (fields.nodeType || typeof fields[Symbol.iterator] !== 'function') return true;
+    for (const field of fields) {
+      if (field.type === 'password' || (field.getAttribute('autocomplete') || '').split(/\s+/u)
+        .some(token => /^(?:one-time-code|(?:current|new)-password|webauthn|cc-.+|transaction-.+)$/iu.test(token))) return true;
+    }
+    return false;
+  }
   const consequentialDialog=/삭제|제거|탈퇴|해지|폐기|결제|구매|송금|이체|카드\s*번호|주문|변경\s*사항|저장하지|확정|정말|\b(?:delete\w*|delet(?:ing|ion)|remove\w*|eras(?:e|ing)|discard\w*|deactivat\w*|unsubscrib\w*|cancel (?:the )?(?:subscription|order)|close (?:your |this )?account|pay(?:ment)?|checkout|purchase|place order|credit card|buy|transfer|refund|withdraw|publish|send now|upload|unsaved|confirm\w*|are you sure)\b/iu;
   // undefined = ordinary control, null = a close-looking control that cannot safely dismiss this dialog.
   function dismissal(el,name) {
@@ -418,7 +430,7 @@
     const labels=headingIds.filter(Boolean).map(id=>dialog.getRootNode().getElementById(id)?.textContent);
     if (consequentialDialog.test([dialog.getAttribute('aria-label'),dialog.innerText,...labels].join(' ')) ||
         [...dialog.querySelectorAll('button,[role=button],input[type=submit]')].some(b=>consequentialDialog.test(E.label(b))) ||
-        dialog.querySelector('input[autocomplete^="cc-"],input[autocomplete^="transaction-"]')) return null;
+        containsCredentialOrPaymentField(dialog)) return null;
     // Closing a dialog with an existing draft can lose the user's input. Inspect only whether a field is occupied.
     const fields=dialog.querySelectorAll('input:not([type]),input[type=text],input[type=email],input[type=password],textarea,[contenteditable=true]');
     if ([...fields].some(field=>field.isContentEditable ? !!field.textContent?.length : !!field.value?.length)) return null;
@@ -430,7 +442,7 @@
     const localTitle=owner?.querySelector('legend,'+headings);
     const consequential=s=>dangerous.test(s.replace(/\b((?:(?:reverse|alphabetical|ascending|descending|sort(?:ing)?|display)\s+)+)order\b/giu,'$1'));
     if (consequential([owner?.getAttribute('aria-label'),localTitle && visibleText(localTitle)].join(' ')) ||
-        owner?.querySelector('input[type=password],input[autocomplete^="cc-"]')) return true;
+        containsCredentialOrPaymentField(owner)) return true;
     const labels = [name,el.getAttribute('title'),el.getAttribute('aria-label'),el.matches('button,a,[role=button]') ? el.innerText : '']
       .filter(Boolean);
     if (el.matches('input[type=checkbox],input[type=radio],[role=checkbox],[role=switch],[role=radio]') &&

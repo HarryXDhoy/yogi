@@ -107,8 +107,9 @@
     return true;
   }
   function candidateFor(row, page, mode, goal, allowNewTabs) {
-    const actions = mode === 'guide' ? (row.actions.length ? row.actions.filter(a=>a!=='open_tab') : ['focus']) : row.actions.filter(action => action !== 'focus' &&
+    const actions = mode === 'guide' ? row.actions.filter(a=>a!=='open_tab') : row.actions.filter(action => action !== 'focus' &&
       writeAllowed(page,row.id,action,mode,goal) && (action !== 'press' || row.keys?.length));
+    if (mode === 'guide' && row.role !== 'scrollbar' && !actions.includes('focus')) actions.push('focus');
     // Keep new-tab links out of the choice list when the user asks to stay here.
     const permitted = allowNewTabs ? actions : actions.filter(action => {
       if (action==='open_tab') return false;
@@ -404,7 +405,7 @@
         stalls++;
         continue;
       }
-      update({message:actionLabel});
+      update({message:actionLabel,cursorInstruction:true,...(guideOnly && answer.action!=='focus' ? {awaitingUser:true} : {})});
       if (guideOnly) {
         const nav=initialNav, watch=new AbortController();
         const cancel=()=>watch.abort();
@@ -419,10 +420,28 @@
             check();
           }
           if (nav) expectRoute?.(nav);
-          const observed=page.waitForUser(row.id,answer,watch.signal);
-          try { await point(hit,{...answer,guide:instruction},signal); }
-          catch { check(); }
-          const result=await observed;
+          let result;
+          try {
+            if (answer.action==='focus') {
+              await point(hit,answer,watch.signal);
+              check();
+              if (page.resolve(row.id)?.element===hit.element) {
+                record('위치 안내',row.name,'현재 화면에서 대상의 위치를 가리켰어요.');
+                return {status:'guidance',message:instruction,history:log};
+              }
+              result={reason:'위치를 안내하는 동안 대상이 바뀌었어요.'};
+            } else {
+              // A quick user can finish before the cursor lands. If the target
+              // cannot be pointed at, don't keep waiting for an invisible click.
+              const observed=page.waitForUser(row.id,answer,watch.signal);
+              const pointed=point(hit,{...answer,guide:instruction},watch.signal);
+              result=await Promise.race([observed,Promise.resolve(pointed).then(()=>observed)]);
+              watch.abort();
+            }
+          } catch {
+            check();
+            result={reason:'안내할 위치가 가려졌거나 바뀌어 현재 화면에서 다시 찾아요.'};
+          }
           if (result.navigationPending) {
             const arrival=await waitForNavigation(nav,signal,observedURL);
             if (arrival==='handoff') {

@@ -170,6 +170,76 @@ test('guidance commits the focused field when the requested replacement already 
   assert.equal(result.status,'done');assert.equal(h.ops(),0);
 });
 
+test('a location question finishes on cursor arrival with no click and no claim of a page change',async()=>{
+  const h=harness(p=>{
+    assert.deepEqual(Array.from(p.candidates[0].actions),['click','focus']);
+    return {action:'focus',targetId:p.candidates[0].id,guide:'이 버튼에서 설정을 열 수 있어요.'};
+  });
+  h.page.waitForUser=()=>assert.fail('Locating a control requires no gesture');
+  let land;
+  const running=h.run({mode:'guide',point:()=>new Promise(resolve=>{land=resolve;})});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(h.records.length,0);
+  land();
+  const result=await running;
+  assert.equal(result.status,'guidance');
+  assert.equal(result.history.at(-1).action,'위치 안내');
+  assert.equal(result.evidence,undefined);
+  assert.equal(h.ops(),0);
+});
+
+test('a replaced control during a location hint is looked up again before reporting its position',async()=>{
+  const h=harness(p=>({action:'focus',targetId:p.candidates[0].id}));
+  const old={}, replacement={};
+  let element=old;
+  h.page.resolve=()=>({element});
+  const shown=[];
+  const result=await h.run({mode:'guide',point:async hit=>{
+    shown.push(hit.element);
+    element=replacement;
+  }});
+  assert.deepEqual(shown,[old,replacement]);
+  assert.equal(result.status,'guidance');
+  assert.equal(result.history[0].action,'재관찰');
+  assert.equal(h.ops(),0);
+});
+
+test('an occluded guidance target releases its event listener and selects from the next observation', async()=>{
+  const h=harness((p,n)=>({action:n===1?'click':'focus',targetId:p.candidates[0].id}));
+  let released=false,flights=0;
+  h.page.waitForUser=(_id,_move,signal)=>new Promise(resolve=>{
+    signal.addEventListener('abort',()=>{released=true;resolve({ok:false});},{once:true});
+  });
+  const result=await h.run({mode:'guide',point:async()=>{
+    if (++flights===1) throw Error('covered');
+    assert.equal(released,true);
+  }});
+  assert.equal(result.status,'guidance');
+  assert.notEqual(h.callsSeen[0].observationId,h.callsSeen[1].observationId);
+  assert.match(h.callsSeen[1].history[0],/가려졌거나/);
+  assert.equal(h.ops(),0);
+});
+
+test('when the user finishes before arrival, the old cursor flight is cancelled and the new screen is read',async()=>{
+  const h=harness((p,n)=>n===1?{action:'click',targetId:p.candidates[0].id}:{action:'done',value:p.observation[0]});
+  let cancelled=false,acted=false,finish;
+  h.page.observe=()=>({evidence:[acted?'선택됨':'선택 전'],candidates:[{id:'toggle',name:'선택',role:'button',actions:['click']}]});
+  h.page.resolve=()=>({element:{}});
+  h.page.waitForUser=()=>new Promise(resolve=>{finish=()=>{acted=true;resolve({ok:true,changed:true,evidence:['선택됨']});};});
+  const states=[];
+  const running=h.run({mode:'guide',update:state=>states.push(state),point:(_hit,_move,signal)=>new Promise((_,reject)=>{
+    signal.addEventListener('abort',()=>{cancelled=true;reject(Error('cancelled'));},{once:true});
+  })});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.ok(states.some(state=>state.awaitingUser));
+  finish();
+  const result=await running;
+  assert.equal(cancelled,true);
+  assert.equal(result.status,'done');
+  assert.equal(result.evidence,'선택됨');
+  assert.equal(h.ops(),0);
+});
+
 test('both automatic modes complete a series of edits without invoking the approval dialog',async()=>{
   for(const mode of ['auto','browser']) {
     const h=harness(()=>{}), existing={value:'기존 문장'}, draft={value:''};

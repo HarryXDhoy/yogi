@@ -52,11 +52,17 @@ main {
   letter-spacing: -0.07em;
 }
 h1 {
-  font-size: clamp(22px, 5.7vw, 32px);
+  font-size: clamp(30px, 7vw, 42px);
   letter-spacing: -0.07em;
   line-height: 1.2;
   margin: 25px 0 16px;
 }
+.brand span { color:#aaa79e; margin:0 2px; }
+.sections { display:flex; flex-wrap:wrap; gap:3px; padding:0 0 18px; margin:0 0 22px; border-bottom:1px solid var(--line); }
+.sections a { display:inline-flex; align-items:center; min-height:40px; padding:5px 11px; border-radius:5px; color:var(--muted); background:var(--surface); text-decoration:none; font-size:14px; }
+.sections a:hover { background:#eae9e3; color:var(--ink); }
+.sections a:focus-visible { outline:2px solid var(--focus); outline-offset:1px; }
+[id$="-title"] { scroll-margin-top:14px; }
 h2 {
   font-size: 19px;
   letter-spacing: -0.06em;

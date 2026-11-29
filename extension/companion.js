@@ -155,7 +155,7 @@
       :host{all:initial!important;position:fixed!important;inset:0!important;display:block!important;pointer-events:none!important;z-index:2147483647!important;color-scheme:light!important}
       *{box-sizing:border-box}[hidden]{display:none!important}
       .panel{
-        --ink:#292824;--muted:#64635d;--line:#e6e5e0;--surface:#f7f7f4;--hover:#eeeee9;--focus:#286ca5;--danger:#943c37;
+        --ink:#292824;--muted:#66645e;--line:#e6e4df;--surface:#f6f5f1;--hover:#eeede8;--focus:#286ca5;--danger:#943c37;
         position:fixed;right:18px;bottom:18px;width:min(406px,calc(100vw - 24px));max-height:calc(100dvh - 38px);
         display:flex;flex-direction:column;overflow:hidden;pointer-events:auto;background:#fff;color:var(--ink);
         border:1px solid #d7d6d0;border-radius:13px;box-shadow:0 10px 38px #25252124,0 2px 5px #25252112;
@@ -168,7 +168,7 @@
       .panel h2{margin:0 0 14px;font-size:21px;line-height:1.35;letter-spacing:-.045em}
       .panel header,.identity,.tools,.choices,.quick,.foot,.voiceBar,.chatArchiveTitle,.chatDeleteActions,.readingOption,.taskRow{display:flex;align-items:center;gap:7px}
       .panel header,.foot,.chatArchiveTitle,.readingOption{justify-content:space-between}
-      .panel header{flex:none;min-height:54px;padding:5px 10px 5px 13px;border-bottom:1px solid var(--line)}
+      .panel header{flex:none;min-height:48px;padding:3px 8px 3px 12px;background:#faf9f6;border-bottom:1px solid var(--line)}
       .identity{gap:3px;min-width:0;flex:none}.identity b{font-size:20px;letter-spacing:-.07em}.anchor{width:36px;height:38px;flex:none}
       .tools{gap:1px;min-width:0}.tools .icon{display:inline-flex;align-items:center;justify-content:center;gap:4px;min-width:35px;min-height:40px;border:0;background:transparent;border-radius:6px;padding:0 7px;color:var(--muted);font-size:14px;font-weight:550;white-space:nowrap}
       .tools .minimize,.tools .close{font-size:21px;font-weight:400}.tools .settings{margin-left:4px}
@@ -176,19 +176,27 @@
       .tools .icon[aria-expanded=true],.approvalToggle[aria-expanded=true]{color:var(--ink);background:var(--hover)}
       .tools svg,.voiceMic svg{width:18px;height:18px;flex:none}
       .panelBody,.firstUse{flex:0 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
-      .panelBody{padding:13px 17px 12px}
+      .panelBody{padding:15px 18px 9px}
       .planSummary{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;column-gap:8px;row-gap:3px;margin:0 0 16px;line-height:1.4;overflow-wrap:anywhere}
       .planSummary strong{font-size:14px;font-weight:600}.planSummary span,.planSummary small{color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
       .planSummary small,.planSummary progress{grid-column:1/-1}.planSummary progress{width:100%;height:4px;appearance:none;overflow:hidden;border:0;border-radius:4px;background:var(--line)}
       .planSummary progress::-webkit-progress-bar{background:var(--line)}.planSummary progress::-webkit-progress-value{background:#707c72;border-radius:4px}
       .planSummary:has(progress[value="0"]) strong{color:var(--danger)}
       .chatWorkspace{min-width:0}.recentLabel,.chatHint{margin:8px 0 4px;color:var(--muted);font-size:14px}
+      .pageLocation{display:flex;align-items:center;gap:6px;max-width:100%;margin:0 0 6px;color:var(--muted);font-size:13px}
+      .pageLocation svg,.explorePage svg{width:16px;height:16px;flex:none}
+      .pageLocation span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;direction:ltr}
+      .chatHome h2{font-size:clamp(22px,5vw,27px);line-height:1.22;margin-bottom:12px;letter-spacing:-.055em}
+      .panel .explorePage{display:flex;align-items:center;gap:8px;width:100%;min-height:44px;padding:8px 10px;border:1px solid var(--line);border-radius:6px;background:white;color:var(--ink);text-align:left;font-size:15px}
+      .explorePage .arrow{margin-left:auto;color:var(--muted)}.panel .explorePage:hover{background:var(--surface)}
+      .panelBody:has(.manualGuide:not([hidden])) .explorePage{display:none}
       .chatRow{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-height:42px;border:none;border-radius:5px;padding:6px 5px;background:transparent;text-align:left}
       .chatRow span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.chatRow small{flex:none;color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
       .chatLog,.allChats{max-height:min(43dvh,360px);overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
       .chatLog{display:flex;flex-direction:column;gap:14px;padding:3px 2px;font-size:var(--yj-guide-size,18px);line-height:1.55}
       .chatUser,.chatAssistant{max-width:100%;margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
-      .chatUser{align-self:flex-end;max-width:92%;padding:7px 12px;background:var(--surface);border-radius:9px 9px 3px 9px}
+      .chatTurn{display:grid;gap:8px;min-width:0}
+      .chatUser{align-self:stretch;max-width:100%;padding:6px 11px;border-left:3px solid #c9c6bd;background:var(--surface);border-radius:0 5px 5px 0}
       .chatAssistant{align-self:stretch}.chatAssistant p{margin:0 0 4px}
       .chatSteps,.agentTrace{color:var(--muted);font-size:14px}.chatSteps summary,.agentTrace summary{padding:5px 0}
       .chatSteps pre,.chatSteps p{white-space:pre-wrap;margin:5px 0}.agentTrace ol{margin:5px 0;padding-left:22px}
@@ -222,7 +230,7 @@
       .quick button[aria-pressed=true]{outline:2px solid var(--ink);outline-offset:1px}
       .historyWarning,.voiceNote{color:var(--muted);font-size:14px;margin:4px 0 8px;overflow-wrap:anywhere}
       .composerArea{flex:none;max-height:55dvh;overflow:auto;overscroll-behavior:contain;padding:10px 13px 12px;border-top:1px solid var(--line);background:#fff}
-      .composerArea form{display:flex;align-items:center;gap:3px;padding:4px;border:1px solid #bdbcb5;border-radius:8px;background:white}
+      .composerArea form{display:flex;align-items:center;gap:3px;padding:4px;border:1px solid #bdbcb5;border-radius:8px;background:#fbfaf8}
       .composerArea form:focus-within{border-color:var(--focus);box-shadow:0 0 0 1px var(--focus)}
       .composerArea .question{flex:1;min-width:0;min-height:42px;border:0;padding:4px 6px;background:transparent;outline:none;font-size:16px}
       .question::placeholder{color:#74736d}.composerArea .voiceMic,.composerArea .send{display:grid;place-items:center;flex:none;width:42px;height:42px;border:0;border-radius:5px;padding:0}
@@ -280,7 +288,12 @@
       <div class="panelBody">
         <div class="planSummary" role="group" aria-label="남은 사용량" hidden></div>
         <div class="chatWorkspace">
-          <div class="chatHome"><h2>무엇을 도와드릴까요?</h2><p class="recentLabel" hidden>최근 대화</p><div class="recentChats"></div></div>
+          <div class="chatHome">
+            <p class="pageLocation"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="2" y="3" width="16" height="14" rx="2.5"/><path d="M2 7h16"/></svg><span></span></p>
+            <h2>이 페이지에서 무엇을 할까요?</h2>
+            <button type="button" class="explorePage"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M3 2.5 16 9l-6 1.5-2.7 5.6z"/></svg>버튼·입력칸 위치 찾아보기<span class="arrow" aria-hidden="true">↗</span></button>
+            <p class="recentLabel" hidden>최근 대화</p><div class="recentChats"></div>
+          </div>
           <section class="chatArchive" aria-label="대화 목록" id="yj-chats" hidden>
             <div class="chatArchiveTitle"><h2>대화 목록</h2><button class="chatClearHistory" type="button" hidden>전체 삭제</button></div>
             <p class="chatDeleteNotice" role="status"></p>
@@ -425,6 +438,7 @@
       question = $('.question'),
       siteAccess = $('.siteAccess'),
       once = $('.once');
+    $('.pageLocation span').textContent = location.hostname;
     let generation = 0,
       target = null,
       pending = null,
@@ -574,10 +588,10 @@
     on($('.stopTask'), 'click', e => {
       if (e.isTrusted && (agent || delivery && !delivery.terminal)) stopRequested();
     });
-    function status(text) {
+    function status(text, readAloud = true) {
       $('.status').textContent = text || '';
       $('.status').hidden = !text;
-      if (text && !text.includes('…')) narrate(text);
+      if (readAloud && text && !text.includes('…')) narrate(text);
     }
     function clearModelWork() {
       reset();
@@ -1733,7 +1747,10 @@
           document.removeEventListener('visibilitychange', visibility);
           if (err) reject(err); else resolve();
         };
-        const abort = () => done(new DOMException('취소','AbortError'));
+        const abort = () => {
+          if (!settled && agent===run) cursor.idle(anchor);
+          done(new DOMException('취소','AbortError'));
+        };
         const visibility = () => {
           if (!document.hidden) return;
           cursor.idle(anchor);
@@ -1747,8 +1764,13 @@
         document.addEventListener('visibilitychange',visibility);
         const el = hit.anchor || hit.element;
         // The viewport has no button edge to point at.
-        if (!el || el === document.documentElement || el === document.body) { done(); return; }
-        cursor.guide(el, {text:answer.guide, reason:answer.reason, onArrive:() => {
+        if (!el || el === document.documentElement || el === document.body) {
+          cursor.idle(anchor);
+          narrate([answer.guide, answer.reason].filter(Boolean).join(' '));
+          done(); return;
+        }
+        cursor.guide(el, {text:answer.guide, reason:answer.reason,
+          onLost:() => done(Error('안내하던 대상이 사라졌어요.')), onArrive:() => {
           if (!settled && !signal.aborted) narrate([answer.guide, answer.reason].filter(Boolean).join(' '));
           done();
         }});
@@ -1978,9 +2000,14 @@
         control:perform,
         update(update) {
           if (update.history) traceAgent(update.history);
-          if (update.message) status(update.message);
-          if (!control && !motionDecision && typeof update.recovering === 'boolean')
+          if (update.message) status(update.awaitingUser ? '내 차례 · ' + update.message : update.message,!update.cursorInstruction);
+          if (update.awaitingUser) {
+            indicator.hide();
+            $('.taskLabel').textContent = '내 차례';
+          } else if (!control && !motionDecision && typeof update.recovering === 'boolean') {
+            $('.taskLabel').textContent = '작업 진행 중';
             showAgentPhase(run, update.recovering ? 'recovery' : 'checking');
+          }
         }});
       signal.throwIfAborted();
       indicator.hide();
@@ -1989,7 +2016,7 @@
       const prefix = result.status === 'done' ? '완료 · ' : result.status === 'blocked' ? '멈춤 · ' : '';
       if (result.evidence) chat.change(run.id,{evidence:result.evidence});
       if (result.status==='handoff') status(result.message);
-      else { status(''); narrate(result.message); }
+      else { status(''); if (result.status!=='guidance') narrate(result.message); }
       if (result.status!=='handoff') await saveHistory(run,'historyOutcome',{outcome:prefix + result.message});
     }
     function submit(q, localOnly = false, arrivedId = null, resumed = null) {
@@ -2015,6 +2042,8 @@
       Object.assign(run,chat.begin(run.id,q));
       status('');
       agent = run;
+      const stopWatchingFrames = watchFramePointers(run);
+      $('.taskLabel').textContent = '작업 진행 중';
       $('.stopTask').hidden = false;
       showAgentPhase(run,'checking');
       void runGoal(run,resumed).catch(async err => {
@@ -2028,6 +2057,7 @@
           else if (run.backgroundAuthorized) await message('agentDisarm',{runId:run.id,closeRun:true}).catch(()=>{});
         }
       }).finally(() => {
+        stopWatchingFrames();
         if (agent === run) {
           indicator.hide();
           agent = null;
@@ -2104,6 +2134,30 @@
       if (node) lastPageElement = node;
       if (flow) flow.interrupted = true;
       stopScrolling();
+    }
+    // Frame input does not bubble into the parent. Observe only a real pointer
+    // press in accessible frames; focus changes can be caused by a page script.
+    function watchFramePointers(run) {
+      if (approvalMode === 'guide') return () => {};
+      const events = new AbortController();
+      const options = {capture:true, passive:true, signal:events.signal};
+      const watched = new WeakSet();
+      const takeOver = e => {
+        if (e.isTrusted && !document.hidden && agent === run && !run.controller.signal.aborted) stopRequested();
+      };
+      const watch = frame => {
+        const doc = frame.contentDocument;
+        if (!doc || watched.has(doc)) return;
+        watched.add(doc);
+        doc.addEventListener('pointerdown', takeOver, options);
+      };
+      const stop = () => events.abort();
+      for (const frame of document.querySelectorAll('iframe')) watch(frame);
+      document.addEventListener('load', e => {
+        if (e.target instanceof HTMLIFrameElement) watch(e.target);
+      }, options);
+      run.controller.signal.addEventListener('abort',stop,{once:true,signal:events.signal});
+      return stop;
     }
     on(document, 'focusin', e => {
       const node = e.composedPath()[0];
@@ -2294,6 +2348,12 @@
         status('');
       }
     });
+    on($('.explorePage'), 'click', e => {
+      if (!e.isTrusted || agent || pending || control || routing || (delivery && !delivery.terminal) ||
+          closed || panel.inert || document.hidden) return;
+      chooseLocal({payload:{question:''}}, '현재 화면을 살펴봤어요.');
+      if (manual) $('#yj-manual-target').focus({preventScroll:false});
+    });
     on($('#yj-manual-target'), 'change', (e) => { $('.pointOnly').disabled = !e.target.value; });
     on($('.pointOnly'), 'click', (e) => {
       const menu = manual;
@@ -2310,7 +2370,10 @@
       const recovery = { payload: { question: menu.req.payload.question, draft: menu.req.payload.draft } };
       reset();
       target = { el: c.element, anchor: spot, data: { action: 'focus' }, recovery };
-      cursor.guide(spot, { text: '직접 선택한 위치예요.', reason: c.name });
+      cursor.guide(spot, {text:'직접 선택한 위치예요.',reason:c.name,
+        stillMatches:() => c.mark ? typing.current(c.mark) :
+          c.element.isConnected && c.element.type!=='password' && elements.label(c.element)===c.name && elements.role(c.element)===c.role,
+        onArrive:() => narrate(c.name+' 위치예요.')});
       status('');
     });
     on($('.retry'), 'click', (e) => {
