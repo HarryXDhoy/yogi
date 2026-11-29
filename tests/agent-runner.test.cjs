@@ -425,6 +425,60 @@ test('a resumed run that already carries 32 history rows can still arm its next 
   assert.equal(checkpoint.history.length,32);assert.equal(checkpoint.history.at(-1).action,'press');
 });
 
+function verificationDocument({article=false,shown=true,bodyVisible=true}={}) {
+  const heading={textContent:'Performing security verification',innerText:'Performing security verification',checkVisibility:()=>shown,
+    closest:q=>article && q.startsWith('article') ? {} : null,contains:()=>false};
+  const instruction={innerText:'This page is displayed while the website verifies you are not a bot.',
+    tagName:'DIV',childElementCount:0,checkVisibility:()=>bodyVisible,contains:()=>false};
+  heading.parentElement={querySelectorAll:()=>[instruction]};
+  return {title:'Just a moment...',visibilityState:'visible',body:{childElementCount:15,
+    querySelectorAll:q=>q.startsWith('h1') ? [heading] : [instruction],querySelector:()=>null}};
+}
+
+test('human verification is a manual step before any page observation or model request, including selected text',async()=>{
+  for (const subjectMode of [undefined,'explain','act']) {
+    const h=harness(()=>assert.fail('Verification text must not be sent to a model'));
+    h.ctx.document=verificationDocument();
+    const step=await h.run({subjectMode,page:{observe:()=>assert.fail('Do not observe challenge controls')}});
+    assert.equal(step.status,'blocked');
+    assert.match(step.message,/사람 확인/);
+    assert.doesNotMatch(step.message,/HTTP/);
+    assert.equal(h.ops(),0);
+  }
+});
+
+test('recognition requires a visible heading and separate verification instruction, outside an article',()=>{
+  const h=harness(()=>{}),href='https://reading.example/';
+  h.ctx.location.href=href;
+  h.ctx.performance={getEntriesByType:()=>[{name:href,responseStatus:403}]};
+  h.ctx.document=verificationDocument();
+  assert.deepEqual({...h.ctx.YogiAgentRunner.documentError()},{source:'verification'});
+  for (const opts of [{article:true},{shown:false},{bodyVisible:false}]) {
+    h.ctx.document=verificationDocument(opts);
+    assert.deepEqual({...h.ctx.YogiAgentRunner.documentError()},{code:403,source:'response'});
+  }
+  h.ctx.document=verificationDocument();h.ctx.document.visibilityState='hidden';
+  assert.equal(h.ctx.YogiAgentRunner.documentError(()=>false),null);
+  assert.deepEqual({...h.ctx.YogiAgentRunner.documentError(()=>true)},{source:'verification'});
+});
+
+test('a verification screen appearing during inference or just before a click stops a previously valid action',async()=>{
+  for (const stage of ['model','control']) {
+    const h=harness(p=>{
+      if (stage==='model') h.ctx.document=verificationDocument();
+      return {action:'click',targetId:p.candidates[0].id};
+    });
+    const step=await h.run({control:async(_,execute)=>{
+      h.ctx.document=verificationDocument();
+      return execute();
+    }});
+    assert.equal(step.status,'blocked');
+    assert.match(step.message,/사람 확인/);
+    assert.equal(h.ops(),0);
+    assert.equal(h.callsSeen.length,1);
+  }
+});
+
 test('only an observable current document error is reported, with HTTP and visible-page evidence distinguished',async()=>{
   const href='https://status.example/not-found';
   const ctx=vm.createContext({location:{href},performance:{getEntriesByType:()=>[{name:href,responseStatus:404}]},

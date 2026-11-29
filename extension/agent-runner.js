@@ -4,12 +4,38 @@
   const maxSteps = 32;
   const clip = (text, n = 300) => String(text || '').slice(0, n);
   const normalize = s => String(s || '').normalize('NFKC').replace(/\s+/gu, ' ').trim();
+  const verificationHeading=/^(?:performing security verification|security (?:verification|check)|human verification|verify (?:that )?you(?: are|'re) (?:a )?human|are you (?:a )?human\??|사람인지 확인(?:해 주세요)?|보안 (?:확인|검증)(?: 중)?|로봇이 아님을 확인(?:해 주세요)?)[.!…]*$/iu;
+  const verificationInstruction=/\b(?:verif(?:y|ies|ying) (?:that )?you (?:are|are not) (?:a )?(?:human|bot)|confirm (?:that )?you are (?:a )?human|complete (?:the|a) security check|security service to protect against (?:malicious )?bots|not a robot)\b|사람인지\s*확인|로봇이\s*아(?:닌지|님을)\s*확인/iu;
+  const waitingTitle=/^(?:just a moment|checking your browser|잠시만(?: 기다려 주세요)?)[ .…!]*$/iu;
+  function verificationScreen(doc) {
+    if (!doc?.body?.querySelectorAll) return false;
+    const visible=el=>el.checkVisibility({checkOpacity:true,checkVisibilityCSS:true});
+    for (const heading of doc.body.querySelectorAll('h1,h2,[role=heading]')) {
+      if (!verificationHeading.test(normalize(heading.textContent)) || !visible(heading) ||
+          !verificationHeading.test(normalize(heading.innerText))) continue;
+      const dialog=heading.closest('dialog[open],[role=dialog][aria-modal=true],[role=alertdialog]');
+      const pageTitle=normalize(doc.title);
+      if (!dialog && (heading.closest('article,nav,aside') ||
+          !waitingTitle.test(pageTitle) && !verificationHeading.test(pageTitle) &&
+          (heading.tagName!=='H1' || doc.body.querySelector('article,nav')))) continue;
+      // Corroborate with separate visible nearby text. Never read a whole ancestor's text or enter a challenge frame.
+      const section=dialog || heading.closest('main,[role=main],section') || heading.parentElement;
+      if (!section) continue;
+      for (const el of section.querySelectorAll('p,label,[role=status],iframe[title],div')) {
+        if (el.tagName==='DIV' && el.childElementCount || heading.contains(el) || el.contains(heading) || !visible(el)) continue;
+        const text=normalize(el.tagName==='IFRAME' ? el.title : el.innerText);
+        if (text.length<=650 && verificationInstruction.test(text)) return true;
+      }
+    }
+    return false;
+  }
 
   // Read only the current, granted document. A visible error caption is not
   // evidence of an HTTP response code (some sites return error pages with 200).
   function documentError(current) {
     const doc=globalThis.document;
     if (!doc || (doc.visibilityState!=='visible' && !current?.())) return null;
+    if (verificationScreen(doc)) return {source:'verification'};
     const navigation=globalThis.performance?.getEntriesByType?.('navigation')?.[0];
     const code=navigation?.responseStatus;
     if (Number.isInteger(code) && code>=400 && code<=599 &&
@@ -25,6 +51,7 @@
     return {code:Number(caption.exec(line)[1].slice(0,3)),source:'page'};
   }
   function errorMessage(error) {
+    if (error.source==='verification') return '사이트에서 사람 확인을 요청했어요. 화면의 안내에 따라 직접 확인한 뒤 요기에 다시 요청해 주세요.';
     return error.source==='response' ? '목적지 서버가 HTTP '+error.code+' 오류를 반환해 작업을 멈췄어요.' :
       '목적지 화면에 '+error.code+' 오류가 표시되어 작업을 멈췄어요.';
   }
@@ -194,7 +221,17 @@
     const operation = /(?:열어|열고|열어서|검색해|선택해|채워|전환해|이동해|저장해|등록해|만들어|작성해|그려|추가해|넣어|바꿔|적어|옮겨|가리켜|업데이트해)(?:\s*(?:줘|주세요|주라|봐|주실래))?(?=[\s,.!?。]|$)|\b(?:open|search|create|insert|copy|add|enter|fill|select|edit|update|write|save|plot|draw)\b/iu;
     return webTarget.test(request) && operation.test(request);
   }
-  async function run({goal, runId, page, signal, history = [], conversation = [], attachments = [], step = 0, decide, authorize, point,
+  class VerificationRequired extends Error {
+    constructor(history) { super(errorMessage({source:'verification'})); this.history=history; }
+  }
+  async function run(options) {
+    try { return await runSteps(options); }
+    catch (error) {
+      if (error instanceof VerificationRequired) return {status:'blocked',message:error.message,history:error.history};
+      throw error;
+    }
+  }
+  async function runSteps({goal, runId, page, signal, history = [], conversation = [], attachments = [], step = 0, decide, authorize, point,
     arm, follow, openDestination, returnDestination, returnTab, reference, tabDestinations = [], allowNewTabs = true, disarm, waitForNavigation, expectRoute, update, control, current, guideOnly = false, mode = 'auto', subjectMode}) {
     if (guideOnly) mode = 'guide';
     if (!['auto','browser','ask','guide'].includes(mode)) throw Error('승인 방식을 다시 확인해 주세요.');
@@ -206,6 +243,7 @@
     const check = () => {
       signal.throwIfAborted();
       if (!current()) throw Error('활성 화면이 바뀌어 작업을 멈췄어요.');
+      if (verificationScreen(globalThis.document)) throw new VerificationRequired(log);
     };
     if (subjectMode==='explain') {
       check();
@@ -332,6 +370,7 @@
         finalCheck ? '마지막 조작의 결과를 확인하고 있어요…' : step + '단계 · 현재 화면을 읽고 있어요…'});
       let answer;
       try {
+        check();
         answer = recoveryMove ? {...recoveryMove,observationId:frameId} : await decide(payload, frame.viewportMap, frame.layoutMap);
       } catch (err) {
         check();

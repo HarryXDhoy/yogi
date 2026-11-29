@@ -1954,6 +1954,7 @@
         retrying:'작업할 탭의 화면을 다시 확인하고 있어요.',
         permission:site ? site+'에서 작업을 이어가려면 사이트 접근을 허용해 주세요. 허용하면 요기가 이어서 진행해요.' :
           '요기가 연 새 탭에서 Chrome 오른쪽 위 퍼즐 아이콘을 누르고 요기를 선택해 주세요.',
+        'verify-site':'요청한 사이트는 이미 허용됐어요. 새 탭의 주소를 확인해 주세요. Chrome 주소 표시줄에 요기 접근 요청이 보이면 허용하거나, 그 탭에서 요기 아이콘을 누르면 이어서 확인해요.',
         received:'요기가 목적지 탭에서 같은 작업을 이어가고 있어요. 그 탭에서 진행 상황을 볼 수 있어요.',
         stopped:'사이트 접근을 기다리던 작업을 멈췄어요.',
         interrupted:'탭이나 작업 상태가 바뀌어 목적지로 작업을 전달하지 못했어요.',
@@ -1961,14 +1962,15 @@
         expired:'새 탭에서 작업을 이어갈 시간이 지났어요. 목적지에서 다시 요청해 주세요.',
         failed:'목적지 페이지에 작업을 전달하지 못했어요. 주소와 사이트 접근 권한을 확인해 주세요.',
       };
-      if (delivery.state==='permission' && msg.state==='loading') return;
+      if (['permission','verify-site'].includes(delivery.state) && msg.state==='loading') return;
       if (delivery.state===msg.state && delivery.site===site) return;
-      const detail=msg.state==='page-error' && Number.isInteger(msg.error?.code) && msg.error.code>=400 && msg.error.code<=599
+      const detail=msg.state==='page-error' && (msg.error?.source==='verification' ||
+        Number.isInteger(msg.error?.code) && msg.error.code>=400 && msg.error.code<=599)
         ? YogiAgentRunner.errorMessage(msg.error) : labels[msg.state];
       if (!detail) return;
       delivery.site=site;
       delivery.state=msg.state;
-      delivery.terminal=!['loading','retrying','permission'].includes(msg.state);
+      delivery.terminal=!['loading','retrying','permission','verify-site'].includes(msg.state);
       siteAccess.hidden=msg.state!=='permission' || !site;
       if (!agent) $('.stopTask').hidden=delivery.terminal;
       status(detail);
@@ -2079,6 +2081,11 @@
       signal.throwIfAborted();
       const log = resume?.history || [];
       traceAgent(log);
+      const gate=YogiAgentRunner.documentError(current);
+      if (gate?.source==='verification') {
+        const outcome=YogiAgentRunner.errorMessage(gate);
+        status(outcome); await saveHistory(run,'historyOutcome',{outcome}); return;
+      }
       if (resume?.stopAfterNavigation && resume.expectedURL===location.href) {
         const outcome='선택한 항목을 눌러 '+location.hostname+' 페이지로 이동했어요.';
         status(''); narrate(outcome); await saveHistory(run,'historyOutcome',{outcome}); return;
@@ -2648,7 +2655,7 @@
       resumeAgent(msg) {
         leaveFirstUse();
         unfold();
-        const pageError=YogiAgentRunner.documentError();
+        const pageError=YogiAgentRunner.documentError(()=>msg.backgroundAuthorized===true);
         if (pageError) { status(YogiAgentRunner.errorMessage(pageError));return {ok:false,pageError}; }
         return {ok:submit(msg.goal,true,msg.runId,msg)};
       },

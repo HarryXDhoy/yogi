@@ -374,6 +374,18 @@ test('starter leaves the original goal in the composer when sign-in is needed', 
   assert.equal(panel.calls.some(msg => msg.type === 'agentBegin'), false);
 });
 
+test('a granted background destination requiring human verification tells the source before starting a task',()=>{
+  const panel=taskPanel('auto',async()=>assert.fail('Unexpected model or page action'));
+  panel.context.document.hidden=true;
+  panel.context.YogiAgentRunner.documentError=canInspect=>canInspect?.() ? {source:'verification'} : null;
+  const reply=panel.send({type:'agentResume',goal:'문서 제목을 찾아줘',runId:'verification-run',step:2,
+    expectedURL:panel.context.location.href,backgroundAuthorized:true});
+  assert.equal(reply.ok,false);
+  assert.deepEqual({...reply.pageError},{source:'verification'});
+  assert.match(panel.root().querySelector('.status').textContent,/사람 확인/);
+  assert.equal(panel.calls.some(m=>m.type==='agentBegin'),false);
+});
+
 test('a failed HTTP destination cannot accept a starter goal', () => {
   const panel = taskPanel('auto', async () => assert.fail('unexpected run'));
   panel.context.YogiAgentRunner.documentError = () => ({code:403,source:'response'});
@@ -942,6 +954,11 @@ test('only a trusted click on the current permission receipt opens the scoped ac
   assert.equal(button.disabled,false);
   click();
   assert.equal(prompts.length,2);
+  panel.send({...notice,state:'verify-site'});
+  panel.send({...notice,state:'loading'});
+  assert.equal(button.hidden,true);
+  assert.equal(stop.hidden,false);
+  assert.match(status.textContent,/이미 허용됐어요/);
   panel.send({...notice,state:'retrying'});
   assert.equal(button.hidden,true);
   assert.equal(stop.hidden,false);

@@ -538,6 +538,8 @@ globalThis.YogiTabs = (() => {
         return fail('로그인한 계정이 바뀌었어요. 파일을 다시 선택해 주세요.');
       const entered = await send(doc, {type:'routeEnter', ...instruction, ...(record.attachments ? {attachments:record.attachments} : {})});
       if (!entered?.ok) {
+        if (record.starter && entered?.pageError?.source==='verification')
+          return fail('사이트에서 사람 확인을 요청했어요. 해당 탭에서 직접 확인한 뒤 요기에 다시 요청해 주세요.');
         if (record.starter && (entered?.pageError || await active(tabId, record.windowId)))
           return fail('이 페이지에서 작업을 시작할 수 없어요. 다른 사이트에서 다시 시도해 주세요.');
         return false;

@@ -45,6 +45,8 @@ globalThis.YogiAgentSession = (() => {
   const clickStartWindow = 5000;
   const retryDelays = [180,550,1400];
   const retryTimers = new Map();
+  const verifyAlarmPrefix='yogi-verify-site:';
+  const verifyAlarm = r => verifyAlarmPrefix+r.windowId+':'+r.runId+':'+r.step;
   const stale = () => Error('작업을 시작한 탭이나 문서가 바뀌었어요. 현재 탭에서 다시 요청해 주세요.');
   const validId = id => typeof id === 'string' && /^[a-zA-Z0-9_-]{1,96}$/.test(id);
   let writes = Promise.resolve();
@@ -166,11 +168,18 @@ globalThis.YogiAgentSession = (() => {
     await chrome.tabs.sendMessage(record.sourceTab,{type:'agentDelivery',runId:record.runId,
       sourceURL:record.sourceURL,step:record.step,...record.delivery},{documentId:record.sourceDocument}).catch(()=>{});
   }
+  async function removeAccessNotice(record) {
+    if (record.badged) await badge(record.targetTab,false,record.verifySite?.origin || record.accessOrigin);
+    if (record.verifySite) await chrome.alarms.clear(verifyAlarm(record));
+    record.badged=false;
+    delete record.accessOrigin;
+    delete record.verifySite;
+  }
   async function clear(record,reason='interrupted') {
     const timer=retryTimers.get(record.runId);
     if (timer!==undefined) { clearTimeout(timer); retryTimers.delete(record.runId); }
     await persist(record,true);
-    if (record.badged) await badge(record.targetTab, false, record.accessOrigin);
+    await removeAccessNotice(record);
     if (reason) await report(record,reason);
   }
   async function usableTab(tab,record) {
@@ -210,14 +219,15 @@ globalThis.YogiAgentSession = (() => {
     const {protocol,hostname}=new URL(url);
     return {origins:[protocol+'//'+hostname+'/*']};
   }
-  async function retryRecord(record) {
+  async function retryRecord(record,verifyAfterRetries=false) {
     if (retryTimers.has(record.runId)) return true;
     const attempt=record.retryCount || 0;
-    if (attempt>=retryDelays.length) { await clear(record,'failed'); return false; }
+    if (attempt>=retryDelays.length) {
+      if (verifyAfterRetries) return waitForSiteVerification(record);
+      await clear(record,'failed'); return false;
+    }
     if (record.badged) {
-      record.badged=false;
-      await badge(record.targetTab,false,record.accessOrigin);
-      delete record.accessOrigin;
+      await removeAccessNotice(record);
       await report(record,'retrying');
     }
     record.retryCount=attempt+1;
@@ -229,7 +239,27 @@ globalThis.YogiAgentSession = (() => {
     retryTimers.set(record.runId,timer);
     return true;
   }
-  const deniedPageURL = text => /cannot access contents of url ["']([^"']+)["']/iu.exec(text)?.[1];
+  const deniedPageURL = text => /cannot access contents of (?:the )?url ["']([^"']+)["']/iu.exec(text)?.[1];
+  async function waitForSiteVerification(record) {
+    if (record.verifySite) return true;
+    await stillAuthorized(record);
+    // The native chip is filtered by Chrome. It grants nothing until the user
+    // chooses it on a matching site. Never ask for a wildcard or reveal a goal
+    // to a candidate host. The real top-frame URL is still checked at delivery.
+    const candidate=new URL(record.expectedURL);
+    const requestedHost=candidate.hostname;
+    candidate.hostname=requestedHost.startsWith('www.') ? requestedHost.slice(4) : 'www.'+requestedHost;
+    const origin=record.allowWww && candidate.hostname!==requestedHost && matchesDestination(record,candidate.href) &&
+      !await chrome.permissions.contains(hostPermission(candidate.origin)) ? candidate.origin : '';
+    await removeAccessNotice(record);
+    record.verifySite={origin};
+    record.badged=true;
+    await chrome.alarms.create(verifyAlarm(record),{when:record.expires});
+    await report(record,'verify-site');
+    await persist(record);
+    await badge(record.targetTab,true,origin);
+    return true;
+  }
   async function injectionFailure(tab,record,error,invoked) {
     const latest=await chrome.tabs.get(tab.id);
     if (latest.pendingUrl || latest.status==='loading') return true;
@@ -251,11 +281,19 @@ globalThis.YogiAgentSession = (() => {
     const denied=/cannot access contents of (?:the )?(?:url|page)|manifest must request permission|missing host permission|site access/iu.test(text);
     // Always try scripting before permissions.contains: activeTab can grant
     // access to this one tab even when there is no persistent origin permission.
-    if (denied && !record.clickTargetId && !await chrome.permissions.contains(hostPermission(destination))) {
+    if (denied && !record.clickTargetId) {
+      const granted=await chrome.permissions.contains(hostPermission(destination));
+      if (granted && !invoked && !latest.url && !deniedURL && !/\b[a-z][a-z\d+.-]*:\/\//iu.test(text) &&
+          tab.id!==record.sourceTab && !record.returnDocument)
+        return record.verifySite ? true : retryRecord(record,true);
+      if (granted && invoked && record.verifySite) { await clear(record,'failed'); return false; }
+      if (granted) return retryRecord(record);
       if (invoked) { await clear(record,'failed'); return false; }
       await stillAuthorized(record);
       const origin=new URL(destination).origin;
+      if (record.verifySite?.origin===origin) return true;
       if (!record.badged || record.accessOrigin!==origin) {
+        if (record.badged) await removeAccessNotice(record);
         record.badged=true; record.accessOrigin=origin;
         await report(record,'permission');
         await persist(record);
@@ -380,6 +418,10 @@ globalThis.YogiAgentSession = (() => {
     }
     await clear(record,null);
     const error=reply?.pageError;
+    if (error?.source==='verification') {
+      await report(record,'page-error',{source:'verification'});
+      return true;
+    }
     if (Number.isInteger(error?.code) && error.code>=400 && error.code<=599 && ['response','page'].includes(error.source)) {
       await report(record,'page-error',{code:error.code,source:error.source});
       return true;
@@ -663,7 +705,8 @@ globalThis.YogiAgentSession = (() => {
     // A site can be granted while the failed probe is still persisting its checkpoint.
     const waiting=await serial(async()=>navigationRecords(await storage.get(null)).filter(r=>r.badged && r.targetTab!=null));
     for (const r of waiting) {
-      if (await chrome.permissions.contains(hostPermission(r.accessOrigin || r.expectedURL)))
+      const origin=r.verifySite ? r.verifySite.origin : r.accessOrigin || r.expectedURL;
+      if (origin && await chrome.permissions.contains(hostPermission(origin)))
         await resume(r.targetTab,false,0,r).catch(()=>{});
     }
   }
@@ -762,9 +805,17 @@ globalThis.YogiAgentSession = (() => {
   chrome.tabs.onRemoved.addListener(expireOnTab);
   chrome.tabs.onDetached.addListener(expireOnTab);
   chrome.tabs.onReplaced.addListener((_added,removed) => expireOnTab(removed));
+  chrome.alarms?.onAlarm.addListener(alarm=>{
+    if (!alarm.name.startsWith(verifyAlarmPrefix)) return;
+    void serial(async()=>{
+      const records=navigationRecords(await storage.get(null));
+      const record=records.find(r=>r.verifySite && verifyAlarm(r)===alarm.name);
+      if (record && record.expires<=Date.now()) await clear(record,'expired');
+    }).catch(()=>{});
+  });
   async function recover(record) {
-    if (!record.grant && !record.retryCount && !record.deliveryDocument && !record.reservation) return;
-    if (record.badged && (!record.accessOrigin || !await chrome.permissions.contains(hostPermission(record.accessOrigin)))) return;
+    if (!record.grant && !record.retryCount && !record.deliveryDocument && !record.reservation && !record.verifySite) return;
+    if (record.badged && !record.verifySite && (!record.accessOrigin || !await chrome.permissions.contains(hostPermission(record.accessOrigin)))) return;
     if (record.targetTab!=null) await resume(record.targetTab,false,0,record);
     // Chrome may already have committed a child while the worker was down.
     if (record.beforeClick && Date.now() < record.claimUntil) {

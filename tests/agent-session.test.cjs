@@ -22,7 +22,7 @@ function setup() {
   const freshURL = () => 'https://' + randomUUID() + '.example/' + randomUUID();
   const sourceURL = freshURL(), destination = freshURL(), startDoc = randomUUID();
   const store = {[startDoc]:1}, grants = new Set([sourceURL]), tabs = new Map(), messages = [], notices = [], badges = [];
-  const ctx = {focus:1, next:10, loads:0, revision:0, model:0, hostGrants:new Set(),timers:new Map(),
+  const ctx = {focus:1, next:10, loads:0, revision:0, model:0, hostGrants:new Set(),timers:new Map(),alarms:new Map(),
     nodes:[element('a',{href:destination,label:'More'})]};
   const runGrants = new Map();
   const event = () => ({callbacks:[],addListener(f) {this.callbacks.push(f);}, emit(...args) {this.callbacks.forEach(f=>f(...args));}});
@@ -42,6 +42,7 @@ function setup() {
         windowIds.includes(t.windowId) && documentUrls.includes(t.url) && t.status==='complete')
       .map(t=>({tabId:t.id,documentId:t.doc})),
   },permissions:{onAdded:event(),contains:async({origins})=>origins.every(origin=>ctx.hostGrants.has(origin))},
+  alarms:{onAlarm:event(),create:async(name,details)=>{ctx.alarms.set(name,details.when);},clear:async name=>ctx.alarms.delete(name)},
   action:{setTitle:async()=>{},setBadgeText:async obj=>{badges.push(obj);}},
   tabs:{
     onCreated:event(),onUpdated:event(),onActivated:event(),onReplaced:event(),onRemoved:event(),onDetached:event(),
@@ -764,6 +765,19 @@ test('new-tab source gets scoped progress, permission and a granted HTTP error w
   assert.equal(f.store['agent-navigation:1'],undefined);
 });
 
+test('a destination human-verification prompt relays only its category to the source and never a successful handoff',async()=>{
+  const f=setup(),api=f.scope.YogiAgentSession;
+  await api.handle(f.msg,f.sender);
+  const destination=f.tabs.get(10);
+  destination.status='complete';
+  f.grants.add(destination.url);
+  f.ctx.resumeReply={ok:false,pageError:{source:'verification',code:403,details:'internal test'}};
+  assert.equal(await api.resume(destination.id),true);
+  assert.deepEqual(f.notices.map(n=>n.msg.state),['page-error']);
+  assert.deepEqual(f.notices[0].msg.error,{source:'verification'});
+  assert.equal(f.notices[0].doc,f.sender.documentId);
+});
+
 test('a failed or interrupted destination sends a distinct result only to its original source document',async()=>{
   for (const kind of ['received','failed','redirected','replaced source']) {
     const f=setup(),api=f.scope.YogiAgentSession;
@@ -857,6 +871,103 @@ test('a settled redirect during initial tab activation reports to the source imm
     assert.equal(f.ctx.loads,0);assert.equal(f.messages.length,0);
     assert.equal(f.store['agent-navigation:1'],undefined);
   }
+});
+
+async function hiddenAfterOriginGrant({native=true,requestURL='https://journal.example/',exhaustRetries=true}={}) {
+  const f=setup(), api=f.scope.YogiAgentSession, added=[], removed=[];
+  if (native) {
+    f.chrome.permissions.addHostAccessRequest=async r=>added.push(structuredClone(r));
+    f.chrome.permissions.removeHostAccessRequest=async r=>removed.push(structuredClone(r));
+  }
+  const req={...f.msg,expectedURL:requestURL,goal:requestURL+' 매체 이름을 확인해줘.'};
+  f.authorize(req);f.ctx.hideDestinationURL=true;
+  f.ctx.probeFailure='Cannot access contents of the page. Extension manifest must request permission.';
+  await api.handle(req,f.sender);
+  const dest=f.tabs.get(10);dest.status='complete';
+  await api.resume(dest.id);
+  const originalPattern=new URL(requestURL).origin+'/*';
+  assert.equal(f.notices.at(-1).msg.state,'permission');
+  f.ctx.hostGrants.add(originalPattern);
+  await api.retryAccess({origins:[originalPattern]});
+  if (exhaustRetries) for (let i=0;f.ctx.timers.size && i<5;i++) {
+    const timer=f.ctx.timers.keys().next().value;
+    f.ctx.timers.delete(timer);timer();await new Promise(setImmediate);
+  }
+  return {f,api,dest,req,added,removed,originalPattern};
+}
+test('a hidden final origin after an explicit host grant stays cancelable with one Chrome-filtered canonical request',async()=>{
+  const {f,api,dest,req,added,removed,originalPattern}=await hiddenAfterOriginGrant();
+  const pattern='https://www.journal.example/*';
+  assert.deepEqual(added,[{tabId:dest.id,pattern:originalPattern},{tabId:dest.id,pattern}]);
+  assert.deepEqual(removed,[{tabId:dest.id,pattern:originalPattern}]);
+  assert.equal(f.ctx.alarms.size,1);assert.equal(f.ctx.timers.size,0);
+  await assert.rejects(api.pendingAccess(f.sender,req.runId,req.step));
+  const other=f.tab(21,'https://elsewhere.example/');await f.chrome.tabs.update(other.id,{active:true});
+  await api.resume(dest.id);await api.resume(dest.id);
+  await api.retryAccess({origins:['https://elsewhere.example/*']});
+  assert.deepEqual(f.notices.map(n=>n.msg.state),['permission','retrying','verify-site']);
+  assert.equal(f.notices.at(-1).msg.site,undefined);
+  assert.equal(f.messages.length,0);assert.equal(added.length,2);
+  dest.url='https://www.journal.example/';
+  f.grants.add(dest.url);f.ctx.hostGrants.add(pattern);delete f.ctx.probeFailure;
+  f.chrome.permissions.onAdded.emit({origins:[pattern]});
+  await api.retryAccess({origins:[pattern]});await api.resume(dest.id);
+  assert.deepEqual(f.messages.map(m=>[m.id,m.msg.goal]),[[dest.id,req.goal]]);
+  assert.equal(other.active,true);assert.equal(f.ctx.alarms.size,0);
+  assert.deepEqual(removed.at(-1),{tabId:dest.id,pattern});
+});
+test('toolbar activeTab verifies a hidden target without native permission requests or disclosing a goal to a redirect',async()=>{
+  for (const unrelated of [false,true]) {
+    const {f,api,dest,req}=await hiddenAfterOriginGrant({native:false});
+    assert.equal(f.notices.at(-1).msg.state,'verify-site');
+    dest.url=unrelated ? 'https://elsewhere.example/private' : 'https://www.journal.example/';
+    f.grants.add(dest.url);delete f.ctx.probeFailure;
+    await api.resume(dest.id,true);
+    assert.equal(f.messages.length,unrelated ? 0 : 1);
+    if (!unrelated) assert.equal(f.messages[0].msg.goal,req.goal);
+    assert.equal(f.notices.at(-1).msg.state,unrelated ? 'redirected' : 'received');
+    assert.equal(f.ctx.alarms.size,0);
+    assert.deepEqual([...f.ctx.hostGrants],['https://journal.example/*']);
+    assert.ok(!JSON.stringify(f.notices).includes('/private'));
+  }
+});
+test('stopping or waking for the deadline clears the exact permission request without any later delivery',async()=>{
+  for (const action of ['stop','alarm']) {
+    const {f,api,req,dest,removed}=await hiddenAfterOriginGrant();
+    const [name]=f.ctx.alarms.keys();
+    if (action==='stop') await api.handle({type:'agentDisarm',runId:req.runId,closeRun:true},f.sender);
+    else {
+      f.chrome.alarms.onAlarm.callbacks.length=0;
+      f.worker();await new Promise(setImmediate);
+      f.store['agent-navigation-runs:1'][req.runId].expires=Date.now()-1;
+      f.chrome.alarms.onAlarm.emit({name});
+      await new Promise(setImmediate);
+      assert.equal(f.notices.at(-1).msg.state,'expired');
+    }
+    assert.equal(f.ctx.alarms.size,0);
+    assert.deepEqual(removed.at(-1),{tabId:dest.id,pattern:'https://www.journal.example/*'});
+    assert.equal(f.store['agent-navigation-runs:1'],undefined);
+    dest.url='https://www.journal.example/';f.grants.add(dest.url);delete f.ctx.probeFailure;
+    await api.resume(dest.id,true);assert.equal(f.messages.length,0);
+  }
+});
+test('a sensitive or ineligible route offers only a toolbar check rather than a canonical host request',async()=>{
+  for (const requestURL of ['https://journal.example/?token=unused','http://journal.example/']) {
+    const {f,added,originalPattern}=await hiddenAfterOriginGrant({requestURL});
+    assert.deepEqual(added,[{tabId:10,pattern:originalPattern}]);
+    assert.equal(f.notices.at(-1).msg.state,'verify-site');
+    assert.equal(f.notices.at(-1).msg.site,undefined);
+    assert.equal(f.messages.length,0);
+  }
+});
+
+test('a normal permission-propagation delay can resolve without a follow-up verification request',async()=>{
+  const {f,api,dest,added,originalPattern}=await hiddenAfterOriginGrant({exhaustRetries:false});
+  f.grants.add(dest.url);delete f.ctx.probeFailure;
+  await api.resume(dest.id);
+  assert.deepEqual(added,[{tabId:dest.id,pattern:originalPattern}]);
+  assert.deepEqual(f.notices.map(n=>n.msg.state),['permission','retrying','received']);
+  assert.equal(f.messages.length,1);assert.equal(f.ctx.alarms.size,0);
 });
 
 test('inaccessible URLs and provisional locations never produce a confirmed redirect',async()=>{
