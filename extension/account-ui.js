@@ -17,7 +17,6 @@
     const login=button('Google로 로그인','accountSignIn');
     const upgrade=button('Pro로 업그레이드','accountCheckout');
     const refresh=button('상태 다시 확인','accountStatus');
-    const hosted=button('요기 기본 모델 사용','useHosted');
     const logout=button('로그아웃','accountSignOut');
     function draw() {
       const account=view?.account || {}, state=account.state;
@@ -27,36 +26,45 @@
       const issueText={setup:'운영자의 요기 서버 설정이 필요해요.',network:'서버에 연결할 수 없어요.',
         limit:'잠시 후 다시 확인해 주세요.',invalid:'서버 응답을 확인할 수 없어요.'};
       const labels={
+        update_required:'새 이용권을 적용하려면 chrome://extensions에서 요기를 다시 로드한 뒤 이 페이지를 새로고침해 주세요.',
         setup:'이 설치본에는 로그인 설정이 없어요. 서비스 운영자가 제공하는 배포본을 설치해 주세요.',
-        signed_out:'Google로 로그인하세요. 처음 사용하는 계정은 기본 모델로 14일 동안 무료예요.',
+        signed_out:'Google로 로그인하면 요기의 기본 AI를 14일 동안 무료로 쓸 수 있어요.',
         unavailable:'로그인했지만 이용권 상태를 확인하지 못했어요. '+(issueText[account.issue] || ''),
         trial:'무료 체험'+until,pro:'요기 Pro 이용 중'+until,
-        expired:previousPro ? 'Pro 이용 기간이 끝났어요. 구독을 갱신하면 선택한 모델을 다시 쓸 수 있어요.' :
-          '무료 체험이 끝났어요. Pro를 구독하면 원하는 모델을 연결할 수 있어요.',
+        expired:previousPro ? 'Pro 이용 기간이 끝났어요. 구독을 갱신하면 요기 Pro의 AI를 다시 쓸 수 있어요.' :
+          '무료 체험이 끝났어요. 요기 Pro를 구독하면 상위 AI 모델로 계속 쓸 수 있어요.',
       };
       let label=labels[state] || '이용 상태를 확인하고 있어요…';
+      const active=state==='trial' || state==='pro';
+      if (active) {
+        if (account.defaultModel)
+          label+=(state==='pro' ? ' · 상위 AI 포함' : ' · 기본 AI 포함')+' ('+account.defaultModel+')';
+        else label+=state==='pro' ? ' · 요기에서 Pro AI를 준비하고 있어요.' : ' · 요기에서 기본 AI를 준비하고 있어요.';
+      }
       const canBuy=['trial','expired'].includes(state);
       const price=account.monthlyPriceKrw;
       const hasPrice=Number.isSafeInteger(price) && price>0;
       if (canBuy) label+=hasPrice
-        ? ' · Pro 월 '+price.toLocaleString('ko-KR')+'원' : ' · Pro 구독 판매를 준비 중이에요.';
+        ? ' · Pro 월 '+price.toLocaleString('ko-KR')+'원 (상위 AI 포함)' : ' · Pro 구독 판매를 준비 중이에요.';
       if (settings && state==='setup') label+=' 소스에서 설치했다면 저장소의 docs/service-setup.md를 확인해 주세요.';
-      if (settings && state==='trial' && account.defaultModel) label+=' · 기본 모델 '+account.defaultModel;
       if (text.textContent!==label) text.textContent=label;
       const focused=box.getRootNode?.().activeElement;
       login.hidden=state!=='signed_out'; upgrade.hidden=!canBuy || !hasPrice;
       upgrade.textContent=state==='expired' && previousPro ? 'Pro 구독 갱신' : 'Pro로 업그레이드';
-      refresh.hidden=state==='setup' || (!['expired','unavailable'].includes(state) && !(canBuy && upgrade.hidden) && !pendingUntil && note.hidden);
+      refresh.hidden=['setup','update_required'].includes(state) || (!['expired','unavailable'].includes(state) && !(canBuy && upgrade.hidden) && !(active && !account.defaultModel) && !pendingUntil && note.hidden);
       logout.hidden=!settings || !['trial','expired','pro','unavailable'].includes(state);
-      hosted.hidden=state!=='pro' || view.info?.provider==='yogi';
       for (const el of buttons.children) el.disabled=busy;
       if (focused?.hidden && buttons.contains?.(focused)) text.focus({preventScroll:true});
     }
     function apply(next) {
       if (!next?.account || !Number.isSafeInteger(next.modelRevision) || next.modelRevision<revision || signal?.aborted) return;
       revision=next.modelRevision;
+      // An open settings page may temporarily talk to the previous extension worker.
+      // Its Pro checkout granted personal connections, so don't offer it in this UI.
+      if (next.includedAI!==true && ['trial','pro','expired'].includes(next.account.state))
+        next={...next,account:{state:'update_required'}};
       view=next;
-      if (['pro','signed_out','setup'].includes(next.account.state) || pendingUntil<=Date.now()) pendingUntil=0;
+      if (['pro','signed_out','setup','update_required'].includes(next.account.state) || pendingUntil<=Date.now()) pendingUntil=0;
       note.hidden=!pendingUntil;
       if (pendingUntil) note.textContent='결제 후 이 화면으로 돌아오면 자동으로 확인해요.';
       draw(); onChange?.(next); schedule();

@@ -16,9 +16,9 @@ async function fixture() {
   const settings = {SUPABASE_URL:'https://project.example',SUPABASE_PUBLISHABLE_KEYS:'{"default":"test-public"}',
     SUPABASE_SECRET_KEYS:'{"default":"sb_secret_for-tests-only"}',GROBLE_PRODUCT_ID:'468',GROBLE_PRICE_KRW:'4900',
     GROBLE_CHECKOUT_URL:'https://www.groble.im/checkout/foobar?src=app', GROBLE_WEBHOOK_SECRET:'fixture-signature-secret',
-    YOGI_DEFAULT_MODEL:'configured-model-id',YOGI_MODEL_API_KEY:'test-model-credential'};
+    YOGI_DEFAULT_MODEL:'configured-model-id',YOGI_PRO_MODEL:'pro-model-id',YOGI_MODEL_API_KEY:'test-model-credential'};
   const requests = [];
-  const state = {user:{id:userId,identities:[{provider:'google'}]},plan:'trial',reservation:{allowed:true},
+  const state = {user:{id:userId,identities:[{provider:'google'}]},plan:'trial',
     modelReply:JSON.stringify(answer),accessStatus:200,authStatus:200};
   const send = async (address, opts) => {
     const url = new URL(address);
@@ -30,7 +30,12 @@ async function fixture() {
       return Response.json({plan:state.plan,trialEndsAt,proUntil:state.plan==='pro'?trialEndsAt:null},{status:state.accessStatus});
     if (url.pathname==='/rest/v1/rpc/yogi_checkout')
       return Response.json(state.plan==='pro'? {error:'already_pro'} : {ref:'407b6a0c-281e-4597-a67f-ac56ce1e8d6f'});
-    if (url.pathname==='/rest/v1/rpc/yogi_reserve_step') return Response.json(state.reservation);
+    if (url.pathname==='/rest/v1/rpc/yogi_reserve_hosted_step') {
+      if (state.reservation) return Response.json(state.reservation);
+      if (state.plan==='expired') return Response.json({allowed:false,reason:'expired'});
+      const ready = state.plan==='pro' ? body.p_pro_ready : body.p_trial_ready;
+      return Response.json(ready ? {allowed:true,plan:state.plan} : {allowed:false,reason:'unconfigured',plan:state.plan});
+    }
     assert.equal(url.href,'https://api.openai.com/v1/chat/completions');
     if (state.modelResponse) return state.modelResponse();
     return Response.json({choices:[{message:{content:state.modelReply}}]},{status:state.modelStatus || 200});
@@ -38,7 +43,8 @@ async function fixture() {
   const handler = createHandler(k=>settings[k],send);
   const submit = async (body,extra={}) => {
     const res = await handler(new Request('https://project.example/functions/v1/yogi-api',{
-      method:'POST',headers:{authorization:'Bearer user-jwt','content-type':'application/json',origin,...extra},body:JSON.stringify(body),
+      method:'POST',headers:{authorization:'Bearer user-jwt','content-type':'application/json',origin,...extra},
+      body:JSON.stringify(body.action==='checkout' ? {includedAI:true,...body} : body),
     }));
     return {status:res.status,value:await res.json(),headers:res.headers};
   };
@@ -54,7 +60,7 @@ test('status verifies a Google session, uses the server account clock and return
   const {submit,requests,state} = await fixture();
   const r = await submit({action:'status'});
   assert.equal(r.status,200);
-  assert.deepEqual(r.value,{plan:'trial',trialEndsAt,proUntil:null,defaultModel:'configured-model-id',
+  assert.deepEqual(r.value,{plan:'trial',trialEndsAt,proUntil:null,defaultModel:'configured-model-id',includedAI:true,
     offer:{amount:4900,currency:'KRW',intervalMonths:1}});
   assert.equal(r.headers.get('cache-control'),'no-store');
   assert.equal(requests[0].opts.headers.authorization,'Bearer user-jwt');
@@ -81,6 +87,11 @@ test('invalid session, non-Google accounts and untrusted page origins cannot sta
 
 test('checkout uses the server-owned SKU, amount and random ref, never a client-supplied user or price',async()=>{
   const {submit,requests,state,settings} = await fixture();
+  for(const includedAI of [undefined,false,'true']) {
+    const stale = await submit({action:'checkout',expectedPriceKrw:4900,includedAI});
+    assert.equal(stale.status,409); assert.equal(stale.value.code,'update_required');
+  }
+  assert.ok(!requests.some(r=>r.url.pathname.endsWith('/yogi_checkout')));
   assert.equal((await submit({action:'checkout',p_amount:1})).status,400);
   const r=await submit({action:'checkout'}); const url=new URL(r.value.url);
   assert.equal(r.status,200); assert.equal(url.origin,'https://www.groble.im');
@@ -128,7 +139,7 @@ test('quota, expiry, duplicate steps and database errors stop the request before
     state.reservation={allowed:false,reason};
     const r=await submit({action:'step',payload:sample});
     assert.equal(r.status,status);
-    assert.deepEqual(requests.at(-1).body,{p_user_id:userId,p_observation_id:observationId});
+    assert.deepEqual(requests.at(-1).body,{p_user_id:userId,p_observation_id:observationId,p_trial_ready:true,p_pro_ready:true});
   }
   assert.ok(requests.every(r=>r.url.hostname==='project.example'));
 });
@@ -136,11 +147,13 @@ test('quota, expiry, duplicate steps and database errors stop the request before
 test('hosted relay validates both observation and answer and permits only configured messages and endpoint',async()=>{
   const {submit,state,requests} = await fixture();
   assert.equal((await submit({action:'step',payload:sample,model:'another'})).status,400);
+  assert.equal((await submit({action:'step',payload:sample,plan:'pro'})).status,400);
+  assert.equal((await submit({action:'step',payload:sample,includedAI:false})).status,400);
   assert.equal((await submit({action:'step',payload:{...sample,history:['a'.repeat(301)]}})).status,400);
   assert.equal((await submit({action:'step',payload:sample,image:'https://private.example/picture'})).status,400);
   assert.equal((await submit({action:'step',payload:sample,image:'data:image/png;base64,'+'AAAA'.repeat(10000)})).status,400);
   assert.ok(requests.every(r=>r.url.pathname==='/auth/v1/user'));
-  const success=await submit({action:'step',payload:{...sample,apiKey:'do-not-forward'},
+  const success=await submit({action:'step',includedAI:true,payload:{...sample,apiKey:'do-not-forward'},
     image:'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9WTcZ3sAAAAASUVORK5CYII='});
   assert.equal(success.status,200); assert.equal(success.value.usedImage,true); assert.deepEqual(success.value.answer,answer);
   const {body,opts}=requests.at(-1);
@@ -169,23 +182,47 @@ test('a missing or unusable default-model config never starts a new trial or che
     }
     settings[key] = saved;
   }
-  assert.ok(requests.every(r => ['/auth/v1/user','/rest/v1/rpc/yogi_existing_access'].includes(r.url.pathname)));
+  assert.ok(requests.every(r => ['/auth/v1/user','/rest/v1/rpc/yogi_existing_access','/rest/v1/rpc/yogi_reserve_hosted_step'].includes(r.url.pathname)));
+  assert.ok(requests.filter(r=>r.url.pathname.endsWith('/yogi_reserve_hosted_step')).every(r=>!r.body.p_trial_ready));
   assert.equal((await submit({action:'status'})).value.plan,'trial');
   assert.equal(requests.at(-1).url.pathname,'/rest/v1/rpc/yogi_access');
 });
 
-test('existing paid users keep their own providers during model misconfiguration; expired users can still upgrade',async()=>{
+test('only the verified plan selects the hosted model, and a paid account can run independently of trial configuration',async()=>{
   const {submit,settings,state,requests}=await fixture();
-  delete settings.YOGI_MODEL_API_KEY;
-  state.plan='pro';
-  const access = (await submit({action:'status'})).value;
-  assert.equal(access.plan,'pro');
-  assert.equal(access.defaultModel,'');
-  assert.equal((await submit({action:'step',payload:sample})).status,503);
-  assert.ok(requests.every(r=>r.url.hostname==='project.example' && !r.url.pathname.includes('reserve_step')));
-  state.plan='expired';
-  assert.equal((await submit({action:'status'})).value.plan,'expired');
-  assert.equal((await submit({action:'checkout'})).status,200);
+  for (const plan of ['trial','pro']) {
+    state.plan=plan;
+    const expected=plan==='pro' ? settings.YOGI_PRO_MODEL : settings.YOGI_DEFAULT_MODEL;
+    if(plan==='pro') delete settings.YOGI_DEFAULT_MODEL;
+    assert.equal((await submit({action:'status'})).value.defaultModel,expected);
+    const step=await submit({action:'step',payload:{...sample,plan:'pro',model:'arbitrary',apiKey:'personal'}});
+    assert.equal(step.value.model,expected);
+    const {body,opts}=requests.at(-1);
+    assert.equal(body.model,expected);
+    assert.equal(opts.headers.authorization,'Bearer test-model-credential');
+    assert.ok(!JSON.stringify(body).includes('arbitrary'));
+  }
+  state.reservation={allowed:true};
+  assert.equal((await submit({action:'step',payload:sample})).value.code,'setup');
+  assert.equal(requests.filter(r=>r.url.hostname==='api.openai.com').length,2);
+});
+
+test('an unavailable or identical Pro model does not sell upgrades or fall back to a different model',async()=>{
+  const {submit,settings,state,requests}=await fixture();
+  for (const pro of [undefined,'  ',settings.YOGI_DEFAULT_MODEL]) {
+    settings.YOGI_PRO_MODEL=pro;
+    for (const plan of ['trial','expired','pro']) {
+      state.plan=plan;
+      const {value}=await submit({action:'status'});
+      assert.equal(value.plan,plan);
+      assert.equal(value.includedAI,true);
+      assert.equal(value.defaultModel,plan==='trial' ? settings.YOGI_DEFAULT_MODEL : '');
+      assert.equal(value.offer,null);
+      assert.equal((await submit({action:'checkout'})).status,503);
+    }
+    assert.equal((await submit({action:'step',payload:sample})).status,503);
+  }
+  assert.ok(requests.every(r=>r.url.hostname==='project.example' && !r.url.pathname.endsWith('/yogi_checkout')));
 });
 
 test('operator-key and migration failures preserve Google sessions; transient errors do not expose upstream details',async()=>{

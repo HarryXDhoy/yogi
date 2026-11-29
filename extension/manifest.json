@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "요기",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "description": "웹페이지에서 할 일을 맡기면 요기가 화면을 읽고 클릭·입력·검색을 이어가요. 직접 하고 싶을 때는 커서로 안내받을 수 있어요.",
   "minimum_chrome_version": "116",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA9QtVtHhA5RysGEUVcNdP6PnosGL2/n/vD4LQ8o//uQn2Tn5rrxNXPNsamSVHDZpy3YQrEoc4w+EsYKzVxGecNf323+ubQQd6x2H8AaGAdd80I3c/5YtRAlvYUNg+qD3kv08NAgjXf81e/wa7Mvny7dsHGtP7+7bpAlUe+K3HVLY8UYLK08GZm4U5v5OelSX9Oybu2zMAkIND0/dxEBNfIbwfewNyjWEHd0dH7P3Ot+g5MltwV++NH/vGbg3EIAs4fPTagnYEcmTOlTaxqS5sIJpcViN8gL0opH/WT/kxbDhHbFvAUfJkHXsqwpJXEk+w59JIHRutPVChAcbJrNZiLQIDAQAB",
@@ -9,8 +9,7 @@
     "activeTab",
     "scripting",
     "storage",
-    "identity",
-    "nativeMessaging"
+    "identity"
   ],
   "optional_permissions": [
     "tabs"

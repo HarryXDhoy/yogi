@@ -5,7 +5,9 @@ const protocol = globalThis.YogiAgentModel;
 const extensionOrigin = 'chrome-extension://pkdhonmhnimkehmfdklgkgjieaeiiolc';
 const invalid = () => problem(400, 'invalid', '요기에서 현재 화면을 다시 확인해 주세요.');
 const setup = () => problem(503, 'setup', '운영자가 요기 서버의 모델 또는 결제 설정을 확인해야 해요.');
-const missingModel = () => problem(503, 'setup', '운영자가 요기 기본 모델 연결을 설정해야 해요.');
+const missingModel = (plan) => problem(503, 'setup', plan==='pro'
+  ? '요기 Pro 모델을 준비 중이에요. 잠시 뒤 다시 이용해 주세요.'
+  : '요기 체험 모델을 준비 중이에요. 잠시 뒤 다시 이용해 주세요.');
 
 // Enforce byte limits on chunked requests as well as requests with Content-Length.
 async function limitedText(message, limit) {
@@ -55,12 +57,14 @@ function checkoutConfig(env) {
   return {url,productId,amount};
 }
 
-function modelConfig(env) {
-  const model = env('YOGI_DEFAULT_MODEL')?.trim(), key = env('YOGI_MODEL_API_KEY')?.trim();
+function modelConfig(env, plan) {
+  const trialModel = env('YOGI_DEFAULT_MODEL')?.trim();
+  const model = plan==='pro' ? env('YOGI_PRO_MODEL')?.trim() : trialModel;
+  const key = env('YOGI_MODEL_API_KEY')?.trim();
   const vision = env('YOGI_MODEL_VISION') ?? 'true';
   let url;
   try { url = new URL(env('YOGI_MODEL_BASE_URL') || 'https://api.openai.com/v1'); } catch { return null; }
-  if (!model || model.length>180 || /[\x00-\x1f\x7f]/.test(model) ||
+  if (!model || (plan==='pro' && model===trialModel) || model.length>180 || /[\x00-\x1f\x7f]/.test(model) ||
       !key || !/^[\x21-\x7e]+$/.test(key) || !['true','false'].includes(vision) ||
       url.protocol!=='https:' || url.username || url.password || url.search || url.hash) return null;
   const basePath = url.pathname.replace(/\/+$/, '');
@@ -89,16 +93,16 @@ async function modelStep(send, config, payload, image, signal) {
   const res = await send(config.url, {method:'POST', redirect:'error', cache:'no-store',
     headers:{authorization:'Bearer '+config.key,'content-type':'application/json'},
     body:JSON.stringify(body),signal:upstreamSignal});
-  if (res.status===429) throw problem(429,'limit','기본 모델의 사용량이 많아요. 잠시 뒤에 다시 시도해 주세요.');
+  if (res.status===429) throw problem(429,'limit','요기 모델의 사용량이 많아요. 잠시 뒤에 다시 시도해 주세요.');
   if ([400,401,403,404].includes(res.status)) throw setup();
-  if (!res.ok) throw problem(502,'network','기본 모델에 연결하지 못했어요.');
+  if (!res.ok) throw problem(502,'network','요기 모델에 연결하지 못했어요.');
   // A dropped body or timed-out stream is a connection failure. Only a
   // complete but invalid response should trigger the planner's re-observation.
   let raw;
   try { raw = await limitedText(res, 192*1024); }
   catch (error) {
-    if (error.status === 413) throw problem(502,'invalid','기본 모델 응답의 크기가 너무 커요.');
-    throw problem(502,'network','기본 모델 응답을 받는 중 연결이 끊겼어요.');
+    if (error.status === 413) throw problem(502,'invalid','요기 모델 응답의 크기가 너무 커요.');
+    throw problem(502,'network','요기 모델 응답을 받는 중 연결이 끊겼어요.');
   }
   let answer;
   try {
@@ -132,29 +136,32 @@ export function createHandler(env, send = fetch) {
       switch (body?.action) {
         case 'status': {
           if (!matchesKeys(body,['action'])) throw invalid();
-          const config = modelConfig(env);
-          // An incomplete deployment must not start a new 14-day clock. Existing
-          // paid members can still select their own provider during a model outage.
-          const access = await db.rpc(config ? 'yogi_access' : 'yogi_existing_access',{p_user_id:userId});
-          if (!config && (!access || access.plan==='trial')) throw missingModel();
+          const trial = modelConfig(env,'trial'), pro = modelConfig(env,'pro');
+          // A status check may start the 14-day clock only when the trial is usable.
+          const access = await db.rpc(trial ? 'yogi_access' : 'yogi_existing_access',{p_user_id:userId});
+          if (!trial && (!access || access.plan==='trial')) throw missingModel('trial');
           if (!['trial','pro','expired'].includes(access?.plan) ||
               !Number.isFinite(Date.parse(access.trialEndsAt)) ||
               (access.plan==='pro' && !Number.isFinite(Date.parse(access.proUntil))))
             throw problem(503,'network','요기 이용 기간을 확인하지 못했어요.');
-          const sale = checkoutConfig(env);
+          const sale = pro && checkoutConfig(env);
           const offer = sale ? {amount:sale.amount,currency:'KRW',intervalMonths:1} : null;
-          return json({plan:access.plan,trialEndsAt:access.trialEndsAt,proUntil:access.proUntil ?? null,defaultModel:config?.model || '',offer});
+          const activeModel = access.plan==='pro' ? pro : access.plan==='trial' ? trial : null;
+          return json({plan:access.plan,trialEndsAt:access.trialEndsAt,proUntil:access.proUntil ?? null,
+            defaultModel:activeModel?.model || '',includedAI:true,offer});
         }
         case 'checkout': {
-          if (!matchesKeys(body,['action','expectedPriceKrw'])) throw invalid();
+          if (!matchesKeys(body,['action','expectedPriceKrw','includedAI'])) throw invalid();
+          if (body.includedAI!==true)
+            throw problem(409,'update_required','요기 AI가 포함된 구독을 시작하려면 확장 프로그램을 업데이트해 주세요.');
           const sale = checkoutConfig(env);
           if (!sale) throw problem(503,'store_unavailable','지금은 Pro 구독 판매를 준비 중이에요.');
+          if (!modelConfig(env,'pro')) throw missingModel('pro');
           const {url,productId,amount} = sale;
-          // Older extensions have no price snapshot. New clients send the price
-          // displayed to the buyer. A mismatch cannot create a checkout.
+          // A stale price displayed to the buyer cannot create a checkout.
           if (body.expectedPriceKrw !== undefined && body.expectedPriceKrw !== amount)
             throw problem(409,'price_changed','구독료가 변경됐어요. 새 월 구독료를 확인한 뒤 다시 눌러 주세요.');
-          if (!modelConfig(env) && !await db.rpc('yogi_existing_access',{p_user_id:userId})) throw missingModel();
+          if (!modelConfig(env,'trial') && !await db.rpc('yogi_existing_access',{p_user_id:userId})) throw missingModel('trial');
           const checkout = await db.rpc('yogi_checkout',{p_user_id:userId,p_product_id:productId,p_amount:amount});
           if (checkout?.error==='already_pro') throw problem(409,'already_pro','이미 요기 Pro를 이용하고 있어요.');
           if (typeof checkout?.ref!=='string' || !/^[a-zA-Z0-9_-]{16,128}$/.test(checkout.ref)) throw setup();
@@ -162,19 +169,23 @@ export function createHandler(env, send = fetch) {
           return json({url:url.href});
         }
         case 'step': {
-          if (!matchesKeys(body,['action','payload','image'])) throw invalid();
+          if (!matchesKeys(body,['action','payload','image','includedAI']) ||
+              (Object.hasOwn(body,'includedAI') && body.includedAI!==true)) throw invalid();
           let payload;
           try { payload = protocol.checked(body.payload); } catch { throw invalid(); }
           const image = checkedImage(body.image);
-          const config = modelConfig(env);
-          if (!config) throw missingModel();
-          const reservation = await db.rpc('yogi_reserve_step',{p_user_id:userId,p_observation_id:payload.observationId});
+          const trial = modelConfig(env,'trial'), pro = modelConfig(env,'pro');
+          const reservation = await db.rpc('yogi_reserve_hosted_step',{p_user_id:userId,p_observation_id:payload.observationId,
+            p_trial_ready:!!trial,p_pro_ready:!!pro});
           if (reservation?.allowed!==true) {
+            if (reservation?.reason==='unconfigured') throw missingModel(reservation.plan);
             if (reservation?.reason==='expired') throw problem(403,'expired','14일 무료 체험이 끝났어요. Pro로 계속 이용할 수 있어요.');
             if (reservation?.reason==='duplicate') throw problem(409,'duplicate','이미 처리한 화면이에요. 현재 화면에서 다시 요청해 주세요.');
-            if (reservation?.reason==='limit') throw problem(429,'limit','기본 모델 사용 한도에 도달했어요. 잠시 후 다시 이용해 주세요.');
-            throw problem(503,'network','기본 모델 이용 권한을 확인하지 못했어요.');
+            if (reservation?.reason==='limit') throw problem(429,'limit','요기 사용 한도에 도달했어요. 잠시 후 다시 이용해 주세요.');
+            throw problem(503,'network','요기 모델 이용 권한을 확인하지 못했어요.');
           }
+          const config = reservation.plan==='pro' ? pro : reservation.plan==='trial' ? trial : null;
+          if (!config) throw setup();
           return json(await modelStep(send,config,payload,image,request.signal));
         }
         default: throw invalid();
