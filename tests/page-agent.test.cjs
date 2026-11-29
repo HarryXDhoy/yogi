@@ -1,0 +1,228 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const {readFileSync} = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const {webcrypto} = require('node:crypto');
+
+// In-memory DOM contract doubles. No browser, fixture website, file or HTTP server.
+function environment() {
+  const location=new URL('https://reading.example/articles/intro'), nodes=[];
+  function matches(el,spec) {
+    return spec.split(',').some(part=>{
+      let s=part.trim();
+      if (/^\.[\w-]+$/u.test(s)) return (el.attrs.class||'').split(/\s+/u).includes(s.slice(1));
+      if (/\s(?![^[]*\])|>|^\.|:modal/u.test(s)) return false;
+      const nots=[...s.matchAll(/:not\(([^)]+)\)/gu)];
+      if (nots.some(m=>matches(el,m[1]))) return false;
+      s=s.replace(/:not\([^)]+\)/gu,'');
+      const tag=/^[a-z]+/iu.exec(s)?.[0];
+      if (tag && tag!==el.localName) return false;
+      const attrs=[...s.matchAll(/\[([\w-]+)(\^?=)?["']?([^\]"']*)["']?\]/gu)];
+      return (tag || attrs.length) && attrs.every(([,k,op,v])=>
+        op==='='?el.getAttribute(k)===v:op==='^='?el.getAttribute(k)?.startsWith(v):el.hasAttribute(k));
+    });
+  }
+  const document={
+    visibilityState:'visible',scrollingElement:null,querySelectorAll:s=>nodes.filter(n=>n.matches(s)),
+    querySelector:s=>document.querySelectorAll(s)[0]||null,getElementById:id=>nodes.find(n=>n.id===id),
+  };
+  function node(tag,text='',attrs={},parent=null) {
+    const n={localName:tag,tagName:tag.toUpperCase(),attrs:{...attrs},innerText:text,textContent:text,visible:true,
+      isConnected:true,ownerDocument:document,parentElement:parent,children:[],events:[],disabled:false,
+      type:attrs.type || (tag==='button'?'submit':tag==='input'?'text':''),selectionStart:0,selectionEnd:0,
+      scrollTop:0,scrollHeight:0,clientHeight:0,value:attrs.value||'',tabIndex:Number(attrs.tabindex ?? -1),
+      getRootNode:()=>document,getAttribute:k=>n.attrs[k]??null,hasAttribute:k=>Object.hasOwn(n.attrs,k),
+      matches:s=>matches(n,s),get id(){return n.attrs.id||'';},get name(){return n.attrs.name||'';},
+      get href(){return n.attrs.href?new URL(n.attrs.href,location.href).href:'';},
+      closest(s){for(let p=this;p;p=p.parentElement) if(p.matches(s)) return p;return null;},
+      querySelectorAll(s){return nodes.filter(e=>e!==n&&n.contains(e)&&(s==='*'||e.matches(s)));},
+      querySelector(s){return n.querySelectorAll(s)[0]||null;},
+      contains(el){for(let p=el;p;p=p.parentElement) if(p===this)return true;return false;},
+      getBoundingClientRect(){return n.rect || {left:4,top:4,right:28,bottom:28,width:24,height:24};},
+      checkVisibility(){return n.visible;},dispatchEvent(e){n.events.push(e.type);n.handleEvent?.(e);},
+      click(){n.events.push('click');n.onClick?.();},
+      cloneNode(){return {validity:{stepMismatch:false},valueAsNumber:Number(n.value)};},
+      get valueAsNumber(){return Number(n.value);},set valueAsNumber(v){n.value=String(v);},
+      get previousElementSibling(){return parent?.children[parent.children.indexOf(n)-1];},
+      get nextElementSibling(){return parent?.children[parent.children.indexOf(n)+1];},
+    };
+    nodes.push(n);parent?.children.push(n);return n;
+  }
+  const controls=()=>nodes.filter(n=>n.matches('button,input,select,a[href],summary,[role=button]'));
+  const elements={controls,roots:()=>[document],anchor:n=>n.visible?n:null,visible:n=>!!n?.isConnected&&n.visible&&!n.disabled,
+    label:n=>n.getAttribute('aria-label')||n.innerText,role:n=>n.getAttribute('role')||({input:'textbox',select:'combobox',a:'link',button:'button'}[n.localName]||'textbox'),safeButton:()=>false};
+  const typing={surface:n=>n.closest('.cm-editor'),allowed:n=>n.matches('input[type=text],input[type=search],.cm-editor'),
+    capture:n=>n.matches('.cm-editor')?{el:n,field:n.querySelector('.cm-content'),before:n.value}:
+      {el:n,before:n.value,start:n.selectionStart,end:n.selectionEnd},
+    current:m=>m.el.value===m.before,insert:(m,value)=>{m.el.value=m.before.slice(0,m.start)+value+m.before.slice(m.end);},name:elements.label};
+  document.hasFocus=()=>true;document.elementFromPoint=()=>document.hit;
+  const context=vm.createContext({location,document,URL,URLSearchParams,Event,AbortController,crypto:webcrypto,
+    innerWidth:800,innerHeight:600,devicePixelRatio:2,clearTimeout:clearImmediate,setTimeout:fn=>setImmediate(fn),
+    MutationObserver:class {observe(){}disconnect(){}takeRecords(){return [];}},
+    getComputedStyle:()=>({display:'block',visibility:'visible',cursor:'default',backgroundImage:'none',maskImage:'none',filter:'none'}),
+    YeopjariElements:elements,YeopjariTyping:typing,YeopjariScroll:{move:n=>{n.scrollTop+=20;}}});
+  vm.runInContext(readFileSync(path.join(__dirname,'../extension/agent-keys.js'),'utf8'),context);
+  vm.runInContext(readFileSync(path.join(__dirname,'../extension/page-agent.js'),'utf8'), context);
+  return {node,document,context,api:context.YogiPageAgent,page:context.YogiPageAgent.create()};
+}
+
+test('a real local button requires a changed neighboring output; unrelated changes and replay are rejected',async()=>{
+  const {node,page}=environment(),area=node('section'),button=node('button','분류별 보기',{type:'button'},area);
+  const output=node('output','항목 2개',{},area);
+  button.onClick=()=>{output.innerText='항목 3개';};
+  let frame=page.observe('분류별 보기');
+  const row=frame.candidates[0],key=page.key(row.id);
+  assert.deepEqual([...row.actions],['click']);
+  const result=await page.execute({id:row.id,action:'click'});
+  assert.equal(result.ok,true);assert.match(result.evidence.join(' '),/항목 3개/);
+  frame=page.observe('분류별 보기');
+  assert.equal(page.resolve(row.id),null);assert.equal(page.key(frame.candidates[0].id),key);
+  assert.equal((await page.execute({id:frame.candidates[0].id,action:'click'})).ok,false);
+  assert.equal(button.events.length,1);
+  const other=node('section'),unrelated=node('output','준비',{},other),dead=node('button','이전 보기',{type:'button'},area);
+  dead.onClick=()=>{unrelated.innerText='다른 영역 완료';};
+  const c=page.observe('이전 보기').candidates.find(c=>c.name==='이전 보기');
+  assert.equal((await page.execute({id:c.id,action:'click'})).changed,false);
+});
+
+test('structural div disclosure, delayed related panel state, stale, aborted and consequential controls',async()=>{
+  const {node,page}=environment(),div=node('div','차례',{'aria-expanded':'false','aria-controls':'pane'});
+  const panel=node('section','',{id:'pane'});panel.visible=false;
+  const hidden=node('button','보이지 않는 버튼');hidden.visible=false;
+  node('button','결제하기',{type:'button','aria-label':'다음'});
+  div.onClick=()=>{div.attrs['aria-expanded']='true';panel.visible=true;};
+  let frame=page.observe('차례를 열어줘'),c=frame.candidates.find(c=>c.name==='차례');
+  assert.equal(c.role,'button');assert.ok(c.actions.includes('click'));
+  assert.equal(frame.candidates.find(c=>c.name==='다음').actions.length,0);
+  assert.ok(!frame.candidates.some(c=>c.name==='보이지 않는 버튼'));
+  div.attrs['aria-expanded']='true';assert.equal(page.resolve(c.id),null);
+  div.attrs['aria-expanded']='false';
+  assert.equal((await page.execute({id:c.id,action:'click'},{signal:AbortSignal.abort()})).ok,false);
+  assert.equal((await page.execute({id:c.id,action:'click'})).ok,true);
+  assert.equal(div.events.length,1);
+});
+
+test('only currently observed harmless hyperlinks navigate, including informational payment documents',async()=>{
+  const {node,page,api}=environment();
+  const doc=node('a','결제 방법',{href:'/help/articles/payment-methods',target:'_blank'});
+  const disabled=node('a','판매자 인증 준비',{href:'/help/verify'});disabled.visible=false;
+  const unsafe=node('a','결제 방법',{href:'/checkout'});
+  const forwarded=node('a','문서로',{href:'https://127.0.0.1/info'});
+  const revoke=node('a','요청 취소',{href:'/article?action=delete'});
+  const command=node('a','다른 위치',{href:'javascript:void(0)'});
+  assert.equal(api.navigationFor(disabled),null);
+  for (const x of [unsafe,forwarded,command,revoke]) assert.equal(api.navigationFor(x),null);
+  const c=page.observe('결제 방법 문서를 열어줘').candidates.find(c=>c.name===doc.innerText&&c.actions.includes('click'));
+  assert.ok(c);const nav=page.resolve(c.id).navigation;
+  assert.equal(nav.newTab,true);
+  assert.equal((await page.execute({id:c.id,action:'click'})).ok,false);
+  doc.attrs.href='/help/changed';assert.equal(page.resolve(c.id),null);doc.attrs.href='/help/articles/payment-methods';
+  assert.equal((await page.execute({id:c.id,action:'click'},{navigation:nav})).navigationPending,true);
+  assert.equal(doc.events.length,1);
+});
+
+test('GET search target uses the sole local search field and excludes forms with extra data or POST',()=>{
+  const {node,api}=environment(),form=node('form','',{role:'search'}),query=node('input','검색창',{type:'search',name:'q'},form);
+  const submit=node('button','검색',{type:'submit'},form);
+  form.method='get';form.action='https://reading.example/search';form.elements=[query,submit];submit.form=form;query.value='빛 굴절';
+  assert.equal(new URL(api.navigationFor(submit).url).searchParams.get('q'),'빛 굴절');
+  form.method='post';assert.equal(api.navigationFor(submit),null);form.method='get';
+  form.elements.push(node('input','',{name:'csrf',type:'hidden'},form));assert.equal(api.navigationFor(submit),null);
+});
+
+test('select accepts only a unique enabled option and verifies the live selected value',async()=>{
+  const {node,page}=environment(),select=node('select','글꼴');
+  select.options=['고딕','명조','숨김','중복','중복'].map((name,i)=>{
+    const option=node('option',name,{},select); option.label=name;option.index=i;option.hidden=name==='숨김';
+    Object.defineProperty(option,'selected',{get:()=>select.selectedIndex===i});return option;
+  });
+  select.selectedIndex=0;Object.defineProperty(select,'selectedOptions',{get:()=>[select.options[select.selectedIndex]]});
+  const c=page.observe('글꼴').candidates[0];
+  for (const v of ['숨김','중복','없음']) assert.equal((await page.execute({id:c.id,action:'select',value:v})).ok,false);
+  assert.equal((await page.execute({id:c.id,action:'select',value:'명조'})).ok,true);
+  assert.deepEqual(select.events,['input','change']);assert.equal(select.selectedIndex,1);
+});
+
+test('range enforces native effective step base and does not snap an invalid request',async()=>{
+  const {node,page}=environment(),slider=node('input','밝기',{type:'range',value:'1',max:'12',step:'3'});
+  const c=page.observe('밝기').candidates[0];assert.deepEqual({...c.range},{min:1,max:10,step:3});
+  for (const v of ['0','5','13','NaN']) assert.equal((await page.execute({id:c.id,action:'select',value:v})).ok,false);
+  assert.deepEqual(slider.events,[]);
+  const result=await page.execute({id:c.id,action:'select',value:'7'});assert.equal(result.changed,true);assert.match(result.evidence.join(' '),/현재 값 7/);
+});
+
+test('existing contents, private fields and generated text removed after verification never enter the observation',async()=>{
+  const {node,page}=environment(),input=node('input','검색창',{type:'search'});input.value='사용자의 기존 문장';
+  node('input','비밀번호',{type:'password'});node('input','확인',{type:'text',autocomplete:'one-time-code'});
+  node('output','team@example.org');
+  let frame=page.observe('검색창에 써줘'),c=frame.candidates[0];
+  assert.equal(frame.candidates.length,1);assert.doesNotMatch(JSON.stringify(frame),/기존 문장|one-time|example.org/);
+  assert.equal((await page.execute({id:c.id,action:'type',value:'점검'},{allowWrite:true})).ok,false);
+  const result=await page.execute({id:c.id,action:'type',value:'점검'},{allowWrite:true,allowExisting:true});
+  assert.equal(result.ok,true);assert.doesNotMatch(result.evidence.join(' '),/기존 문장|점검/);
+  frame=page.observe('검색창에 써줘');assert.match(frame.evidence.join(' '),/입력 확인 점검/);
+  input.value='다른 내용';assert.doesNotMatch(JSON.stringify(page.observe('확인')),/점검|다른 내용|기존 문장/);
+});
+
+test('whole-field replace preserves prior user content in auto and supports natural requests in browser mode',async()=>{
+  const {node,page}=environment(),search=node('input','검색창',{type:'search'}),memo=node('input','프로젝트 메모',{type:'text'});
+  memo.value='기존 메모';
+  const frame=()=>page.observe('검색창에 단어를 입력해줘').candidates;
+  let rows=frame(),s=rows.find(c=>c.name==='검색창'),m=rows.find(c=>c.name==='프로젝트 메모');
+  assert.equal(page.canReplace(m.id,'auto'),false);
+  assert.equal(page.canReplace(m.id,'browser','내일 나갈 때 챙길 세 가지 정리해줘'),true);
+  assert.equal(page.canReplace(m.id,'browser','프로젝트 메모를 수정해줘'),true);
+  assert.equal(page.canReplace(m.id,'ask'),true);
+  assert.equal((await page.execute({id:s.id,action:'type',value:'첫째'},{mode:'auto',allowWrite:true})).ok,true);
+  rows=frame();s=rows.find(c=>c.name==='검색창');
+  assert.equal(page.canReplace(s.id,'auto'),true);
+  const result=await page.execute({id:s.id,action:'replace',value:'둘째'},{mode:'auto',allowWrite:true,allowExisting:true});
+  assert.equal(result.changed,true);assert.equal(search.value,'둘째');
+  s=frame().find(c=>c.name==='검색창'); search.value='사용자가 편집';
+  assert.equal(page.canReplace(s.id,'auto'),false);
+});
+
+test('implicit GET search Enter uses the exact observed URL and delivers a pending navigation receipt',async()=>{
+  const {node,page,api}=environment(),form=node('form','',{role:'search'}),field=node('input','검색창',{type:'search',name:'q'},form);
+  const submit=node('button','검색',{type:'submit'},form);form.method='get';form.action='https://reading.example/search';
+  form.elements=[field,submit];form.requestSubmit=()=>{form.submitted=true;};field.form=submit.form=form;field.value='굴절';
+  const c=page.observe('검색해줘').candidates.find(c=>c.name==='검색창');
+  assert.ok(c.keys.includes('Enter'));const nav=page.navigation(c.id,'press','Enter');assert.ok(nav);
+  assert.equal((await page.execute({id:c.id,action:'press',value:'Enter'})).ok,false);
+  assert.equal((await page.execute({id:c.id,action:'press',value:'Enter'},{navigation:nav})).navigationPending,true);
+  assert.equal(form.submitted,true);submit.attrs.formaction='/upload';assert.equal(api.searchNavigation(field),null);
+});
+
+test('vision geometry requires a small isolated visible SVG, current IDs and a visible control',()=>{
+  const {node,page,document,api}=environment(),b=node('button','',{'aria-label':'메뉴',type:'button'}),svg=node('svg','',{},b);
+  const icon=node('path','',{},svg);document.hit=icon;
+  let frame=page.observe('메뉴를 열어줘');assert.equal(frame.viewportMap.items.length,1);
+  assert.deepEqual([...frame.layoutMap.items[0].rect],[4,4,24,24]);
+  assert.equal(frame.viewportMap.items[0].id,frame.candidates[0].id);
+  assert.deepEqual(Object.keys(frame.viewportMap.items[0]),['id','rect']);
+  assert.ok(api.visualMap(frame.viewportMap.batch,'before','request'));
+  document.hit=node('div','가려진 영역');assert.equal(api.visualMap(frame.viewportMap.batch,'after','request'),null);
+  assert.equal(page.observe('메뉴').viewportMap,undefined);
+  document.hit=icon;node('image','',{},svg);assert.equal(page.observe('메뉴').viewportMap,undefined);
+  assert.equal(api.visualMap(frame.viewportMap.batch,'after','request'),null);
+});
+
+test('auto can draft in a verified empty code surface without executing it, while existing code needs the higher mode',async()=>{
+  const {node,page,context}=environment(),editor=node('div','',{'aria-label':'작업 공간',class:'cm-editor'});
+  const area=node('div','',{class:'cm-content'},editor);node('input','',{type:'text'},editor);
+  const writes=[];
+  context.YogiCodeTask={
+    targets:()=>({choices:[{element:editor}]}),
+    materialize:result=>result,
+    insert:async(result,text)=>{writes.push(text);area.textContent=editor.value=text;},
+  };
+  const goal='매일 읽을 문장을 표시하는 짧은 예시 하나면 좋겠어';
+  let row=page.observe(goal).candidates[0];
+  assert.equal(page.canType(row.id,'auto',goal),true);
+  const result=await page.execute({id:row.id,action:'type',value:'print("오늘")'},{mode:'auto',allowWrite:true,allowExisting:false});
+  assert.equal(result.changed,true);assert.deepEqual(writes,['print("오늘")']);
+  row=page.observe(goal).candidates[0];
+  assert.equal(page.canType(row.id,'auto',goal),false);assert.equal(page.canType(row.id,'browser',goal),true);
+  assert.equal(page.canReplace(row.id,'browser',goal),false);
+});

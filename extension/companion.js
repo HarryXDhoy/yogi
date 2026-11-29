@@ -1,0 +1,2222 @@
+(() => {
+  if (!['https:', 'http:'].includes(location.protocol)) return;
+  const inbox = globalThis.chrome?.runtime?.onMessage;
+  // Older builds could leave this flag set before installing their listener.
+  if (!inbox || (globalThis.__yeopjariLoaded && inbox.hasListeners())) return;
+  const { YeopjariElements: elements, YeopjariTyping: typing, YeopjariScroll: scroll,
+    YeopjariCursor, YeopjariControlIndicator, YeopjariModelPicker, YogiDestinations } = globalThis;
+  if (!elements || !typing || !scroll || !YeopjariCursor || !YeopjariControlIndicator || !YeopjariModelPicker || !YogiDestinations) return;
+  if (!globalThis.YogiVoice || !globalThis.YogiDock) return;
+  const {YogiTasks: tasks, YogiCodeTask: codeTask, YeopjariGraphTask: graphTask, YogiSlidesTask: slidesTask} = globalThis;
+  if (!tasks || !codeTask || !graphTask || !slidesTask) return;
+  async function message(type, data = {}) {
+    const r = await chrome.runtime.sendMessage({ type, ...data });
+    if (!r?.ok) throw Object.assign(Error(r?.message || '요기를 다시 열어 주세요.'), { code: r?.code });
+    return r.value;
+  }
+  function wantsAnotherTab(q) {
+    q = typing.literalRequest(q)?.instruction ?? q;
+    if (typing.intents.test(q)) q = q.replace(/["“‘'`][^"”’'`]*["”’'`]/gu, ' ');
+    if (/탭\s*키|\btab key\b/iu.test(q)) return false;
+    return /다른\s*(탭|페이지)|원래\s*(탭|페이지)|이전\s*탭|처음\s*탭|브라우저\s*탭|탭\s*(?:으로|에서|에\s*(?:있는|가)|을?\s*(?:열|이동|전환))|\b(?:tabs?|switch back)\b/iu.test(q)
+      && !/^(?:현재|지금|이)\s*탭(?:에서|의)|\b(?:this|current) tab only\b/iu.test(q);
+  }
+  function mustStay(q) {
+    return /(?:새|다른)\s*탭(?:을|은)?\s*(?:열|띄우|만들)지\s*(?:말|마|않)|다른\s*탭(?:은|으로)?\s*말고|(?:현재|지금|이)\s*(?:브라우저\s*)?(?:탭|페이지|화면)(?:에서|안에서)?\s*만|탭(?:을|은)?\s*(?:바꾸|옮기|전환하|이동하|변경하)지\s*(?:말|마|않)|다른\s*탭(?:으로|에)?\s*(?:가|이동하|전환하)지\s*(?:말|마|않)|\bstay (?:on|in) (?:this|the current) tab\b|\b(?:only (?:on|in) (?:this|the current) tab|(?:this|current) tab only)\b|\b(?:do not|don['’]t) (?:switch|change|leave|move to another) tabs?\b/iu.test(q);
+  }
+  function asksForPrevious(q) {
+    return /원래\s*(?:탭|페이지)|이전\s*탭|처음\s*탭|\b(?:original|previous|starting) tab\b|\bback to (?:the )?(?:first|original)\b/iu.test(q);
+  }
+  function outsideQuotes(q) {
+    // Preserve UTF-16 offsets so literal text is copied from the untouched question.
+    return q.replace(/```[\s\S]*?(?:```|$)|“[^”]*(?:”|$)|‘[^’]*(?:’|$)|"(?:\\[\s\S]|[^"\\])*(?:"|$)|(?<![\p{L}\p{N}])'(?:\\[\s\S]|[^'\\])*(?:'|$)|`[^`]*(?:`|$)/gu,
+      text => '_'.repeat(text.length));
+  }
+  function splitSteps(q) {
+    const single = { first:q, next:'' };
+    const literal = typing.literalRequest?.(q);
+    let text = outsideQuotes(q);
+    // Unquoted "검색창에 … 입력해줘" can also contain literal action words.
+    if (Number.isInteger(literal?.start) && Number.isInteger(literal.end)) {
+      text = text.slice(0,literal.start) + '_'.repeat(literal.end - literal.start) + text.slice(literal.end);
+    } else if (literal?.text) text = text.replaceAll(literal.text, '_'.repeat(literal.text.length));
+    if (guidanceOnly(text)) return single;
+    if (!literal && /^(?:검색창|검색칸|검색란|검색\s*입력칸|입력칸|메모란)\s*에\s+/u.test(text) &&
+        typing.intents.test(text) && /(?:열고|펼치고|누르고|클릭하고|선택하고|\bthen\b)[\s,，]/iu.test(text)) {
+      return {...single, ambiguousText:true};
+    }
+    const verbs = {열고:'열어줘',연:'열어줘',펼치고:'펼쳐줘',펼친:'펼쳐줘',누르고:'눌러줘',누른:'눌러줘',
+      클릭하고:'클릭해줘',클릭한:'클릭해줘',선택하고:'선택해줘',선택한:'선택해줘',접고:'접어줘',접은:'접어줘',
+      이동하고:'이동해줘',이동한:'이동해줘',전환하고:'전환해줘',전환한:'전환해줘'};
+    const connectors = /(?:^|\s)(?:(열고|펼치고|누르고|클릭하고|선택하고|접고|이동하고|전환하고)(?:\s+나서)?|(연|펼친|누른|클릭한|선택한|접은|이동한|전환한)\s+(?:다음|뒤|후)(?:에)?)[\s,，]+(?:그\s*다음(?:에)?[\s,，]+)?|[\s,，]+(?:(?:그\s*)?다음(?:에)?|그\s*후(?:에)?|(?:and\s+)?then\b)[\s,，]+/giu;
+    let steps;
+    for (const match of text.matchAll(connectors)) {
+      const tail = text.slice(match.index + match[0].length).trim();
+      if (!tail || /^(?:있는|있던|싶은|있는데|있지만)\s/u.test(tail)) continue;
+      if (!(typing.intents.test(tail) || wantsAnotherTab(tail) || requestsClick(tail) || /찾아\s*줘[.!\s]*$/u.test(tail))) continue;
+      const prefix = q.slice(0, match.index).trim();
+      const verb = verbs[match[1] || match[2]];
+      if (!prefix || (!verb && !wantsAnotherTab(tail) && !requestsClick(outsideQuotes(prefix)))) continue;
+      if (steps) return {...single, tooMany:true};
+      steps = {first:verb ? prefix + ' ' + verb : prefix, next:q.slice(match.index + match[0].length).trim()};
+    }
+    return steps || single;
+  }
+  function requestsDestination(q) {
+    const instruction = typing.literalRequest?.(q)?.instruction || q;
+    return wantsAnotherTab(instruction) || !!YogiDestinations.plan(instruction).direct;
+  }
+  const compact = (s) => s.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+  function guidanceOnly(q) {
+    const instruction = q.replace(/“[^”]*”|‘[^’]*’|"[^"]*"|'[^']*'|`[^`]*`/gu, ' ');
+    return /어디|어느\s*(?:칸|버튼|탭)|어떻게|알려\s*줘|설명해|가리켜|위치만|안내만|대신.{0,12}말|(?:누르|클릭하|입력하|작성하|쓰|옮기|이동하|열|조작하|실행하)지\s*(?:는\s*)?(?:말|마|않)|(?:해야|러야|어야|아야)\s*(?:해|하|할|돼|되)|(?:해|러|어|아|워|줘)도\s*(?:돼|되|될|괜찮)|(?:누르|클릭하|열|쓰|입력하)면.{0,20}(?:뭐|어떻|될까|되나|돼)|\b(?:where|how (?:do|can|should) I|(?:can|should|may) I|what (?:if|happens)|show me where|guide me|do not|don't)\b/iu.test(instruction);
+  }
+  function requestsClick(q) {
+    if (guidanceOnly(q)) return false;
+    return /(?:눌러|클릭\s*해|펼쳐|접어|열어|선택해|전환해)(?:\s*(?:줘|주라|주세요|줘요|주실래요?|줄래요?|줄\s*수\s*있(?:어|나요)|봐))?[.!?\s]*$/iu.test(q) ||
+      /^(?:(?:please|could you|can you|would you)\s+)*(?:click|press|expand|collapse|toggle|select|open)\b/iu.test(q);
+  }
+  // A unique visible label in a short direct request can be resolved on this page.
+  // Keep punctuation significant (e.g. C and C++) and leave paraphrases to the model.
+  function namedControl(question, candidates) {
+    const q = question.trim().replace(/[.!?。？！]+$/u, '').trim();
+    const click = q.match(/^(.+?)\s*(?:좀\s*)?(눌러|클릭해|펼쳐|접어|열어|선택해)(?:\s*(?:줘|주세요|주라|봐|줄래요?))?$/u);
+    const locate = !click && q.match(/^(.+?)\s*(?:좀\s*)?(?:어디(?:에)?\s*(?:있(?:어|나요|지)|야)?|찾아\s*줘|가리켜\s*줘|위치(?:를)?\s*알려\s*줘)$/u);
+    if (!click && !locate) return null;
+    const label = (click || locate)[1].trim();
+    const normalize = text => text.normalize('NFKC').toLowerCase().replace(/\s+/gu, ' ').trim();
+    const query = normalize(label);
+    const terms = [query, query.replace(/[을를이가은는]$/u, '').trim()];
+    function unquote(term) {
+      const match = /^(?:“(.+)”|‘(.+)’|"(.+)"|'(.+)')$/u.exec(term);
+      return match ? match.slice(1).find(Boolean) : term;
+    }
+    const roleTags = {button:'버튼', link:'링크', tab:'탭', textbox:'입력칸', searchbox:'검색창', slider:'슬라이더'};
+    const matches = candidates.filter(c => {
+      const name = normalize(c.name);
+      const tag = roleTags[c.role];
+      return terms.some(term => unquote(term) === name ||
+        (tag && term.endsWith(' ' + tag) && unquote(term.slice(0, -tag.length).trimEnd()) === name));
+    });
+    return matches.length ? {matches, action:click ? 'click' : 'focus', verb:click?.[2]} : null;
+  }
+  function expandedState(el) {
+    if (el.matches('details > summary:first-of-type')) return el.parentElement.open;
+    const aria = el.getAttribute('aria-expanded');
+    return aria === 'true' ? true : aria === 'false' ? false : null;
+  }
+  function namedTab(q, tabs) {
+    if (asksForPrevious(q)) {
+      const previous = tabs.filter((t) => t.previous);
+      if (previous.length === 1) return previous[0];
+    }
+    const text = compact(q);
+    const matches = tabs.filter((tab) => {
+      const names = [tab.name, ...tab.name.split(/[|·—–:»›]|\s-\s|\s+/u)].map(compact).filter(Boolean);
+      return names.some((name) => text.includes(name + '탭') || text.includes(name + 'tab') ||
+        text.includes('tab' + name) || (name.length > 1 && text.includes(name + '에서')));
+    });
+    return matches.length === 1 ? matches[0] : null;
+  }
+  function explicitBrowserChange(q) {
+    return /다른\s*(?:브라우저\s*)?탭|원래\s*(?:탭|페이지)|이전\s*탭|처음\s*탭|브라우저\s*탭|\b(?:other|another|previous|original|browser) tab\b/iu.test(q);
+  }
+  function requestUuid() {
+    if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+    const b = crypto.getRandomValues(new Uint8Array(16));
+    b[6] = (b[6] & 15) | 64;
+    b[8] = (b[8] & 63) | 128;
+    const hex = Array.from(b, (v) => v.toString(16).padStart(2, '0')).join('');
+    return [hex.slice(0,8), hex.slice(8,12), hex.slice(12,16), hex.slice(16,20), hex.slice(20)].join('-');
+  }
+  function onlySwitch(q) {
+    if (/[,&;]|(?:하고|해서|한 뒤|다음|한 다음|그리고|\band\b|\bthen\b)/iu.test(q)) return false;
+    return /탭(?:으로|으?로|에)?\s*(?:(?:이동|전환)(?:해|하자|하기|시켜)?|돌아가|가|열어)(?:\s*(?:줘|주세요|요|자))?[.!?\s]*$/u.test(q)
+      || /^(?:please\s+)?(?:switch|go|return|move|jump)(?:\s+back)?\s+to\s+[^?]+\btab[.!\s]*$/iu.test(q);
+  }
+  const gear =
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" aria-hidden="true"><path d="M4 7h6m4 0h6M4 17h10m4 0h2"/><circle cx="12" cy="7" r="2.3"/><circle cx="16" cy="17" r="2.3"/></svg>';
+  const approvalModes = {
+    ask: ['항상 확인', '조작하기 전에 매번 물어봐요.'],
+    auto: ['안전한 조작 자동', '기존 내용을 보존하며 목표까지 스스로 조작해요.'],
+    guide: ['안내만', '위치를 가리키면 내가 직접 조작해요.'],
+    browser: ['브라우저 자동 조작', '필드 수정과 편집기 입력도 맡겨서 목표까지 진행해요.'],
+  };
+  const markup = `
+    <style>
+      :host{all:initial!important;position:fixed!important;inset:0!important;display:block!important;pointer-events:none!important;z-index:2147483647!important;color-scheme:light!important}
+      *{box-sizing:border-box} [hidden]{display:none!important}
+      .panel{--ink:#282331;--muted:#625a6d;--violet:#6246ab;position:fixed;right:18px;bottom:18px;width:min(312px,calc(100vw - 28px));max-height:calc(100vh - 28px);overflow:auto;pointer-events:auto;background:#fffdff;color:var(--ink);border:1px solid #d7cfdf;border-radius:19px;box-shadow:0 7px 32px #28203229,0 2px 6px #33293912;padding:13px 14px 12px;font:13px/1.5 -apple-system,BlinkMacSystemFont,'Apple SD Gothic Neo','Malgun Gothic',sans-serif;text-align:left;letter-spacing:-.02em}
+      header,.identity,.tools,.quick,.foot,.choices,.pasteActions{display:flex;align-items:center}header,.foot{justify-content:space-between;gap:8px}
+      .anchor{width:40px;height:40px;flex:none}.identity{gap:7px}.identity b{font-size:17px;letter-spacing:-.06em}.identity small{display:block;font-size:10px;color:var(--muted);line-height:1.4}
+      .identity,.identity>div{min-width:0}.tools{flex:none}.modelToggle{display:flex;align-items:center;gap:3px;max-width:100%;min-width:0;border:0;border-radius:4px;padding:2px 1px;background:transparent;text-align:left;color:var(--muted)}
+      .modelToggle:hover,.modelToggle[aria-expanded=true]{background:#f2edf7;color:#493463}.modelToggle .mode{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.modelToggle svg{flex:none;width:9px;height:9px}.modelToggle[aria-expanded=true] svg{transform:rotate(180deg)}
+      button,input,textarea{font:inherit;color:inherit}button{cursor:pointer}button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid #8967d9;outline-offset:2px}
+      .tools{gap:3px}.icon{width:29px;height:29px;border:0;background:transparent;border-radius:8px;color:#6e6774;display:grid;place-items:center;font-size:21px}.icon:hover{background:#f1edf6}.icon svg{width:18px;height:18px}
+      form{display:flex;align-items:center;background:#f5f2f8;border:1px solid #e0d9e7;border-radius:12px;padding:5px;margin:10px 0 7px;gap:3px}form:focus-within{border-color:#ad99d5}input{width:100%;min-width:0;border:0;background:transparent;padding:5px 4px;outline:none!important;font-size:13px}.send{width:31px;height:31px;flex:none;border:none;border-radius:9px;background:#59407d;color:white;font-size:19px}
+      .link,.swatchToggle{padding:3px 1px;border:0;background:transparent;font-size:11px;color:var(--violet);font-weight:600}.swatchToggle{color:var(--muted);display:flex;align-items:center;gap:5px}.dot{width:11px;height:11px;border-radius:50%;border:1px solid #44394d;background:var(--cursor)}
+      .approvalToggle{display:inline-flex;align-items:center;gap:5px;min-height:27px;padding:3px 5px;border:0;border-radius:6px;background:transparent;color:#554963;font-size:12px;font-weight:600}
+      .approvalToggle:hover,.approvalToggle[aria-expanded=true]{background:#f2edf7}.approvalToggle svg{width:15px;height:15px;flex:none}.approvalToggle .chevron{width:10px;height:10px}.approvalToggle[aria-expanded=true] .chevron{transform:rotate(180deg)}
+      .approvalMenu{display:grid;gap:2px;margin:6px 0 2px;padding:4px;border:1px solid #dbd3e4;border-radius:12px;background:#fff;box-shadow:0 3px 10px #32283e12}
+      .approvalMenu button{position:relative;display:grid;gap:1px;width:100%;padding:7px 26px 7px 8px;border:0;border-radius:8px;background:none;color:#342c40;text-align:left;line-height:1.4;word-break:keep-all;overflow-wrap:anywhere}
+      .approvalMenu button strong{font-size:12px}.approvalMenu button small{font-size:11px;color:#645b6c}.approvalMenu button:hover,.approvalMenu button:focus-visible{background:#f5f1f8}.approvalMenu button[aria-checked=true]{background:#f2edf7}.approvalMenu button[aria-checked=true]::after{content:'';position:absolute;right:10px;top:50%;width:10px;height:6px;border:solid #684a88;border-width:0 0 2px 2px;transform:translateY(-65%) rotate(-45deg)}.approvalNotice{margin:5px 1px;color:#694830;font-size:11px}
+      .status{margin:9px 1px 5px;color:#51475f;line-height:1.55;font-size:12px;overflow-wrap:anywhere}.choices{gap:7px;flex-wrap:wrap}.cta,.secondary{border:1px solid #d9cde6;background:#f3edf9;color:#49345f;border-radius:8px;padding:5px 9px;font-size:12px;font-weight:600}.cta:disabled{opacity:.55;cursor:default}
+      .quick{margin-top:8px;gap:7px}.quick button{height:22px;width:22px;border-radius:50%;border:1px solid #a59bad;box-shadow:inset 0 0 0 2px white}.quick button[aria-pressed=true]{outline:2px solid #50415f}
+      .web{margin:8px 0;display:grid;gap:6px}.web textarea{width:100%;min-height:44px;resize:vertical;border:1px solid #dacfdf;border-radius:8px;padding:7px;background:white}.pasteActions{gap:8px}
+      .manualGuide{display:grid;gap:6px;margin:8px 0}.manualGuide label{font-weight:600}.manualGuide select{width:100%;min-width:0;padding:5px;border:1px solid #dacfdf;border-radius:7px;background:white;font:inherit}.manualGuide button{justify-self:start}.manualGuide button:disabled{opacity:.5;cursor:default}
+      .result{margin:9px 0 3px;padding:9px 10px;background:#f7f4fa;border-radius:9px;overflow-wrap:anywhere}
+      .resultItems{padding-left:20px;margin:5px 0}.resultItems:empty{display:none}
+      .download{display:inline-block;margin-top:5px;color:#513b77;font-weight:650}
+      .panel.picking{pointer-events:none}.panel.picking>:not(header):not(.status),.panel.picking .settings{display:none}.panel.picking .close{pointer-events:auto}
+      .writer{margin-top:10px}.writeLabel{display:block;color:#494053;font-size:12px;font-weight:600}.draft{display:block;width:100%;min-height:64px;margin:5px 0 7px;padding:7px;border:1px solid #cfc6db;border-radius:8px;resize:vertical;font:12px/1.5 ui-monospace,monospace;white-space:pre;tab-size:4}.writeApply:disabled{opacity:.5}
+      .agentTrace{font-size:11px;color:#655d73;margin-top:6px}.agentTrace summary{cursor:pointer}.agentTrace ol{max-height:100px;overflow:auto;padding-left:20px}.status{white-space:pre-line}
+    </style>
+    <style>
+      .voiceBar{display:flex;align-items:center;gap:7px;margin:0 0 5px}
+      .voiceBar button{border:1px solid #dcd5e4;background:transparent;border-radius:8px;padding:3px 8px;color:#554963;font-size:11px}
+      .voiceBar button[aria-pressed=true]{background:#ece4fb;border-color:#9074c5;color:#46316d}
+      .voiceNote{margin:4px 0 7px;font-size:11px;color:#584572;overflow-wrap:anywhere}
+      .panel{transform-origin:0 0;transition:transform 360ms cubic-bezier(.2,.78,.22,1),border-radius 360ms ease-out,opacity 90ms ease-out,visibility 0s}
+      .panel>*{transition:opacity 155ms ease-out 75ms}
+      .panel[inert]{transform:var(--fold-transform);border-radius:34%;opacity:0;visibility:hidden;pointer-events:none;
+        transition:transform 320ms cubic-bezier(.45,.05,.32,1),border-radius 320ms ease-in-out,opacity 75ms ease-in 245ms,visibility 0s 320ms}
+      .panel[inert]>*{opacity:0;transition:opacity 100ms ease-in}
+      .panel[inert]~.yogi-logo{transition:opacity 85ms ease-out 215ms,visibility 0s}
+      .panel[inert]~.yogi-logo svg{animation:yj-dock-arrive 230ms 175ms both}
+      @keyframes yj-dock-arrive{
+        0%{transform:scale(.66) rotate(-9deg)}
+        65%{transform:scale(1.08) rotate(2deg)}
+        100%{transform:scale(1) rotate(0)}
+      }
+      .panel.initialFold,.panel.initialFold[inert]{transition:none}
+      .panel[inert] *{pointer-events:none!important}
+      /* The live cursor positions itself with inline visibility; folding takes precedence. */
+      .panel[inert]~[data-yj-cursor]{visibility:hidden!important}
+      @media(prefers-reduced-motion:reduce){
+        .panel,.panel[inert],.panel>*,.panel[inert]>*,.panel[inert]~.yogi-logo{transition:none;transform:none}
+        .panel[inert]~.yogi-logo svg{animation:none}
+      }
+    </style>
+    <section class="panel" id="yj-panel" aria-label="요기 AI 짝꿍">
+      <header><div class="identity"><span class="anchor" aria-hidden="true"></span><div><b>요기</b><button class="modelToggle" type="button" aria-label="모델 선택" aria-controls="yj-model-picker" aria-expanded="false"><small class="mode">모델 선택</small><svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m2 3.5 3 3 3-3"/></svg></button></div></div>
+      <div class="tools"><button class="icon minimize" type="button" title="로고로 접기 (Esc)" aria-label="로고로 접기" aria-keyshortcuts="Escape">−</button><button class="icon settings" title="설정" aria-label="설정">${gear}</button><button class="icon close" title="닫기" aria-label="닫기">×</button></div></header>
+      <section class="modelPicker" id="yj-model-picker" aria-label="모델 선택" hidden></section>
+      <form><input class="question" aria-label="짝꿍에게 질문" maxlength="1000" placeholder="이 페이지에서 무엇을 할까요?" autocomplete="off"><button class="send" type="submit" aria-label="질문하기">↑</button></form>
+      <div class="voiceBar">
+        <button class="voiceMic" type="button" aria-pressed="false" title="이 탭의 마이크로 ‘요기야’ 호출을 들어요. 음성은 Chrome 음성 서비스에서 처리될 수 있어요.">음성 호출</button>
+        <button class="voiceSound" type="button" aria-pressed="false" title="질문과 요기의 안내를 한국어로 읽어요.">소리로 듣기</button>
+        <button class="voiceFold" type="button" hidden>작게 대기</button>
+      </div>
+      <p class="voiceNote" role="status" hidden></p>
+      <div class="foot"><button class="approvalToggle" type="button" aria-haspopup="menu" aria-controls="yj-approval-menu" aria-expanded="false" aria-label="승인 방식: 항상 확인" data-ready="false"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m10 2.3 6.3 2.5v4.1c0 3.6-2.7 6.5-6.3 8.6-3.6-2.1-6.3-5-6.3-8.6V4.8z"/><path d="m7 9.5 2 2.1 4-4"/></svg><span class="approvalLabel">항상 확인</span><svg class="chevron" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m2.5 4.5 3.5 3.3 3.5-3.3"/></svg></button><button class="swatchToggle" aria-expanded="false"><span class="dot"></span>커서 색상</button></div>
+      <div class="approvalMenu" id="yj-approval-menu" role="menu" aria-label="승인 방식" hidden></div>
+      <p class="approvalNotice" role="status" hidden></p>
+      <div class="quick" hidden></div>
+      <section class="writer" aria-label="대신 입력" hidden>
+        <label class="writeLabel" for="yj-draft"></label>
+        <textarea id="yj-draft" class="draft" maxlength="6000" rows="4" aria-label="입력할 내용" placeholder="글이나 코드를 입력하세요" spellcheck="false"></textarea>
+        <div class="choices"><button class="cta writeApply" type="button">여기에 입력</button><button class="secondary generate" type="button">AI로 작성</button><button class="link retarget" type="button">위치 변경</button></div>
+      </section>
+      <p class="status" role="status" hidden></p>
+      <details class="agentTrace" hidden><summary>작업 기록</summary><ol></ol></details>
+      <section class="result" aria-label="요기 작업 결과" hidden><b class="resultTitle"></b><ol class="resultItems"></ol><textarea class="resultCode draft" aria-label="생성한 코드" readonly hidden></textarea><a class="download" hidden></a></section>
+      <div class="choices motionApproval" hidden><button type="button" class="cta allowMove">이번만 허용</button><button type="button" class="secondary skipMove">취소</button></div>
+      <div class="choices tabChoices" hidden aria-label="이동할 탭"></div>
+      <div class="choices"><button class="cta once" hidden>한 번 보여줘</button><button class="secondary retry" hidden>다시 찾기</button></div>
+      <div class="manualGuide" hidden><label for="yj-manual-target">현재 화면에서 직접 선택</label><select id="yj-manual-target" name="local-target"></select><button type="button" class="secondary pointOnly" disabled>위치 가리키기</button></div>
+      <div class="web" hidden><div class="pasteActions"><button class="cta handoff"></button></div><textarea class="answer" aria-label="공식 웹앱 답변" placeholder="웹앱에서 받은 JSON 답변을 붙여 넣으세요"></textarea><button class="secondary apply">답변으로 안내받기</button></div>
+    </section>`;
+
+  let ui, incoming;
+  function open(fromLogo = false) {
+    YogiDock.dismiss();
+    const host = document.createElement('div');
+    host.setAttribute('data-yeopjari', '');
+    host.dataset.yogiVersion = chrome.runtime.getManifest().version;
+    host.style.cssText =
+      'all:initial!important;position:fixed!important;inset:0!important;pointer-events:none!important;z-index:2147483647!important';
+    const root = host.attachShadow({ mode: 'closed' });
+    root.innerHTML = markup;
+    document.documentElement.append(host);
+    const $ = (sel) => root.querySelector(sel),
+      listeners = new AbortController();
+    const on = (el, event, func, opts = {}) =>
+      el.addEventListener(event, func, { ...opts, signal: listeners.signal });
+    // Page shortcuts see the shadow host as the target and can cancel native
+    // editing (e.g. Desmos cancels Backspace). Keep text-field events local.
+    for (const type of ['keydown', 'keypress', 'keyup', 'beforeinput', 'input',
+      'compositionstart', 'compositionupdate', 'compositionend']) {
+      on(root, type, e => {
+        if (e.target.matches?.('input, textarea')) e.stopPropagation();
+      });
+    }
+    const anchor = $('.anchor'),
+      question = $('.question'),
+      once = $('.once'),
+      web = $('.web');
+    let generation = 0,
+      target = null,
+      pending = null,
+      awaiting = null,
+      currentURL = location.href;
+    let info = { provider: '', name: '', mode: '', method: '', model: '' },
+      lastQuestion = '',
+      closed = false;
+    let modelRevision = -1, reportedModel = '', needsModelRefresh = false;
+    let approvalMode = 'ask';
+    let approvalReady = false;
+    let savedApproval = null, approvalSaving = false, approvalSaveFailed = false;
+    const approvalToggle = $('.approvalToggle'), approvalMenu = $('.approvalMenu');
+    let lastCaret = null, writing = null, applying = null, picking = false, pickText = '', pickCell = null;
+    let preparedCode = null, fileURL = null;
+    let activeField = document.activeElement;
+    while (activeField?.shadowRoot?.activeElement) activeField = activeField.shadowRoot.activeElement;
+    lastCaret = typing.capture(typing.surface(activeField));
+    let scrollController = null, lastPageElement = activeField;
+    const indicator = YeopjariControlIndicator.create(root);
+    let control = null;
+    let flow = null, routing = null, arrival = null, agent = null;
+    let motionDecision = null;
+    let mismatchRetried = false, manual = null;
+    let retryCount = 0,
+      verify = null,
+      stopWatchingClick = null,
+      pendingControlChange = false,
+      routeFrame = 0;
+    const cursor = YeopjariCursor.create({
+      root,
+      onLost: (el) =>
+        queueMicrotask(() => {
+          if (target?.anchor === el) lost();
+        }),
+    });
+    cursor.idle(anchor);
+    const modelPicker = YeopjariModelPicker.create({
+      root, on, message,
+      current: () => ({...info, revision:modelRevision}),
+      ready: () => preferencesReady,
+      beforeOpen() {
+        closeApprovalMenu();
+        $('.quick').hidden = true;
+        $('.swatchToggle').setAttribute('aria-expanded', 'false');
+      },
+      saving(busy) {
+        $('.send').disabled = busy;
+        if (busy && !closed) clearModelWork();
+      },
+      committed: receiveModel,
+    });
+    const panel = $('.panel');
+    let previousFocus = null;
+    const logo = YogiDock.button(root, () => unfold(true));
+    logo.dataset.resting = '';
+    logo.inert = true;
+    logo.setAttribute('aria-controls', panel.id);
+    logo.setAttribute('aria-expanded', 'true');
+    function measureFold() {
+      // Use layout bounds, not the animated bounds, when reversing mid-flight.
+      const dx = logo.offsetLeft - panel.offsetLeft, dy = logo.offsetTop - panel.offsetTop;
+      const sx = logo.offsetWidth / panel.offsetWidth, sy = logo.offsetHeight / panel.offsetHeight;
+      panel.style.setProperty('--fold-transform', `translate(${dx}px,${dy}px) scale(${sx},${sy})`);
+    }
+    function fold(focusLogo = false) {
+      if (panel.inert || closed) return;
+      previousFocus = panel.contains(root.activeElement) ? root.activeElement : question;
+      modelPicker.close();
+      closeApprovalMenu();
+      measureFold();
+      panel.inert = true;
+      logo.inert = false;
+      delete logo.dataset.resting;
+      logo.setAttribute('aria-expanded', 'false');
+      if (focusLogo) logo.focus({preventScroll:true});
+    }
+    function unfold(refocus = false) {
+      if (!panel.inert) return;
+      // An answer or a window resize may have changed the panel while it was hidden.
+      if (getComputedStyle(panel).visibility === 'hidden') {
+        panel.classList.add('initialFold');
+        measureFold();
+        panel.getBoundingClientRect();
+        panel.classList.remove('initialFold');
+      }
+      panel.inert = false;
+      logo.dataset.resting = '';
+      logo.inert = true;
+      logo.setAttribute('aria-expanded', 'true');
+      if (refocus) {
+        const field = previousFocus?.isConnected && previousFocus.checkVisibility() ? previousFocus : question;
+        field.focus({preventScroll:true});
+      }
+    }
+    on($('.minimize'), 'click', e => { if (e.isTrusted) fold(true); });
+    const voice = globalThis.YogiVoice.attach({root, on, maxLength:question.maxLength, ask:askFromPanel,
+      fold:() => fold(true), unfold});
+    function askFromPanel(text) {
+      if (closed || document.hidden) return;
+      question.value = text;
+      voice.question(text);
+      if (submit(text)) question.value = '';
+    }
+    function status(text) {
+      $('.status').textContent = text || '';
+      $('.status').hidden = !text;
+      if (text && !text.includes('…')) voice.say(text);
+    }
+    function labelMode() {
+      modelPicker.label(info, reportedModel);
+    }
+    function clearModelWork() {
+      reset();
+      flow = arrival = incoming = null;
+      lastQuestion = '';
+      status('');
+    }
+    function receiveModel(value, startingQuestion = false) {
+      const next = value?.info;
+      if (closed || !next?.mode || !Number.isSafeInteger(value.modelRevision) || value.modelRevision < 0) return;
+      const revision = value.modelRevision;
+      if (revision < modelRevision) return;
+      const changed = modelRevision >= 0 && (revision > modelRevision ||
+        next.provider !== info.provider || next.mode !== info.mode || next.model !== info.model);
+      if (changed) {
+        if (!startingQuestion) clearModelWork();
+        reportedModel = '';
+        if (modelPicker.isOpen() && !modelPicker.busy) {
+          modelPicker.close($('.modelPicker').contains(root.activeElement));
+          status('모델 설정이 바뀌었어요. 현재 선택은 요기 아래에서 확인할 수 있어요.');
+        }
+      }
+      modelRevision = revision;
+      needsModelRefresh = false;
+      info = next;
+      labelMode();
+    }
+    function staleModel() {
+      clearModelWork();
+      needsModelRefresh = true;
+      status('모델 설정이 바뀌었어요. 질문을 다시 보내면 현재 모델로 안내해요.');
+    }
+    function approvalNote(text = '') {
+      $('.approvalNotice').textContent = text;
+      $('.approvalNotice').hidden = !text;
+    }
+    function setApproval(mode, ready) {
+      approvalMode = mode;
+      approvalReady = ready;
+      const [label] = approvalModes[mode];
+      $('.approvalLabel').textContent = label;
+      approvalToggle.setAttribute('aria-label', '승인 방식: ' + label);
+      approvalToggle.dataset.ready = String(ready);
+      for (const item of approvalMenu.children)
+        item.setAttribute('aria-checked', String(item.dataset.approvalMode === mode));
+    }
+    function cancelApprovalWork() {
+      const active = !!(agent || control || flow || pending || target || writing || picking);
+      reset();
+      flow = incoming = arrival = null;
+      if (active) status('승인 방식이 바뀌었어요. 계속하려면 질문을 다시 보내 주세요.');
+    }
+    function receiveApproval(value) {
+      if (closed || !Object.hasOwn(approvalModes, value?.approvalMode)) return false;
+      const revision = Number.isSafeInteger(value.approvalRevision) ? value.approvalRevision : 0;
+      if (savedApproval && revision < savedApproval.revision) return true;
+      savedApproval = { mode: value.approvalMode, revision };
+      if (!approvalSaving && !approvalSaveFailed) {
+        if (approvalReady && approvalMode !== savedApproval.mode) cancelApprovalWork();
+        setApproval(savedApproval.mode, true);
+        approvalNote();
+      }
+      return true;
+    }
+    function closeApprovalMenu(refocus = false) {
+      if (approvalMenu.hidden) return;
+      approvalMenu.hidden = true;
+      approvalToggle.setAttribute('aria-expanded', 'false');
+      if (refocus) approvalToggle.focus({ preventScroll: true });
+    }
+    function openApprovalMenu() {
+      if (approvalSaving) return;
+      $('.quick').hidden = true;
+      $('.swatchToggle').setAttribute('aria-expanded', 'false');
+      approvalMenu.hidden = false;
+      approvalToggle.setAttribute('aria-expanded', 'true');
+      approvalMenu.querySelector('[aria-checked="true"]').focus({ preventScroll: true });
+    }
+    async function selectApproval(mode) {
+      closeApprovalMenu(true);
+      if (approvalSaving || (approvalReady && mode === approvalMode)) return;
+      approvalSaving = true;
+      approvalSaveFailed = false;
+      cancelApprovalWork();
+      // Keep an existing or requested guide-only restriction while a write is unconfirmed.
+      setApproval(approvalMode === 'guide' || mode === 'guide' ? 'guide' : 'ask', false);
+      approvalToggle.setAttribute('aria-busy', 'true');
+      approvalNote('승인 방식을 저장하고 있어요…');
+      try {
+        const saved = await message('setApprovalMode', { approvalMode: mode });
+        if (closed) return;
+        if (!receiveApproval(saved)) throw Error();
+        if (approvalMode !== savedApproval.mode && (agent || flow || control || pending || target || writing || picking))
+          cancelApprovalWork();
+        setApproval(savedApproval.mode, true);
+        approvalNote();
+      } catch {
+        if (closed) return;
+        approvalSaveFailed = true;
+        approvalNote('저장하지 못했어요. 이 탭은 ‘' + approvalModes[approvalMode][0] + '’로 진행해요. 다시 선택해 주세요.');
+      } finally {
+        approvalSaving = false;
+        approvalToggle.removeAttribute('aria-busy');
+      }
+    }
+    function setColor(color) {
+      cursor.color(color);
+      YogiDock.color(logo, color);
+      indicator.color(color);
+      $('.panel').style.setProperty('--cursor', color);
+      for (const b of $('.quick').children)
+        b.setAttribute('aria-pressed', String(b.dataset.hex === color.toUpperCase()));
+    }
+    function clearVerify() {
+      stopWatchingClick?.();
+      stopWatchingClick = null;
+      pendingControlChange = false;
+      verify?.disconnect();
+      verify = null;
+    }
+    function releaseRoute() {
+      const old = routing;
+      routing = null;
+      if (old) void message('routeCancel', { requestId: old.id }).catch(() => {});
+    }
+    function stopControl() {
+      if (!control) return;
+      const op = control;
+      control = null;
+      op.controller.abort();
+      indicator.hide();
+    }
+    function beginControl(kind, controller = new AbortController()) {
+      stopControl();
+      control = { kind, controller, url: location.href, ready: false };
+      indicator.show(kind);
+      return control;
+    }
+    function finishControl(op, succeeded) {
+      if (!op || control !== op) return;
+      control = null;
+      if (succeeded && !document.hidden) indicator.done(op.kind);
+      else indicator.hide();
+    }
+    // A click or text insertion can finish before Chrome paints. Give the
+    // notice a short head start during which the user can take over.
+    function prepareControl(op) {
+      const signal = op.controller.signal;
+      return new Promise((resolve) => {
+        const finish = () => {
+          clearTimeout(timer);
+          signal.removeEventListener('abort', finish);
+          op.ready = !signal.aborted && control === op && !closed && !document.hidden && op.url === location.href;
+          resolve(op.ready);
+        };
+        const timer = setTimeout(finish, 450);
+        signal.addEventListener('abort', finish, { once: true });
+        if (signal.aborted) finish();
+      });
+    }
+    function invalidate() {
+      stopAgent();
+      preparedCode = null;
+      if (fileURL) URL.revokeObjectURL(fileURL);
+      fileURL = null;
+      $('.result').hidden = true;
+      $('.download').removeAttribute('href');
+      $('.download').hidden = true;
+      $('.resultCode').hidden = true;
+      $('.resultCode').value = '';
+      $('.resultItems').replaceChildren();
+      motionDecision?.(false);
+      $('.tabChoices').replaceChildren();
+      $('.tabChoices').hidden = true;
+      stopControl();
+      scrollController?.abort();
+      scrollController = null;
+      releaseRoute();
+      manual = null;
+      $('.manualGuide').hidden = true;
+      $('#yj-manual-target').replaceChildren();
+      $('.pointOnly').disabled = true;
+      if (pending && !awaiting)
+        void message('cancel', { id: pending.payload.candidates[0].id }).catch(() => {});
+      generation++;
+      pending = null;
+      awaiting = null;
+      target = null;
+      clearVerify();
+      picking = false;
+      $('.panel').classList.remove('away', 'picking');
+      pickCell = null;
+      applying = null;
+      pickText = '';
+      writing = null;
+      $('.writer').hidden = true;
+      $('.draft').value = '';
+      once.hidden = true;
+      once.disabled = false;
+      web.hidden = true;
+      $('.answer').value = '';
+      $('.retry').hidden = true;
+    }
+    function reset() {
+      invalidate();
+      cursor.idle(anchor);
+    }
+    function fail(error) {
+      once.hidden = true;
+      status(error.message || '다시 시도해 주세요.');
+      $('.retry').hidden = false;
+    }
+    function permitMotion(label, manualInstruction) {
+      if (closed || document.hidden) return false;
+      if (approvalMode === 'guide') {
+        status(manualInstruction);
+        return false;
+      }
+      if (automaticActions()) return true;
+      status(label + ' · 진행할까요?');
+      $('.motionApproval').hidden = false;
+      return new Promise(resolve => {
+        motionDecision = granted => {
+          motionDecision = null;
+          $('.motionApproval').hidden = true;
+          resolve(granted && !closed && !document.hidden && approvalMode !== 'guide');
+        };
+      });
+    }
+    function automaticActions() {
+      return approvalReady && !panel.inert && (approvalMode === 'auto' || approvalMode === 'browser') && !flow?.interrupted;
+    }
+    on($('.allowMove'), 'click', e => { if (e.isTrusted) motionDecision?.(true); });
+    on($('.skipMove'), 'click', e => {
+      if (e.isTrusted && motionDecision) { reset(); flow = null; status('요청을 취소했어요.'); }
+    });
+    function lost() {
+      if (closed || !target || pendingControlChange) return;
+      if (target.recovery) {
+        chooseLocal(target.recovery, '가리키던 대상이 바뀌었어요.');
+        return;
+      }
+      invalidate();
+      cursor.idle(anchor);
+      if (lastQuestion && retryCount++ === 0) {
+        void askGeneral();
+        return;
+      }
+      status('화면이 바뀌었어요. 현재 보이는 요소를 다시 찾아 주세요.');
+      $('.retry').hidden = false;
+    }
+    function changed() {
+      if (flow?.next) {
+        if (closed || document.hidden || flow.interrupted || flow.modelRevision !== modelRevision) return;
+        const next = flow.next;
+        const localOnly = flow.keepHere || !requestsDestination(next);
+        submit(next, localOnly);
+      } else {
+        invalidate();
+        cursor.idle(anchor);
+        status('화면이 바뀌었어요. 다음 질문을 입력해 주세요.');
+      }
+    }
+    function watchClick(el) {
+      const pageRoot = el.getRootNode();
+      const controlled = el.matches('summary')
+        ? el.parentElement
+        : pageRoot.getElementById(el.getAttribute('aria-controls'));
+      const next = flow?.next;
+      const opening = next && /(?:열어줘|펼쳐줘)$/.test(flow.first);
+      const folding = next && /접어줘$/.test(flow.first);
+      const nextWrite = next && !requestsDestination(next) && typing.intents.test(next);
+      const hint = nextWrite ? compact(typing.literalRequest?.(next)?.instruction || outsideQuotes(next)) : '';
+      const expectsSearch = /검색(?:창|칸|란)|search(?:field|box)/iu.test(hint);
+      const expanded = () => controlled?.matches('details') ? controlled.open :
+        el.hasAttribute('aria-expanded') ? el.getAttribute('aria-expanded') === 'true' : null;
+      function hasNextField() {
+        if (!nextWrite) return false;
+        return typing.candidates().some(({element}) => {
+          const name = compact(typing.name(element));
+          return (name.length > 1 && hint.includes(name)) || (expectsSearch &&
+            (element.matches('input[type=search],[role=searchbox]') || /검색|search/iu.test(name)));
+        });
+      }
+      if (opening || folding) {
+        target.stepAlreadyDone = () => {
+          if (!el.isConnected || !controlled?.isConnected || expanded() !== !!opening) return false;
+          return controlled.matches('details') || controlled.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) === !!opening;
+        };
+      }
+      const readState = () => {
+        if (next) {
+          if (!el.isConnected || controlled && !controlled.isConnected) return null;
+          return JSON.stringify([expanded(), el.getAttribute('aria-selected'), el.getAttribute('aria-checked'),
+            el.getAttribute('aria-pressed'), controlled?.checkVisibility({ checkOpacity:true, checkVisibilityCSS:true })]);
+        }
+        if (!controlled) {
+          if (!el.isConnected) return 'removed';
+          return JSON.stringify([elements.label(el), el.getAttribute('aria-expanded'),
+            el.getAttribute('aria-selected'), el.getAttribute('aria-pressed'), el.getAttribute('aria-checked')]);
+        }
+        if (!controlled.isConnected) return 'removed';
+        const r = controlled.getBoundingClientRect();
+        return JSON.stringify([
+          controlled.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }),
+          Math.round(r.width),
+          Math.round(r.height),
+          controlled.innerText,
+          controlled.matches('details') && controlled.open,
+        ]);
+      };
+      function observeClick(event) {
+        if (target?.el !== el || (!event.isTrusted && !target.clickRequested)) return;
+        const before = readState();
+        const hadNextField = hasNextField();
+        const confirm = () => {
+          if (target?.el !== el || document.hidden) return;
+          const after = readState();
+          if (after === null || before === null) return;
+          const open = expanded();
+          if ((opening && open === false) || (folding && open === true)) return;
+          if ((opening || folding) && controlled && !controlled.matches('details') &&
+              controlled.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) !== !!opening) return;
+          const hasField = nextWrite && hasNextField();
+          if (expectsSearch && !hasField) return;
+          if (after !== before || (!hadNextField && hasField)) changed();
+        };
+        once.hidden = true;
+        once.disabled = true;
+        status('화면이 바뀌는지 확인하고 있어요.');
+        verify?.disconnect();
+        verify = new MutationObserver(confirm);
+        verify.observe(pageRoot, {
+          subtree: true,
+          childList: true,
+          characterData: true,
+          attributes: true,
+          attributeFilter: ['open', 'aria-expanded', 'aria-selected', 'aria-pressed', 'aria-checked', 'aria-label', 'hidden', 'style', 'class'],
+        });
+        requestAnimationFrame(confirm);
+      }
+      el.addEventListener('click', observeClick, true);
+      stopWatchingClick = () => el.removeEventListener('click', observeClick, true);
+    }
+    function watchNewControls(candidate, data, previous) {
+      const surface = candidate.anchor;
+      const oldElements = new Set(previous.map(c => c.element));
+      const signature = c => c.role + '\n' + c.name;
+      const oldNames = new Set(previous.map(signature));
+      const events = data.action === 'input' ? ['input', 'keyup', 'compositionend'] : ['pointerdown', 'click', 'keyup'];
+      let debounce, expiry, observer, lastEdit = 0;
+      function inspect() {
+        debounce = null;
+        if (!pendingControlChange || target?.el !== candidate.element) return;
+        const controls = elements.collect(flow.first, host);
+        const controlsWithChanges = controls.map(c => ({
+          ...c, appeared: !oldElements.has(c.element) && !oldNames.has(signature(c)),
+        }));
+        if (!controlsWithChanges.some(c => c.appeared)) return;
+        const action = data.action === 'input' ? '입력' : '클릭';
+        const prompt = flow.first + '\n사용자가 안내한 위치에서 ' + action +
+          '한 뒤 화면이 바뀌었습니다. 방금 나타난 후보는 이름 뒤에 표시했습니다. 원래 목표에 다음 행동이 필요하면 지금 할 행동 하나만 안내하고, 끝났으면 targetId를 비우세요.';
+        invalidate();
+        cursor.idle(anchor);
+        void askModel(prompt, controlsWithChanges, {followUp: true});
+      }
+      function schedule() {
+        if (!debounce) debounce = setTimeout(inspect, Math.max(90, lastEdit + 700 - performance.now()));
+      }
+      function interact(e) {
+        if (!e.isTrusted || e.isComposing || (e.type === 'keyup' && e.key.length !== 1 && !['Enter','Backspace','Delete'].includes(e.key))) return;
+        lastEdit = data.action === 'input' ? performance.now() : 0;
+        clearTimeout(debounce);
+        debounce = null;
+        if (!pendingControlChange) {
+          pendingControlChange = true;
+          observer = new MutationObserver(schedule);
+          observer.observe(surface.getRootNode(), {subtree:true, childList:true, attributes:true, attributeFilter:['hidden','role','aria-hidden','aria-label']});
+        }
+        schedule();
+        clearTimeout(expiry);
+        expiry = setTimeout(() => {
+          observer.disconnect();
+          pendingControlChange = false;
+          if (target?.el === candidate.element && !surface.getClientRects().length) lost();
+        }, 4500);
+      }
+      for (const event of events) surface.addEventListener(event, interact, true);
+      stopWatchingClick = () => {
+        for (const event of events) surface.removeEventListener(event, interact, true);
+        observer?.disconnect();
+        clearTimeout(expiry);
+        clearTimeout(debounce);
+      };
+    }
+    function show(candidate, data, previous) {
+      const el = candidate.element;
+      target = { el, anchor: candidate.anchor, data, name: candidate.name };
+      if (data.action === 'click' && (elements.safeButton(el) || flow?.next)) watchClick(el);
+      else if (flow?.next && ['input', 'drag'].includes(data.action)) {
+        const value = () => el.getAttribute('aria-valuenow') ?? (typeof el.value === 'string' ? el.value : null);
+        const before = value();
+        const afterEdit = e => { if (e.isTrusted && target?.el === el && before !== null && value() !== before) changed(); };
+        el.addEventListener('change', afterEdit);
+        stopWatchingClick = () => el.removeEventListener('change', afterEdit);
+      }
+      if (!stopWatchingClick && ['click', 'input'].includes(data.action))
+        watchNewControls(candidate, data, previous);
+      cursor.guide(candidate.anchor, {
+        text: data.guide,
+        reason: data.reason,
+        onArrive: () => {
+          if (target?.el !== el) return;
+          if (target.stepAlreadyDone?.()) { changed(); return; }
+          voice.say([data.guide, data.reason].filter(Boolean).join(' '));
+          const canClick = data.action === 'click' && elements.safeButton(el) && approvalMode !== 'guide';
+          once.hidden = !canClick;
+          if (canClick && automaticActions() && requestsClick(flow?.first || '')) {
+            void clickTarget();
+          } else if (canClick && approvalMode === 'ask' && requestsClick(flow?.first || '')) {
+            once.textContent = '이번 클릭 허용';
+          } else once.textContent = '한 번 보여줘';
+        },
+      });
+    }
+    function validCandidate(c) {
+      return c && elements.anchor(c.element) === c.anchor &&
+        elements.label(c.element) === c.name && elements.role(c.element) === c.role;
+    }
+    function snapshot(el) {
+      return lastCaret?.el === el && typing.current(lastCaret) ? lastCaret : typing.capture(el);
+    }
+    function labelPosition(mark) {
+      const replacing = mark.end > mark.start || (mark.range && !mark.range.collapsed);
+      $('.writeLabel').textContent = mark.name + (replacing ? ' · 선택한 글 바꾸기' : ' · 입력할 내용');
+    }
+    function preview(mark, text, automatic = false, code = null) {
+      if (!typing.current(mark)) throw Error('입력칸이 바뀌었어요. 현재 화면에서 다시 요청해 주세요.');
+      preparedCode = code;
+      writing = mark;
+      $('.writer').hidden = false;
+      labelPosition(mark);
+      $('.draft').value = text;
+      $('.writeApply').disabled = !text || !mark.field;
+      $('.writeApply').hidden = approvalMode === 'guide';
+      const canAutoWrite = automatic && automaticActions() && !!mark.field && !!text &&
+        (code ? !code.requiresConfirmation : (approvalMode === 'browser' || (mark.el.matches('input, textarea') && mark.before === '')));
+      const inGuide = approvalMode === 'guide';
+      const panel = $('.panel');
+      panel.classList.remove('picking', 'away');
+      const box = panel.getBoundingClientRect(), field = mark.el.getBoundingClientRect();
+      if (box.left < field.right && box.right > field.left && box.top < field.bottom && box.bottom > field.top)
+        panel.classList.add('away');
+      const guard = generation;
+      cursor.guide(mark.el, {
+        text:inGuide ? '이곳에 입력하세요.' : '이곳에 입력할게요.',
+        reason:inGuide ? '필요한 내용을 초안에서 복사해 직접 넣을 수 있어요.' :
+          canAutoWrite ? '요청한 내용을 이 위치에 입력해요.' : '내용을 확인하고 ‘여기에 입력’을 누르세요.',
+        onArrive:() => {
+          if (canAutoWrite && writing === mark && guard === generation && !flow?.interrupted &&
+              $('.draft').value === text && automaticActions()) void applyWriting();
+        }
+      });
+      status(mark.field ? '' : '코드 셀 본문에서 입력할 위치를 한 번 클릭해 주세요.');
+    }
+    function pick(text) {
+      reset();
+      flow = null;
+      picking = true;
+      $('.panel').classList.add('picking');
+      pickText = text;
+      status('원하는 입력칸이나 코드 셀 안에서 글을 넣을 위치를 클릭하세요.');
+    }
+    async function useAnswer(reply, req) {
+      if (req.generation !== generation || location.href !== req.url) return;
+      const c = req.map.get(reply?.targetId);
+      if (!c) throw Object.assign(Error('답변의 대상 ID가 이번 후보와 달라요.'), { code: 'target_mismatch' });
+      if (req.task) {
+        const result = tasks.read(reply.text);
+        await applyTask(req, c, result);
+        if (req.generation === generation) {
+          pending = awaiting = null;
+          web.hidden = true;
+        }
+        return;
+      }
+      if (req.payload.draft) {
+        if (!typing.current(c.mark)) {
+          if (awaiting?.req === req) rejectPaste(req, true);
+          else chooseLocal(req, '초안을 요청한 뒤 입력 위치나 내용이 바뀌었어요.');
+          return;
+        }
+        pending = null;
+        awaiting = null;
+        web.hidden = true;
+        preview(c.mark, reply.text, req.previousDraft === null && certainField(req.payload.question, [...req.map.values()]) === c);
+        return;
+      }
+      if (c.browserTab) {
+        if (!['focus', 'click'].includes(reply.action) || !routing || req.route !== routing)
+          throw Error('이번 질문에서 선택한 탭을 다시 확인해 주세요.');
+        await moveTo(c, routing);
+        return;
+      }
+      if (!validCandidate(c)) {
+        if (awaiting?.req === req) { rejectPaste(req, true); return; }
+        await recoverMismatch(req);
+        return;
+      }
+      pending = null;
+      awaiting = null;
+      web.hidden = true;
+      status('');
+      $('.retry').hidden = true;
+      releaseRoute();
+      if (flow) flow.scan = null;
+      show(c, reply, Array.from(req.map.values()).filter(item => item.element));
+    }
+    async function askModel(q, list, { route = null, retryTabs = false, draft = false, task = null, previousDraft = null, correcting = false, followUp = false, scrollSearch = false } = {}) {
+      if (modelPicker.busy) return;
+      const expectedModelRevision = flow?.modelRevision ?? modelRevision;
+      if (needsModelRefresh || expectedModelRevision < 0 || expectedModelRevision !== modelRevision) {
+        status('모델 설정을 확인하지 못했어요. 질문을 다시 보내 주세요.');
+        return;
+      }
+      // Decimal digits are easier for text models to copy. Every snapshot has
+      // its own random prefix, including a fresh reference to each browser tab.
+      const [nonce] = crypto.getRandomValues(new BigUint64Array(1));
+      const id = nonce.toString().padStart(20, '0');
+      const map = new Map();
+      for (const [i, c] of list.entries()) map.set(id + '_' + i, c);
+      const payload = {
+        draft,
+        question: q,
+        candidates: Array.from(map, ([id, c]) => ({
+          id, name: c.appeared ? c.name + ' (방금 나타남)' : c.name, role: c.role,
+        })),
+      };
+      const req = { payload, map, generation, expectedModelRevision, url: location.href, route, retryTabs, task, previousDraft, correcting, followUp, scrollSearch };
+      pending = req;
+      status(
+        correcting ? '모델이 고른 대상을 확인할 수 없어 현재 화면의 후보로 한 번 더 묻고 있어요…' : info.mode === 'web'
+          ? '웹앱에 가져갈 질문을 준비하고 있어요.'
+          : (info.name ? info.name + '에서 ' : '') + (task ? tasks.definitions[task].name + '에 넣을 내용을 준비하고 있어요…' : draft ? '입력할 내용을 작성하고 있어요…' : '다음 행동을 고르고 있어요…'),
+      );
+      try {
+        const result = await message('ask', { payload, expectedModelRevision });
+        if (closed || req.generation !== generation || req.url !== location.href) return;
+        if (result.prompt) {
+          awaiting = { ...result, req };
+          web.hidden = false;
+          $('.handoff').textContent = result.label + '에서 이어가기';
+          status(route
+            ? '버튼을 누르면 질문과 화면 요소·참여 탭 후보를 복사하고 공식 웹앱을 열어요.'
+            : '버튼을 누르면 질문과 후보를 복사하고 공식 웹앱을 열어요.');
+        } else {
+          if (result.model) {
+            reportedModel = result.model;
+            labelMode();
+          }
+          await useAnswer(result.answer, req);
+        }
+      } catch (e) {
+        if (!closed && req.generation === generation) await answerError(e, req);
+      }
+    }
+    async function moveTo(tab, ticket) {
+      if (routing !== ticket || ticket.switching || ticket.url !== location.href) return;
+      const duplicate = !ticket.picked && ticket.tabs?.some((other) => other.id !== tab.id && compact(other.name) === compact(tab.name));
+      if (duplicate && !(tab.previous && asksForPrevious(flow.first))) {
+        releaseRoute();
+        pending = null;
+        awaiting = null;
+        web.hidden = true;
+        fail(Error('이름이 같은 참여 탭이 여러 개예요. 원하는 탭을 직접 열고 거기서 질문해 주세요.'));
+        return;
+      }
+      if (Number.isInteger(tab.linkIndex)) {
+        const link = ticket.links[tab.linkIndex];
+        if (!link?.element.isConnected || link.element.href !== link.url || elements.label(link.element) !== link.name ||
+            !elements.visible(link.element) || link.element.hasAttribute('download')) {
+          releaseRoute();
+          status('링크가 바뀌었어요. 현재 화면에서 다시 질문해 주세요.');
+          return;
+        }
+      }
+      if (ticket.approved !== tab.id) {
+        const allowed = await permitMotion('탭 이동 · ' + tab.name, tab.name + ' 탭을 직접 열어 주세요.');
+        if (!allowed || routing !== ticket || ticket.url !== location.href || document.hidden) return;
+        ticket.approved = tab.id;
+      }
+      ticket.switching = true;
+      pending = null;
+      awaiting = null;
+      web.hidden = true;
+      status(tab.name + ' · 이동하고 있어요.');
+      try {
+        ticket.choice = tab;
+        const result = await message('routeSwitch', { requestId: ticket.id, id: tab.id, question: ticket.question });
+        if (routing === ticket && result?.permissionPending) {
+          ticket.switching = false;
+          status('Chrome에서 이 사이트 접근을 허용하면 요청을 이어가요.');
+        } else if (routing === ticket && result?.reselect) {
+          ticket.switching = false;
+          ticket.approved = null;
+          ticket.choice = null;
+          if (result.tabs?.length) {
+            ticket.tabs = result.tabs;
+            presentChoices('어느 탭에서 할까요?', ticket.tabs, choice => {
+              if (routing === ticket) { ticket.picked = true; void moveTo(choice, ticket); }
+            });
+          } else await withTabs(elements.collect(flow.first, host), 'explicit');
+        }
+      } catch (err) {
+        if (routing === ticket) {
+          releaseRoute();
+          fail(err);
+        }
+      } finally {
+        if (control?.ticket === ticket) finishControl(control, false);
+      }
+    }
+    function offerTabs(text) {
+      releaseRoute();
+      awaiting = null;
+      pending = null;
+      web.hidden = true;
+      status(text + ' 이동할 탭의 이름이나 사이트 주소를 질문에 넣어 주세요.');
+      $('.retry').hidden = false;
+    }
+    function localQuestion() {
+      return flow?.arrivedHere
+        ? '이미 요청한 탭으로 이동했어요. 현재 페이지에서 남은 행동 한 가지만 안내해 주세요.\n' + flow.first
+        : flow.first;
+    }
+    function linksToOpen(q) {
+      if (!/(?:새(?:로운)?\s*탭|new tab)/iu.test(q) || typing.intents.test(q)) return [];
+      return elements.collect(q, host).filter(c => c.role === 'link' && c.element instanceof HTMLAnchorElement &&
+        !c.element.hasAttribute('download') && YogiDestinations.webURL(c.element.href) &&
+        !/(?:로그아웃|탈퇴|결제|삭제|sign out|log out|checkout|delete)/iu.test(c.name)).slice(0, 24);
+    }
+    async function withTabs(list, why) {
+      const ticket = { id: requestUuid(), question: flow?.destinationQuestion || lastQuestion, url: location.href, generation };
+      releaseRoute();
+      routing = ticket;
+      ticket.links = linksToOpen(flow.first).map(c => ({element:c.element, name:c.name, url:c.element.href}));
+      try {
+        const result = await message('routeOptions', { requestId: ticket.id, question: ticket.question, explicit:why === 'explicit', guideOnly:approvalMode === 'guide', links:ticket.links.map(({name,url}) => ({name,url})) });
+        if (closed || routing !== ticket || ticket.url !== location.href) return;
+        if (result?.permissionPending) {
+          status('Chrome에서 열린 탭 확인을 허용하면 요청을 이어가요.');
+          return;
+        }
+        const tabs = (result?.tabs || []).slice(0, 80).map((tab) => ({ ...tab, browserTab: true, role: 'browser tab' }));
+        ticket.tabs = tabs;
+        if (result?.ambiguous && tabs.length) {
+          presentChoices('어느 탭에서 할까요?', tabs, tab => {
+            if (routing === ticket) { ticket.picked = true; void moveTo(tab, ticket); }
+          });
+          return;
+        }
+        if (!tabs.length) {
+          releaseRoute();
+          offerTabs(why === 'explicit' ? '현재 함께 안내할 다른 탭이 없어요.' : '현재 화면에서 맞는 대상을 찾지 못했어요.');
+          return;
+        }
+        // A named destination can be resolved locally without disclosing tab labels to a provider.
+        const direct = tabs.find(t => t.preferred) || namedTab(flow.first, tabs);
+        if (direct) {
+          await moveTo(direct, ticket);
+          return;
+        }
+        if (onlySwitch(flow.first)) {
+          if (tabs.length === 1 && /다른\s*탭|\b(?:other|another) tab\b/iu.test(flow.first)) {
+            await moveTo(tabs[0], ticket);
+          } else {
+            presentChoices('어느 탭으로 이동할까요?', tabs, tab => {
+              if (routing === ticket) { ticket.picked = true; void moveTo(tab, ticket); }
+            });
+          }
+          return;
+        }
+        const local = why === 'explicit' && (explicitBrowserChange(flow.first) || tabs.some(t => Number.isInteger(t.linkIndex))) ? [] : list.slice(0, 80 - tabs.length);
+        await askModel(localQuestion(), [...local, ...tabs], { route: ticket });
+      } catch (err) {
+        if (!closed && routing === ticket && ticket.url === location.href) {
+          releaseRoute();
+          if (why === 'explicit' || why === 'noMatch' || !list.length) fail(err);
+          else await askModel(localQuestion(), list);
+        }
+      }
+    }
+    function freshFields() {
+      return typing.candidates(lastCaret?.el).map((c) => ({ ...c, mark: snapshot(c.element) })).filter((c) => c.mark);
+    }
+    function offerFile(blob, title, ext, label) {
+      if (fileURL) URL.revokeObjectURL(fileURL);
+      fileURL = URL.createObjectURL(blob);
+      const a = $('.download');
+      a.href = fileURL;
+      a.download = tasks.filename(title, ext);
+      a.textContent = label;
+      a.hidden = false;
+    }
+    function pointAtExpression(progress, signal) {
+      return new Promise((resolve, reject) => {
+        function finish(error) {
+          clearTimeout(deadline);
+          signal.removeEventListener('abort', cancelled);
+          if (error) reject(error);
+          else resolve();
+        }
+        const cancelled = () => finish(new Error('그래프 작성을 중지했어요.'));
+        const deadline = setTimeout(() => finish(new Error('수식칸의 위치를 다시 확인해 주세요.')), 4000);
+        if (signal.aborted) { cancelled(); return; }
+        signal.addEventListener('abort', cancelled, {once:true});
+        cursor.guide(progress.element, {text:progress.expression, reason:'이 칸에 수식을 입력해요.', onArrive:() => finish()});
+      });
+    }
+    async function startTask(kind) {
+      const questionText = flow.first;
+      const count = kind === 'slides' && tasks.slideCount(questionText);
+      if (count !== null && kind === 'slides' && (count < 1 || count > 12)) {
+        status('한 번에 만들 슬라이드 수를 1~12장으로 정해 주세요.');
+        return;
+      }
+      const ask = candidate => askModel(tasks.prompt(kind, questionText), [candidate], {draft:true, task:kind});
+      const output = {element:$('.result'), name:tasks.definitions[kind].name, role:'document'};
+      if (kind === 'code') {
+        const {choices, selected} = codeTask.targets({preferred:lastCaret});
+        if (selected) await ask(selected);
+        else if (choices.length) presentChoices('프로그램을 작성할 편집기를 골라 주세요.', choices, c => void ask(c));
+        else await ask(output);
+      } else if (kind === 'graph') {
+        if (!graphTask.isSupported()) {
+          if (flow.localOnly) { status('그래프를 추가할 Desmos 계산기 탭에서 요기를 열어 주세요.'); return; }
+          flow.destinationQuestion = 'Desmos에서 ' + lastQuestion;
+          await withTabs([], 'explicit');
+          return;
+        }
+        const element = graphTask.anchor();
+        if (!element) { status('Desmos의 수식 목록을 열고 다시 요청해 주세요.'); return; }
+        await ask({element, name:'현재 Desmos 계산기의 수식 목록', role:'textbox'});
+      } else await ask(output);
+    }
+    async function applyTask(req, candidate, result) {
+      if (document.hidden || !candidate.element?.isConnected || req.generation !== generation ||
+          req.url !== location.href || req.expectedModelRevision !== modelRevision)
+        throw Error('작성할 화면이 바뀌었어요. 현재 탭에서 다시 요청해 주세요.');
+      const panel = $('.result');
+      const title = $('.resultTitle');
+      title.textContent = result.title;
+      $('.resultItems').replaceChildren();
+      if (req.task === 'slides') {
+        const expected = tasks.slideCount(flow.first);
+        if (!Array.isArray(result.slides) || result.slides.length > 12 || (expected && result.slides.length !== expected))
+          throw Error('모델이 만든 슬라이드 장수가 요청과 달라요. 다시 시도해 주세요.');
+        const file = slidesTask.create(result);
+        for (const slide of result.slides) {
+          const item = document.createElement('li');
+          item.textContent = slide.title;
+          $('.resultItems').append(item);
+        }
+        offerFile(file, result.title, 'pptx', 'PowerPoint 파일 받기');
+        panel.hidden = false;
+        status(result.slides.length + '장의 편집 가능한 발표 파일을 만들었어요.');
+      } else if (req.task === 'code') {
+        if (candidate.mark) {
+          const code = codeTask.materialize(result, candidate, {question:flow.first});
+          preview(code.mark, code.code, !code.requiresConfirmation && !flow.interrupted, code);
+          return;
+        }
+        if (typeof result.code !== 'string' || !result.code.trim() || result.code.length > 6000 || typeof result.language !== 'string')
+          throw Error('생성된 코드의 형식을 확인하지 못했어요.');
+        const extensions = new Map(Object.entries({python:'py',javascript:'js',typescript:'ts',html:'html',css:'css',java:'java',rust:'rs',cpp:'cpp'}));
+        $('.resultCode').value = result.code;
+        $('.resultCode').hidden = false;
+        offerFile(new Blob([result.code], {type:'text/plain;charset=utf-8'}), result.title,
+          extensions.get(result.language.trim().toLowerCase()) || 'txt', '소스 파일 받기');
+        panel.hidden = false;
+        status('현재 탭에서 코드 편집기를 찾지 못해 소스 파일로 준비했어요.');
+      } else {
+        const expressions = graphTask.validate(result.expressions);
+        for (const expr of expressions) {
+          const item = document.createElement('li');
+          item.textContent = expr;
+          $('.resultItems').append(item);
+        }
+        panel.hidden = false;
+        if (!await permitMotion('Desmos 수식 ' + expressions.length + '개 추가', '수식 목록에 표시된 식을 차례로 입력하세요.') ||
+            req.generation !== generation || document.hidden) return;
+        const op = beginControl('type');
+        try {
+          if (!await prepareControl(op)) return;
+          const summary = await graphTask.run(expressions, {signal:op.controller.signal, async onProgress(p) {
+            status('Desmos에서 수식 ' + p.completed + '/' + p.total + '개 확인');
+            if (p.phase === 'writing') await pointAtExpression(p, op.controller.signal);
+          }});
+          if (control !== op || req.generation !== generation) return;
+          finishControl(op, true);
+          cursor.idle(anchor);
+          status('Desmos에서 수식 ' + summary.completed + '개를 확인했어요. 새로 추가한 식은 ' + summary.inserted + '개예요.');
+        } catch (err) {
+          if (req.generation === generation && !op.controller.signal.aborted) {
+            cursor.idle(anchor);
+            throw Error((err.completed || 0) + '/' + expressions.length + '개 확인. ' + err.message);
+          }
+        } finally { finishControl(op, false); }
+      }
+    }
+    function certainField(q, list) {
+      const instruction = typing.literalRequest(q)?.instruction ?? q;
+      const hint = compact(instruction);
+      if (/검색(?:창|칸|란)|search(?:box|field)/iu.test(hint)) {
+        const fields = list.filter(c => c.mark.el.matches('input[type=search],[role=searchbox]') || /검색|search/iu.test(c.mark.name));
+        const named = fields.filter(c => compact(c.mark.name).length > 1 && hint.includes(compact(c.mark.name)));
+        if (named.length === 1) return named[0];
+        return fields.length === 1 ? fields[0] : null;
+      }
+      const named = list.filter(c => compact(c.mark.name).length > 1 && hint.includes(compact(c.mark.name)));
+      if (named.length) return named.length === 1 ? named[0] : null;
+      if (/여기|이곳|방금|선택한|이\s*(?:칸|셀)|\b(?:here|selected|this field)\b/i.test(instruction) && typing.current(lastCaret))
+        return list.find(c => c.mark.el === lastCaret.el);
+      // A named location absent from the page is ambiguous even when a different field is the only one visible.
+      const specified = instruction.match(/([\p{L}\p{N}]+)\s+(?:입력칸|입력창|필드|란)(?:에|\s|$)/u);
+      if (specified && !/^(?:이|그|빈|현재|여기|보이는|선택한|하나뿐인)$/.test(specified[1])) return null;
+      return list.length === 1 ? list[0] : null;
+    }
+    function presentChoices(prompt, choices, select) {
+      const box = $('.tabChoices'), guard = generation, url = location.href;
+      box.replaceChildren(); box.setAttribute('aria-label', prompt); box.hidden = false;
+      status(prompt);
+      for (const choice of choices) {
+        const button = document.createElement('button');
+        button.type = 'button'; button.className = 'secondary'; button.textContent = choice.name;
+        button.addEventListener('click', e => {
+          if (!e.isTrusted || closed || generation !== guard || location.href !== url || document.hidden) return;
+          box.replaceChildren(); box.hidden = true;
+          select(choice);
+        });
+        box.append(button);
+      }
+    }
+    function chooseLocal(req, explanation) {
+      pending = null;
+      reset();
+      const draft = req.payload.draft;
+      const list = draft ? freshFields() : elements.collect(req.payload.question, host);
+      if (!list.length) {
+        status(explanation + ' 현재 화면에 선택할 대상이 없어요. 원하는 부분이 보이도록 화면을 바꿔 주세요.');
+        return;
+      }
+      manual = { list, req, generation, url: location.href };
+      const select = $('#yj-manual-target');
+      select.add(new Option('위치를 확인할 대상을 고르세요', ''));
+      select.options[0].disabled = true;
+      const roles = { button: '버튼', link: '링크', textbox: '입력칸', searchbox: '검색칸', slider: '슬라이더',
+        checkbox: '체크박스', tab: '화면 탭', combobox: '선택 목록', radio: '선택 버튼', switch: '스위치' };
+      list.forEach((c, index) => select.add(new Option(c.name + ' · ' + (roles[c.role] || c.role), String(index))));
+      select.value = '';
+      $('.manualGuide').hidden = false;
+      status(explanation + ' 직접 고르면 커서로 위치를 가리켜요.');
+    }
+    function rejectPaste(req, staleTarget = false) {
+      if (awaiting?.req !== req || req.generation !== generation || req.url !== location.href) return;
+      $('.answer').value = '';
+      const anyLive = [...req.map.values()].some((c) => c.browserTab || (req.task
+        ? c.element?.isConnected && (!c.mark || typing.current(c.mark))
+        : req.payload.draft ? typing.current(c.mark) : validCandidate(c)));
+      if (staleTarget || !anyLive) {
+        invalidate();
+        cursor.idle(anchor);
+        status(req.payload.draft && req.previousDraft !== null
+          ? '입력 위치가 바뀌었어요. 원하는 칸을 선택하고 다시 요청해 주세요.'
+          : '답변을 받는 동안 대상이 바뀌었어요. ‘다시 찾기’를 누른 뒤 새 웹앱 답변을 붙여 넣으세요.');
+        $('.retry').hidden = req.payload.draft && req.previousDraft !== null;
+        return;
+      }
+      status('붙여 넣은 대상 ID가 이번 질문과 달라요. ‘' + awaiting.label +
+        '에서 이어가기’를 눌러 현재 질문을 다시 복사하고 새 JSON 답변을 붙여 넣으세요.');
+      $('.handoff').focus({ preventScroll: true });
+    }
+    async function recoverMismatch(req) {
+      if (awaiting?.req === req) { rejectPaste(req); return; }
+      const original = [...req.map.values()];
+      if (req.route && !original.some((c) => !c.browserTab)) {
+        pending = null;
+        reset();
+        status('이번 답변에서 이동할 탭을 확인하지 못했어요. 원하는 탭 이름을 넣어 다시 질문해 주세요.');
+        return;
+      }
+      if (mismatchRetried || document.visibilityState !== 'visible') {
+        chooseLocal(req, '모델 답변에서 현재 화면의 대상을 확인하지 못했어요.');
+        return;
+      }
+      mismatchRetried = true;
+      let list;
+      if (!req.payload.draft) {
+        list = elements.collect(req.payload.question, host);
+      } else if (req.previousDraft !== null) {
+        // A user-picked insertion range belongs to that exact field and original contents.
+        const chosen = original[0];
+        list = typing.current(chosen?.mark) && typing.candidates(chosen.element).some((c) => c.element === chosen.element)
+          ? [chosen] : [];
+      } else {
+        list = freshFields();
+      }
+      if (!list.length) {
+        chooseLocal(req, '요청한 위치가 현재 화면에서 바뀌었어요.');
+        return;
+      }
+      pending = null;
+      invalidate();
+      cursor.idle(anchor);
+      const hint = '\n다시 확인한 현재 화면 후보만 사용하세요. 맞는 후보 ID를 목록에서 그대로 선택하고, 없으면 대상 ID를 비워 두세요.';
+      const q = req.payload.question + hint.slice(0, Math.max(0, 900 - req.payload.question.length));
+      await askModel(q, list, { correcting: true, draft: req.payload.draft, previousDraft: req.previousDraft, followUp: req.followUp, scrollSearch:req.scrollSearch });
+    }
+    async function answerError(err, req) {
+      if (closed || generation !== req.generation || location.href !== req.url) return;
+      if (err.code === 'stale') { staleModel(); return; }
+      if (req.task) { pending = null; fail(err); return; }
+      if (err.code === 'target_mismatch') { await recoverMismatch(req); return; }
+      if (req.correcting && err.code === 'no_match') {
+        chooseLocal(req, '새 후보에서도 맞는 대상을 확인하지 못했어요.');
+        return;
+      }
+      if (req.followUp && err.code === 'no_match') {
+        reset();
+        status('화면이 바뀌었어요. 더 필요한 일이 있으면 질문해 주세요.');
+        return;
+      }
+      if (req.previousDraft !== null) {
+        const c = req.map.values().next().value;
+        if (typing.current(c?.mark)) {
+          pending = null; awaiting = null; web.hidden = true;
+          preview(c.mark, req.previousDraft);
+          status(err.message);
+          return;
+        }
+      }
+      if (err.code !== 'no_match') { fail(err); return; }
+      pending = null;
+      awaiting = null;
+      web.hidden = true;
+      if (req.scrollSearch || (!req.route && flow?.scan)) {
+        await scanFurther();
+      } else if (req.retryTabs && !flow?.localOnly) {
+        await withTabs(elements.collect(flow.first, host), 'noMatch');
+      } else if (req.route) {
+        offerTabs('함께 안내 중인 탭에서도 맞는 대상을 찾지 못했어요.');
+      } else {
+        fail(Error('현재 화면에서 맞는 대상을 찾지 못했어요. 화면을 바꾸거나 질문을 더 구체적으로 입력해 주세요.'));
+      }
+    }
+    async function withScroll(run) {
+      const guard = generation;
+      if (!await permitMotion('화면 스크롤', '원하는 위치까지 화면을 직접 스크롤해 주세요.') ||
+          guard !== generation || document.hidden) return null;
+      const controller = new AbortController();
+      scrollController = controller;
+      let op;
+      try {
+        const changed = await run(controller.signal, () => {
+          if (!op && !controller.signal.aborted) op = beginControl('scroll', controller);
+        });
+        finishControl(op, changed);
+        return guard === generation && !controller.signal.aborted ? changed : null;
+      } catch (err) {
+        if (guard === generation && err.name !== 'AbortError') fail(err);
+        return null;
+      } finally {
+        finishControl(op, false);
+        if (scrollController === controller) scrollController = null;
+      }
+    }
+    async function movePage(cmd, area = scroll.container(cmd, lastPageElement, host)) {
+      if (!area?.isConnected || (area !== document.scrollingElement && !elements.visible(area))) {
+        if (flow) flow.scan = null;
+        status('스크롤할 영역을 찾지 못했어요. 원하는 목록 안을 클릭한 뒤 다시 요청해 주세요.');
+        return null;
+      }
+      return withScroll((signal, onStart) => scroll.move(area, cmd, signal, onStart));
+    }
+    // Each scan examines freshly visible controls. A long or infinite feed is
+    // bounded per question, and never sends individual scroll offsets to the model.
+    async function scanFurther() {
+      const job = flow?.scan;
+      while (job && job.remaining > 0) {
+        job.remaining--;
+        status('다음 화면에서 대상을 찾고 있어요…');
+        const moved = await movePage(job.command, job.pane);
+        if (moved === null || flow?.scan !== job) return;
+        if (!moved) break;
+        const list = elements.collect(flow.first, host, job.pane);
+        if (list.length) { await askModel(localQuestion(), list, {scrollSearch:true}); return; }
+      }
+      if (flow) flow.scan = null;
+      if (job?.tryTabs && !flow?.localOnly) {
+        await withTabs(elements.collect(flow.first, host), 'noMatch');
+        return;
+      }
+      fail(Error('확인한 화면에서 맞는 대상을 찾지 못했어요. 대상 이름이나 찾을 위치를 더 알려 주세요.'));
+    }
+    async function handleScroll(cmd) {
+      if (cmd.direct) {
+        status('화면을 스크롤하고 있어요…');
+        const moved = await movePage(cmd);
+        if (moved === null) return;
+        if (moved && flow?.next) { changed(); return; }
+        if (moved) status(cmd.sign > 0 ? '아래로 스크롤했어요.' : '위로 스크롤했어요.');
+        else status(cmd.sign > 0 ? '이 영역에서는 더 아래로 내려갈 수 없어요.' : '이 영역에서는 더 위로 올라갈 수 없어요.');
+        return;
+      }
+      const scoped = ['sidebar', 'toc', 'pane'].includes(cmd.scope);
+      const pane = scoped ? scroll.container(cmd, lastPageElement, host) : undefined;
+      if (scoped && !pane) {
+        status('찾을 목록을 확인하지 못했어요. 원하는 목록 안을 클릭하고 다시 요청해 주세요.');
+        return;
+      }
+      const match = scroll.destination(flow.first, host, pane);
+      const job = {command:cmd, pane, remaining:cmd.edge || match ? 0 : 2, tryTabs:!scoped && !cmd.located && !match};
+      if (match?.visible || (!match && !cmd.located)) {
+        if (!match || scoped) flow.scan = job;
+        if (!scoped) return false;
+        const list = elements.collect(flow.first, host, pane);
+        if (list.length) await askModel(localQuestion(), list, {scrollSearch:true});
+        else await scanFurther();
+        return;
+      }
+      flow.scan = job;
+      status('화면을 옮겨 대상을 확인하고 있어요…');
+      const moved = match ? await withScroll((signal, onStart) => scroll.reveal(match, signal, pane, onStart)) : await movePage(cmd, pane);
+      if (moved === null || flow?.scan !== job) return;
+      if (match && !moved) {
+        flow.scan = null;
+        fail(Error('대상이 바뀌었거나 화면에 가려져 있어요. 위치를 확인하고 다시 찾아 주세요.'));
+        return;
+      }
+      const list = elements.collect(flow.first, host, pane);
+      if (match && !list.some(c => c.element === match.el)) {
+        const anchor = elements.anchor(match.el);
+        if (anchor && elements.label(match.el) === match.name)
+          list.unshift({element:match.el, anchor, role:elements.role(match.el), name:match.name});
+      }
+      if (list.length) await askModel(localQuestion(), list, {scrollSearch:true});
+      else await scanFurther();
+    }
+    async function askGeneral() {
+      invalidate();
+      cursor.idle(anchor);
+      if (!flow) return;
+      const instruction = typing.literalRequest(flow.first)?.instruction ?? flow.first;
+      const plan = YogiDestinations.plan(instruction);
+      const task = tasks.detect(flow.first);
+      const needsSite = plan.direct && plan.site && !YogiDestinations.matches(plan.site, location.href);
+      if (task && (flow.arrivedHere || !wantsAnotherTab(instruction)) && (!needsSite || flow.localOnly || flow.arrivedHere)) {
+        await startTask(task);
+        return;
+      }
+      if (!flow.localOnly && (plan.blank || plan.suggestions || (plan.site && !YogiDestinations.matches(plan.site, location.href)) || linksToOpen(flow.first).length)) {
+        await withTabs(elements.collect(flow.first, host), 'explicit');
+        return;
+      }
+      const local = flow.arrivedHere || !wantsAnotherTab(flow.first);
+      if (local) {
+        const cmd = scroll.parse(instruction);
+        if (cmd.direct || (cmd.search && !typing.intents.test(flow.first) && !flow.checkedScroll)) {
+          flow.checkedScroll = true;
+          if (await handleScroll(cmd) !== false) return;
+        }
+      }
+      if (!guidanceOnly(instruction) && typing.intents.test(flow.first) && (flow.arrivedHere || !wantsAnotherTab(flow.first))) {
+        const list = freshFields();
+        if (!list.length) { status('지금 보이는 화면에 입력할 수 있는 칸이 없어요. 입력칸을 연 뒤 다시 요청해 주세요.'); return; }
+        const chosen = certainField(flow.first, list);
+        const literal = typing.literalText(flow.first);
+        if (literal !== null) {
+          const write = field => {
+            if (typing.current(field.mark)) preview(field.mark, literal, true);
+            else status('입력칸이 바뀌었어요. 다시 요청해 주세요.');
+          };
+          if (chosen) write(chosen);
+          else presentChoices('어느 칸에 입력할까요?', list, write);
+        } else await askModel(localQuestion(), chosen ? [chosen] : list, {draft:true});
+        return;
+      }
+      const visible = elements.collect(flow.first, host, undefined, Infinity);
+      const list = visible.slice(0, 75);
+      const named = local && !explicitBrowserChange(flow.first) && namedControl(flow.first, visible);
+      if (named) {
+        const {matches} = named;
+        if (matches.length > 1) {
+          const ordered = matches.map(c => ({c, rect:c.anchor.getBoundingClientRect()}))
+            .sort((a,b) => a.rect.top - b.rect.top || a.rect.left - b.rect.left);
+          presentChoices('같은 이름의 항목이 여러 개예요. 어떤 항목인지 골라 주세요.',
+            ordered.map(({c}, i) => ({name:c.name + ' · 화면 순서 ' + (i + 1), candidate:c})),
+            choice => display(choice.candidate));
+        } else display(matches[0]);
+        return;
+      }
+      function display(candidate) {
+        if (!validCandidate(candidate)) { status('선택한 항목이 바뀌었어요. 현재 화면에서 다시 요청해 주세요.'); return; }
+        const {action, verb} = named;
+        const desired = ['열어', '펼쳐'].includes(verb) ? true : verb === '접어' ? false : null;
+        const state = expandedState(candidate.element);
+        if (desired !== null && state === desired) {
+          if (flow.next) changed();
+          else status('‘' + candidate.name + '’' + (state ? ' 항목이 이미 열려 있어요.' : ' 항목이 이미 접혀 있어요.'));
+          return;
+        }
+        flow.scan = null;
+        const guide = action === 'click' ? '‘' + candidate.name + '’ 항목을 누르세요.' : '‘' + candidate.name + '’ 항목이 여기 있어요.';
+        show(candidate, {action, guide, reason:'현재 화면에서 요청한 이름과 일치해요.', desired}, list);
+      }
+      const here = !explicitBrowserChange(flow.first) && (
+        namedTab(flow.first, [{ name: document.title }]) ||
+        list.some((c) => c.role === 'tab' && namedTab(flow.first, [c])));
+      if (!list.length && flow.scan) { await scanFurther(); return; }
+      if (!flow.localOnly && ((!here && wantsAnotherTab(flow.first)) || !list.length)) {
+        await withTabs(list, wantsAnotherTab(flow.first) ? 'explicit' : 'noMatch');
+      } else if (list.length) {
+        await askModel(localQuestion(), list, { retryTabs: !flow.localOnly && !here });
+      } else {
+        fail(Error('지금 보이는 버튼이나 입력칸을 찾지 못했어요. 화면을 옮긴 뒤 다시 찾아 주세요.'));
+      }
+    }
+    function stopAgent(keepHandoff = false) {
+      const run = agent;
+      if (!run) return;
+      agent = null;
+      run.controller.abort();
+      if (run.observationId) void message('cancel', {id:run.observationId}).catch(() => {});
+      if (!keepHandoff) void message('agentDisarm', {runId:run.id}).catch(() => {});
+      run.webReject?.(new DOMException('취소', 'AbortError'));
+      motionDecision?.(false);
+      stopControl();
+    }
+    function traceAgent(log) {
+      const box = $('.agentTrace');
+      box.hidden = !log.length;
+      box.querySelector('summary').textContent = '작업 기록 (' + log.length + ')';
+      const items = log.map(h => {
+        const li = document.createElement('li');
+        li.textContent = [h.target,h.result].filter(Boolean).join(' · ');
+        return li;
+      });
+      box.querySelector('ol').replaceChildren(...items);
+    }
+    async function decideAgent(run, payload, viewportMap, layoutMap) {
+      run.observationId = payload.observationId;
+      const result = await message('agentStep', {payload,viewportMap,layoutMap,expectedModelRevision:run.revision});
+      run.controller.signal.throwIfAborted();
+      if (result.model) { reportedModel = result.model; labelMode(); }
+      if (typeof result.usedImage === 'boolean') host.dataset.yogiObservation = result.usedImage ? 'elements-and-image' : 'elements';
+      if (!result.prompt) return result.answer;
+      web.hidden = false;
+      $('.handoff').textContent = result.label + '에서 이어가기';
+      status('웹앱의 답변을 붙여 넣으면 이 단계부터 이어가요.');
+      return new Promise((resolve,reject) => {
+        run.webReject = reject;
+        awaiting = {...result, req:{agent:run,payload,expectedModelRevision:run.revision}, resolve};
+      });
+    }
+    function pointAgent(hit, answer, signal) {
+      return new Promise((resolve,reject) => {
+        const done = err => {
+          clearTimeout(timer);
+          signal.removeEventListener('abort', abort);
+          if (err) reject(err); else resolve();
+        };
+        const abort = () => done(new DOMException('취소','AbortError'));
+        const timer = setTimeout(() => done(Error('대상의 위치가 바뀌었어요.')),4000);
+        if (signal.aborted) { abort(); return; }
+        signal.addEventListener('abort',abort,{once:true});
+        const el = hit.anchor || hit.element;
+        // The viewport has no button edge to point at.
+        if (!el || el === document.documentElement || el === document.body) { done(); return; }
+        cursor.guide(el, {text:answer.guide, reason:answer.reason, onArrive:() => done()});
+      });
+    }
+    function agentApproval(hit, answer) {
+      if (approvalMode === 'guide' || !approvalReady) return false;
+      if (approvalMode !== 'ask') return true;
+      status(answer.guide + (['type','replace'].includes(answer.action) ? '\n입력할 내용 · ' + answer.value : '') + '\n이번 조작을 허용할까요?');
+      $('.motionApproval').hidden = false;
+      return new Promise(resolve => {
+        motionDecision = yes => {
+          motionDecision = null;
+          $('.motionApproval').hidden = true;
+          resolve(yes);
+        };
+      });
+    }
+    async function runGoal(run, resume) {
+      const signal = run.controller.signal;
+      const current = () => !closed && agent === run && !document.hidden && run.revision === modelRevision;
+      const checkpoint = async (type,data) => {
+        run.transferring = true;
+        try { return await message(type,{...data,approvalRevision:savedApproval?.revision || 0,expectedModelRevision:run.revision}); }
+        catch (e) { run.transferring = false; throw e; }
+      };
+      await preferencesReady;
+      signal.throwIfAborted();
+      if (needsModelRefresh || modelRevision < 0) {
+        const prefs = await message('preferences');
+        signal.throwIfAborted();
+        receiveModel(prefs,true);
+        receiveApproval(prefs);
+      }
+      if (resume && Number.isInteger(resume.expectedModelRevision) && resume.expectedModelRevision !== modelRevision)
+        throw Error('이동 중에 모델이 바뀌었어요. 새 모델로 진행하려면 질문을 다시 보내 주세요.');
+      run.revision = modelRevision;
+      if (!current() || !approvalReady || modelRevision < 0) throw Error('현재 탭의 모델과 승인 방식을 확인해 주세요.');
+      const log = resume?.history || [];
+      traceAgent(log);
+      const destination = !resume && YogiDestinations.explicitURLs(run.goal)[0];
+      if (destination && new URL(destination).href !== location.href) {
+        if (approvalMode === 'guide') { status('요청한 주소를 열어 주세요. ' + destination); return; }
+        if (!await agentApproval({}, {action:'click',guide:'요청한 주소를 열어요. ' + destination})) return;
+        signal.throwIfAborted();
+        status('요청한 사이트에서 같은 목표를 이어가요…');
+        const opened = await checkpoint('agentOpen',{runId:run.id,goal:run.goal,history:log,step:0,expectedURL:destination});
+        if (opened?.awaitingAccess) status('목적지 탭에서 요기 아이콘을 누르면 이 요청을 이어가요.');
+        return;
+      }
+      const result = await YogiAgentRunner.run({goal:run.goal,runId:run.id,history:log,step:resume?.step || 0,
+        page:YogiPageAgent.create({host,signal}), signal,current,mode:approvalMode,guideOnly:approvalMode === 'guide',
+        authorize:agentApproval,point:pointAgent,decide:(payload,icons,layout) => decideAgent(run,payload,icons,layout),
+        arm:data => checkpoint('agentArm',data),
+        follow:data => checkpoint('agentFollow',data),
+        async waitForNavigation(nav, signal) {
+          const end = performance.now() + 3500;
+          do {
+            signal.throwIfAborted();
+            if (document.hidden) return 'handoff';
+            if (!nav.newTab && location.href === nav.url) return 'same-document';
+            await new Promise(resolve => setTimeout(resolve, 80));
+          } while (performance.now() < end);
+          return 'stayed';
+        },
+        async disarm(runId) {
+          run.transferring = false;
+          await message('agentDisarm',{runId});
+        },
+        async control(action, execute) {
+          const op = beginControl(({type:'type',replace:'type',press:'key',scroll:'scroll'})[action] || 'click');
+          try {
+            if (!await prepareControl(op)) throw Error('조작이 중지됐어요.');
+            signal.throwIfAborted();
+            run.acting = true;
+            const outcome = await execute();
+            finishControl(op,outcome.ok && outcome.changed);
+            return outcome;
+          } finally { run.acting = false; finishControl(op,false); }
+        },
+        update(update) {
+          if (update.history) traceAgent(update.history);
+          if (update.message) status(update.message);
+        }});
+      signal.throwIfAborted();
+      if (result.status !== 'guidance') cursor.idle(anchor);
+      const prefix = result.status === 'done' ? '완료 · ' : result.status === 'blocked' ? '멈춤 · ' : '';
+      status(prefix + result.message + (result.evidence ? '\n화면에서 확인 · ' + result.evidence : ''));
+    }
+    function submit(q, localOnly = false, arrivedId = null, resumed = null) {
+      if (modelPicker.busy) { status('모델 적용이 끝나면 질문을 보내 주세요.'); return false; }
+      q = q.trim();
+      if (!q) { question.focus(); return false; }
+      reset();
+      flow = null;
+      incoming = null;
+      arrival = arrivedId;
+      lastQuestion = q;
+      const run = {id:resumed?.runId || requestUuid(), goal:q, controller:new AbortController(), revision:modelRevision};
+      agent = run;
+      void runGoal(run,resumed).catch(err => {
+        if (agent === run && !run.controller.signal.aborted) {
+          cursor.idle(anchor);
+          status('멈춤 · ' + (err.message || '현재 화면에서 진행할 수 없어요.'));
+        }
+      }).finally(() => {
+        if (agent === run) agent = null;
+      });
+      return true;
+    }
+    function close(departedRequestId) {
+      if (closed) return;
+      closed = true;
+      const pagehide = departedRequestId?.type === 'pagehide';
+      stopAgent(pagehide);
+      voice.close();
+      modelPicker.close();
+      incoming = null;
+      void message('closed', {pagehide, departedRequestId: typeof departedRequestId === 'string' ? departedRequestId : undefined }).catch(() => {});
+      listeners.abort();
+      reset();
+      cancelAnimationFrame(routeFrame);
+      cursor.destroy();
+      indicator.destroy();
+      host.remove();
+      ui = null;
+    }
+    function route() {
+      if (location.href !== currentURL && agent && (agent.acting || agent.transferring)) currentURL = location.href;
+      if (location.href !== currentURL && typing.sameCellLocation(writing?.el || applying?.el || pickCell, currentURL)) {
+        currentURL = location.href;
+      }
+      if (location.href !== currentURL) {
+        currentURL = location.href;
+        voice.stop();
+        modelPicker.close();
+        reset();
+        lastQuestion = '';
+        flow = null;
+        arrival = null;
+        incoming = null;
+        status('페이지가 바뀌었어요. 새 화면에서 질문해 주세요.');
+      }
+      if (!closed) routeFrame = requestAnimationFrame(route);
+    }
+    function stopScrolling() {
+      if (!scrollController && !(pending?.scrollSearch && !awaiting)) {
+        if (pending && flow) flow.scan = null;
+        return;
+      }
+      if (flow) flow.scan = null;
+      reset();
+      status('스크롤 안내를 멈췄어요.');
+    }
+    function pageInteraction(e) {
+      if (!e.isTrusted) return;
+      if (agent) {
+        if (e.composedPath().includes(host)) return;
+        stopAgent();
+        cursor.idle(anchor);
+        status('직접 조작을 감지해 요기가 멈췄어요.');
+      }
+      if (control && control.kind !== 'scroll') {
+        const kind = control.kind;
+        stopControl();
+        if (kind === 'tab') releaseRoute();
+        status('요기 조작을 멈췄어요. 직접 조작할 수 있어요.');
+      }
+      if (e.composedPath().includes(host)) {
+        if (scrollController) stopScrolling();
+        return;
+      }
+      const node = e.composedPath().find(n => n instanceof Element);
+      if (node) lastPageElement = node;
+      if (flow) flow.interrupted = true;
+      stopScrolling();
+    }
+    on(document, 'focusin', e => {
+      const node = e.composedPath()[0];
+      if (e.isTrusted && !e.composedPath().includes(host) && node instanceof Element) lastPageElement = node;
+    }, {capture:true});
+    for (const kind of ['wheel','touchstart','pointerdown'])
+      on(document, kind, pageInteraction, {capture:true, passive:true});
+    on(document, 'keydown', e => {
+      if (agent || control || ['PageDown','PageUp','Home','End','ArrowDown','ArrowUp',' '].includes(e.key)) pageInteraction(e);
+    }, {capture:true});
+    function suspendControl() {
+      if (scrollController || pending?.scrollSearch) stopScrolling();
+      if (control) {
+        // Hiding the source is expected once Chrome accepts a tab switch.
+        if (control.kind === 'tab' && control.ready) indicator.hide();
+        else stopControl();
+      }
+    }
+    on(document, 'visibilitychange', () => {
+      if (document.hidden) {
+        if (agent && !agent.transferring && !agent.webReject) {
+          stopAgent(); cursor.idle(anchor); status('탭이 바뀌어 작업을 멈췄어요.');
+        }
+        suspendControl();
+      }
+    });
+    on(window, 'blur', e => {
+      if (e.target !== window) return;
+      if (control) suspendControl();
+      // Clicks inside an embedded document do not bubble into its parent.
+      requestAnimationFrame(() => {
+        if (!closed && !picking && !document.hidden && document.activeElement instanceof HTMLIFrameElement) fold();
+      });
+    });
+    on(window, 'pageshow', (e) => {
+      if (e.persisted) close();
+    });
+    on(window, 'pagehide', close, { once: true });
+    on(
+      window,
+      'keydown',
+      (e) => {
+        if (!e.isTrusted || e.key !== 'Escape' || e.isComposing || e.keyCode === 229) return;
+        const transferring = routing && (!routing.tabs || routing.switching || routing.choice);
+        const running = agent || control || scrollController || motionDecision || transferring;
+        if (panel.inert && !running) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        if (flow) flow.interrupted = true;
+        incoming = arrival = null;
+        // Leave the question, response and draft in place. Stop browser actions
+        // separately so minimizing never discards the conversation's UI.
+        if (running) {
+          stopAgent();
+          cursor.idle(anchor);
+          if (transferring) releaseRoute();
+          motionDecision?.(false);
+          scrollController?.abort();
+          stopControl();
+          status('진행 중인 조작을 멈췄어요.');
+        }
+        fold(document.activeElement === host);
+      },
+      { capture: true },
+    );
+    on($('.retarget'), 'click', e => { if (e.isTrusted) pick($('.draft').value); });
+    on(document, 'pointerdown', e => {
+      if (e.isTrusted && picking && !e.composedPath().includes(host)) pickCell = typing.surface(e.composedPath()[0]);
+    }, {capture:true});
+    function clickedField(e) {
+      if (!e.isTrusted || e.composedPath().includes(host)) return;
+      const el = (picking && pickCell) || typing.surface(e.composedPath()[0]);
+      if (!el || !typing.allowed(el)) return;
+      const choosing = picking;
+      const guard = generation;
+      requestAnimationFrame(async () => {
+        if (closed || generation !== guard) return;
+        const mark = await typing.caretAfterClick(el);
+        if (!mark || closed || generation !== guard) return;
+        lastCaret = mark;
+        if (choosing && picking) {
+          const text = pickText;
+          picking = false;
+          preview(mark, text);
+        } else if (writing?.el === el && !writing.field && mark.field) {
+          preview(mark, $('.draft').value);
+        }
+      });
+    }
+    on(document, 'click', e => {
+      const path = e.composedPath();
+      const followingGuide = target && (path.includes(target.el) || path.includes(target.anchor));
+      if (e.isTrusted && !path.includes(host) && !picking && !followingGuide) fold();
+      clickedField(e);
+    }, {capture:true});
+    on(document, 'keyup', clickedField, {capture:true});
+    on(document, 'focusout', e => {
+      if (!e.isTrusted || e.composedPath().includes(host)) return;
+      const mark = typing.capture(typing.surface(e.composedPath()[0]));
+      if (!mark) return;
+      lastCaret = mark;
+      if (writing?.el === mark.el && typing.current(writing)) {
+        writing = mark;
+        labelPosition(mark);
+      }
+    }, {capture:true});
+    on($('.draft'), 'input', () => { $('.writeApply').disabled = !writing?.field || !$('.draft').value; });
+    function generateDraft() {
+      if (!writing) return;
+      const q = question.value.trim() || lastQuestion;
+      if (!q) { status('위 질문칸에 어떤 글이나 코드가 필요한지 적어 주세요.'); question.focus(); return; }
+      const mark = writing;
+      if (!typing.current(mark)) { status('입력칸이 바뀌었어요. 위치를 다시 선택해 주세요.'); return; }
+      mismatchRetried = false;
+      const previousDraft = $('.draft').value;
+      invalidate();
+      lastQuestion = q;
+      question.value = '';
+      void askModel(q, [{element:mark.el, name:mark.name, role:'textbox', mark}], {draft:true, previousDraft});
+    }
+    on($('.generate'), 'click', e => { if (e.isTrusted) generateDraft(); });
+    async function applyWriting() {
+      if (approvalMode === 'guide' || !writing || $('.writeApply').disabled || document.hidden) return;
+      const mark = writing, text = $('.draft').value;
+      if (!typing.current(mark)) { status('입력할 위치나 내용이 바뀌었어요. 위치를 다시 선택해 주세요.'); return; }
+      $('.writeApply').disabled = true;
+      writing = null;
+      applying = mark;
+      const guard = generation;
+      const op = beginControl('type');
+      try {
+        if (!await prepareControl(op)) {
+          if (!closed && guard === generation && typing.current(mark)) {
+            writing = mark;
+            $('.writeApply').disabled = !$('.draft').value;
+          }
+          return;
+        }
+        if (preparedCode?.mark === mark) await codeTask.insert(preparedCode, text);
+        else await typing.insert(mark, text);
+        if (closed || guard !== generation || control !== op) return;
+        finishControl(op, true);
+        if (flow?.next) { changed(); return; }
+        invalidate(); cursor.idle(anchor);
+        status('선택한 위치에 입력했어요.');
+      } catch (err) {
+        if (!closed && guard === generation && control === op) status(err.message + ' ‘위치 변경’으로 다시 고를 수 있어요.');
+      } finally {
+        finishControl(op, false);
+        if (applying === mark) applying = null;
+      }
+    }
+    on($('.writeApply'), 'click', e => { if (e.isTrusted) void applyWriting(); });
+    on($('.close'), 'click', (e) => {
+      if (e.isTrusted) close();
+    });
+    on($('.settings'), 'click', (e) => {
+      if (e.isTrusted) void message('settings').catch(fail);
+    });
+    on($('form'), 'submit', (e) => {
+      e.preventDefault();
+      if (!e.isTrusted) return;
+      askFromPanel(question.value);
+    });
+    on(question, 'input', e => {
+      if (e.isTrusted && (flow || agent) && question.value.trim() !== lastQuestion) {
+        if (flow && writing && !control) { flow.interrupted = true; return; }
+        reset();
+        flow = null;
+        status('');
+      }
+    });
+    on($('#yj-manual-target'), 'change', (e) => { $('.pointOnly').disabled = !e.target.value; });
+    on($('.pointOnly'), 'click', (e) => {
+      const menu = manual;
+      if (!e.isTrusted || !menu || menu.generation !== generation || menu.url !== location.href ||
+          document.visibilityState !== 'visible') return;
+      const choice = $('#yj-manual-target').value;
+      const c = choice === '' ? null : menu.list[Number(choice)];
+      if (!c) return;
+      if (c.mark ? !typing.current(c.mark) : !validCandidate(c)) {
+        chooseLocal(menu.req, '고른 대상이 바뀌어 목록을 다시 확인했어요.');
+        return;
+      }
+      const spot = c.anchor || c.element;
+      const recovery = { payload: { question: menu.req.payload.question, draft: menu.req.payload.draft } };
+      reset();
+      target = { el: c.element, anchor: spot, data: { action: 'focus' }, recovery };
+      cursor.guide(spot, { text: '직접 선택한 위치예요.', reason: c.name });
+      status('');
+    });
+    on($('.retry'), 'click', (e) => {
+      if (e.isTrusted) submit(lastQuestion, flow?.localOnly, arrival);
+    });
+    for (const [mode, [label, description]] of Object.entries(approvalModes)) {
+      const item = document.createElement('button');
+      item.type = 'button';
+      item.tabIndex = -1;
+      item.dataset.approvalMode = mode;
+      item.setAttribute('role', 'menuitemradio');
+      item.setAttribute('aria-checked', String(mode === approvalMode));
+      const name = document.createElement('strong'), hint = document.createElement('small');
+      name.textContent = label;
+      hint.textContent = description;
+      item.append(name, hint);
+      on(item, 'click', e => { if (e.isTrusted) void selectApproval(mode); });
+      approvalMenu.append(item);
+    }
+    on(approvalToggle, 'click', e => {
+      if (!e.isTrusted) return;
+      if (approvalMenu.hidden) openApprovalMenu();
+      else closeApprovalMenu(true);
+    });
+    on(approvalToggle, 'keydown', e => {
+      if (!e.isTrusted || !['ArrowDown', 'ArrowUp'].includes(e.key)) return;
+      e.preventDefault();
+      openApprovalMenu();
+    });
+    on(approvalMenu, 'keydown', e => {
+      if (!e.isTrusted) return;
+      if (e.key === 'Tab') { closeApprovalMenu(true); return; }
+      const items = Array.from(approvalMenu.children), index = items.indexOf(root.activeElement);
+      const next = { Home: 0, End: items.length - 1, ArrowDown: (index + 1) % items.length,
+        ArrowUp: (index + items.length - 1) % items.length };
+      if (!Object.hasOwn(next, e.key)) return;
+      e.preventDefault();
+      items[next[e.key]].focus({ preventScroll: true });
+    });
+    for (const event of ['pointerdown', 'focusin']) {
+      on(root, event, e => {
+        if (!approvalMenu.contains(e.target) && !approvalToggle.contains(e.target)) closeApprovalMenu();
+      });
+      on(document, event, e => {
+        if (!e.composedPath().includes(host)) closeApprovalMenu();
+      }, {capture:true});
+    }
+    on($('.swatchToggle'), 'click', (e) => {
+      if (!e.isTrusted) return;
+      closeApprovalMenu();
+      const quick = $('.quick');
+      quick.hidden = !quick.hidden;
+      $('.swatchToggle').setAttribute('aria-expanded', String(!quick.hidden));
+    });
+    for (const [hex, name] of [
+      ['#8062E8', '보라'],
+      ['#54DAB8', '민트'],
+      ['#FF8A72', '코랄'],
+      ['#538AE3', '파랑'],
+      ['#FFFFFF', '흰색'],
+      ['#17151E', '먹색'],
+    ]) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.dataset.hex = hex;
+      b.title = name;
+      b.setAttribute('aria-label', name);
+      b.style.backgroundColor = hex;
+      on(b, 'click', (e) => {
+        if (e.isTrusted) {
+          setColor(hex);
+          void message('setColor', { color: hex }).catch(fail);
+        }
+      });
+      $('.quick').append(b);
+    }
+    on($('.handoff'), 'click', async (e) => {
+      if (!e.isTrusted || !awaiting) return;
+      const transfer = awaiting;
+      const openWeb = async () => {
+        if (transfer !== awaiting) return;
+        try {
+          await message('webOpen', {provider:transfer.provider, expectedModelRevision:transfer.req.expectedModelRevision});
+        } catch (err) {
+          if (transfer !== awaiting) return;
+          if (err.code === 'stale') staleModel();
+          else status(err.message);
+        }
+      };
+      try {
+        await navigator.clipboard.writeText(transfer.prompt);
+      } catch {
+        if (transfer !== awaiting) return;
+        const field = $('.answer');
+        field.value = transfer.prompt;
+        field.focus();
+        field.select();
+        status(
+          '이 페이지에서 자동 복사가 차단됐어요. 선택한 질문을 복사하고 공식 웹앱에서 답을 받아 주세요.',
+        );
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'link';
+        button.textContent = '공식 웹앱 열기 ↗';
+        on(button, 'click', event => { if (event.isTrusted) void openWeb(); });
+        $('.status').append(' ', button);
+        return;
+      }
+      await openWeb();
+    });
+    on($('.apply'), 'click', async (e) => {
+      if (!e.isTrusted || !awaiting) return;
+      const transfer = awaiting;
+      if (transfer.applying) return;
+      transfer.applying = true;
+      const pasted = $('.answer').value;
+      if (transfer.req.agent) {
+        try {
+          const r = await message('agentParse',{provider:transfer.provider, expectedModelRevision:transfer.req.expectedModelRevision,
+            payload:transfer.req.payload,answer:pasted});
+          if (awaiting !== transfer || agent !== transfer.req.agent) return;
+          awaiting = null;
+          agent.webReject = null;
+          web.hidden = true;
+          $('.answer').value = '';
+          transfer.resolve(r.answer);
+        } catch (err) { if (awaiting === transfer) status(err.message); }
+        finally { transfer.applying = false; }
+        return;
+      }
+      const stillCurrent = () => transfer === awaiting && $('.answer').value === pasted &&
+        transfer.req.generation === generation && transfer.req.url === location.href;
+      try {
+        const r = await message('parseWeb', {
+          provider: transfer.provider,
+          expectedModelRevision: transfer.req.expectedModelRevision,
+          payload: transfer.req.payload,
+          answer: pasted,
+        });
+        if (stillCurrent()) await useAnswer(r.answer, transfer.req);
+      } catch (err) {
+        if (stillCurrent()) {
+          if (err.code === 'stale') staleModel();
+          else if (err.code === 'target_mismatch') rejectPaste(transfer.req);
+          else if (err.code === 'no_match') await answerError(err, transfer.req);
+          else status(err.message);
+        }
+      } finally {
+        transfer.applying = false;
+      }
+    });
+    async function clickTarget() {
+      if (approvalMode === 'guide' || !cursor.isArrived() || !target || once.disabled || document.hidden) return;
+      const { el, data, name } = target;
+      const ok = name === elements.label(el) && elements.safeButton(el);
+      if (!ok || data.action !== 'click') {
+        lost();
+        return;
+      }
+      once.disabled = true;
+      once.hidden = true;
+      const selected = target;
+      const op = beginControl('click');
+      try {
+        if (!await prepareControl(op)) {
+          if (!closed && selected === target && cursor.isArrived() && elements.safeButton(el)) {
+            once.disabled = false;
+            once.hidden = false;
+          }
+          return;
+        }
+        if (target !== selected || !cursor.isArrived() || !elements.safeButton(el) || name !== elements.label(el)) {
+          if (selected === target) lost();
+          return;
+        }
+        if (typeof data.desired === 'boolean' && expandedState(el) === data.desired) {
+          changed();
+          return;
+        }
+        selected.clickRequested = true;
+        el.click();
+        finishControl(op, true);
+      } finally {
+        finishControl(op, false);
+      }
+    }
+    on(once, 'click', e => { if (e.isTrusted) void clickTarget(); });
+    ui = {
+      close,
+      resumeAgent(msg) { unfold(); return submit(msg.goal,true,msg.runId,msg); },
+      toggle() { if (panel.inert) unfold(true); else close(); },
+      expand() { unfold(true); },
+      permissionResult(msg) {
+        const ticket = routing;
+        if (!ticket || ticket.id !== msg.requestId || ticket.url !== location.href || !flow) return;
+        if (!msg.granted) {
+          releaseRoute();
+          status(msg.message || 'Chrome 권한 요청이 취소됐어요.');
+        } else if (ticket.choice) {
+          ticket.switching = false;
+          void moveTo(ticket.choice, ticket);
+        } else void withTabs(elements.collect(flow.first, host), 'explicit');
+      },
+      async beforeNavigating(id) {
+        const ticket = routing;
+        if (!ticket?.switching || ticket.id !== id || document.hidden) return false;
+        const op = beginControl('tab');
+        op.ticket = ticket;
+        return await prepareControl(op) && routing === ticket;
+      },
+      leave(id) {
+        if (routing?.id !== id) return false;
+        routing = null;
+        close(id);
+        YogiDock.returnToPage(panel.style.getPropertyValue('--cursor'));
+        return true;
+      },
+      abort(id) {
+        if (arrival === id) close();
+      },
+      enter(msg) {
+        unfold();
+        reset();
+        indicator.done('tab');
+        arrival = msg.requestId;
+        labelMode();
+        const guard = generation;
+        void preferencesReady.then(() => {
+          if (!closed && generation === guard && arrival === msg.requestId && location.href === msg.expectedURL)
+            submit(msg.question, true, msg.requestId);
+        });
+      },
+      color: setColor,
+      corner: value => YogiDock.place(root, value),
+      approval: receiveApproval,
+      model: receiveModel,
+    };
+    routeFrame = requestAnimationFrame(route);
+    labelMode();
+    if (fromLogo) {
+      panel.classList.add('initialFold');
+      fold();
+      unfold();
+    }
+    question.focus({ preventScroll: true });
+    const preferencesReady = message('preferences')
+      .then((value) => {
+        if (!closed) {
+          if (!receiveApproval(value) && !approvalReady && !approvalSaving && !approvalSaveFailed)
+            approvalNote('승인 방식을 확인하지 못했어요. 사용할 방식을 다시 선택해 주세요.');
+          setColor(value.color);
+          YogiDock.place(root, value.logoCorner);
+          receiveModel(value);
+        }
+      })
+      .catch(() => {
+        if (!closed && !approvalReady && !approvalSaving && !approvalSaveFailed)
+          approvalNote('설정을 읽지 못했어요. 이 탭에서는 조작하기 전에 물어봐요.');
+      });
+  }
+  inbox.addListener((msg, sender, respond) => {
+    if (sender.id !== chrome.runtime.id) return;
+    if (msg.type === 'agentResume') {
+      if (msg.expectedURL !== location.href || document.hidden || !msg.runId || !msg.goal) {respond({ok:false});return;}
+      if (!ui) open();
+      respond({ok:ui.resumeAgent(msg)});
+    } else if (msg.type === 'routeProbe') {
+      respond({ url: location.href, title: document.title });
+    } else if (msg.type === 'routeControlStart') {
+      if (!ui || location.href !== msg.expectedURL) { respond({ok:false}); return; }
+      ui.beforeNavigating(msg.requestId).then(ok => respond({ok}), () => respond({ok:false}));
+      return true;
+    } else if (msg.type === 'routeReady') {
+      const ok = typeof msg.question === 'string' && !!msg.question.trim() && location.href === msg.expectedURL;
+      if (ok) incoming = { id: msg.requestId, question: msg.question, url: msg.expectedURL };
+      respond({ ok });
+    } else if (msg.type === 'routeEnter') {
+      const ok = incoming?.id === msg.requestId && incoming.question === msg.question &&
+        incoming.url === location.href && msg.expectedURL === location.href && document.visibilityState === 'visible';
+      if (ok) {
+        incoming = null;
+        if (!ui) open();
+        ui.enter(msg);
+      }
+      respond({ ok });
+    } else if (msg.type === 'routeAbort') {
+      if (incoming?.id === msg.requestId) incoming = null;
+      ui?.abort(msg.requestId);
+      respond({ ok: true });
+    } else if (msg.type === 'routeLeave') {
+      respond({ ok: location.href === msg.expectedURL && !!ui?.leave(msg.requestId) });
+    } else if (msg.type === 'routePermissionResult') {
+      ui?.permissionResult(msg);
+      respond({ ok: true });
+    } else if (msg.type === 'expandLogo') {
+      if (ui) ui.expand();
+      else open(true);
+      respond({ok:true});
+    } else if (msg.type === 'toggle') {
+      if (ui) ui.toggle();
+      else open();
+    } else if (msg.type === 'color') ui?.color(msg.color);
+    else if (msg.type === 'logoCorner') ui?.corner(msg.corner);
+    else if (msg.type === 'approvalMode') {
+      ui?.approval(msg);
+      respond({ok:true});
+    }
+    else if (msg.type === 'model') {
+      ui?.model(msg);
+      respond({ok:true});
+    }
+  });
+  globalThis.__yeopjariLoaded = true;
+})();

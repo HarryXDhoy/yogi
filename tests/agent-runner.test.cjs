@@ -1,0 +1,174 @@
+const {test} = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const path = require('node:path');
+const {webcrypto} = require('node:crypto');
+const source = fs.readFileSync(path.join(__dirname,'../extension/agent-runner.js'),'utf8');
+function harness(choose, change = true) {
+  const ctx = vm.createContext({crypto:webcrypto,TextEncoder,setTimeout,clearTimeout,location:{origin:'',pathname:''}});
+  vm.runInContext(source,ctx);
+  let count=0, calls=0, value=false;
+  const element={}, callsSeen=[], records=[];
+  const row = () => ({id:String(count),name:'Control',role:'button',actions:['click'],state:value?'checked':'unchecked'});
+  const observation = () => value?'Selection is active':'Selection is inactive';
+  const page = {
+    observe() {count++;return {evidence:[observation()],candidates:[row()]};},
+    resolve(id) {return id===String(count)?{element}:null;},
+    key(){return 'same-control';},
+    execute() {calls++; if(change) value=true;return {ok:change,changed:change,evidence:change?[observation()]:[]};},
+  };
+  const controller = new AbortController();
+  const opts={goal:'test',runId:'test',signal:controller.signal,page,current:()=>true,
+    point:async()=>{},authorize:async()=>true,arm:async()=>{},disarm:async()=>{},control:(_,go)=>go(),
+    update:u=>{if(u.history) records.push(u.history);},
+    decide:async p=>{callsSeen.push(p);return {observationId:p.observationId,value:'',guide:'result',reason:'why',...choose(p,callsSeen.length)};},
+  };
+  return {run:(extra={})=>ctx.YogiAgentRunner.run({...opts,...extra}),ops:()=>calls,controller,callsSeen,records,page};
+}
+test('reobserves the actual result before accepting a completed objective',async()=>{
+  const h=harness((p,n)=>n===1?{action:'click',targetId:p.candidates[0].id}:{action:'done',value:p.observation[0]});
+  const r=await h.run();
+  assert.equal(r.status,'done');assert.equal(r.evidence,'Selection is active');assert.equal(h.ops(),1);
+  assert.notEqual(h.callsSeen[0].observationId,h.callsSeen[1].observationId);
+  assert.match(h.callsSeen[1].history[0],/Selection is active/);
+});
+test('replans after a no-op and never clicks a renamed snapshot ID for the same unchanged action',async()=>{
+  const h=harness(p=>({action:'click',targetId:p.candidates[0].id}),false);
+  assert.equal((await h.run()).status,'blocked');assert.equal(h.ops(),1);
+  assert.match(h.callsSeen[1].history[0],/미확인/);
+});
+test('completion claims without a verifiable on-screen quote exhaust the recovery budget',async()=>{
+  const h=harness(()=>({action:'done',value:'made-up result'}));
+  assert.equal((await h.run()).status,'blocked');assert.equal(h.ops(),0);
+});
+test('cancellation during model inference prevents a late action',async()=>{
+  const h=harness(p=>{h.controller.abort();return {action:'click',targetId:p.candidates[0].id};});
+  await assert.rejects(h.run(),{name:'AbortError'});assert.equal(h.ops(),0);
+});
+test('navigation handoff retains the pending checkpoint until the destination can acknowledge it',async()=>{
+  const h=harness(p=>({action:'click',targetId:p.candidates[0].id}));
+  const el={}; h.page.resolve=()=>({element:el,navigation:{url:'url',newTab:true}});
+  h.page.execute=async()=>({ok:true,changed:false,navigationPending:true});
+  let armed=0,disarmed=0;
+  const result=await h.run({arm:async()=>armed++,disarm:async()=>disarmed++,waitForNavigation:async()=>'handoff'});
+  assert.equal(result.status,'handoff');assert.equal(armed,1);assert.equal(disarmed,0);
+});
+test('automatic mode completes two distinct actions from one goal even after the model tries to hand the first one to the user',async()=>{
+  const h=harness((p,n)=>{
+    assert.ok(p.candidates.every(c=>!c.actions.includes('focus')));
+    if(n===1) return {action:'focus',targetId:p.candidates[0].id};
+    if(n<=3) return {action:'click',targetId:p.candidates[0].id};
+    return {action:'done',value:'Result visible'};
+  });
+  let actions=0;
+  const selected={element:{}};
+  h.page.observe=()=>({evidence:[['Start','Next control visible','Result visible'][actions]],candidates:[{id:'target'+actions,
+    name:'Widget '+actions,role:'button',actions:['click']}]});
+  h.page.key=id=>id;
+  h.page.resolve=()=>selected;
+  h.page.execute=async()=>{actions++;return {ok:true,changed:true,evidence:['View '+actions]};};
+  const output=await h.run();
+  assert.equal(output.status,'done');assert.equal(actions,2);assert.equal(h.callsSeen.length,4);
+});
+test('guidance mode only points and never invokes the executor',async()=>{
+  const h=harness(p=>{
+    assert.deepEqual(Array.from(p.candidates[0].actions),['focus']);
+    return {action:'focus',targetId:p.candidates[0].id};
+  });
+  assert.equal((await h.run({guideOnly:true})).status,'guidance');assert.equal(h.ops(),0);
+});
+
+test('both automatic modes complete a series of edits without invoking the approval dialog',async()=>{
+  for(const mode of ['auto','browser']) {
+    const h=harness(()=>{}), existing={value:'기존 문장'}, draft={value:''};
+    const calls=[], sent=[];
+    let phase=0, selected;
+    const goal='기존 문장 뒤에 한 줄을 추가하고 새 초안을 작성한 다음 초안의 문장을 고쳐줘';
+    const moves=[['type',' 추가'],['type','초안'],['replace','수정된 초안']];
+    h.page.observe=()=>{
+      const el=phase ? draft : existing;
+      selected={element:el,existing:!!el.value};
+      return {evidence:[phase===moves.length?'초안 수정 확인':'작성 중 '+phase],candidates:[{
+        id:'form',name:'문장',role:'textbox',actions:['type','replace'],state:el.value?'내용 있음':'비어 있음',
+        rawValue:el.value}],viewportMap:{localOnly:'geometry'}};
+    };
+    h.page.resolve=()=>selected;
+    h.page.canType=(id,actual,task)=>{assert.equal(actual,mode);assert.equal(task,goal);return true;};
+    h.page.canReplace=()=>mode==='browser' && selected.existing || phase===2;
+    h.page.execute=(move,opts)=>{
+      assert.equal(opts.mode,mode);assert.equal(opts.question,goal);
+      const el=selected.element;
+      if(move.action==='type')el.value+=move.value;
+      else el.value=move.value;
+      calls.push(move.action);phase++;
+      return {ok:true,changed:true,evidence:['편집 확인 '+phase]};
+    };
+    const result=await h.run({mode,goal,authorize:()=>assert.fail('automatic mode must not open an approval prompt'),
+      decide:(payload,visual)=>{
+        assert.equal(visual.localOnly,'geometry');
+        assert(!JSON.stringify(payload).includes('geometry'));
+        assert(!Object.hasOwn(payload.candidates[0],'rawValue'));
+        const row=payload.candidates[0];
+        if(!phase)assert.equal(row.actions.includes('replace'),mode==='browser');
+        if(phase===2)assert.ok(row.actions.includes('replace'));
+        sent.push(payload.observationId);
+        const [action,value]=moves[phase] || ['done','초안 수정 확인'];
+        return {observationId:payload.observationId,targetId:row.id,action,value,guide:'수정',reason:'입력을 확인'};
+      }});
+    assert.equal(result.status,'done');assert.equal(existing.value,'기존 문장 추가');assert.equal(draft.value,'수정된 초안');
+    assert.deepEqual(calls,['type','type','replace']);assert.equal(new Set(sent).size,4);
+  }
+});
+
+test('ask mode waits for real approval and draft eligibility is checked again after a control warning',async()=>{
+  const h=harness(p=>({action:'replace',value:'새 내용',targetId:p.candidates[0].id}));
+  h.page.observe=()=>({evidence:['변경 전'],candidates:[{id:'field',role:'textbox',name:'내용',actions:['replace']}]});
+  h.page.resolve=()=>({element:{}});
+  h.page.canReplace=()=>true;
+  let approved=0;
+  assert.equal((await h.run({mode:'ask',authorize:async()=>{approved++;return false;}})).status,'blocked');
+  assert.equal(approved,1);assert.equal(h.ops(),0);
+  const g=harness((p,n)=>n===1?{action:'replace',value:'문구',targetId:'field'}:{action:'blocked',reason:'승인 필요'});
+  const el={}; let owned=true;
+  g.page.observe=h.page.observe; g.page.resolve=()=>({element:el});g.page.canReplace=()=>owned;
+  await g.run({mode:'auto',control:async(_,execute)=>{owned=false;return execute();}});
+  assert.equal(g.ops(),0);
+});
+
+test('blocked transient observations wait for screen change, never repeat an unchanged or manual block',async()=>{
+  for(const kind of ['changed','unchanged','manual']) {
+    let frames=0, calls=0;
+    const h=harness(()=>{});
+    h.page.observe=()=>({evidence:[++frames>=3 && kind==='changed'?'화면 준비 완료':'화면 대기'],candidates:[]});
+    const result=await h.run({mode:'auto',decide:async p=>{
+      calls++;
+      if(p.observation[0]==='화면 준비 완료')return {observationId:p.observationId,action:'done',value:'화면 준비 완료',guide:'확인',reason:'표시됨'};
+      return {observationId:p.observationId,action:'blocked',value:'',guide:'',
+        reason:kind==='manual'?'로그인과 본인 인증이 필요합니다.':'결과가 아직 로딩 중입니다.'};
+    }});
+    assert.equal(result.status,kind==='changed'?'done':'blocked');
+    assert.equal(calls,kind==='changed'?2:1);
+    if(kind==='manual')assert.equal(frames,1);
+  }
+});
+
+test('press navigation uses the issued key and saves the verified destination and action in the checkpoint',async()=>{
+  const h=harness(p=>({action:'press',value:'Enter',targetId:p.candidates[0].id}));
+  const el={};let checkpoint;
+  h.page.observe=()=>({evidence:['대기'],candidates:[{id:'query',role:'searchbox',name:'검색',actions:['press'],keys:['Enter']}]});
+  h.page.resolve=()=>({element:el});h.page.navigation=(id,action,key)=>action==='press'&&key==='Enter'?{url:'destination',newTab:false}:null;
+  h.page.execute=async()=>({navigationPending:true});
+  const res=await h.run({mode:'auto',arm:async cp=>{checkpoint=cp;},waitForNavigation:async()=>'handoff'});
+  assert.equal(res.status,'handoff');assert.equal(checkpoint.keyboardKey,'Enter');
+  assert.equal(checkpoint.expectedURL,'destination');assert.equal(checkpoint.history.at(-1).action,'press');
+});
+
+test('verified links opening a new tab are handed to the worker once, with no duplicate page click',async()=>{
+  const h=harness(p=>({action:'click',targetId:p.candidates[0].id}));
+  const el={tagName:'A'};const nav={url:'destination',newTab:true};let opens=0;
+  h.page.resolve=()=>({element:el,navigation:nav});
+  const output=await h.run({mode:'auto',arm:()=>assert.fail('double handoff'),disarm:()=>assert.fail('committed transfer'),
+    follow:async cp=>{opens++;assert.equal(cp.newTab,true);assert.equal(cp.history.at(-1).action,'click');return {opened:true};}});
+  assert.equal(output.status,'handoff');assert.equal(opens,1);assert.equal(h.ops(),0);
+});

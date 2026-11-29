@@ -1,0 +1,247 @@
+const { readFileSync } = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const assert = require('node:assert/strict');
+const test = require('node:test');
+
+function load(name, globals = {}) {
+  const ctx = vm.createContext({ URL, ...globals });
+  const file = path.join(__dirname, '..', 'extension', name);
+  vm.runInContext(readFileSync(file, 'utf8'), ctx, { filename: file });
+  return ctx;
+}
+
+test('only an explicit no-match response may start wider tab lookup', () => {
+  const provider = load('providers.js').YeopjariProviders;
+  const local = { id: 'current_0', name: '도움말', role: 'button' };
+  const tab = { id: 'current_1', name: '시간표', role: 'browser tab' };
+  const decode = (targetId) => provider.parse(JSON.stringify({
+    targetId, action: 'focus', guide: '시간표를 살펴봐요.', reason: '출발 시간을 확인할 수 있어요.',
+  }), [local, tab]);
+  assert.equal(decode(tab.id).targetId, tab.id);
+  assert.throws(() => decode(''), { code: 'no_match' });
+  assert.throws(() => provider.parse(JSON.stringify({
+    targetId: '', action: 'focus', guide: '', reason: '',
+  }), [local, tab]), { code: 'no_match' });
+  for (const wrong of ['previous_1', 'current_9', ' current_1', '시간표', 1, null, undefined]) {
+    assert.throws(() => decode(wrong), { code: 'target_mismatch' });
+  }
+  assert.doesNotMatch(provider.prompt({ question: '도움말', candidates: [local] }), /browser tab/);
+  assert.match(provider.prompt({ question: '시간표', candidates: [local, tab] }), /browser tab/);
+});
+
+const { webcrypto } = require('node:crypto');
+
+function fixture() {
+  const events = () => {
+    const callbacks = [];
+    return {addListener: cb => callbacks.push(cb), emit: (...args) => Promise.all(callbacks.map(cb => cb(...args)))};
+  };
+  const tabs = new Map(), records = {}, grants = new Set(), sent = [], moves = [], popups = [], injections = [];
+  const permissionKey = spec => JSON.stringify(spec);
+  const state = {focused:1, url:'https://home.test/', windowSerial:10};
+  function add(id, title, url, win = 1) {
+    tabs.set(id,{id, title, url, index:id-1, windowId:win, active:id===1 || win!==1, doc:'doc-'+id, status:'complete'});
+  }
+  add(1,'시작', state.url);
+  add(2,'회의 일정','https://calendar.test/work?private=secret');
+  add(3,'급여 내역','https://payroll.test/');
+  const actual = id => {const tab=tabs.get(id); if(!tab) throw Error('closed'); return tab;};
+  function visible(tab) {
+    const copy={...tab};
+    if (tab.windowId !== 1 || tab.id === 1 || grants.has('tabs') || grants.has(new URL(tab.url).origin)) return copy;
+    delete copy.url; delete copy.title;
+    return copy;
+  }
+  const base='chrome-extension://permission-test/', source={tab:{id:1,windowId:1},documentId:'doc-1',url:state.url};
+  const chrome={
+    runtime:{getURL:name => base+name}, action:{setTitle:async()=>{},setBadgeText:async()=>{}},
+    storage:{session:{
+      get:async k=>k==null? structuredClone(records) : {[k]:structuredClone(records[k])},
+      set:async data=>Object.assign(records,structuredClone(data)),
+      remove:async keys=>[].concat(keys).forEach(k=>delete records[k]),
+    }},
+    permissions:{contains:async spec=>spec.permissions ? grants.has('tabs') : grants.has(new URL(spec.origins[0]).origin)},
+    windows:{
+      onRemoved:events(), onFocusChanged:events(),
+      get:async id=>({id,focused:state.focused===id}),
+      create:async()=>{ const id=++state.windowSerial, tid=id+100;
+        add(tid,'','about:blank',id); state.focused=id;popups.push(id);return {id,tabs:[{id:tid}]}; },
+      update:async id=>{state.focused=id;},remove:async id=>{tabs.delete(id+100);await chrome.windows.onRemoved.emit(id);},
+    },
+    tabs:{onActivated:events(),onRemoved:events(),onReplaced:events(),onDetached:events(),onAttached:events(),onUpdated:events(),
+      get:async id=>visible(actual(id)),query:async ({windowId})=>[...tabs.values()].filter(t=>t.windowId===windowId).map(visible),
+      sendMessage:async(id,msg,target)=>{
+        const tab=actual(id);if(target.documentId!==tab.doc)throw Error('changed document');
+        sent.push({id,msg});return msg.type==='routeProbe'? {url:tab.url,title:tab.title}:{ok:true};
+      },
+      update:async(id,opts)=>{const tab=actual(id);if(opts.url)tab.url=opts.url;
+        if(opts.active){moves.push(id);tabs.forEach(t=>{if(t.windowId===tab.windowId)t.active=t.id===id;});}
+        return visible(tab);
+      },
+    },
+    scripting:{executeScript:async opts=>{
+      const tab=actual(opts.target.tabId);
+      if(!grants.has(new URL(tab.url).origin))throw Error('denied');
+      injections.push(opts.target.tabId);
+      return [{frameId:0,documentId:tab.doc,result:opts.args?opts.args[0]===tab.url:tab.url}];
+    }},
+  };
+  const ctx=vm.createContext({chrome,crypto:webcrypto,TextEncoder,URL,setTimeout,clearTimeout,files:['companion.js']});
+  for(const name of ['destinations.js','tab-picker.js','tab-routing.js']){
+    const file=path.join(__dirname,'..','extension',name);
+    vm.runInContext(readFileSync(file,'utf8'),ctx,{filename:file});
+  }
+  const router=ctx.YeopjariTabs, picker=ctx.YeopjariTabPicker;
+  const ask=(q,extra={})=>({question:q,requestId:webcrypto.randomUUID(),explicit:true,...extra});
+  const options=(p)=>router.options(p,source);
+  const go=(p,row)=>router.switchTo({...p,id:row.id},source);
+  async function permission(grant=true) {
+    const id=popups.at(-1),tab=actual(id+100);
+    const sender={tab:{id:tab.id,windowId:id},url:tab.url};
+    const {permission}=await picker.handle({type:'routePermissionInfo'},sender);
+    if(grant) grants.add(permission.permissions?'tabs':new URL(permission.origins[0]).origin);
+    await picker.handle({type:'routePermissionFinish',granted:grant},sender);
+    return JSON.parse(permissionKey(permission));
+  }
+  return {state,source,tabs,grants,sent,popups,moves,injections,chrome,router,ask,options,go,permission,add};
+}
+
+test('a named tab request resumes after separate metadata and exact-host grants',async()=>{
+  const f=fixture();await f.router.enroll(1,'doc-1');const p=f.ask('회의 일정 탭에서 도움말을 찾아줘');
+  assert.equal((await f.options(p)).permissionPending,true);
+  assert.deepEqual(await f.permission(),{permissions:['tabs']});
+  assert.equal(f.sent.at(-1).msg.requestId,p.requestId);
+  const {tabs}=await f.options(p); assert.equal(tabs.length,1);
+  assert.match(tabs[0].name,/회의 일정/); assert.equal(tabs[0].preferred,true);
+  assert.doesNotMatch(JSON.stringify(tabs),/secret|급여/);
+  assert.equal((await f.go(p,tabs[0])).permissionPending,true);
+  assert.deepEqual(f.moves,[]); assert.deepEqual(f.injections,[]);
+  assert.deepEqual(await f.permission(),{origins:['https://calendar.test/*']});
+  await f.go(p,tabs[0]);
+  assert.deepEqual(f.moves,[2]);
+  assert.deepEqual(f.injections,[2,2]);
+  assert.equal(f.sent.find(e=>e.msg.type==='routeEnter').msg.question,p.question);
+});
+
+test('known URL reuses an existing tab with just the single host grant',async()=>{
+  const f=fixture();await f.router.enroll(1,'doc-1');const p=f.ask('https://calendar.test/work?private=secret 열어줘');
+  const {tabs}=await f.options(p);const target=tabs.find(t=>t.preferred);
+  assert.equal(f.popups.length,0);
+  assert.equal((await f.go(p,target)).permissionPending,true);
+  assert.deepEqual(await f.permission(),{origins:['https://calendar.test/*']});
+  await f.go(p,target);
+  assert.deepEqual(f.moves,[2]);assert.equal(f.grants.has('tabs'),false);
+});
+
+test('guide mode, a local no-match and blank-tab requests do not prompt for metadata',async()=>{
+  const f=fixture();await f.router.enroll(1,'doc-1');
+  for(const req of [f.ask('일정 탭 열기',{guideOnly:true}),f.ask('설정 찾기',{explicit:false}),f.ask('새 탭 열어줘')]){
+    assert.equal((await f.options(req)).permissionPending,undefined);
+  }
+  assert.equal(f.popups.length,0);assert.deepEqual(f.moves,[]);
+});
+
+test('ambiguous title matches ask for a choice and skip unrelated tabs',async()=>{
+  const f=fixture();await f.router.enroll(1,'doc-1');f.grants.add('tabs');f.add(4,'회의 일정','https://calendar.test/other');
+  const result=await f.options(f.ask('회의 일정 탭으로 이동해 줘'));
+  assert.equal(result.ambiguous,true); assert.equal(result.tabs.length,2);
+  assert.notEqual(result.tabs[0].name,result.tabs[1].name);
+  assert(!JSON.stringify(result.tabs).includes('급여'));assert.deepEqual(f.moves,[]);
+});
+
+test('if a host grant reveals multiple matching open pages, the same ticket receives fresh choices',async()=>{
+  const f=fixture();await f.router.enroll(1,'doc-1');
+  f.add(4,'수학 실습','https://colab.research.google.com/drive/A');
+  f.add(5,'과학 실습','https://colab.research.google.com/drive/B');
+  const p=f.ask('코랩에서 실습을 시작해 줘');
+  const {tabs}=await f.options(p);const first=tabs.find(t=>t.preferred);
+  assert.equal((await f.go(p,first)).permissionPending,true);
+  await f.permission();
+  const result=await f.go(p,first);
+  assert.equal(result.reselect,true);assert.equal(result.tabs.length,2);
+  await assert.rejects(f.go(p,first));
+  await f.go(p,result.tabs.find(t=>t.name.includes('과학')));
+  assert.deepEqual(f.moves,[5]);
+});
+
+test('reload or URL changes after a title selection invalidate that tab ticket',async()=>{
+  const f=fixture();await f.router.enroll(1,'doc-1');f.grants.add('tabs');f.grants.add('https://calendar.test');
+  const p=f.ask('회의 일정 탭에서 찾아줘'),{tabs}=await f.options(p);
+  f.tabs.get(2).doc='reloaded';
+  await f.chrome.tabs.onUpdated.emit(2,{status:'loading'});
+  await assert.rejects(f.go(p,tabs[0]));assert.deepEqual(f.moves,[]);assert.deepEqual(f.injections,[]);
+});
+
+test('dismissal, explicit denial, manual window change, and Esc never activate the destination',async()=>{
+  for(const action of ['closed','denied','focus','escape']){
+    const f=fixture();await f.router.enroll(1,'doc-1');const p=f.ask('회의 일정 탭으로 가줘');
+    await f.options(p);
+    if(action==='closed')await f.chrome.windows.remove(f.popups.at(-1));
+    if(action==='denied')await f.permission(false);
+    if(action==='focus'){f.state.focused=9;await f.permission();assert.equal(f.state.focused,9);}
+    if(action==='escape')await f.router.cancel(f.source,p.requestId);
+    assert.deepEqual(f.moves,[]);
+    assert.equal(f.sent.some(({msg})=>msg.type==='routePermissionResult'&&msg.granted),false);
+  }
+});
+
+test('a restored active CodeMirror panel can request Desmos access after losing its routing record', async () => {
+  const f = fixture();
+  const sourceURL = 'https://codemirror.net/';
+  f.source.url = f.tabs.get(1).url = sourceURL;
+  f.source.frameId = 0;
+  f.grants.add(new URL(sourceURL).origin);
+  await f.chrome.storage.session.set({[f.source.documentId]: 1, 'route-member:1': {tabId:1, windowId:1, documentId:'other-history-entry'}});
+  const request = f.ask('Desmos에서 꼭짓점이 (2,3)이고 아래로 열리는 포물선을 그려줘.');
+  const {tabs} = await f.options(request);
+  const desmos = tabs.find(tab => tab.preferred);
+  assert.match(desmos.name, /Desmos/);
+  assert.equal((await f.go(request, desmos)).permissionPending, true);
+  assert.deepEqual(await f.permission(), {origins:['https://www.desmos.com/*']});
+  assert.deepEqual(f.moves, []);
+});
+
+test('a missing routing record cannot be restored by a closed, hidden or replaced source document', async () => {
+  for (const changed of ['closed', 'hidden', 'replaced']) {
+    const f = fixture();
+    f.source.frameId = 0;
+    f.grants.add(new URL(f.source.url).origin);
+    if (changed !== 'closed') await f.chrome.storage.session.set({[f.source.documentId]:1});
+    if (changed === 'hidden') f.tabs.get(1).active = false;
+    if (changed === 'replaced') f.tabs.get(1).doc = 'different-document-at-same-url';
+    await assert.rejects(f.options(f.ask('Desmos에서 포물선을 그려줘.')));
+    assert.equal((await f.chrome.storage.session.get('route-member:1'))['route-member:1'], undefined);
+    assert.deepEqual(f.popups, []);
+    assert.deepEqual(f.moves, []);
+  }
+});
+
+test('an unfocused source window gets a recovery instruction without opening a popup or switching tabs', async () => {
+  const f = fixture();
+  await f.router.enroll(1, f.source.documentId);
+  const request = f.ask('Desmos에서 꼭짓점이 (2,3)이고 아래로 열리는 포물선을 그려줘.');
+  const first = await f.options(request);
+  f.state.focused = 9;
+  await assert.rejects(f.options(f.ask(request.question)), /요기를 연 Chrome 창을 앞으로 가져온 뒤 다시 시도해 주세요/);
+  await assert.rejects(f.go(request, first.tabs.find(t => t.preferred)), /탭이나 질문이 바뀌었어요/);
+  assert.equal(f.state.focused, 9);
+  assert.deepEqual(f.popups, []);
+  assert.deepEqual(f.moves, []);
+  f.state.focused = 1;
+  assert.ok((await f.options(f.ask(request.question))).tabs.some(t => t.preferred));
+});
+
+test('a replaced document or a switched tab stays stale even when its window is unfocused', async () => {
+  for (const change of ['replaced', 'switched', 'changed URL']) {
+    const f = fixture();
+    await f.router.enroll(1, f.source.documentId);
+    f.state.focused = 9;
+    if (change === 'replaced') f.tabs.get(1).doc = 'replacement';
+    if (change === 'switched') f.tabs.get(1).active = false;
+    if (change === 'changed URL') f.tabs.get(1).url += '?new';
+    await assert.rejects(f.options(f.ask('Desmos에서 포물선을 그려줘')), /탭이나 질문이 바뀌었어요/);
+    assert.deepEqual(f.popups, []);
+    assert.deepEqual(f.moves, []);
+  }
+});
