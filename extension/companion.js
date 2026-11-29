@@ -404,7 +404,7 @@
     while (activeField?.shadowRoot?.activeElement) activeField = activeField.shadowRoot.activeElement;
     lastCaret = typing.capture(typing.surface(activeField));
     let scrollController = null, lastPageElement = activeField;
-    const indicator = YogiControlIndicator.create(root);
+    const indicator = YogiControlIndicator.create(root, stopRequested);
     let control = null;
     let flow = null, routing = null, arrival = null, agent = null, delivery = null;
     let motionDecision = null;
@@ -523,13 +523,13 @@
       voice.say(text);
     }
     on($('.voiceRepeat'), 'click', e => { if (e.isTrusted && lastGuide) voice.repeat(lastGuide); });
-    on($('.stopTask'), 'click', e => {
-      if (!e.isTrusted || !agent) return;
+    function stopRequested() {
       reset();
       flow = arrival = incoming = null;
       voice.stop();
       status('멈췄어요. 다른 부탁을 말씀하거나 적어 주세요.');
-    });
+    }
+    on($('.stopTask'), 'click', e => { if (e.isTrusted && agent) stopRequested(); });
     function status(text) {
       $('.status').textContent = text || '';
       $('.status').hidden = !text;
@@ -658,6 +658,10 @@
       routing = null;
       if (old) void message('routeCancel', { requestId: old.id }).catch(() => {});
     }
+    function showAgentPhase(run, phase) {
+      if (run && agent === run && !run.controller.signal.aborted && approvalReady && approvalMode !== 'guide' && !document.hidden)
+        indicator.phase(phase);
+    }
     function stopControl() {
       if (!control) return;
       const op = control;
@@ -674,7 +678,8 @@
     function finishControl(op, succeeded) {
       if (!op || control !== op) return;
       control = null;
-      if (succeeded && !document.hidden) indicator.done(op.kind);
+      if (agent && !document.hidden) showAgentPhase(agent,'checking');
+      else if (succeeded && !document.hidden) indicator.done(op.kind);
       else indicator.hide();
     }
     // A click or text insertion can finish before Chrome paints. Give the
@@ -712,6 +717,7 @@
       $('.tabChoices').replaceChildren();
       $('.tabChoices').hidden = true;
       stopControl();
+      indicator.hide();
       scrollController?.abort();
       scrollController = null;
       releaseRoute();
@@ -1626,6 +1632,7 @@
       if (!keepHandoff) void message('agentDisarm', {runId:run.id,closeRun:true}).catch(() => {});
       motionDecision?.(false);
       stopControl();
+      indicator.hide();
     }
     function traceAgent(log) {
       const box = $('.agentTrace');
@@ -1676,12 +1683,17 @@
     function agentApproval(hit, answer) {
       if (approvalMode === 'guide' || !approvalReady) return false;
       if (approvalMode !== 'ask') return true;
+      const run = agent;
+      showAgentPhase(run,'approval');
+      unfold();
       status(answer.guide + (['type','replace'].includes(answer.action) ? '\n입력할 내용 · ' + answer.value : '') + '\n이번 조작을 허용할까요?');
       $('.motionApproval').hidden = false;
       return new Promise(resolve => {
         motionDecision = yes => {
           motionDecision = null;
           $('.motionApproval').hidden = true;
+          if (yes) showAgentPhase(run,'checking');
+          else indicator.hide();
           resolve(yes);
         };
       });
@@ -1709,6 +1721,19 @@
     async function runGoal(run, resume) {
       const signal = run.controller.signal;
       const current = () => !closed && agent===run && !document.hidden && run.revision===modelRevision && run.route.accepts(location.href);
+      async function perform(action, execute, nav) {
+        const kind = ({replace:'type',press:'key',open_tab:'tab'})[action] || action;
+        const op = beginControl(kind);
+        try {
+          if (!await prepareControl(op)) throw Error('조작이 중지됐어요.');
+          signal.throwIfAborted();
+          if (!current()) throw Error('조작하기 전에 화면이 바뀌었어요.');
+          run.route.allow(nav);
+          const outcome = await execute();
+          finishControl(op,outcome.ok && outcome.changed);
+          return outcome;
+        } finally { finishControl(op,false); }
+      }
       const checkpoint = async (type,data) => {
         run.transferring = true;
         if (type==='agentOpen' || type==='agentReturn' || data.newTab || type==='agentFollow')
@@ -1735,6 +1760,7 @@
         throw Error('이동 중에 모델이 바뀌었어요. 새 모델로 진행하려면 질문을 다시 보내 주세요.');
       run.revision = modelRevision;
       if (!current() || !approvalReady || modelRevision < 0) throw Error('현재 탭의 모델과 승인 방식을 확인해 주세요.');
+      showAgentPhase(run,'checking');
       run.historyStarted = true;
       if (resume) run.context=await chat.resume(run.id);
       else await saveHistory(run,'historyStart',{question:run.goal,threadId:run.threadId});
@@ -1755,7 +1781,11 @@
         }
         signal.throwIfAborted();
         status('요청한 주소를 새 탭에서 열고 있어요…');
-        await checkpoint('agentOpen',{runId:run.id,goal:run.goal,history:log,step:0,expectedURL:destination,freshTab});
+        await perform('tab',async () => {
+          const opened = await checkpoint('agentOpen',{runId:run.id,goal:run.goal,history:log,step:0,expectedURL:destination,freshTab});
+          if (!opened.opened) throw Error('요청한 주소를 새 탭에서 열지 못했어요.');
+          return {ok:true,changed:true};
+        });
         return;
       }
       const result = await YogiAgentRunner.run({goal:run.goal,runId:run.id,history:log,step:resume?.step || 0,
@@ -1776,6 +1806,7 @@
         reference:resume?.reference,
         allowNewTabs, tabDestinations:allowNewTabs ? YogiDestinations.tabDestinations(run.goal,location.href) : [],
         async waitForNavigation(nav, signal, sourceURL) {
+          showAgentPhase(run,'loading');
           let nextCheck=performance.now()+3500;
           do {
             signal.throwIfAborted();
@@ -1802,23 +1833,15 @@
           run.transferring = false;
           await message('agentDisarm',{runId});
         },
-        async control(action, execute, nav) {
-          const op = beginControl(({type:'type',replace:'type',press:'key',scroll:'scroll',open_tab:'tab',tab:'tab'})[action] || 'click');
-          try {
-            if (!await prepareControl(op)) throw Error('조작이 중지됐어요.');
-            signal.throwIfAborted();
-            if (!current()) throw Error('조작하기 전에 화면이 바뀌었어요.');
-            run.route.allow(nav);
-            const outcome = await execute();
-            finishControl(op,outcome.ok && outcome.changed);
-            return outcome;
-          } finally { finishControl(op,false); }
-        },
+        control:perform,
         update(update) {
           if (update.history) traceAgent(update.history);
           if (update.message) status(update.message);
+          if (!control && !motionDecision && typeof update.recovering === 'boolean')
+            showAgentPhase(run, update.recovering ? 'recovery' : 'checking');
         }});
       signal.throwIfAborted();
+      indicator.hide();
       if (result.status !== 'guidance') cursor.idle(anchor);
       if (result.status==='handoff' && delivery?.state) return;
       const prefix = result.status === 'done' ? '완료 · ' : result.status === 'blocked' ? '멈춤 · ' : '';
@@ -1847,8 +1870,10 @@
       status('');
       agent = run;
       $('.stopTask').hidden = false;
+      showAgentPhase(run,'checking');
       void runGoal(run,resumed).catch(async err => {
         if (agent === run && !run.controller.signal.aborted) {
+          indicator.hide();
           cursor.idle(anchor);
           const exhausted=err.code==='monthly_limit' && accountControls.limitMessage;
           const detail='멈춤 · ' + (exhausted || err.message || '현재 화면에서 진행할 수 없어요.');
@@ -1857,6 +1882,7 @@
         }
       }).finally(() => {
         if (agent === run) {
+          indicator.hide();
           agent = null;
           $('.stopTask').hidden = true;
           if (!closed) void accountControls.check();
@@ -1955,6 +1981,7 @@
           stopAgent(); cursor.idle(anchor); status('탭이 바뀌어 작업을 멈췄어요.');
         }
         suspendControl();
+        indicator.hide();
       }
     });
     if (window.navigation) on(window.navigation,'navigate',e=>{

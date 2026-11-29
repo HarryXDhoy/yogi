@@ -491,6 +491,8 @@
     let rows = new Map(), batch = '', url = '', originalQuestion = '', busy = false;
     const attempts = new WeakMap(), marks = new WeakMap(), lastObserved = new WeakMap(), writes = new WeakMap();
     const guidedInputs=new WeakMap();
+    const scrollKeys=new WeakMap();
+    let nextScrollKey=0;
     // Previously verified controls may be above the viewport when the last
     // subtask finishes. Recheck only those exact nodes in this same document.
     const confirmed=new Map();
@@ -559,7 +561,11 @@
       const el = r.element;
       if (!r.scroll && r.dismissal !== dismissal(el,r.name)) return null;
       if (!r.scroll && (!E.visible(r.anchor) || modelName(el) !== r.name || relatedContext(el) !== r.context || selectionState(el)!==r.initialState)) return null;
-      if (r.scroll && el !== document.scrollingElement && !E.visible(el)) return null;
+      if (r.scroll) {
+        const modal=document.querySelector('dialog:modal,[aria-modal=true]');
+        if (modal && E.visible(modal) && !modal.contains(el)) return null;
+        if (el!==document.scrollingElement && !E.visible(el)) return null;
+      }
       if (!r.scroll && sectionHeading(el,r.name)!==r.section) return null;
       const nav = !r.scroll && !r.section && !structuralButton(el) && !blocked(el,r.name) ? navigation(el) : null;
       if (r.issuedNav?.url!==nav?.url || r.issuedNav?.newTab!==nav?.newTab) return null;
@@ -573,6 +579,15 @@
       if (!current()) return {candidates,evidence};
       const terms = originalQuestion.toLowerCase().match(/[\p{L}\d]{2,}/gu) || [];
       const areas = new Set();
+      function findScrollArea(start) {
+        for (let p=start; p && p!==document.body && p!==document.documentElement; p=p.parentElement || p.getRootNode().host) {
+          if (p===host || areas.has(p)) return;
+          if (p.clientHeight<=65 || p.scrollHeight-p.clientHeight<=3) continue;
+          if (!/^(auto|scroll|overlay)$/u.test(getComputedStyle(p).overflowY)) continue;
+          if (privateElement(p) || p.isContentEditable || p.matches('input,textarea,select,'+editorSelector)) continue;
+          if (E.visible(p)) { areas.add(p); return; }
+        }
+      }
       function* controls() {
         yield* E.controls(host);
         for (const tree of E.roots(host)) {
@@ -593,12 +608,7 @@
         const role = editor ? 'textbox' : structuralButton(el) ? 'button' : el.getAttribute('role')==='option' ? 'option' : E.role(el), context = relatedContext(el);
         const relevance = terms.filter(t => (name+' '+context).toLowerCase().includes(t)).length;
         pool.push({element:el,anchor,name,role,context,editor,relevance,unnamed:name==='이름 없는 아이콘' && !E.label(el)});
-        for (let p=el.parentElement; p && p!==document.body; p=p.parentElement) {
-          if (areas.has(p)) break;
-          if (p.clientHeight>65 && p.scrollHeight-p.clientHeight>3 && /^(auto|scroll|overlay)$/u.test(getComputedStyle(p).overflowY)) {
-            areas.add(p); break;
-          }
-        }
+        findScrollArea(el.parentElement);
       }
       const occurrences = new Map();
       for (const r of pool) {
@@ -607,14 +617,28 @@
         occurrences.set(schema,n+1); r.key = keyOf(schema+'\n'+n);
       }
       const shown = chooseVisibleRows(pool);
-      if (document.scrollingElement) areas.add(document.scrollingElement);
+      // A reader or drawer can show only prose, with its first control below the fold.
+      // Hit-testing discovers the rendered pane; actions are still issued against the element.
+      for (const fx of [0.2,0.5,0.8]) for (const fy of [0.25,0.65]) {
+        const x=innerWidth*fx, y=innerHeight*fy;
+        let hit=document.elementFromPoint(x,y);
+        while (hit && hit!==host && hit.shadowRoot) {
+          const child=hit.shadowRoot.elementFromPoint(x,y);
+          if (!child || child===hit) break;
+          hit=child;
+        }
+        if (hit && hit!==host && !privateElement(hit)) findScrollArea(hit);
+      }
+      const root=document.scrollingElement;
+      if (root && root.clientHeight && root.scrollHeight-root.clientHeight>3) areas.add(root);
       const modal = document.querySelector('dialog:modal,[aria-modal=true]');
       const scrollAreas = [...areas].filter(el => !modal || !E.visible(modal) || modal.contains(el));
-      for (const [index,el] of scrollAreas.slice(-4).entries()) {
+      for (const el of scrollAreas.slice(-4)) {
         if (el.scrollHeight-el.clientHeight<3 || !el.clientHeight) continue;
         const context = el===document.scrollingElement ? '' : relatedContext(el);
         const name = el===document.scrollingElement ? '페이지 스크롤' : clean(el.getAttribute('aria-label')) || '영역 스크롤';
-        shown.push({element:el,anchor:el,name,context,role:'scrollbar',scroll:true,key:keyOf(name+context+index)});
+        if (!scrollKeys.has(el)) scrollKeys.set(el,keyOf('scroll '+nextScrollKey++));
+        shown.push({element:el,anchor:el,name,context,role:'scrollbar',scroll:true,key:scrollKeys.get(el)});
       }
       for (const r of shown) {
         const id = batch+'_'+candidates.length;
@@ -744,6 +768,12 @@
     }
     function scrollState(el) {
       return (el.scrollTop>1?'위로 가능':'맨 위')+', '+(el.scrollTop+el.clientHeight<el.scrollHeight-1?'아래로 가능':'맨 아래');
+    }
+    function scrollPosition(id) {
+      const row=resolve(id);
+      if (!row?.scroll) return null;
+      const el=row.element;
+      return {top:Math.round(el.scrollTop),max:Math.max(0,el.scrollHeight-el.clientHeight)};
     }
     function stepNavigation(id,action,value,manual=false) {
       const r=resolve(id);
@@ -1084,7 +1114,7 @@
     }
     activeClick=canArmClick;
     scopeSignal?.addEventListener('abort',()=>{ if (activeClick===canArmClick) activeClick=()=>false; },{once:true});
-    return {observe,resolve,snapshot,verify,waitForUser,guidedReplacement,execute,canType,canReplace,canArmClick,navigation:stepNavigation,key:id=>resolve(id)?.key || ''};
+    return {observe,resolve,scrollPosition,snapshot,verify,waitForUser,guidedReplacement,execute,canType,canReplace,canArmClick,navigation:stepNavigation,key:id=>resolve(id)?.key || ''};
   }
   globalThis.YogiPageAgent=Object.freeze({create,navigationFor,searchNavigation,publicNavigationURL,canArmClick:id=>activeClick(id),visualMap:(...args)=>checkVisual(...args)});
 })();

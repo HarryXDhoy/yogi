@@ -413,3 +413,226 @@ test('handoffs do not copy contact details or private-looking credentials into t
   assert.match(ticket.history.at(-1).result,/Open \(0\)/);
   assert.doesNotMatch(JSON.stringify(ticket),/person@example|비밀번호/);
 });
+
+function scrollingHarness(choose,{top=0,max=800,controls=()=>[]}={}) {
+  const h=harness(choose), movements=[], nodes=new Map();
+  let batch=0, live=new Map();
+  // The real waits are covered by the transient-observation test above.
+  h.ctx.setTimeout=fn=>setTimeout(fn,0);
+  h.page.observe=()=>{
+    batch++;
+    live=new Map();
+    const issued=(name,role,actions)=>{
+      const id=batch+'-'+live.size;
+      if(!nodes.has(name)) nodes.set(name,{});
+      live.set(id,{element:nodes.get(name),name});
+      return {id,name,role,actions};
+    };
+    const candidates=[...controls(top).map(name=>issued(name,'button',['click'])),
+      issued('목록','scrollbar',['scroll'])];
+    return {candidates,evidence:['현재 목록 '+top]};
+  };
+  h.page.resolve=id=>live.get(id);
+  h.page.key=id=>live.get(id)?.name;
+  h.page.scrollPosition=id=>live.get(id)?.name==='목록' ? {top,max} : null;
+  h.page.execute=move=>{
+    const hit=live.get(move.id);
+    assert.ok(hit,'movement used a candidate from an obsolete observation');
+    movements.push({name:hit.name,action:move.action,top});
+    if(move.action==='scroll') {
+      const before=top;
+      top=Math.min(max,Math.max(0,top+(move.direction==='down'?100:-100)));
+      return {ok:top!==before,changed:top!==before,evidence:['목록 위치 '+top]};
+    }
+    return {ok:false,changed:false,reason:'버튼이 응답하지 않았어요.'};
+  };
+  return {...h,movements};
+}
+
+test('automatic modes recover from a stuck control using a fresh real scroll candidate and verify the newly revealed result',async()=>{
+  for(const mode of ['auto','browser']) {
+    const h=scrollingHarness((p,n)=>{
+      if(n===1) return {action:'click',targetId:p.candidates.find(c=>c.name==='펼치기').id};
+      if(p.observation[0]==='현재 목록 100') return {action:'done',value:p.observation[0]};
+      assert.ok(p.candidates.every(c=>c.name!=='펼치기'),'no-op click was offered again');
+      return {action:'blocked',reason:'다른 단서가 필요해요.'};
+    },{controls:()=>['펼치기']});
+    const pointed=[],acted=[],states=[];
+    const result=await h.run({mode,authorize:()=>assert.fail('asked during automatic recovery'),
+      point:async(hit,move)=>{pointed.push([hit.name,move.action]);},
+      control:(kind,go)=>{acted.push(kind);return go();},update:u=>states.push(u)});
+    assert.equal(result.status,'done');
+    assert.equal(result.evidence,'현재 목록 100');
+    assert.deepEqual(pointed,[['펼치기','click'],['목록','scroll']]);
+    assert.deepEqual(acted,['click','scroll']);
+    assert.deepEqual(h.movements.map(move=>move.action),['click','scroll']);
+    assert.ok(states.some(state=>state.recovering===true));
+    assert.equal(states.filter(state=>'recovering' in state).at(-1).recovering,false);
+  }
+});
+
+test('a model that gives up can replan toward a different visible control before scrolling',async()=>{
+  const h=scrollingHarness((p,n)=>{
+    if(n===1) return {action:'blocked',reason:'작업 경로가 불분명해요.'};
+    if(n===2) {
+      assert.match(p.history.at(-1),/다른 방법/);
+      return {action:'click',targetId:p.candidates.find(c=>c.name==='필터').id};
+    }
+    return {action:'done',value:'선택한 필터'};
+  },{controls:()=>['필터']});
+  const observe=h.page.observe, clicked=[];
+  h.page.observe=()=>{const view=observe();if(clicked.length)view.evidence.push('선택한 필터');return view;};
+  h.page.execute=move=>{
+    clicked.push(h.page.resolve(move.id).name);
+    return {ok:true,changed:true,evidence:['선택한 필터']};
+  };
+  const result=await h.run();
+  assert.equal(result.status,'done');
+  assert.deepEqual(clicked,['필터']);
+});
+
+test('repeated unverifiable answers trigger bounded scroll discovery without accepting false completion or oscillating',async()=>{
+  const h=scrollingHarness(()=>({action:'done',value:'보이지 않는 결과'}),{max:3000});
+  const result=await h.run();
+  assert.equal(result.status,'blocked');
+  assert.equal(result.evidence,undefined);
+  assert.deepEqual(h.movements.map(move=>move.top),[0,100,200]);
+  const bottom=scrollingHarness(()=>({action:'blocked',reason:'단서가 부족해요.'}),{top:200,max:200});
+  assert.equal((await bottom.run()).status,'blocked');
+  assert.deepEqual(bottom.movements.map(move=>move.top),[200,100]);
+});
+
+test('discovery from the middle reverses only when it can reach unseen content within the remaining moves',async()=>{
+  const lookForStart=p=>p.observation.includes('현재 목록 100') ?
+    {action:'done',value:'현재 목록 100'} : {action:'blocked',reason:'목표를 더 찾아야 해요.'};
+  const reachable=scrollingHarness(lookForStart,{top:200,max:300});
+  const result=await reachable.run();
+  assert.equal(result.status,'done');
+  assert.equal(result.evidence,'현재 목록 100');
+  assert.deepEqual(reachable.movements.map(move=>move.top),[200,300,200]);
+
+  const distant=scrollingHarness(()=>({action:'blocked',reason:'목표를 더 찾아야 해요.'}),{top:100,max:300});
+  assert.equal((await distant.run()).status,'blocked');
+  assert.deepEqual(distant.movements.map(move=>move.top),[100,200]);
+});
+
+test('recovery respects manual-only operations, non-automatic modes, final read-only checks and cancellation',async()=>{
+  for(const opts of [{mode:'guide'},{mode:'auto',guideOnly:true},{mode:'ask'},{mode:'browser',step:32},{mode:'auto',reason:'사용자가 직접 전송해야 합니다.'}]) {
+    const h=scrollingHarness(()=>({action:'blocked',reason:opts.reason || '다른 단서가 필요해요.'}));
+    const result=await h.run({...opts,control:()=>assert.fail('unexpected recovery action')});
+    assert.equal(result.status,'blocked');
+    assert.equal(h.movements.length,0);
+  }
+  const h=scrollingHarness(()=>({action:'blocked',reason:'다른 단서가 필요해요.'}));
+  await assert.rejects(h.run({point:async()=>h.controller.abort()}),{name:'AbortError'});
+  assert.equal(h.movements.length,0);
+});
+
+test('public results can still be explored when the model explicitly rules out a sign-in requirement',async()=>{
+  for (const [reason,expected] of [
+    ['로그인은 필요 없고 아직 공개 검색 결과가 보이지 않아요.','done'],
+    ['No login is required, waiting for public results.','done'],
+    ['로그인은 필요 없지만 결제를 직접 승인해야 해요.','blocked'],
+    ['로그인 없이는 계속 진행할 수 없어요.','blocked'],
+  ]) {
+    const h=scrollingHarness(p=>p.observation[0]==='현재 목록 100'
+      ? {action:'done',value:p.observation[0]} : {action:'blocked',reason});
+    assert.equal((await h.run()).status,expected,reason);
+    assert.equal(h.movements.length,expected==='done'?1:0,reason);
+  }
+});
+
+test('a request to stay in the visible area also applies during automatic recovery',async()=>{
+  const h=scrollingHarness(p=>{
+    assert.ok(p.candidates.every(row=>row.role!=='scrollbar'));
+    return {action:'blocked',reason:'다른 단서가 필요해요.'};
+  });
+  h.ctx.YogiElements={};
+  vm.runInContext(fs.readFileSync(path.join(__dirname,'../extension/scroll.js'),'utf8'),h.ctx);
+  const result=await h.run({goal:'스크롤하지 말고 현재 보이는 화면에서만 찾아줘'});
+  assert.equal(result.status,'blocked');
+  assert.equal(h.movements.length,0);
+});
+
+test('late page data after a non-loading blocked reply is observed before escalating to a fallback action',async()=>{
+  const h=scrollingHarness(p=>p.observation.includes('검색 결과 10건') ? {action:'done',value:'검색 결과 10건'} :
+    {action:'blocked',reason:'다른 단서가 필요해요.'});
+  const observe=h.page.observe;
+  let count=0;
+  h.page.observe=()=>{const view=observe();if(++count>=3)view.evidence.push('검색 결과 10건');return view;};
+  assert.equal((await h.run()).status,'done');
+  assert.equal(h.movements.length,0);
+});
+
+test('empty first renders without a loading label get the full async rendering window',async()=>{
+  const h=harness(()=>{});
+  let elapsed=0, calls=0;
+  h.ctx.setTimeout=(fn,ms)=>setTimeout(()=>{elapsed+=ms;fn();},0);
+  h.page.observe=()=>({evidence:elapsed>=2000?['요청 결과']:[],candidates:[]});
+  const result=await h.run({decide:p=>{
+    calls++;
+    return {observationId:p.observationId,guide:'확인',reason:'화면에 단서가 없습니다.',
+      ...(p.observation.length ? {action:'done',value:'요청 결과'} : {action:'blocked',value:''})};
+  }});
+  assert.equal(result.status,'done');
+  assert.equal(calls,2);
+  assert.equal(h.ops(),0);
+});
+
+test('a rerendered unresponsive button stays suppressed through unrelated clock and feed updates, including keyboard activation',async()=>{
+  const h=scrollingHarness(p=>{
+    const retry=p.candidates.find(c=>c.name==='다음');
+    if(retry) return {action:retry.actions.includes('click')?'click':'press',targetId:retry.id,
+      value:retry.actions.includes('click')?'':'Enter'};
+    return p.observation.includes('현재 목록 100') ? {action:'done',value:'현재 목록 100'} :
+      {action:'blocked',reason:'조작 경로가 불분명해요.'};
+  },{controls:()=>['다음']});
+  const observe=h.page.observe, resolve=h.page.resolve;
+  let tick=0;
+  const mounted=new Map();
+  h.page.observe=()=>{
+    const view=observe();
+    view.evidence.push('현재 시각 '+(++tick));
+    view.candidates[0].actions.push('press');
+    view.candidates[0].keys=['Enter','Space'];
+    view.candidates.push({id:'news'+tick,role:'note',name:'새 기사 '+tick,actions:[]});
+    return view;
+  };
+  h.page.resolve=id=>{
+    const hit=resolve(id);
+    if(!hit) return null;
+    if(!mounted.has(id)) mounted.set(id,{...hit,element:{}});
+    return mounted.get(id);
+  };
+  const result=await h.run();
+  assert.equal(result.status,'done');
+  assert.deepEqual(h.movements.map(m=>m.action),['click','scroll']);
+  assert.ok(h.callsSeen.length<=6);
+});
+
+test('invalid choices on a continuously updating screen still trigger bounded recovery',async()=>{
+  const h=scrollingHarness(p=>p.observation.includes('현재 목록 100') ? {action:'done',value:'현재 목록 100'} :
+    {action:'click',targetId:'not-issued-here'},{controls:()=>['목록 열기']});
+  const observe=h.page.observe;
+  let tick=0;
+  h.page.observe=()=>{const view=observe();view.evidence.push('다른 사용자의 최근 활동 '+(++tick));return view;};
+  assert.equal((await h.run()).status,'done');
+  assert.deepEqual(h.movements.map(m=>m.action),['scroll']);
+  assert.ok(h.callsSeen.length<=8);
+});
+
+test('a previously failed control can be retried after its own state changes without a verified intervening edit',async()=>{
+  let clicks=0;
+  const h=harness(p=>clicks>=2 ? {action:'done',value:'선택 완료'} :
+    {action:'click',targetId:p.candidates.find(c=>c.name==='Control').id});
+  const observe=h.page.observe;
+  h.page.observe=()=>{
+    const view=observe();
+    view.candidates[0].state=clicks ? '준비됨' : '준비 중';
+    view.evidence=['작업',...(clicks>=2?['선택 완료']:[])];
+    return view;
+  };
+  h.page.execute=()=>({ok:++clicks===2,changed:clicks===2,evidence:[]});
+  assert.equal((await h.run()).status,'done');
+  assert.equal(clicks,2);
+});

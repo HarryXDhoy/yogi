@@ -68,6 +68,31 @@ function environment() {
   return {node,document,context,api:context.YogiPageAgent,page:context.YogiPageAgent.create()};
 }
 
+test('automated recovery can scroll a visible text-only reader in a fixed page',async()=>{
+  const {node,document,context,page}=environment();
+  document.scrollingElement=node('html');
+  document.body=node('body','',{},document.scrollingElement);
+  const pane=node('main','',{'aria-label':'안내서 본문'},document.body);
+  const paragraph=node('p','신청 절차는 문서 아래에 있어요.',{},pane);
+  pane.clientHeight=300;pane.scrollHeight=1200;
+  context.getComputedStyle=el=>({overflowY:el===pane?'auto':'visible'});
+  document.hit=paragraph;
+  const first=page.observe('안내서에서 신청 절차 찾아줘');
+  const row=first.candidates.find(c=>c.role==='scrollbar');
+  assert.equal(row.name,'안내서 본문');
+  assert.match(row.state,/맨 위, 아래로 가능/);
+  assert.equal((await page.execute({id:row.id,action:'scroll',direction:'down'})).changed,true);
+  assert.ok(pane.scrollTop>0);
+  pane.scrollTop=900;
+  const bottom=page.observe().candidates.find(c=>c.role==='scrollbar');
+  assert.match(bottom.state,/위로 가능, 맨 아래/);
+  const dialog=node('aside','',{'aria-modal':'true'},document.body);
+  assert.equal(page.resolve(bottom.id),null);
+  delete dialog.attrs['aria-modal'];
+  pane.attrs['data-private']='';
+  assert.equal(page.observe().candidates.some(c=>c.role==='scrollbar'),false);
+});
+
 test('a real local button requires a changed neighboring output; unrelated changes and replay are rejected',async()=>{
   const {node,page}=environment(),area=node('section'),button=node('button','분류별 보기',{type:'button'},area);
   const output=node('output','항목 2개',{},area);
