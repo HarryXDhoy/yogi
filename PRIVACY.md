@@ -2,7 +2,7 @@
 
 2026년 11월 29일 갱신
 
-대상 제품: **요기 (Yogi)** Chrome 확장 프로그램 0.21.0과 요기 서버
+대상 제품: **요기 (Yogi)** Chrome 확장 프로그램 0.21.1과 요기 서버
 
 요기는 Google 로그인으로 계정을 확인하고, 요기 서버를 거쳐 AI 모델을 호출합니다. 이 문서는 요기가 어떤 정보를 어디로 전송하고, 어디에 저장하며, Chrome 권한을 왜 요청하는지 실제 동작 기준으로 설명합니다.
 
@@ -42,6 +42,7 @@
 
 - **OpenAI**는 요기 서버가 보낸 질문, 화면 요소와 결과 문구, 최근 작업 맥락 또는 화면 도식을 처리하여 다음 행동을 제안합니다. 페이지와 질문에 사용자가 직접 넣은 개인정보가 포함될 수 있습니다. 요기 로그인 세션은 모델에 전달하지 않습니다.
 - **Google**: 로그인은 Google 계정 화면에서 진행하며, 요기는 비밀번호를 받지 않습니다.
+- **Google 설문지**는 확장을 삭제한 후 선택적으로 제출하는 삭제 이유와 개선 의견을 받습니다. 요기 운영자가 제품 개선을 위해 응답을 읽습니다. Chrome에는 모든 사용자에게 동일한 설문 주소를 등록합니다. 응답을 원하지 않으면 탭을 닫을 수 있습니다.
 - **그로블(Groble)**: Pro 결제는 그로블 결제창에서 진행합니다. 카드 등 결제 수단 정보는 그로블이 처리하며 요기는 받지 않습니다. 결제를 계정과 연결하기 위해 결제 링크에 계정별 참조값을 붙입니다.
 - **Supabase**: 계정, 이용권, 결제 기록, 사용량을 보관하는 데이터베이스와 서버 함수를 제공합니다.
 
@@ -95,4 +96,5 @@
 - Follow-ups can include excerpts of up to six earlier turns from the selected conversation, including questions, responses and model-generated drafts (5,200 characters total). The current task also carries up to 12 recent action summaries. A new conversation starts with empty conversation context.
 - **Local storage:** The sign-in session, preferences, and conversation history (up to the 30 most recent entries per account, never saved in incognito windows) are kept in `chrome.storage.local` (`TRUSTED_CONTEXTS`).
 - **Payments:** Card details are entered on Groble's checkout page and never reach Yogi.
+- After removal, Chrome opens the same Google Forms survey URL for every user. Respondents may submit their reasons for removing Yogi and suggestions to the operator, or close the tab.
 - **Voice input:** Microphone access is strictly opt-in per session via Chrome's Web Speech API and stops when leaving the tab or closing the panel.

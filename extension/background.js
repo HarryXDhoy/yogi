@@ -7,6 +7,7 @@ const files = ['dock.js', 'destinations.js', 'cursor.js', 'control-indicator.js'
   'code-task.js', 'graph-task.js', 'slides-task.js', 'tasks.js', 'account-ui.js', 'agent-keys.js', 'page-agent.js', 'agent-runner.js', 'first-use.js', 'chat-panel.js', 'companion.js'];
 const inflight = new Map();
 const settingsURL = chrome.runtime.getURL('settings.html');
+const uninstallSurveyURL = 'https://docs.google.com/forms/d/e/1FAIpQLSe7oJUaZhT3rH0RNQ01X8_Q776CA8P889arVkCNYdBq4UZE9Q/viewform';
 let firstUseWrite = Promise.resolve();
 function offerFirstUse(sender) {
   const next = firstUseWrite.then(async () => {
@@ -174,6 +175,8 @@ async function openSettingsTab(windowId) {
 }
 
 chrome.runtime.onInstalled?.addListener(({ reason }) => {
+  if (reason !== 'install' && reason !== 'update') return;
+  void chrome.runtime.setUninstallURL(uninstallSurveyURL).catch(() => {});
   if (reason === 'install') void openSettingsTab().catch(() => {});
 });
 

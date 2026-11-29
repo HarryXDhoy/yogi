@@ -115,10 +115,11 @@ test('the companion answers color and logo-corner broadcasts so the worker keeps
   }
 });
 
-test('first install opens the settings tab once without touching updates', async () => {
+test('install and update register a public removal survey and only first install opens settings', async () => {
   const event = { addListener() {} };
   const installed = [];
   const created = [];
+  const surveys = [];
   const worker = vm.createContext({
     importScripts() {},
     URL,
@@ -136,18 +137,25 @@ test('first install opens the settings tab once without touching updates', async
       runtime: {
         onMessage: event,
         onInstalled: { addListener: (fn) => installed.push(fn) },
+        async setUninstallURL(url) { surveys.push(url); },
         getURL: (name) => 'chrome-extension://yogi/' + name,
       },
     },
   });
   vm.runInContext(read('background.js'), worker, { filename: 'background.js' });
   assert.equal(installed.length, 1);
+  assert.deepEqual(surveys, []);
+  installed[0]({ reason: 'chrome_update' });
+  assert.deepEqual(surveys, []);
   installed[0]({ reason: 'update' });
   await new Promise((r) => setTimeout(r, 0));
   assert.equal(created.length, 0);
   installed[0]({ reason: 'install' });
   await new Promise((r) => setTimeout(r, 0));
   assert.deepEqual(created, [{ url: 'chrome-extension://yogi/settings.html', active: true }]);
+  assert.equal(surveys.length, 2);
+  assert.equal(surveys[0], surveys[1]);
+  assert.match(surveys[0], /^https:\/\/docs\.google\.com\/forms\/d\/e\/[\w-]+\/viewform$/);
 });
 
 test('old worker injection can probe and open update guidance, without accepting routes or model work',async()=>{
