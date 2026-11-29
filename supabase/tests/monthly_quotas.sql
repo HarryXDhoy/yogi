@@ -137,4 +137,45 @@ begin
   if public.yogi_monthly_access(cash_u,0,0)->>'plan'<>'free' then raise exception 'lapsed customer not free'; end if;
 end;
 $test$;
+do $counted$
+declare
+  customer uuid:=gen_random_uuid(); other_user uuid:=gen_random_uuid(); ref uuid;
+  obs uuid:=gen_random_uuid(); task uuid:=gen_random_uuid(); goal text:=repeat('b',64);
+  activation timestamptz:=now()-interval '1 minute';
+  r jsonb;
+begin
+  if has_function_privilege('authenticated','public.yogi_begin_counted_step(uuid,uuid,uuid,text,boolean,boolean,integer,integer,bigint,bigint)','execute')
+    or has_function_privilege('anon','public.yogi_bound_counted_step(uuid,uuid,bigint)','execute') then
+    raise exception 'public client can alter counted holds';
+  end if;
+  insert into auth.users values(customer),(other_user);
+  ref := (public.yogi_monthly_checkout(customer,'sol',9900,0,4500)->>'ref')::uuid;
+  if public.yogi_apply_billing('wrong-price','wrong-price','paid',ref,'sol','new-charge',
+      activation,activation,now()+interval '1 month',4900)<>'mismatch' then raise exception 'old price paid new contract'; end if;
+  perform public.yogi_apply_billing('new-sale','new-sale','paid',ref,'sol','new-charge',
+    activation,activation,now()+interval '1 month',9900);
+  r:=public.yogi_begin_counted_step(customer,task,obs,goal,true,true,0,4500,5000000000,1000000);
+  if r->>'allowed'<>'true' or (r->>'reservedMicroKrw')::bigint<>4500000000 then raise exception 'unclamped hold %',r; end if;
+  if public.yogi_begin_counted_step(customer,task,gen_random_uuid(),goal,true,true,0,4500,5000000000,1000000)->>'reason'<>'monthly_limit' then
+    raise exception 'other request exceeded remaining balance'; end if;
+  if public.yogi_bound_counted_step(other_user,obs,1000000)->>'allowed'<>'false' or
+    public.yogi_bound_counted_step(customer,obs,4500000001)->>'allowed'<>'false' then raise exception 'invalid shrink'; end if;
+  -- If the worker disappears before generation, the next status releases its unused hold.
+  update yogi_private.api_charges set count_pending_until=now()-interval '1 minute' where user_id=customer and observation_id=obs;
+  if public.yogi_monthly_access(customer,0,4500)#>>'{usage,used}'<>'0' or
+    public.yogi_bound_counted_step(customer,obs,1)->>'allowed'<>'false' then raise exception 'stale generation possible'; end if;
+  obs:=gen_random_uuid();
+  perform public.yogi_begin_counted_step(customer,task,obs,goal,true,true,0,4500,5000000000,1000000);
+  if public.yogi_bound_counted_step(customer,obs,3000000)->>'allowed'<>'true' or
+    public.yogi_bound_counted_step(customer,obs,1000000)->>'allowed'<>'false' then raise exception 'accepted repeated generation'; end if;
+  if public.yogi_settle_monthly_step(customer,obs,3000001)->>'settled'<>'false' or
+    public.yogi_settle_monthly_step(customer,obs,1500000)->>'settled'<>'true' then raise exception 'invalid cost settlement'; end if;
+  obs:=gen_random_uuid();
+  perform public.yogi_begin_counted_step(customer,task,obs,goal,true,true,0,4500,5000000000,1000000);
+  perform public.yogi_apply_billing('deduct-sale','deduct-sale','refund',null,'sol','new-charge',
+    now(),activation,null,9900);
+  if public.yogi_bound_counted_step(customer,obs,1000000)->>'reason'<>'monthly_limit' then raise exception 'refund ignored during count'; end if;
+  if public.yogi_settle_monthly_step(customer,obs,0)->>'settled'<>'true' then raise exception 'failed to release unused hold'; end if;
+end;
+$counted$;
 rollback;
