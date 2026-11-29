@@ -202,6 +202,9 @@ async function providerRequest(send,url,options,{config,counting=false,billing,u
     if (billing && detail?.model===config.model && detail.usage)
       await billing.usage(providerUsage(detail,useResponses));
     else if (billing && rejected) await billing.unused();
+    // A 5xx without usage or output is returned by policy: the operator bears any cost.
+    else if (billing && res.status>=500 && !detail?.usage && !detail?.choices?.length && !detail?.output?.length)
+      await billing.unused();
     if (billingIssue) throw problem(503,'provider_billing','요기의 모델 공급 계정에서 결제 설정을 확인해야 해요.');
     if (res.status===429) throw problem(503,'provider_busy','AI 모델 서버가 잠시 혼잡해요. 잠시 후 다시 시도해 주세요.');
     return res;
@@ -373,9 +376,17 @@ export function createHandler(env, send = fetch) {
             if (reservation?.reason==='limit') throw problem(503,'service_busy','요기 서버에서 잠시 요청을 받기 어려워요. 잠시 후 다시 시도해 주세요.');
             throw problem(503,'network','요기 모델 이용 권한을 확인하지 못했어요.');
           }
-          const config = reservation.plan==='pro' ? pro : reservation.plan==='free' ? free : null;
-          if (!config) throw setup();
           const paidByCost = reservation.plan==='pro' && reservation.usage?.unit==='krw';
+          // A task-counted step that fails here gave the user nothing, so its
+          // slot goes back. A lost ACK or a failed report leaves it counted.
+          const release = async () => {
+            if (paidByCost) return;
+            const args = {p_user_id:userId,p_observation_id:payload.observationId};
+            try { await db.rpc('yogi_fail_monthly_step',args); }
+            catch { await db.rpc('yogi_fail_monthly_step',args).catch(()=>{}); }
+          };
+          const config = reservation.plan==='pro' ? pro : reservation.plan==='free' ? free : null;
+          if (!config) { await release(); throw setup(); }
           if (paidByCost && !hold) throw setup();
           const settle = async charge => {
             if (!Number.isSafeInteger(charge) || charge < 0 || charge > hold) return;
@@ -404,7 +415,16 @@ export function createHandler(env, send = fetch) {
             }
           }
           const billing = paidByCost ? {unused:()=>settle(0),usage:value=>settle(actualCost(env,config,value))} : null;
-          return json(await modelStep(send,config,payload,image,request.signal,billing,paidByCost ? counted : null));
+          // Distinguish a user's own stop from a failure: once the model is
+          // running, dropping the connection must not make the request free.
+          const stoppedEarly = request.signal.aborted;
+          let step;
+          try { step = await modelStep(send,config,payload,image,request.signal,billing,paidByCost ? counted : null); }
+          catch (error) {
+            if (stoppedEarly || !request.signal.aborted) await release();
+            throw error;
+          }
+          return json(step);
         }
         default: throw invalid();
       }

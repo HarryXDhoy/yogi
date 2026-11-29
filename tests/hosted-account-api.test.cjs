@@ -41,6 +41,8 @@ async function fixture(launch=false) {
       if (state.settlementFails) return Response.json({},{status:502});
       return Response.json({settled:true});
     }
+    if (url.pathname.endsWith('/yogi_fail_monthly_step'))
+      return Response.json({released:true},{status:state.releaseFails ? 502 : 200});
     if (url.pathname.endsWith('/yogi_bound_counted_step')) return Response.json({allowed:state.bound !== false});
     if (url.pathname==='/v1/responses/input_tokens' && state.countResponse) {
       const reply = state.countResponse();
@@ -314,7 +316,8 @@ test('KRW subscriptions reserve the maximum before dispatch and settle only matc
   await submit({action:'step',payload:sample},{},preabort);
   assert.equal(requests.filter(r=>r.url.hostname==='api.openai.com').length,before);
   assert.equal(settlements().length,8);
-  for (const [status,detail] of [[500,rejection],[429,{}],[429,{...rejection,usage:null}]]) {
+  for (const [status,detail] of [[429,{}],[429,{...rejection,usage:null}],
+      [500,{model:'unpriced-model',usage:receipt}],[500,{choices:[{message:{content:'partial'}}]}],[502,{output:[{type:'message'}]}]]) {
     state.modelResponse=()=>Response.json(detail,{status});
     await submit({action:'step',payload:sample});
     assert.equal(settlements().length,8);
@@ -452,6 +455,94 @@ test('operator-key and migration failures preserve Google sessions; transient er
   state.modelStatus=200;
   assert.equal((await submit({action:'step',payload:sample})).status,200);
   assert.equal(requests.filter(r=>r.url.hostname==='api.openai.com').length,3);
+});
+
+test('a failed model step returns its monthly request, while successes and user stops stay counted',async()=>{
+  const {submit,state,requests}=await fixture();
+  const releases=()=>requests.filter(r=>r.url.pathname.endsWith('/yogi_fail_monthly_step'));
+  const completion=content=>()=>Response.json({choices:[{message:{content}}]});
+  const failures=[
+    ...[400,401,403,404,429,500,503].map(status=>()=>Response.json({},{status})),
+    ()=>{ throw new TypeError('fetch failed'); },
+    ()=>{ throw new DOMException('timed out','TimeoutError'); },
+    ()=>new Response(new ReadableStream({start(c){ c.error(new Error('dropped')); }})),
+    ()=>new Response('not json'),
+    ()=>new Response('x'.repeat(200*1024)),
+    completion('invalid'),
+    completion(JSON.stringify({...answer,targetId:'outdated'})),
+  ];
+  for (const plan of ['free','pro']) { // The Pro fixture is sold by task count.
+    state.plan=plan;
+    for (const fail of failures) {
+      state.modelResponse=fail;
+      const before=releases().length;
+      assert.notEqual((await submit({action:'step',payload:sample})).status,200);
+      assert.equal(releases().length,before+1);
+      assert.deepEqual(releases().at(-1).body,{p_user_id:userId,p_observation_id:observationId});
+    }
+    const before=releases().length;
+    state.modelResponse=completion(JSON.stringify(answer));
+    assert.equal((await submit({action:'step',payload:sample})).status,200);
+    assert.equal(releases().length,before);
+  }
+  let before=releases().length;
+  await submit({action:'step',payload:sample},{},AbortSignal.abort()); // The model never ran.
+  assert.equal(releases().length,before+1);
+  before=releases().length;
+  const stop=new AbortController();
+  state.modelResponse=()=>{ stop.abort(); throw stop.signal.reason; };
+  await submit({action:'step',payload:sample},{},stop.signal);
+  assert.equal(releases().length,before);
+
+  // A failed report is retried once and never replaces the model's own error.
+  state.releaseFails=true;
+  state.modelResponse=()=>Response.json({},{status:429});
+  assert.equal((await submit({action:'step',payload:sample})).value.code,'provider_busy');
+  assert.equal(releases().length,before+2);
+  // A rejected reservation belongs to no one, or to an earlier successful step.
+  state.reservation={allowed:false,reason:'duplicate'};
+  await submit({action:'step',payload:sample});
+  assert.equal(releases().length,before+2);
+});
+
+test('Pro budgets settle by cost and never use the request release',async()=>{
+  const {submit,state,requests}=await fixture(true);
+  state.plan='pro'; state.inputTokens=272001;
+  assert.equal((await submit({action:'step',payload:sample})).status,413);
+  assert.equal(requests.at(-1).body.p_actual_micro_krw,0);
+  assert.ok(!requests.some(r=>r.url.pathname.endsWith('/yogi_fail_monthly_step')));
+});
+
+test('a Pro budget gets its hold back on 5xx, but not after a lost connection or a billed error',async()=>{
+  const {submit,state,requests}=await fixture(true);
+  state.plan='pro';
+  const settlements=()=>requests.filter(r=>r.url.pathname.endsWith('/yogi_settle_monthly_step'));
+  const run=async reply=>{
+    state.generationResponse=reply;
+    const before=settlements().length;
+    const result=await submit({action:'step',payload:sample});
+    assert.equal(result.value.code,'network');
+    return settlements().slice(before).map(r=>r.body.p_actual_micro_krw);
+  };
+  for (const reply of [
+    ...[500,502,503,504,520].map(status=>()=>Response.json({error:{type:'server_error',message:'retry'}},{status})),
+    ()=>Response.json({error:{message:'retry'},output:[],usage:null},{status:500}),
+    ()=>new Response('<html>Bad gateway</html>',{status:502,headers:{'content-type':'text/html'}}),
+    ()=>new Response(null,{status:503}),
+  ]) assert.deepEqual(await run(reply),[0]);
+  const usage={input_tokens:2000,output_tokens:100};
+  assert.deepEqual(await run(()=>Response.json({model:'gpt-6.2-sol',usage},{status:500})),[2000*2800+100*14000]);
+  for (const reply of [
+    ()=>{ throw new TypeError('fetch failed'); },
+    ()=>{ throw new DOMException('timed out','TimeoutError'); },
+    ()=>new Response(new ReadableStream({start(c){ c.error(new Error('dropped')); }})),
+    ()=>Response.json({output:[{type:'message'}]},{status:500}),
+  ]) {
+    const before=settlements().length;
+    state.generationResponse=reply;
+    await submit({action:'step',payload:sample});
+    assert.equal(settlements().length,before);
+  }
 });
 
 test('chunked body limit is enforced before checkout state or model quota changes',async()=>{
