@@ -63,7 +63,7 @@ test('the worker bundle installs one working companion after repeated injection'
   doc.assertReady();
 });
 
-for (const missing of ['typing.js', 'model-picker.js', 'voice.js', 'account-ui.js']) {
+for (const missing of ['typing.js', 'model-picker.js', 'voice.js']) {
   test('the same document recovers after initial injection without ' + missing, () => {
     const doc = page();
     doc.inject(files.filter(name => name !== missing));
@@ -103,4 +103,50 @@ test('opening the tab picker as a local file does not initialize the companion',
   doc.inject();
   assert.equal(doc.listeners.length, 0);
   assert.notEqual(doc.context.__yeopjariLoaded, true);
+});
+
+test('old worker injection can probe and open update guidance, without accepting routes or model work',async()=>{
+  const doc=page(), roots=[], calls=[];
+  doc.context.AbortController=AbortController;
+  doc.context.window=new EventTarget();
+  function element() {
+    const handlers=new Map();
+    return {style:{},dataset:{},handlers,hidden:false,setAttribute(){},focus(){},remove(){this.removed=true;},
+      addEventListener(type,fn){handlers.set(type,fn);},
+      attachShadow(){const nodes=new Map();return this.root={querySelector(sel){
+        if (!nodes.has(sel)) nodes.set(sel,element());return nodes.get(sel);
+      }};},
+    };
+  }
+  doc.context.document.createElement=element;
+  doc.context.document.documentElement={append:n=>roots.push(n)};
+  doc.context.chrome.runtime.sendMessage=async msg=>{
+    calls.push(msg.type);
+    return {ok:true,value:{info:{provider:'chatgpt'},modelRevision:1}};
+  };
+  doc.inject(files.filter(name=>name!=='account-ui.js'));
+  doc.assertReady();
+  const send=(msg,source='yogi')=>{
+    let reply;doc.listeners[0](msg,{id:source},v=>{reply=v;});return reply;
+  };
+  const route={type:'routeReady',expectedURL:doc.context.location.href,requestId:'one',question:'탐색'};
+  assert.equal(send(route).ok,false);
+  assert.equal(send({type:'agentResume',expectedURL:doc.context.location.href,runId:'a',goal:'탐색'}).ok,false);
+  send({type:'expandLogo'},'other');assert.equal(roots.length,0);
+  assert.equal(send({type:'expandLogo'}).ok,true);
+  assert.equal(send({type:'expandLogo'}).ok,true);
+  assert.equal(roots.length,1);
+  const notice=roots[0].root, retry=notice.querySelector('.retry'), close=notice.querySelector('.close');
+  assert.match(notice.innerHTML,/chrome:\/\/extensions/);assert.match(notice.innerHTML,/웹페이지를 새로고침/);
+  await retry.handlers.get('click')({isTrusted:false});assert.deepEqual(calls,[]);
+  await retry.handlers.get('click')({isTrusted:true});
+  assert.deepEqual(calls,['preferences']);
+  assert.match(notice.querySelector('[role=status]').textContent,/이전 버전/);
+  doc.inject();doc.assertReady(); // New script list is available in the same isolated world.
+  await retry.handlers.get('click')({isTrusted:true}); // Old worker's preferences still have no account.
+  assert.equal(roots.length,1);assert.equal(send(route).ok,false);
+  close.handlers.get('click')({isTrusted:true});
+  assert.equal(roots[0].removed,true);assert.equal(calls.at(-1),'closed');
+  assert.equal(send(route).ok,false);
+  assert.ok(!calls.some(c=>['ask','agentStep','routeSwitch','selectModel'].includes(c)));
 });

@@ -42,6 +42,7 @@ const modelErrors = {
   network:'모델 목록을 가져오지 못했어요. 연결을 확인해 주세요.',
   catalog_unavailable:'모델 목록을 제공하지 않아요. 모델 ID를 직접 입력할 수 있어요.',
   stale:'모델 설정이 바뀌었어요. 목록을 다시 열어 주세요.',
+  document_changed:'작업할 탭이나 화면이 바뀌었어요. 해당 탭을 선택한 뒤 다시 요청해 주세요.',
 };
 function modelFailure(code = 'setup') {
   return Object.assign(Error(modelErrors[code]), {code});
@@ -75,11 +76,11 @@ function publishableModel(id, p) {
 }
 async function modelDocument(sender) {
   const id = sender.documentId;
-  if (!id || (await chrome.storage.session.get(id))[id] !== sender.tab.id) throw modelFailure('stale');
-  const tab = await chrome.tabs.get(sender.tab.id);
-  if (!tab.active || tab.pendingUrl || (tab.url && tab.url !== sender.url)) throw modelFailure('stale');
+  if (!id || (await chrome.storage.session.get(id))[id] !== sender.tab.id) throw modelFailure('document_changed');
+  const tab = await chrome.tabs.get(sender.tab.id).catch(()=>null);
+  if (!tab?.active || tab.pendingUrl || (tab.url && tab.url !== sender.url)) throw modelFailure('document_changed');
   const probe = await chrome.tabs.sendMessage(tab.id, {type:'routeProbe'}, {documentId:id}).catch(() => null);
-  if (probe?.url !== sender.url) throw modelFailure('stale');
+  if (probe?.url !== sender.url) throw modelFailure('document_changed');
 }
 async function patchProfile(msg, sender, membership) {
   const {provider, patch} = msg;
@@ -431,6 +432,15 @@ async function handle(msg, sender) {
   if (msg.type === 'ask' || msg.type === 'parseWeb' || agent) {
     if (agent && (!content || !Number.isSafeInteger(expectedModel))) throw modelFailure('stale');
     const payload = agent ? YogiAgentModel.checked(msg.payload) : checkedPayload(msg.payload);
+    if (agent && msg.observedURL!==undefined) {
+      let live;
+      try { live=new URL(msg.observedURL); } catch { throw modelFailure('document_changed'); }
+      if (typeof msg.observedURL!=='string' || msg.observedURL.length>8192 || live.origin!==new URL(sender.url).origin ||
+          live.username || live.password) throw modelFailure('document_changed');
+      // sender.url can retain its creation path after pushState. modelDocument
+      // independently checks this observation against the enrolled top document and foreground tab.
+      sender={...sender,url:live.href};
+    }
     if (agent) await modelDocument(sender);
     const ticketKey = 'agent-reply:' + documentKey;
     if (msg.type === 'parseWeb' || msg.type === 'agentParse') {

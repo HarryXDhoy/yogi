@@ -5,6 +5,51 @@
   const clip = (text, n = 300) => String(text || '').slice(0, n);
   const normalize = s => String(s || '').normalize('NFKC').replace(/\s+/gu, ' ').trim();
 
+  // Read only the current, granted document. A visible error caption is not
+  // evidence of an HTTP response code (some sites return error pages with 200).
+  function documentError() {
+    const doc=globalThis.document;
+    if (!doc || doc.visibilityState!=='visible') return null;
+    const navigation=globalThis.performance?.getEntriesByType?.('navigation')?.[0];
+    const code=navigation?.responseStatus;
+    if (Number.isInteger(code) && code>=400 && code<=599 &&
+        navigation.name?.split('#')[0]===location.href.split('#')[0]) return {code,source:'response'};
+    const body=doc.body;
+    if (!body || body.childElementCount>12 || body.querySelector('form,input,textarea,[contenteditable=true],article,nav,button,a[href]')) return null;
+    const caption=/^(?:(?:HTTP|Error)\s+)?(400\s+Bad Request|401\s+Unauthorized|403\s+Forbidden|404\s+Not Found|410\s+Gone|429\s+Too Many Requests|500\s+Internal Server Error|502\s+Bad Gateway|503\s+Service Unavailable|504\s+Gateway Timeout)$/iu;
+    const heading=body.querySelector('h1,pre');
+    const line=(heading || body).innerText?.trim() || '';
+    if (!caption.test(line) || !body.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})) return null;
+    if (heading && (!heading.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) ||
+        (!caption.test(doc.title.trim()) && body.innerText.trim()!==line))) return null;
+    return {code:Number(caption.exec(line)[1].slice(0,3)),source:'page'};
+  }
+  function errorMessage(error) {
+    return error.source==='response' ? '목적지 서버가 HTTP '+error.code+' 오류를 반환해 작업을 멈췄어요.' :
+      '목적지 화면에 '+error.code+' 오류가 표시되어 작업을 멈췄어요.';
+  }
+  // A running goal can cross a pushState route only for the exact same-origin
+  // destination of its issued action, even if Chrome paints after disarming.
+  function documentRoute(initialURL) {
+    let confirmed=initialURL, expected='';
+    return {
+      allow(nav) {
+        expected='';
+        if (!nav?.url || nav.newTab) return;
+        const from=new URL(confirmed), to=new URL(nav.url);
+        if (['http:','https:'].includes(from.protocol) && from.origin===to.origin && !to.username && !to.password)
+          expected=to.href;
+      },
+      accepts(url) {
+        if (url===confirmed) return true;
+        if (!expected || url!==expected) return false;
+        confirmed=url;
+        expected='';
+        return true;
+      },
+      disarm() { expected=''; },
+    };
+  }
   function observationId() {
     // HTTP pages can use getRandomValues even when randomUUID is unavailable.
     if (crypto.randomUUID) return crypto.randomUUID();
@@ -66,6 +111,8 @@
     if (!['auto','browser','ask','guide'].includes(mode)) throw Error('승인 방식을 다시 확인해 주세요.');
     guideOnly = mode === 'guide';
     const log = history.slice();
+    const error=documentError();
+    if (error) return {status:'blocked',message:errorMessage(error),history:log};
     const check = () => {
       signal.throwIfAborted();
       if (!current()) throw Error('활성 화면이 바뀌어 작업을 멈췄어요.');
@@ -74,7 +121,7 @@
       log.push({action, target:clip(target, 110), result:clip(result), key});
       update({history:log.slice(), step});
     };
-    let stalls = 0, blockedReplans = 0;
+    let stalls = 0, blockedReplans = 0, arrivedURL='';
     while (step < maxSteps) {
       check();
       step++;
@@ -136,6 +183,11 @@
       const label = {click:'누르는 중',type:'입력하는 중',replace:'내용을 수정하는 중',press:'키를 누르는 중',select:'값을 선택하는 중',scroll:'스크롤하는 중'};
       const actionLabel = guideOnly ? answer.guide : row.name + ' · ' + (label[answer.action] || '조작 중');
       const initialNav = navigation(page,row.id,answer.action,answer.value,hit);
+      if (!guideOnly && arrivedURL && !initialNav?.newTab && initialNav?.url===arrivedURL && location.href===arrivedURL) {
+        record('재계획',row.name,'이미 이 링크의 목적지에 도착했어요. 현재 화면에서 다음 작업에 필요한 다른 대상을 찾으세요.');
+        if (++stalls>=3) break;
+        continue;
+      }
       update({message:actionLabel});
       try { await point(hit, {...answer,guide:actionLabel}, signal); }
       catch (err) {
@@ -191,20 +243,30 @@
             return {ok:false,changed:false,reason:'입력할 내용이나 선택 범위가 바뀌었습니다.'};
           return page.execute(move, {signal,navigation:nav || undefined,allowWrite:true,
             allowExisting:true,mode,question:goal,goal});
-        });
+        },nav);
         if (result.handoff) {
           handedOff = true;
-          return {status:'handoff',message:'목적지 탭에서 같은 목표를 이어가요.',history:checkpoint.history};
+          return {status:'handoff',message:'새 탭을 열었어요. 작업 전달 상태를 확인하고 있어요.',history:checkpoint.history};
         }
         if (result.navigationPending) {
           const arrival = await waitForNavigation(nav, signal);
           if (arrival === 'handoff') {
             handedOff = true;
-            return {status:'handoff',message:'이동한 탭에서 작업을 이어가요. 처음 방문하는 사이트에서는 요기 아이콘을 눌러 주세요.',history:log};
+            return {status:'handoff',message:'탭 이동을 요청했어요. 목적지에서 요기가 작업을 받았는지 확인하고 있어요.',history:log};
           }
-          result = arrival === 'same-document'
-            ? {ok:true,changed:true,evidence:['현재 문서의 주소가 요청한 링크와 일치해요.']}
-            : {ok:false,changed:false,reason:'클릭 후 목적지 주소로 이동하지 않았습니다.'};
+          if (arrival==='same-document') {
+            arrivedURL=nav.url;
+            const before=screenKey(frame), evidence=['현재 문서의 주소가 요청한 링크와 일치해요.'];
+            for (const wait of [0,100,250,450]) {
+              if (wait) await pause(wait,signal);
+              check();
+              if (screenKey(page.observe(goal))!==before) {
+                evidence.push('이동 후 화면의 요소나 문구가 바뀐 것을 확인했어요.');
+                break;
+              }
+            }
+            result={ok:true,changed:true,evidence};
+          } else result={ok:false,changed:false,reason:'클릭 후 목적지 주소로 이동하지 않았습니다.'};
         }
       } finally {
         // On full-document navigation pagehide aborts this runner. Its successor
@@ -225,5 +287,5 @@
     return {status:'blocked',message:step >= maxSteps ? '단계 한도에 도달했어요. 아래 기록에서 마지막으로 확인한 화면을 볼 수 있어요.' :
       '현재 화면에서 목표에 가까워지는 변화를 확인하지 못해 멈췄어요.', history:log};
   }
-  globalThis.YogiAgentRunner = Object.freeze({run,maxSteps});
+  globalThis.YogiAgentRunner = Object.freeze({run,maxSteps,documentError,errorMessage,documentRoute});
 })();

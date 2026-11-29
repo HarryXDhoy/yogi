@@ -71,6 +71,13 @@ def public_files(folder, url, key):
     origin = project_origin(url)
     if not public_key(key):
         raise ValueError("Provide only the publishable key or legacy anon key")
+    # Supabase's legacy hosted anon JWT normally carries its issuing project
+    # ref. A valid public key from a different project still produces 401s.
+    if not key.startswith("sb_publishable_"):
+        issued_for = claims(key.split(".")[1]).get("ref")
+        hosted = re.fullmatch(r"([a-z0-9]+)\.supabase\.co", urlsplit(origin).hostname)
+        if hosted and issued_for and issued_for != hosted.group(1):
+            raise ValueError("The project URL and legacy anon key belong to different Supabase projects")
     manifest = json.loads(read_file(folder, "manifest.json"))
     scopes = list(manifest.get("host_permissions", []))
     if old["supabaseUrl"]:

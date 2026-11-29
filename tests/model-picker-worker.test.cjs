@@ -47,7 +47,7 @@ function fixture({plan='pro',personal=true}={}) {
   local.data.personalModel=personal;
   const chrome={action:{onClicked:event},storage:{local,session,onChanged:{addListener:cb=>changed.push(cb)}},
     runtime:{id:'yogi',getURL:name=>'chrome-extension://yogi/'+name,onMessage:{addListener:cb=>{listener=cb;}}},
-    tabs:{get:async()=>({id:31, url:source.url, active:state.visible}),
+    tabs:{get:async()=>({id:31, url:state.tabURL || source.url, active:state.visible}),
       create:async tab=>opens.push(tab.url),sendMessage:async(id,msg,target)=>{
       if(msg.type==='routeProbe') return {url:state.probeURL || source.url};
       broadcasts.push(structuredClone({id,msg,target}));
@@ -198,10 +198,10 @@ test('model changes broadcast public state and require the current registered do
   await new Promise(resolve=>setImmediate(resolve));
   assert.deepEqual(f.broadcasts.at(-1).msg.info.provider,'gemini');
   assert.equal(f.broadcasts.at(-1).msg.modelRevision,result.modelRevision);
-  f.state.visible=false;await assert.rejects(f.choices('claude'),{code:'stale'});
+  f.state.visible=false;await assert.rejects(f.choices('claude'),{code:'document_changed'});
   f.state.visible=true;f.state.probeURL='https://page.test/elsewhere';
-  await assert.rejects(f.select('claude','web',''),{code:'stale'});
-  delete f.session.data.doc;await assert.rejects(f.choices('chatgpt'),{code:'stale'});
+  await assert.rejects(f.select('claude','web',''),{code:'document_changed'});
+  delete f.session.data.doc;await assert.rejects(f.choices('chatgpt'),{code:'document_changed'});
 });
 
 const payload = {question:'어디를 누를까요?',candidates:[{id:'12345678901234567890_0',role:'button',name:'도움말'}]};
@@ -329,7 +329,7 @@ test('checkout needs a live document; verified entitlement unlocks models on ref
   const f=fixture({plan:'expired',personal:false});
   f.session.data['other-doc']=42;
   f.state.visible=false;
-  await assert.rejects(f.rpc({type:'accountCheckout'}),{code:'stale'});
+  await assert.rejects(f.rpc({type:'accountCheckout'}),{code:'document_changed'});
   assert.deepEqual(f.opens,[]);
   f.state.visible=true;
   const pending=await f.rpc({type:'accountCheckout',paid:true,plan:'pro'});
@@ -389,4 +389,20 @@ test('account changes isolate the actual credential store and reject inference a
   const restored=await f.rpc({type:'accountStatus'});assert.equal(restored.info.model,'private-model');
   await f.choices('custom'); assert.equal(f.calls.at(-1).apiKey,'secret-for-A');
   assert(!JSON.stringify(restored).includes(baseUrl));
+});
+
+test('model turns on a changed same-document path use its live observation and still reject mismatched pages and tabs',async()=>{
+  const f=fixture({plan:'trial'});
+  const view=await f.rpc({type:'preferences'});
+  const url=new URL('/genres/',f.source.url).href;
+  f.state.tabURL=f.state.probeURL=url;
+  const request={...agentMessage(view.modelRevision),observedURL:url};
+  await f.rpc(request);
+  assert.equal(f.hosted.length,1);
+  for(const target of [f.source.url,'https://outside.example/genres/']){
+    await assert.rejects(f.rpc({...request,observedURL:target}),{code:'document_changed'});
+  }
+  f.state.visible=false;
+  await assert.rejects(f.rpc(request),{code:'document_changed'});
+  assert.equal(f.hosted.length,1);
 });

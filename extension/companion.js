@@ -6,7 +6,7 @@
   const { YeopjariElements: elements, YeopjariTyping: typing, YeopjariScroll: scroll,
     YeopjariCursor, YeopjariControlIndicator, YeopjariModelPicker, YogiDestinations } = globalThis;
   if (!elements || !typing || !scroll || !YeopjariCursor || !YeopjariControlIndicator || !YeopjariModelPicker || !YogiDestinations) return;
-  if (!globalThis.YogiVoice || !globalThis.YogiDock || !globalThis.YogiAccountUI) return;
+  if (!globalThis.YogiVoice || !globalThis.YogiDock) return;
   const {YogiTasks: tasks, YogiCodeTask: codeTask, YeopjariGraphTask: graphTask, YogiSlidesTask: slidesTask} = globalThis;
   if (!tasks || !codeTask || !graphTask || !slidesTask) return;
   async function message(type, data = {}) {
@@ -229,14 +229,68 @@
       <div class="web" hidden><div class="pasteActions"><button class="cta handoff"></button></div><textarea class="answer" aria-label="공식 웹앱 답변" placeholder="웹앱에서 받은 JSON 답변을 붙여 넣으세요"></textarea><button class="secondary apply">답변으로 안내받기</button></div>
     </section>`;
 
-  let ui, incoming;
-  function open(fromLogo = false) {
-    YogiDock.dismiss();
+  let ui, incoming, updateNotice, olderWorker=false;
+  function panelHost() {
     const host = document.createElement('div');
     host.setAttribute('data-yeopjari', '');
     host.dataset.yogiVersion = chrome.runtime.getManifest().version;
     host.style.cssText =
       'all:initial!important;position:fixed!important;inset:0!important;pointer-events:none!important;z-index:2147483647!important';
+    return host;
+  }
+  function showUpdateNotice() {
+    if (updateNotice) return;
+    YogiDock.dismiss();
+    const host=panelHost(), root=host.attachShadow({mode:'closed'});
+    root.innerHTML=`<style>
+      section{position:fixed;right:14px;bottom:14px;width:min(320px,calc(100vw - 28px));box-sizing:border-box;padding:16px;pointer-events:auto;background:#fffdff;color:#302837;border:1px solid #d7cfdf;border-radius:16px;box-shadow:0 4px 24px #30243724;font:14px/1.5 system-ui,sans-serif}
+      p{margin:7px 0 12px}button{font:inherit;color:inherit;background:#f4eff9;border:1px solid #d7cade;border-radius:7px;padding:5px 10px;cursor:pointer}button:focus-visible{outline:2px solid #6246ab}
+      </style><section role="dialog" aria-labelledby="yj-update-title"><strong id="yj-update-title">요기를 새로고침해 주세요</strong>
+      <p>Chrome 확장 프로그램 관리(chrome://extensions)에서 요기의 새로고침 ↻을 누르세요. 그다음 이 웹페이지를 새로고침하고 요기를 다시 열어 주세요.</p>
+      <button type="button" class="retry">다시 확인</button> <button type="button" class="close">닫기</button>
+      <span role="status"></span></section>`;
+    const retry=root.querySelector('.retry'), dismiss=root.querySelector('.close'), status=root.querySelector('[role=status]');
+    const events=new AbortController(), previous=document.activeElement;
+    function hide() {
+      events.abort();
+      host.remove();
+      updateNotice=null;
+    }
+    function close() {
+      hide();
+      previous?.focus?.({preventScroll:true});
+      void message('closed').catch(()=>{});
+    }
+    const notice={close};
+    updateNotice=notice;
+    retry.addEventListener('click',async event=>{
+      if (!event.isTrusted || retry.disabled) return;
+      retry.disabled=true;
+      try {
+        const prefs=await message('preferences');
+        if (notice!==updateNotice) return;
+        if (globalThis.YogiAccountUI && prefs?.account?.state) {
+          olderWorker=false;
+          hide();
+          open(false,prefs);
+          return;
+        }
+        olderWorker=true;
+        status.textContent='아직 이전 버전이 열려 있어요.';
+      } catch { if (notice===updateNotice) status.textContent='현재 페이지를 새로고침한 뒤 요기를 열어 주세요.'; }
+      finally { retry.disabled=false; }
+    },{signal:events.signal});
+    dismiss.addEventListener('click',event=>{if(event.isTrusted)close();},{signal:events.signal});
+    window.addEventListener('keydown',event=>{
+      if(event.isTrusted && event.key==='Escape'){event.preventDefault();event.stopPropagation();close();}
+    },{capture:true,signal:events.signal});
+    window.addEventListener('pagehide',hide,{once:true,signal:events.signal});
+    document.documentElement.append(host);
+    dismiss.focus({preventScroll:true});
+  }
+  function open(fromLogo = false, verifiedPreferences) {
+    YogiDock.dismiss();
+    const host = panelHost();
     const root = host.attachShadow({ mode: 'closed' });
     root.innerHTML = markup;
     document.documentElement.append(host);
@@ -278,7 +332,7 @@
     let scrollController = null, lastPageElement = activeField;
     const indicator = YeopjariControlIndicator.create(root);
     let control = null;
-    let flow = null, routing = null, arrival = null, agent = null;
+    let flow = null, routing = null, arrival = null, agent = null, delivery = null;
     let motionDecision = null;
     let mismatchRetried = false, manual = null;
     let retryCount = 0,
@@ -1506,6 +1560,10 @@
       }
     }
     function stopAgent(keepHandoff = false) {
+      if (!keepHandoff && delivery) {
+        if (!agent && !delivery.terminal) void message('agentDisarm',{runId:delivery.runId}).catch(()=>{});
+        delivery=null;
+      }
       const run = agent;
       if (!run) return;
       agent = null;
@@ -1529,7 +1587,8 @@
     }
     async function decideAgent(run, payload, viewportMap, layoutMap) {
       run.observationId = payload.observationId;
-      const result = await message('agentStep', {payload,viewportMap,layoutMap,expectedModelRevision:run.revision});
+      const observedURL=location.href;
+      const result = await message('agentStep', {payload,viewportMap,layoutMap,observedURL,expectedModelRevision:run.revision});
       run.controller.signal.throwIfAborted();
       if (result.model) { reportedModel = result.model; labelMode(); }
       if (typeof result.usedImage === 'boolean') host.dataset.yogiObservation = result.usedImage ? 'elements-and-image' : 'elements';
@@ -1539,7 +1598,7 @@
       status('웹앱의 답변을 붙여 넣으면 이 단계부터 이어가요.');
       return new Promise((resolve,reject) => {
         run.webReject = reject;
-        awaiting = {...result, req:{agent:run,payload,expectedModelRevision:run.revision}, resolve};
+        awaiting = {...result, req:{agent:run,payload,observedURL,expectedModelRevision:run.revision}, resolve};
       });
     }
     function pointAgent(hit, answer, signal) {
@@ -1572,13 +1631,39 @@
         };
       });
     }
+    function deliveryUpdate(msg) {
+      if (!delivery || msg.runId!==delivery.runId || msg.step!==delivery.step || location.href!==delivery.sourceURL ||
+          msg.sourceURL && msg.sourceURL!==location.href || delivery.terminal) return;
+      const labels={
+        loading:'목적지 탭을 열었어요. 페이지가 로드되면 작업을 전달해요.',
+        permission:'목적지 화면을 읽으려면 새 탭에서 Chrome 도구 모음의 요기 아이콘(▶)을 눌러 주세요.',
+        received:'목적지 탭의 요기가 요청을 받았어요. 진행 상황은 그 탭에서 확인할 수 있어요.',
+        interrupted:'탭이나 작업 상태가 바뀌어 목적지로 작업을 전달하지 못했어요.',
+        redirected:'요청한 주소와 다른 페이지가 열려 작업을 멈췄어요. 주소를 확인한 뒤 해당 탭에서 다시 요청해 주세요.',
+        expired:'새 탭에서 작업을 이어갈 시간이 지났어요. 목적지에서 다시 요청해 주세요.',
+        failed:'목적지 페이지에 작업을 전달하지 못했어요. 주소와 사이트 접근 권한을 확인해 주세요.',
+      };
+      if (delivery.state==='permission' && msg.state==='loading') return;
+      const detail=msg.state==='page-error' && Number.isInteger(msg.error?.code) && msg.error.code>=400 && msg.error.code<=599
+        ? YogiAgentRunner.errorMessage(msg.error) : labels[msg.state];
+      if (!detail) return;
+      delivery.state=msg.state;
+      delivery.terminal=!['loading','permission'].includes(msg.state);
+      status(detail);
+    }
     async function runGoal(run, resume) {
       const signal = run.controller.signal;
-      const current = () => !closed && agent === run && !document.hidden && run.revision === modelRevision;
+      const current = () => !closed && agent===run && !document.hidden && run.revision===modelRevision && run.route.accepts(location.href);
       const checkpoint = async (type,data) => {
         run.transferring = true;
-        try { return await message(type,{...data,approvalRevision:savedApproval?.revision || 0,expectedModelRevision:run.revision}); }
-        catch (e) { run.transferring = false; throw e; }
+        if (type==='agentOpen' || data.newTab || type==='agentFollow')
+          delivery={runId:run.id,step:data.step,sourceURL:location.href};
+        try {
+          const result=await message(type,{...data,sourceURL:location.href,approvalRevision:savedApproval?.revision || 0,expectedModelRevision:run.revision});
+          if (delivery && result.opened)
+            deliveryUpdate({runId:run.id,step:data.step,...(result.delivery || {state:result.awaitingAccess ? 'permission' : 'loading'})});
+          return result;
+        } catch (e) { run.transferring = false; delivery=null; throw e; }
       };
       await preferencesReady;
       signal.throwIfAborted();
@@ -1600,9 +1685,8 @@
         if (approvalMode === 'guide') { status('요청한 주소를 열어 주세요. ' + destination); return; }
         if (!await agentApproval({}, {action:'click',guide:'요청한 주소를 열어요. ' + destination})) return;
         signal.throwIfAborted();
-        status('요청한 사이트에서 같은 목표를 이어가요…');
-        const opened = await checkpoint('agentOpen',{runId:run.id,goal:run.goal,history:log,step:0,expectedURL:destination});
-        if (opened?.awaitingAccess) status('목적지 탭에서 요기 아이콘을 누르면 이 요청을 이어가요.');
+        status('요청한 주소를 새 탭에서 열고 있어요…');
+        await checkpoint('agentOpen',{runId:run.id,goal:run.goal,history:log,step:0,expectedURL:destination});
         return;
       }
       const result = await YogiAgentRunner.run({goal:run.goal,runId:run.id,history:log,step:resume?.step || 0,
@@ -1615,25 +1699,31 @@
           do {
             signal.throwIfAborted();
             if (document.hidden) return 'handoff';
-            if (!nav.newTab && location.href === nav.url) return 'same-document';
+            if (!nav.newTab && location.href===nav.url && run.route.accepts(location.href)) {
+              currentURL=location.href;
+              return 'same-document';
+            }
+            if (!run.route.accepts(location.href)) throw Error('요기가 누른 링크와 다른 화면으로 이동해 작업을 멈췄어요.');
             await new Promise(resolve => setTimeout(resolve, 80));
           } while (performance.now() < end);
           return 'stayed';
         },
         async disarm(runId) {
+          run.route.disarm();
           run.transferring = false;
           await message('agentDisarm',{runId});
         },
-        async control(action, execute) {
+        async control(action, execute, nav) {
           const op = beginControl(({type:'type',replace:'type',press:'key',scroll:'scroll'})[action] || 'click');
           try {
             if (!await prepareControl(op)) throw Error('조작이 중지됐어요.');
             signal.throwIfAborted();
-            run.acting = true;
+            if (!current()) throw Error('조작하기 전에 화면이 바뀌었어요.');
+            run.route.allow(nav);
             const outcome = await execute();
             finishControl(op,outcome.ok && outcome.changed);
             return outcome;
-          } finally { run.acting = false; finishControl(op,false); }
+          } finally { finishControl(op,false); }
         },
         update(update) {
           if (update.history) traceAgent(update.history);
@@ -1641,6 +1731,7 @@
         }});
       signal.throwIfAborted();
       if (result.status !== 'guidance') cursor.idle(anchor);
+      if (result.status==='handoff' && delivery?.state) return;
       const prefix = result.status === 'done' ? '완료 · ' : result.status === 'blocked' ? '멈춤 · ' : '';
       status(prefix + result.message + (result.evidence ? '\n화면에서 확인 · ' + result.evidence : ''));
     }
@@ -1654,7 +1745,8 @@
       incoming = null;
       arrival = arrivedId;
       lastQuestion = q;
-      const run = {id:resumed?.runId || requestUuid(), goal:q, controller:new AbortController(), revision:modelRevision};
+      currentURL=location.href;
+      const run = {id:resumed?.runId || requestUuid(), goal:q, route:YogiAgentRunner.documentRoute(currentURL), controller:new AbortController(), revision:modelRevision};
       agent = run;
       void runGoal(run,resumed).catch(err => {
         if (agent === run && !run.controller.signal.aborted) {
@@ -1666,7 +1758,7 @@
       });
       return true;
     }
-    function close(departedRequestId) {
+    function close(departedRequestId, replacingPanel=false) {
       if (closed) return;
       closed = true;
       const pagehide = departedRequestId?.type === 'pagehide';
@@ -1674,7 +1766,7 @@
       voice.close();
       modelPicker.close();
       incoming = null;
-      void message('closed', {pagehide, departedRequestId: typeof departedRequestId === 'string' ? departedRequestId : undefined }).catch(() => {});
+      if (!replacingPanel) void message('closed', {pagehide, departedRequestId: typeof departedRequestId === 'string' ? departedRequestId : undefined }).catch(() => {});
       listeners.abort();
       reset();
       cancelAnimationFrame(routeFrame);
@@ -1684,8 +1776,8 @@
       ui = null;
     }
     function route() {
-      if (location.href !== currentURL && agent && (agent.acting || agent.transferring)) currentURL = location.href;
-      if (location.href !== currentURL && typing.sameCellLocation(writing?.el || applying?.el || pickCell, currentURL)) {
+      if (location.href!==currentURL && !document.hidden && agent?.route.accepts(location.href)) currentURL=location.href;
+      if (location.href !== currentURL && !agent && typing.sameCellLocation(writing?.el || applying?.el || pickCell, currentURL)) {
         currentURL = location.href;
       }
       if (location.href !== currentURL) {
@@ -1776,7 +1868,7 @@
       (e) => {
         if (!e.isTrusted || e.key !== 'Escape' || e.isComposing || e.keyCode === 229) return;
         const transferring = routing && (!routing.tabs || routing.switching || routing.choice);
-        const running = agent || control || scrollController || motionDecision || transferring;
+        const running = agent || control || scrollController || motionDecision || transferring || delivery && !delivery.terminal;
         if (panel.inert && !running) return;
         e.preventDefault();
         e.stopImmediatePropagation();
@@ -2039,7 +2131,7 @@
       const pasted = $('.answer').value;
       if (transfer.req.agent) {
         try {
-          const r = await message('agentParse',{provider:transfer.provider, expectedModelRevision:transfer.req.expectedModelRevision,
+          const r = await message('agentParse',{provider:transfer.provider, observedURL:transfer.req.observedURL, expectedModelRevision:transfer.req.expectedModelRevision,
             payload:transfer.req.payload,answer:pasted});
           if (awaiting !== transfer || agent !== transfer.req.agent) return;
           awaiting = null;
@@ -2110,7 +2202,13 @@
     on(once, 'click', e => { if (e.isTrusted) void clickTarget(); });
     ui = {
       close,
-      resumeAgent(msg) { unfold(); return submit(msg.goal,true,msg.runId,msg); },
+      resumeAgent(msg) {
+        unfold();
+        const pageError=YogiAgentRunner.documentError();
+        if (pageError) { status(YogiAgentRunner.errorMessage(pageError));return {ok:false,pageError}; }
+        return {ok:submit(msg.goal,true,msg.runId,msg)};
+      },
+      deliveryUpdate,
       toggle() { if (panel.inert) unfold(true); else close(); },
       expand() { unfold(true); },
       permissionResult(msg) {
@@ -2166,9 +2264,15 @@
       unfold();
     }
     question.focus({ preventScroll: true });
-    const preferencesReady = message('preferences')
+    const preferencesReady = (verifiedPreferences ? Promise.resolve(verifiedPreferences) : message('preferences'))
       .then((value) => {
         if (!closed) {
+          if (!value?.account?.state) {
+            olderWorker=true;
+            close(undefined,true);
+            showUpdateNotice();
+            return;
+          }
           if (!receiveApproval(value) && !approvalReady && !approvalSaving && !approvalSaveFailed)
             approvalNote('승인 방식을 확인하지 못했어요. 사용할 방식을 다시 선택해 주세요.');
           setColor(value.color);
@@ -2184,12 +2288,26 @@
   }
   const receivePanel = (msg, sender, respond) => {
     if (sender.id !== chrome.runtime.id) return;
+    if (msg.type === 'routeProbe') {
+      respond({url:location.href,title:document.title});
+      return;
+    }
+    // An old worker may inject the updated companion with its previous scripts list.
+    if (!globalThis.YogiAccountUI) olderWorker=true;
+    if (olderWorker || updateNotice) {
+      if (msg.type === 'toggle' && updateNotice) updateNotice.close();
+      else if (msg.type === 'toggle' || msg.type === 'expandLogo') showUpdateNotice();
+      else { respond({ok:false}); return; }
+      respond({ok:true});
+      return;
+    }
     if (msg.type === 'agentResume') {
       if (msg.expectedURL !== location.href || document.hidden || !msg.runId || !msg.goal) {respond({ok:false});return;}
       if (!ui) open();
-      respond({ok:ui.resumeAgent(msg)});
-    } else if (msg.type === 'routeProbe') {
-      respond({ url: location.href, title: document.title });
+      respond(ui.resumeAgent(msg));
+    } else if (msg.type==='agentDelivery') {
+      ui?.deliveryUpdate(msg);
+      respond({ok:true});
     } else if (msg.type === 'routeControlStart') {
       if (!ui || location.href !== msg.expectedURL) { respond({ok:false}); return; }
       ui.beforeNavigating(msg.requestId).then(ok => respond({ok}), () => respond({ok:false}));

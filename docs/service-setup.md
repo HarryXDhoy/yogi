@@ -13,6 +13,8 @@ Supabase 프로젝트 하나에 Google 로그인, 14일 체험, 구독 내역을
 https://pkdhonmhnimkehmfdklgkgjieaeiiolc.chromiumapp.org/supabase
 ```
 
+고객에게 공개할 때는 Google Auth Platform의 **Audience**에서 외부 사용자를 위한 운영 상태로 전환하고, Supabase **Authentication**에서 신규 가입을 허용하세요. 기존 개발 계정이 아닌 새 Google 계정으로 첫 로그인과 체험 시작을 확인하세요. [Supabase Google 로그인 설정](https://supabase.com/docs/guides/auth/social-sign-in/auth-google)
+
 ## 2. 구독 상품과 기본 모델 준비
 
 1. 그로블 **내 스토어 → 상품 관리 → 상품 등록하기 → 결제창 생성**에서 요기 Pro를 **서비스형 · 1개월 정기결제 · 월 4,900원**으로 등록하세요. 14일 무료 체험은 요기가 제공하므로 그로블에서는 첫 회차부터 4,900원을 받습니다. 판매자 인증, 그로블 판매자 Pro 이상, 상품 검수가 필요합니다. 상품이 **판매중**이 되면 상품 관리의 **구매자용 결제 링크**를 복사하세요. 임시저장이나 판매예정 상태에서는 주문을 받을 수 없습니다. [그로블 결제창 안내](https://www.groble.im/help/guides/payment-window) · [정기결제 안내](https://www.groble.im/help/guides/payment-types)
@@ -45,8 +47,8 @@ https://pkdhonmhnimkehmfdklgkgjieaeiiolc.chromiumapp.org/supabase
 supabase login
 supabase link --project-ref PROJECT_REF
 supabase db push --remote
-supabase functions deploy yogi-api
-supabase functions deploy groble-webhook
+supabase functions deploy yogi-api --use-api
+supabase functions deploy groble-webhook --use-api
 ```
 
 그로블의 **내 스토어 → 연동**에 `https://PROJECT_REF.supabase.co/functions/v1/groble-webhook`을 등록하세요. 정기결제 완료·회차 환불·갱신 실패·해지 요청·해지 완료를 모두 선택하세요. 저장 직후 표시되는 서명 키를 `GROBLE_WEBHOOK_SECRET`에 입력하고 다음 명령으로 등록하세요. Supabase 서버 접속용 키는 플랫폼이 함수에 주입합니다. [그로블 웹훅 등록과 테스트](https://www.groble.im/help/guides/webhook) · [함수 환경 변수](https://supabase.com/docs/guides/functions/secrets)
@@ -54,6 +56,8 @@ supabase functions deploy groble-webhook
 ```sh
 supabase secrets set --env-file supabase/functions/.env
 ```
+
+그로블 상품이 아직 심사 중이어도 14일 체험을 먼저 열 수 있습니다. 이 경우 위 파일에 실제 `YOGI_*` 값만 남겨 등록하세요. 정상 로그인한 계정은 기본 모델을 쓸 수 있고 패널에 **Pro 구독 판매를 준비 중이에요**가 표시됩니다. 판매 준비가 끝나면 네 가지 `GROBLE_*` 값을 채워 같은 명령을 실행하세요. 상태를 새로 확인하면 요기가 운영 설정에서 읽은 월 구독료와 업그레이드 버튼을 표시합니다.
 
 ## 4. 로그인 설정을 넣어 Chrome 확장 배포
 
@@ -64,6 +68,8 @@ python3 scripts/configure_account.py --url https://PROJECT_REF.supabase.co --key
 ```
 
 정식 Google Chrome에서 이 ZIP을 풀고 `chrome://extensions` → **개발자 모드** → **압축해제된 확장 프로그램을 로드합니다**에서 안쪽의 `extension` 폴더를 선택하세요. 소스 폴더를 직접 로드하려면 같은 명령에서 `--zip extension.zip`을 빼서 `extension/`에 설정을 적용하세요. Windows의 Python 런처로는 `python3` 대신 `py -3`를 쓸 수 있습니다. 확인한 ZIP을 배포용으로 사용하세요.
+
+공개 설치 버튼은 GitHub `HarryXDhoy/yogi`의 `main`에 있는 `extension.zip`을 내려받습니다. 운영 검증 후 공개할 때에는 검증한 ZIP을 그 위치에 반영하고 README의 공개 버전 안내도 갱신하세요. 설치 버튼에서 다시 받아 로컬 검증본과 SHA-256이 같은지 확인합니다. ChatGPT 구독용 도우미가 바뀐 릴리스는 README의 별도 도우미 다운로드도 같은 버전의 소스 ZIP으로 연결하세요. [현재 공개 설치 파일](https://github.com/HarryXDhoy/yogi/raw/refs/heads/main/extension.zip)
 
 ## 5. 결제 없이 운영 주소 확인
 

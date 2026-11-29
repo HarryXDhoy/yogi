@@ -199,6 +199,13 @@ test('release configuration accepts only public values and grants exactly the ac
       assert.equal(read('account-config.js'),before);
     }
     assert.equal(run(project,jwt('anon')).status,0);
+    const ref='aaabbbcccdddeeefffgg';
+    const legacy='e30.'+Buffer.from(JSON.stringify({role:'anon',ref})).toString('base64url')+'.x';
+    assert.equal(run('https://'+ref+'.supabase.co',legacy).status,0);
+    const valid=read('account-config.js');
+    assert.notEqual(run('https://anotherproject.supabase.co',legacy).status,0);
+    assert.equal(read('account-config.js'),valid);
+    assert.equal(run('https://auth.custom.example',legacy).status,0);
   } finally {rmSync(folder,{recursive:true,force:true});}
 });
 test('release ZIP is reproducible, carries only runtime assets, and preserves the previous ZIP after a bad build',()=>{
