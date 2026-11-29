@@ -136,11 +136,14 @@ globalThis.YogiAgentSession = (() => {
       sourceTab:sender.tab.id, sourceDocument:sender.documentId, sourceURL,
       windowId:sender.tab.windowId, targetTab:null, expires:Date.now()+lifetime};
   }
-  async function badge(tabId, pending) {
+  async function badge(tabId, pending, origin) {
     if (!Number.isInteger(tabId)) return;
+    // Put the site request on the destination itself. Chrome 116–132 can use the toolbar action.
+    const request=origin && {tabId,pattern:hostPermission(origin).origins[0]};
     await Promise.allSettled([
       chrome.action.setBadgeText({tabId, text:pending ? '▶' : ''}),
       chrome.action.setTitle({tabId, title:pending ? '요기를 눌러 이 페이지에서 작업 이어가기' : '요기 열기 · 닫기'}),
+      request && (pending ? chrome.permissions.addHostAccessRequest?.(request) : chrome.permissions.removeHostAccessRequest?.(request)),
     ]);
   }
   async function report(record,state,error) {
@@ -157,7 +160,7 @@ globalThis.YogiAgentSession = (() => {
     const timer=retryTimers.get(record.runId);
     if (timer!==undefined) { clearTimeout(timer); retryTimers.delete(record.runId); }
     await persist(record,true);
-    if (record.badged) await badge(record.targetTab, false);
+    if (record.badged) await badge(record.targetTab, false, record.accessOrigin);
     if (reason) await report(record,reason);
   }
   async function usableTab(tab,record) {
@@ -203,8 +206,8 @@ globalThis.YogiAgentSession = (() => {
     if (attempt>=retryDelays.length) { await clear(record,'failed'); return false; }
     if (record.badged) {
       record.badged=false;
+      await badge(record.targetTab,false,record.accessOrigin);
       delete record.accessOrigin;
-      await badge(record.targetTab,false);
       await report(record,'retrying');
     }
     record.retryCount=attempt+1;
@@ -216,6 +219,7 @@ globalThis.YogiAgentSession = (() => {
     retryTimers.set(record.runId,timer);
     return true;
   }
+  const deniedPageURL = text => /cannot access contents of url ["']([^"']+)["']/iu.exec(text)?.[1];
   async function injectionFailure(tab,record,error,invoked) {
     const latest=await chrome.tabs.get(tab.id);
     if (latest.pendingUrl || latest.status==='loading') return true;
@@ -225,7 +229,7 @@ globalThis.YogiAgentSession = (() => {
     }
     // tabs.get may hide the URL without site permission. Chrome's own denial can
     // still identify a canonical host; never follow a host supplied by page code.
-    const deniedURL=/cannot access contents of url ["']([^"']+)["']/iu.exec(text)?.[1];
+    const deniedURL=deniedPageURL(text);
     const destination=latest.url || deniedURL || record.expectedURL;
     if (destination==='about:blank' && tab.id!==record.sourceTab) return true;
     if (!matchesDestination(record,destination)) {
@@ -244,7 +248,7 @@ globalThis.YogiAgentSession = (() => {
         record.badged=true; record.accessOrigin=origin;
         await report(record,'permission');
         await persist(record);
-        await badge(tab.id,true);
+        await badge(tab.id,true,origin);
       }
       return true;
     }
@@ -362,6 +366,19 @@ globalThis.YogiAgentSession = (() => {
     await report(record,reply?.ok===true ? 'received' : 'failed');
     return reply?.ok === true;
   }
+  async function hiddenChildMatches(tab, expectedURL) {
+    const visibleURL=tab.pendingUrl || tab.url;
+    if (visibleURL) return visibleURL===expectedURL;
+    // Without the tabs permission Chrome can hide both URLs. Compare only the
+    // top frame's address; a URL-specific Chrome denial can also establish it.
+    try {
+      const [frame]=await chrome.scripting.executeScript({target:{tabId:tab.id,frameIds:[0]},
+        func:expected=>location.href===expected,args:[expectedURL]});
+      return !!frame?.documentId && frame.result===true;
+    } catch (error) {
+      return deniedPageURL(error.message || '')===expectedURL;
+    }
+  }
   // A site's click handler may override the link target and call window.open.
   // Bind that child only during this click, using Chrome's opener, window and
   // pre-click tab IDs. Never carry a goal simply because a new tab is active.
@@ -369,25 +386,31 @@ globalThis.YogiAgentSession = (() => {
     if (!record.beforeClick || record.claimUntil <= Date.now() || record.windowId !== tab.windowId ||
         tab.openerTabId !== record.sourceTab || record.beforeClick.includes(tab.id) || tab.discarded || tab.frozen) return false;
     const destination = tab.pendingUrl || tab.url;
-    const observed = destination === record.expectedURL;
-    if (!observed && (!tab.active || destination && destination !== 'about:blank')) return false;
-    const activation = lastActivation.get(record.windowId);
+    if (destination && destination!==record.expectedURL && (!tab.active || destination!=='about:blank')) return false;
     if (!tab.active) {
       // A hidden child must match its source click and the exact destination.
       await inspectSource(record,false);
       const live = await chrome.tabs.get(tab.id);
-      if (live.windowId !== tab.windowId || live.openerTabId !== record.sourceTab ||
-          (live.pendingUrl || live.url) !== record.expectedURL) return false;
+      if (live.windowId !== tab.windowId || live.openerTabId !== record.sourceTab || live.discarded || live.frozen ||
+          !await hiddenChildMatches(live,record.expectedURL)) return false;
     }
     await stillAuthorized(record);
     record.targetTab = tab.id;
     delete record.beforeClick;
     await persist(record);
-    if (!tab.active && !record.grant) {
+    await report(record,'loading');
+    if (!tab.active) {
       await stillAuthorized(record);
-      if (activation !== lastActivation.get(record.windowId) &&
-          lastActivation.get(record.windowId)?.tabId !== tab.id) throw stale();
-      await chrome.tabs.update(tab.id,{active:true});
+      const [selected]=await chrome.tabs.query({windowId:record.windowId,active:true});
+      const currentActivation=lastActivation.get(record.windowId);
+      // A hidden blank child can take time to reveal the clicked URL. Respect a
+      // newer selection while still delivering an automatic task to its own child.
+      if (selected?.id!==tab.id) {
+        const userSwitched=currentActivation!==undefined && record.activationAtClick!==undefined && currentActivation!==record.activationAtClick;
+        if (selected?.id===(record.selectedBeforeClick ?? record.sourceTab) && !userSwitched)
+          await chrome.tabs.update(tab.id,{active:true});
+        else if (!record.grant) throw stale();
+      }
     }
     return true;
   }
@@ -463,7 +486,10 @@ globalThis.YogiAgentSession = (() => {
     await stillAuthorized(record);
     if (!opening) {
       if (msg.allowPageTab!==false) {
-        record.beforeClick = (await chrome.tabs.query({windowId:record.windowId})).map(tab => tab.id);
+        const tabs=await chrome.tabs.query({windowId:record.windowId});
+        record.beforeClick = tabs.map(tab => tab.id);
+        record.selectedBeforeClick = tabs.find(tab=>tab.active)?.id;
+        record.activationAtClick = lastActivation.get(record.windowId) || 0;
         record.claimUntil = newTab ? record.expires : Date.now() + 5000;
       }
       record.targetTab = newTab ? null : record.sourceTab;
@@ -502,10 +528,11 @@ globalThis.YogiAgentSession = (() => {
         const live = await chrome.tabs.get(target.id);
         if (live.windowId !== record.windowId || live.pendingUrl || live.url !== record.expectedURL || live.frozen || live.discarded) throw stale();
       }
-      // Chrome has no atomic "activate if the source still owns focus" operation.
-      // Keep automatic handoffs in their assigned tabs even during a simultaneous user switch.
-      const update = {...(!record.grant ? {active:true} : {}), ...(!existing ? {url:record.expectedURL} : {})};
-      if (Object.keys(update).length) await chrome.tabs.update(target.id,update);
+      // Select a freshly opened destination exactly once, when its navigation starts.
+      // Loading, permission retries and task delivery never reselect it.
+      if (!existing) await chrome.tabs.update(target.id,{url:record.expectedURL,active:true});
+      else if (!record.grant || (await chrome.tabs.get(record.sourceTab)).active)
+        await chrome.tabs.update(target.id,{active:true});
       const after = await chrome.tabs.get(target.id);
       if (!await usableTab(after,record)) throw stale();
       // The destination's loading/complete notification normally resumes it.
@@ -599,7 +626,7 @@ globalThis.YogiAgentSession = (() => {
   });
   chrome.tabs.onCreated.addListener(tab => { void resume(tab.id).catch(() => {}); });
   chrome.tabs.onActivated.addListener(({tabId,windowId}) => {
-    lastActivation.set(windowId,{tabId});
+    lastActivation.set(windowId,Math.max(Date.now(),(lastActivation.get(windowId) || 0)+1));
     if (working && !working.grant && working.windowId === windowId && working.targetTab !== null && working.targetTab !== tabId &&
         !(working.beforeClick && !working.beforeClick.includes(tabId) && Date.now()<working.claimUntil))
       interrupted.add(working);

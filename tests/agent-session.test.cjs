@@ -39,7 +39,8 @@ function setup() {
   action:{setTitle:async()=>{},setBadgeText:async obj=>{badges.push(obj);}},
   tabs:{
     onCreated:event(),onUpdated:event(),onActivated:event(),onReplaced:event(),onRemoved:event(),onDetached:event(),
-    get:async id=>({...tabs.get(id),...(ctx.hideDestinationURL && id!==1 ? {url:undefined} : {})}),query:async()=>[...tabs.values()].map(t=>({...t})),
+    get:async id=>({...tabs.get(id),...(ctx.hideDestinationURL && id!==1 ? {url:undefined,pendingUrl:undefined} : {})}),
+    query:async ({windowId,active})=>[...tabs.values()].filter(t=>t.windowId===windowId && (active===undefined || t.active===active)).map(t=>({...t})),
     create:async opts=>Object.assign(tab(ctx.next++,opts.url),opts),
     update:async(id, opts)=>{
       const t=tabs.get(id);
@@ -103,6 +104,44 @@ function setup() {
   }
   return {scope,worker,ctx,chrome,tabs,grants,store,messages,notices,badges,sourceURL,destination,tab,msg,sender,authorize,runGrants};
 }
+
+test('the destination offers site access once and carries on in its own tab after approval', async()=>{
+  const f=setup(), api=f.scope.YogiAgentSession, added=[], removed=[];
+  f.chrome.permissions.addHostAccessRequest=async request=>added.push(structuredClone(request));
+  f.chrome.permissions.removeHostAccessRequest=async request=>removed.push(structuredClone(request));
+  f.authorize();
+  await api.handle({...f.msg,requiresRunGrant:true},f.sender);
+  const dest=f.tabs.get(10);
+  dest.status='complete';
+  await api.resume(dest.id);
+  await api.resume(dest.id);
+  const pattern=new URL(f.destination).origin+'/*';
+  assert.deepEqual(added,[{tabId:dest.id,pattern}]);
+  assert.equal(f.messages.length,0);
+  const other=f.tab(29,'https://unrelated.example/');
+  await f.chrome.tabs.update(other.id,{active:true});
+  f.grants.add(f.destination); f.ctx.hostGrants.add(pattern);
+  await api.retryAccess({origins:[pattern]});
+  assert.deepEqual(removed,added);
+  assert.deepEqual(f.messages.map(({id,msg})=>[id,msg.runId]),[[dest.id,f.msg.runId]]);
+  assert.equal(other.active,true);
+});
+
+test('native site access failure leaves the toolbar fallback available and cancellation clears its request', async()=>{
+  const f=setup(), api=f.scope.YogiAgentSession, removed=[];
+  f.chrome.permissions.addHostAccessRequest=async ()=>{ throw Error('unavailable'); };
+  f.chrome.permissions.removeHostAccessRequest=async request=>removed.push(structuredClone(request));
+  f.authorize();
+  await api.handle({...f.msg,requiresRunGrant:true},f.sender);
+  const dest=f.tabs.get(10);
+  dest.status='complete';
+  assert.equal(await api.resume(dest.id),true);
+  assert.equal(f.badges.at(-1).text,'▶');
+  await api.handle({type:'agentDisarm',runId:f.msg.runId,closeRun:true},f.sender);
+  assert.deepEqual(removed,[{tabId:dest.id,pattern:new URL(f.destination).origin+'/*'}]);
+  assert.equal(f.badges.at(-1).text,'');
+  assert.equal(f.messages.length,0);
+});
 
 test('one verified active destination receives the original goal, step and checkpoint after worker restart', async()=>{
   const f=setup(), api=f.scope.YogiAgentSession;
@@ -833,7 +872,7 @@ test('an automatic same-tab click resumes once in the hidden destination after a
   assert.equal(other.active,true);
 });
 
-test('a background run opens only its own inactive task tab and returns to its pinned document',async()=>{
+test('a background run selects its new tab once and finishes there after the user switches away',async()=>{
   const f=setup(), api=f.scope.YogiAgentSession;
   f.authorize();
   const other=f.tab(6,f.destination,true);f.tabs.get(1).active=false;
@@ -842,22 +881,96 @@ test('a background run opens only its own inactive task tab and returns to its p
   await assert.rejects(api.handle(request,{...f.sender,documentId:other.doc}));
   assert.equal((await api.handle(request,f.sender)).opened,true);
   const dst=f.tabs.get(10);
-  assert.equal(dst.active,false);
-  assert.equal(other.active,true);
+  assert.equal(dst.active,true);
+  assert.equal(other.active,false);
+  // User switches away while the destination is still loading.
+  await f.chrome.tabs.update(other.id,{active:true});
+  f.chrome.tabs.onActivated.emit({tabId:other.id,windowId:1});
   dst.status='complete';
   assert.equal(await api.resume(dst.id),true);
   assert.equal(f.badges.at(-1).text,'▶');
   assert.equal(f.messages.length,0);
   f.grants.add(f.destination);f.store[dst.doc]=dst.id;
-  await api.resume(dst.id,true);
+  const worker=f.worker().YogiAgentSession;
+  await worker.retryAccess({origins:[new URL(dst.url).origin+'/*']});
+  await worker.resume(dst.id);
   assert.equal(f.messages[0].id,dst.id);
   assert.equal(f.runGrants.get(f.msg.runId).tabId,dst.id);
   const sender={tab:{id:dst.id,windowId:1},frameId:0,documentId:dst.doc,url:dst.url};
-  assert.equal((await api.handle({...returnRequest(f),requiresRunGrant:true},sender)).opened,true);
+  assert.equal((await worker.handle({...returnRequest(f),requiresRunGrant:true},sender)).opened,true);
   assert.deepEqual(f.messages.map(m=>m.id),[dst.id,1]);
   assert.equal(f.runGrants.get(f.msg.runId).documentId,f.sender.documentId);
   assert.equal(other.active,true);
   assert.equal(f.tabs.get(1).active,false);
+});
+
+test('returning from the selected automatic task tab reveals the original document',async()=>{
+  const f=setup();
+  f.authorize();
+  const sender=await visitReference(f);
+  assert.ok(f.tabs.get(sender.tab.id).active);
+  const returned=await f.scope.YogiAgentSession.handle({...returnRequest(f),requiresRunGrant:true},sender);
+  assert.ok(returned.opened);
+  assert.ok(f.tabs.get(1).active);
+  assert.deepEqual(f.messages.map(m=>m.id),[sender.tab.id,1]);
+});
+
+test('a verified site-opened child notifies the source and continues once after a tab switch',async()=>{
+  for (const choice of ['watch','switch away','return to source']) {
+    const f=setup(), api=f.scope.YogiAgentSession;
+    f.authorize();
+    const other=f.tab(24,new URL('/unrelated',f.sourceURL).href);
+    await api.handle({...f.msg,type:'agentArm',requiresRunGrant:true},f.sender);
+    const dest=f.tab(42,'about:blank');dest.openerTabId=1;
+    f.chrome.tabs.onCreated.emit({...dest});
+    await api.resume(dest.id);
+    const select=async id=>{
+      await f.chrome.tabs.update(id,{active:true});
+      f.chrome.tabs.onActivated.emit({tabId:id,windowId:1});
+    };
+    if (choice!=='watch') await select(other.id);
+    if (choice==='return to source') await select(f.sender.tab.id);
+    dest.pendingUrl=f.destination;dest.status='loading';
+    await api.resume(dest.id);
+    assert.equal(dest.active,choice==='watch');
+    assert.deepEqual(f.notices.map(({doc,msg})=>[doc,msg.state]),[[f.sender.documentId,'loading']]);
+    if (choice==='watch') await select(other.id);
+    dest.url=f.destination;delete dest.pendingUrl;dest.status='complete';
+    f.grants.add(dest.url);
+    const restarted=f.worker().YogiAgentSession;
+    await Promise.all([restarted.resume(dest.id),restarted.resume(dest.id)]);
+    assert.ok(f.tabs.get(choice==='return to source' ? f.sender.tab.id : other.id).active);
+    assert.deepEqual(f.messages.map(({id,msg})=>[id,msg.runId,msg.step]),[[dest.id,f.msg.runId,f.msg.step]]);
+    assert.deepEqual(f.notices.map(n=>n.msg.state),['loading','received']);
+  }
+});
+
+test('a hidden site-opened tab with redacted metadata is selected only on an exact top-frame match or URL-specific Chrome denial',async()=>{
+  for (const kind of ['frame','exact denial','generic denial','unrelated frame','unrelated denial','other opener']) {
+    const f=setup(), api=f.scope.YogiAgentSession;
+    f.authorize();
+    await api.handle({...f.msg,type:'agentArm',requiresRunGrant:true},f.sender);
+    const unrelated=new URL('/another',f.destination).href;
+    const child=f.tab(42,kind.startsWith('unrelated') ? unrelated : f.destination);
+    child.openerTabId=kind==='other opener' ? 99 : f.sender.tab.id;
+    f.ctx.hideDestinationURL=true;
+    if (kind.includes('frame')) f.grants.add(child.url);
+    if (kind==='generic denial') f.ctx.probeFailure='Cannot access contents of the page.';
+    await api.resume(child.id);
+    const matched=kind==='frame' || kind==='exact denial';
+    assert.equal(child.active,matched,kind);
+    assert.equal(f.notices.length>0,matched,kind);
+    assert.equal(f.messages.length,Number(kind==='frame'),kind);
+    assert.equal(f.badges.some(b=>b.text==='▶'),kind==='exact denial',kind);
+    if (kind==='exact denial') {
+      assert.deepEqual(f.notices.map(n=>n.msg.state),['loading','permission']);
+      await f.chrome.tabs.update(f.sender.tab.id,{active:true});
+      f.grants.add(child.url);
+      await api.resume(child.id);
+      assert.equal(f.messages.length,1);
+      assert.ok(f.tabs.get(f.sender.tab.id).active);
+    }
+  }
 });
 
 test('a hidden armed route rejects revoked grants, replacement, discard, detachment and redirects',async()=>{
@@ -904,6 +1017,7 @@ test('a background handoff cannot transfer a grant from a source document the us
   const f=setup(), api=f.scope.YogiAgentSession;
   f.authorize(); f.tab(9,f.destination,true);f.tabs.get(1).active=false;
   await api.handle({...f.msg,requiresRunGrant:true},f.sender);
+  await f.chrome.tabs.update(9,{active:true});
   f.tabs.get(1).doc=randomUUID();
   f.tabs.get(10).status='complete';f.grants.add(f.destination);
   assert.equal(await api.resume(10),false);

@@ -11,6 +11,17 @@ test('the compact panel exposes remaining usage before the conversation and the 
   assert.ok(summary>=0 && summary<panel.indexOf('class="chatWorkspace"'));
   assert.ok(summary<panel.indexOf('<details class="moreOptions">'));
 });
+test('the approval menu is available with settings closed and the stop control stays with the composer',()=>{
+  const markup=readFileSync(join(__dirname,'../extension/companion.js'),'utf8').split('<section class="panel"')[1].split('</section>`;')[0];
+  const settings=markup.match(/<details class="moreOptions">([\s\S]*?)<\/details>/)[1];
+  assert.match(settings,/class="accountControls"/);
+  assert.doesNotMatch(settings,/class="approvalToggle"/);
+  assert.match(markup,/<button class="approvalToggle"[^>]*aria-controls="yj-approval-menu"/);
+  const composer=markup.split('<div class="composerArea">')[1];
+  assert.match(composer,/class="status" role="status"/);
+  assert.match(composer,/class="stopTask"[^>]*hidden/);
+  assert.match(composer,/id="yj-question"/);
+});
 const settled = () => new Promise(resolve => setImmediate(resolve));
 const snapshot = (state, modelRevision) => ({
   account:{state, usage:{used:0,unit:'tasks',limit:state==='pro' ? 75 : 10,resetsAt:'2099-12-01T00:00:00Z'},proAllowance:{unit:'tasks',limit:75}, defaultModel:state==='pro' ? '유료 모델' : '기본 모델', monthlyPriceKrw:9900},

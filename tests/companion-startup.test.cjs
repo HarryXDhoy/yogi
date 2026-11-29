@@ -357,6 +357,37 @@ for (const mode of ['ask','guide']) {
   });
 }
 
+test('a same-tab link handled by a new child yields ownership while the child is still loading',async()=>{
+  let options,finish;
+  const panel=taskPanel('auto',controls=>{options=controls;return new Promise(resolve=>{finish=resolve;});});
+  panel.send({type:'toggle'});
+  await turn();
+  panel.ask('안내 링크를 열고 그 페이지 제목을 읽어 줘');
+  await turn();
+  const sourceURL=panel.context.location.href, expectedURL='https://library.test/guide';
+  const makeArm=step=>({runId:options.runId,goal:options.goal,step,expectedURL,newTab:false,history:[]});
+  await options.arm(makeArm(1));
+  await options.disarm(options.runId);
+  await options.arm(makeArm(2));
+  panel.visibility(true);
+  const notice={type:'agentDelivery',runId:options.runId,sourceURL,state:'loading',step:2};
+  const status=panel.root().querySelector('.status');
+  panel.send({...notice,step:1});
+  panel.send({...notice,sourceURL:sourceURL+'?other'});
+  assert.doesNotMatch(status.textContent,/목적지 탭/);
+  const waiting=options.waitForNavigation({url:expectedURL,newTab:false},options.signal,sourceURL);
+  panel.send(notice);
+  assert.equal(await waiting,'handoff');
+  finish({status:'handoff'});
+  await turn();
+  assert.equal(panel.calls.filter(m=>m.type==='agentDisarm').length,1);
+  assert.equal(panel.calls.some(m=>m.type==='historyOutcome'),false);
+  assert.equal(panel.root().querySelector('.stopTask').hidden,false);
+  panel.send({...notice,state:'received'});
+  assert.equal(panel.root().querySelector('.stopTask').hidden,true);
+  assert.match(status.textContent,/작업을 이어가고/);
+});
+
 test('a deletion from another panel stops a matching resumed task before it can act',async()=>{
   let active, controls, finish;
   const panel=taskPanel('browser',options=>{controls=options;return new Promise(resolve=>{finish=resolve;});});
@@ -400,6 +431,24 @@ test('an authenticated automatic handoff resumes hidden without focusing and is 
   assert.equal(panel.pageOptions().backgroundAllowed(),false);
   finish({status:'done',message:'정리'});
   await turn();
+});
+
+test('showing the new destination preserves page focus and carries its next action through another tab switch',async()=>{
+  let options,finish,writes=0;
+  const panel=taskPanel('browser',controls=>{options=controls;return new Promise(resolve=>{finish=resolve;});});
+  const runId='visible-destination';
+  assert.equal(panel.send({type:'agentResume',runId,goal:'문서 제목을 변경해줘',expectedURL:panel.context.location.href,
+    expectedModelRevision:6,approvalRevision:4,step:3,backgroundAuthorized:true}).ok,true);
+  await turn();
+  assert.deepEqual(panel.focuses,[]);
+  assert.equal(options.step,3);
+  panel.visibility(true);
+  await options.control('type',()=>{writes++;return {ok:true,changed:true};});
+  assert.equal(writes,1);
+  assert.ok(panel.calls.some(m=>m.type==='agentVerify' && m.runId===runId));
+  finish({status:'done',message:'제목을 바꿨어요.'});
+  await turn();
+  assert.ok(panel.calls.some(m=>m.type==='historyOutcome' && m.runId===runId && m.outcome.includes('완료')));
 });
 
 test('replacing a task cancels pending execution and checks the grant just before writing',async()=>{

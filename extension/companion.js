@@ -153,83 +153,97 @@
   const markup = `
     <style>
       :host{all:initial!important;position:fixed!important;inset:0!important;display:block!important;pointer-events:none!important;z-index:2147483647!important;color-scheme:light!important}
-      *{box-sizing:border-box} [hidden]{display:none!important}
-      .panel{--ink:#282331;--muted:#625a6d;--violet:#6246ab;position:fixed;right:18px;bottom:18px;width:min(312px,calc(100vw - 28px));max-height:calc(100vh - 28px);overflow:auto;pointer-events:auto;background:#fffdff;color:var(--ink);border:1px solid #d7cfdf;border-radius:19px;box-shadow:0 7px 32px #28203229,0 2px 6px #33293912;padding:13px 14px 12px;font:13px/1.5 -apple-system,BlinkMacSystemFont,'Apple SD Gothic Neo','Malgun Gothic',sans-serif;text-align:left;letter-spacing:-.02em}
-      header,.identity,.tools,.quick,.foot,.choices{display:flex;align-items:center}header,.foot{justify-content:space-between;gap:8px}
-      .anchor{width:40px;height:40px;flex:none}.identity{gap:7px}.identity b{font-size:17px;letter-spacing:-.06em}.identity small{display:block;font-size:10px;color:var(--muted);line-height:1.4}
-      .identity,.identity>div{min-width:0}.tools{flex:none}
-      button,input,textarea{font:inherit;color:inherit}button{cursor:pointer}button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid #8967d9;outline-offset:2px}
-      .tools{gap:3px}.icon{width:29px;height:29px;border:0;background:transparent;border-radius:8px;color:#6e6774;display:grid;place-items:center;font-size:21px}.icon:hover{background:#f1edf6}.icon svg{width:18px;height:18px}
-      form{display:flex;align-items:center;background:#f5f2f8;border:1px solid #e0d9e7;border-radius:12px;padding:5px;margin:10px 0 7px;gap:3px}form:focus-within{border-color:#ad99d5}input{width:100%;min-width:0;border:0;background:transparent;padding:5px 4px;outline:none!important;font-size:13px}.send{width:31px;height:31px;flex:none;border:none;border-radius:9px;background:#59407d;color:white;font-size:19px}
-      .link,.swatchToggle{padding:3px 1px;border:0;background:transparent;font-size:11px;color:var(--violet);font-weight:600}.swatchToggle{color:var(--muted);display:flex;align-items:center;gap:5px}.dot{width:11px;height:11px;border-radius:50%;border:1px solid #44394d;background:var(--cursor)}
-      .approvalToggle{display:inline-flex;align-items:center;gap:5px;min-height:27px;padding:3px 5px;border:0;border-radius:6px;background:transparent;color:#554963;font-size:12px;font-weight:600}
-      .approvalToggle:hover,.approvalToggle[aria-expanded=true]{background:#f2edf7}.approvalToggle svg{width:15px;height:15px;flex:none}.approvalToggle .chevron{width:10px;height:10px}.approvalToggle[aria-expanded=true] .chevron{transform:rotate(180deg)}
-      .approvalMenu{display:grid;gap:2px;margin:6px 0 2px;padding:4px;border:1px solid #dbd3e4;border-radius:12px;background:#fff;box-shadow:0 3px 10px #32283e12}
-      .approvalMenu button{position:relative;display:grid;gap:1px;width:100%;padding:7px 26px 7px 8px;border:0;border-radius:8px;background:none;color:#342c40;text-align:left;line-height:1.4;word-break:keep-all;overflow-wrap:anywhere}
-      .approvalMenu button strong{font-size:12px}.approvalMenu button small{font-size:11px;color:#645b6c}.approvalMenu button:hover,.approvalMenu button:focus-visible{background:#f5f1f8}.approvalMenu button[aria-checked=true]{background:#f2edf7}.approvalMenu button[aria-checked=true]::after{content:'';position:absolute;right:10px;top:50%;width:10px;height:6px;border:solid #684a88;border-width:0 0 2px 2px;transform:translateY(-65%) rotate(-45deg)}.approvalNotice{margin:5px 1px;color:#694830;font-size:11px}
-      .accountControls{margin-top:6px}.planStatus,.planNote{margin:3px 0;color:#584e65;font-size:12px}.planButtons{display:flex;gap:8px;flex-wrap:wrap}.planButtons button{padding:3px 6px;border:0;border-radius:5px;background:#f0eaf8;color:#513675;font-size:12px;font-weight:600}.planButtons button[hidden]{display:none}
-      .status{margin:9px 1px 5px;color:#51475f;line-height:1.55;font-size:12px;overflow-wrap:anywhere}.choices{gap:7px;flex-wrap:wrap}.cta,.secondary{border:1px solid #d9cde6;background:#f3edf9;color:#49345f;border-radius:8px;padding:5px 9px;font-size:12px;font-weight:600}.cta:disabled{opacity:.55;cursor:default}
-      .quick{margin-top:8px;gap:7px}.quick button{height:22px;width:22px;border-radius:50%;border:1px solid #a59bad;box-shadow:inset 0 0 0 2px white}.quick button[aria-pressed=true]{outline:2px solid #50415f}
-      .manualGuide{display:grid;gap:6px;margin:8px 0}.manualGuide label{font-weight:600}.manualGuide select{width:100%;min-width:0;padding:5px;border:1px solid #dacfdf;border-radius:7px;background:white;font:inherit}.manualGuide button{justify-self:start}.manualGuide button:disabled{opacity:.5;cursor:default}
-      .result{margin:9px 0 3px;padding:9px 10px;background:#f7f4fa;border-radius:9px;overflow-wrap:anywhere}
-      .resultItems{padding-left:20px;margin:5px 0}.resultItems:empty{display:none}
-      .download{display:inline-block;margin-top:5px;color:#513b77;font-weight:650}
-      .panel.picking{pointer-events:none}.panel.picking>:not(header):not(.status),.panel.picking .settings{display:none}.panel.picking .close{pointer-events:auto}
-      .writer{margin-top:10px}.writeLabel{display:block;color:#494053;font-size:12px;font-weight:600}.draft{display:block;width:100%;min-height:64px;margin:5px 0 7px;padding:7px;border:1px solid #cfc6db;border-radius:8px;resize:vertical;font:12px/1.5 ui-monospace,monospace;white-space:pre;tab-size:4}.writeApply:disabled{opacity:.5}
-      .agentTrace{font-size:11px;color:#655d73;margin-top:6px}.agentTrace summary{cursor:pointer}.agentTrace ol{max-height:100px;overflow:auto;padding-left:20px}.status{white-space:pre-line}
-    </style>
-    <style>
-      .panel{width:min(360px,calc(100vw - 28px));padding:16px;font-size:18px;line-height:1.5}
-      .panel h2{margin:10px 0 12px;font-size:24px;line-height:1.3;letter-spacing:-.045em}
-      .voiceMic{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;min-height:56px;border:0;border-radius:13px;background:#55358c;color:white;font-size:20px;font-weight:700}
-      .voiceMic:hover{background:#442873}.voiceMic[aria-pressed=true]{background:#304f46}
-      .voiceNote,.planStatus,.planNote{margin:6px 0 12px;font-size:16px;color:#51475f;overflow-wrap:anywhere}
-      .questionLabel{display:block;font-size:16px;font-weight:600}
-      form{margin:4px 0 8px}.question,.status,.result{font-size:var(--yj-guide-size,18px)}.send{width:auto;min-width:58px;height:44px;padding:0 9px;font-size:16px;font-weight:650}.send:disabled{background:#e2dce9;color:#52495e}
-      .tools .icon,.voiceBar button,.choices button,.planButtons button,.approvalToggle,.swatchToggle{min-width:44px;min-height:44px}
-      .voiceBar{display:flex;flex-wrap:wrap;align-items:center;gap:6px}.voiceBar:has(>button:not([hidden])){margin:6px 0}
-      .voiceBar button,.planButtons button{border:1px solid #c7bed1;background:#faf8fd;border-radius:8px;padding:5px 12px;color:#483457;font-size:16px}
-      .voiceBar button[aria-pressed=true]{background:#ece4fb}.voiceBar .stopTask{border-color:#a65453;color:#752624}
-      .moreOptions{margin-top:6px;border-top:1px solid #e8e3ed}.moreOptions summary{cursor:pointer;padding:10px 0;min-height:44px;font-size:16px}
-      .moreOptions .approvalToggle,.moreOptions .swatchToggle,.choices button{font-size:15px}
-      .readingOption{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:4px 0;font-size:16px}.readingOption select{min-height:44px;border:1px solid #c7bed1;background:#fff;color:var(--ink);border-radius:8px;padding:4px 8px;font:inherit}
-      .moreOptions summary:focus-visible{outline:2px solid #6246ab;outline-offset:1px}
-      .panel{width:min(380px,calc(100vw - 28px));padding:14px 16px 12px;border-radius:20px;background:#fffefd}
-      .panel header{border-bottom:1px solid #eeeaf0;padding-bottom:9px}
-      .tools{gap:0}.tools .icon{min-width:32px;min-height:36px;width:32px}.tools .icon[aria-expanded=true]{background:#eee8f6;color:#583689}
-      .tools .chatHistory{display:flex;align-items:center;gap:4px;width:auto;padding:0 6px;font-size:12px;font-weight:600}
-      @media(max-width:330px){.chatHistory span{display:none}}
-      .chatWorkspace{margin:6px 0 9px}.panel .chatWorkspace h2{margin:20px 0 13px;font-size:21px;font-weight:700}
-      .recentLabel,.chatHint{color:var(--muted);font-size:13px;margin:10px 0 3px}
-      .chatRow{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-height:38px;padding:7px 6px;border:0;border-bottom:1px solid #f0edf2;border-radius:4px;background:none;color:#463f4c;text-align:left;font-size:14px}
-      .chatRow:hover{background:#f5f1f9}.chatRow span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.chatRow small{color:#766e7d;flex:none;font-size:11px}
-      .allChats,.chatLog{max-height:min(46vh,345px);overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
-      .chatArchiveTitle,.chatDeleteActions{display:flex;align-items:center;justify-content:space-between;gap:8px}
-      .allChats{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:0 4px}.allChats>.chatHint{grid-column:1/-1}
-      .chatArchive :where(.chatDeleteRow,.chatClearHistory,.chatCancelDelete,.chatConfirmDelete){min-height:38px;border:0;border-radius:6px;padding:5px 9px;background:none;color:#803c42;font-size:14px}
-      .chatArchive :where(.chatDeleteRow,.chatClearHistory,.chatCancelDelete):hover{background:#f8eded}.chatArchive button:disabled{opacity:.6}
-      .chatDeleteBox{padding:12px;border:1px solid #e5d6dc;border-radius:10px}.chatDeletePrompt,.chatDeleteNotice{margin:0 0 8px;font-size:14px;overflow-wrap:anywhere}
-      .chatDeleteNotice:empty{margin:0}.chatDeletePrompt{max-height:min(22vh,7em);overflow:auto}
-      .chatDeleteActions{justify-content:flex-end}.chatDeleteActions .chatCancelDelete{color:#4a404e}.chatDeleteActions .chatConfirmDelete{background:#833940;color:white}.chatDeleteActions .chatConfirmDelete:hover{background:#692b31}
-      .chatLog{display:flex;flex-direction:column;gap:11px;margin:12px 0;padding:3px 5px 4px 1px;font-size:var(--yj-guide-size,18px);line-height:1.48}
-      .chatUser,.chatAssistant{max-width:96%;margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
-      .chatUser{align-self:flex-end;background:#efe9f8;color:#423151;padding:7px 12px;border-radius:15px 15px 4px 15px}
-      .chatAssistant{align-self:flex-start;padding:2px 4px}.chatAssistant p{margin:0 0 4px}
-      .chatSteps{font-size:13px;color:#62566d}.chatSteps summary{cursor:pointer}.chatSteps p,.chatSteps pre{white-space:pre-wrap;margin:5px 0}
+      *{box-sizing:border-box}[hidden]{display:none!important}
+      .panel{
+        --ink:#292824;--muted:#64635d;--line:#e6e5e0;--surface:#f7f7f4;--hover:#eeeee9;--focus:#286ca5;--danger:#943c37;
+        position:fixed;right:18px;bottom:18px;width:min(406px,calc(100vw - 24px));max-height:calc(100dvh - 38px);
+        display:flex;flex-direction:column;overflow:hidden;pointer-events:auto;background:#fff;color:var(--ink);
+        border:1px solid #d7d6d0;border-radius:13px;box-shadow:0 10px 38px #25252124,0 2px 5px #25252112;
+        font:16px/1.55 system-ui,'Apple SD Gothic Neo','Malgun Gothic',sans-serif;text-align:left;letter-spacing:-.02em
+      }
+      .panel :where(button,input,textarea,select){font:inherit;color:inherit}
+      .panel button,.panel summary{cursor:pointer}
+      .panel :is(button,a,summary,select,textarea,[tabindex]):focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+      .panel button:disabled{opacity:.5;cursor:default}
+      .panel h2{margin:0 0 14px;font-size:21px;line-height:1.35;letter-spacing:-.045em}
+      .panel header,.identity,.tools,.choices,.quick,.foot,.voiceBar,.chatArchiveTitle,.chatDeleteActions,.readingOption,.taskRow{display:flex;align-items:center;gap:7px}
+      .panel header,.foot,.chatArchiveTitle,.readingOption{justify-content:space-between}
+      .panel header{flex:none;min-height:54px;padding:5px 10px 5px 13px;border-bottom:1px solid var(--line)}
+      .identity{gap:3px;min-width:0;flex:none}.identity b{font-size:20px;letter-spacing:-.07em}.anchor{width:36px;height:38px;flex:none}
+      .tools{gap:1px;min-width:0}.tools .icon{display:inline-flex;align-items:center;justify-content:center;gap:4px;min-width:35px;min-height:40px;border:0;background:transparent;border-radius:6px;padding:0 7px;color:var(--muted);font-size:14px;font-weight:550;white-space:nowrap}
+      .tools .minimize,.tools .close{font-size:21px;font-weight:400}.tools .settings{margin-left:4px}
+      .tools .icon:hover,.panel .chatRow:hover,.approvalToggle:hover,.swatchToggle:hover{background:var(--hover);color:var(--ink)}
+      .tools .icon[aria-expanded=true],.approvalToggle[aria-expanded=true]{color:var(--ink);background:var(--hover)}
+      .tools svg,.voiceMic svg{width:18px;height:18px;flex:none}
+      .panelBody,.firstUse{flex:0 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+      .panelBody{padding:13px 17px 12px}
+      .planSummary{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;column-gap:8px;row-gap:3px;margin:0 0 16px;line-height:1.4;overflow-wrap:anywhere}
+      .planSummary strong{font-size:14px;font-weight:600}.planSummary span,.planSummary small{color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
+      .planSummary small,.planSummary progress{grid-column:1/-1}.planSummary progress{width:100%;height:4px;appearance:none;overflow:hidden;border:0;border-radius:4px;background:var(--line)}
+      .planSummary progress::-webkit-progress-bar{background:var(--line)}.planSummary progress::-webkit-progress-value{background:#707c72;border-radius:4px}
+      .planSummary:has(progress[value="0"]) strong{color:var(--danger)}
+      .chatWorkspace{min-width:0}.recentLabel,.chatHint{margin:8px 0 4px;color:var(--muted);font-size:14px}
+      .chatRow{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-height:42px;border:none;border-radius:5px;padding:6px 5px;background:transparent;text-align:left}
+      .chatRow span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.chatRow small{flex:none;color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
+      .chatLog,.allChats{max-height:min(43dvh,360px);overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+      .chatLog{display:flex;flex-direction:column;gap:14px;padding:3px 2px;font-size:var(--yj-guide-size,18px);line-height:1.55}
+      .chatUser,.chatAssistant{max-width:100%;margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+      .chatUser{align-self:flex-end;max-width:92%;padding:7px 12px;background:var(--surface);border-radius:9px 9px 3px 9px}
+      .chatAssistant{align-self:stretch}.chatAssistant p{margin:0 0 4px}
+      .chatSteps,.agentTrace{color:var(--muted);font-size:14px}.chatSteps summary,.agentTrace summary{padding:5px 0}
+      .chatSteps pre,.chatSteps p{white-space:pre-wrap;margin:5px 0}.agentTrace ol{margin:5px 0;padding-left:22px}
+      .chatArchiveTitle h2{margin:0}.allChats{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:0 4px}.allChats>.chatHint{grid-column:1/-1}
+      .chatDeleteRow,.chatClearHistory,.chatCancelDelete,.chatConfirmDelete,.link{min-height:40px;padding:6px 9px;border:0;border-radius:5px;background:none;font-size:14px}
+      .panel :is(.chatDeleteRow,.chatClearHistory){color:var(--danger)}.panel :is(.chatDeleteRow,.chatClearHistory):hover{background:#faeeec}
+      .chatDeleteBox,.result,.writer{margin:9px 0;padding:12px;border:1px solid var(--line);border-radius:7px;overflow-wrap:anywhere}
+      .chatDeletePrompt,.chatDeleteNotice{margin:0 0 8px;font-size:15px;overflow-wrap:anywhere}.chatDeleteNotice:empty{margin:0}.chatDeletePrompt{max-height:min(22vh,7em);overflow:auto}
+      .chatDeleteActions{justify-content:flex-end}.panel .chatConfirmDelete{background:var(--danger);color:white}
+      .voiceBar,.choices,.quick,.foot{flex-wrap:wrap}.voiceBar:has(button:not([hidden])),.choices:has(button:not([hidden])),.quick:not([hidden]){margin:7px 0}
+      .approvalToggle,.swatchToggle,.voiceBar button,.planButtons button,.choices button,.manualGuide button{min-height:40px;padding:6px 10px;border:1px solid var(--line);border-radius:6px;background:#fff;font-weight:550}
+      .panel :is(.choices .cta,.manualGuide .pointOnly){background:var(--ink);color:#fff;border-color:var(--ink)}
+      .panel :is(.secondary,.voiceBar button,.planButtons button,.tourBack,.tourSkip):hover{background:var(--hover)}
+      .manualGuide{display:grid;gap:6px;margin:8px 0}.manualGuide button{justify-self:start}.manualGuide select{width:100%;min-width:0}
+      .draft,.manualGuide select,.readingOption select{border:1px solid #cccac4;border-radius:5px;padding:6px;background:white}
+      .draft{display:block;width:100%;min-height:64px;margin:5px 0;resize:vertical;white-space:pre;tab-size:4;font:14px/1.5 ui-monospace,monospace}
+      .resultItems{padding-left:20px;margin:5px 0}.resultItems:empty{display:none}.download{display:inline-block;margin-top:5px;color:var(--focus);font-weight:600}
+      .workSettings{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:6px;align-items:start;margin-top:10px;padding-top:6px;border-top:1px solid var(--line)}
+      .workSettings :is(.approvalMenu,.approvalNotice,.moreOptions[open]){grid-column:1/-1}
+      .workSettings .moreOptions:not([open]){grid-column:2;grid-row:1}
+      .modeLabel{font-size:13px;color:var(--muted);white-space:nowrap}
+      .moreOptions{color:var(--muted);font-size:14px}
+      .moreOptions summary{min-height:40px;padding:9px 0}.moreOptions[open]{color:var(--ink)}.planStatus,.planNote,.approvalNotice{margin:5px 0 9px;overflow-wrap:anywhere}
+      .planButtons{display:flex;gap:6px;flex-wrap:wrap}.readingOption{margin:8px 0}.readingOption select{min-height:40px}
+      .foot{justify-content:flex-start;gap:5px}.foot .approvalToggle{border:0;background:var(--surface);padding:5px 8px;font-size:14px}.approvalToggle,.swatchToggle{display:inline-flex;align-items:center;gap:6px}.approvalToggle svg{width:17px;height:17px}.approvalToggle .chevron{width:12px;height:12px}.approvalToggle[aria-expanded=true] .chevron{transform:rotate(180deg)}
+      .dot,.taskLabel::before{display:inline-block;width:11px;height:11px;border-radius:50%}.dot{background:var(--cursor);border:1px solid #55534e}
+      .approvalMenu{display:grid;gap:2px;margin:5px 0;padding:4px;max-height:min(40dvh,270px);overflow:auto;overscroll-behavior:contain;border:1px solid var(--line);border-radius:7px}
+      .approvalMenu button{position:relative;display:grid;gap:1px;width:100%;min-height:43px;padding:7px 28px 7px 9px;background:none;border:0;border-radius:5px;text-align:left;line-height:1.45}
+      .approvalMenu button:is(:hover,[aria-checked=true]){background:var(--surface)}.approvalMenu button[aria-checked=true]::after{content:'';position:absolute;right:12px;top:50%;width:9px;height:5px;border:solid currentColor;border-width:0 0 2px 2px;transform:translateY(-65%) rotate(-45deg)}
+      .approvalMenu small{font-size:14px;color:var(--muted)}.quick{gap:8px}.quick button{width:28px;height:28px;padding:0;border:1px solid #84817b;border-radius:50%;box-shadow:inset 0 0 0 3px white}
+      .quick button[aria-pressed=true]{outline:2px solid var(--ink);outline-offset:1px}
+      .historyWarning,.voiceNote{color:var(--muted);font-size:14px;margin:4px 0 8px;overflow-wrap:anywhere}
+      .composerArea{flex:none;max-height:55dvh;overflow:auto;overscroll-behavior:contain;padding:10px 13px 12px;border-top:1px solid var(--line);background:#fff}
+      .composerArea form{display:flex;align-items:center;gap:3px;padding:4px;border:1px solid #bdbcb5;border-radius:8px;background:white}
+      .composerArea form:focus-within{border-color:var(--focus);box-shadow:0 0 0 1px var(--focus)}
+      .composerArea .question{flex:1;min-width:0;min-height:42px;border:0;padding:4px 6px;background:transparent;outline:none;font-size:16px}
+      .question::placeholder{color:#74736d}.composerArea .voiceMic,.composerArea .send{display:grid;place-items:center;flex:none;width:42px;height:42px;border:0;border-radius:5px;padding:0}
+      .composerArea .voiceMic{background:var(--surface);color:var(--muted)}.composerArea .voiceMic[aria-pressed=true],.voiceBar button[aria-pressed=true]{background:#dfefe6;color:#175d3a}.composerArea .send{background:var(--ink);color:white}
       .visuallyHidden,.micLabel{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-      .composerArea form{gap:3px;margin:7px 0 0;padding:5px;border-radius:15px;background:#f8f6fa}
-      .composerArea .question{font-size:16px;min-height:36px;padding-left:9px}
-      .composerArea .voiceMic,.composerArea .send{display:grid;place-items:center;flex:none;border:0;border-radius:11px;width:37px;min-width:37px;height:38px;min-height:38px;padding:0}
-      .composerArea .voiceMic{background:transparent;color:#695879}.voiceMic svg{width:19px;height:19px}.composerArea .voiceMic[aria-pressed=true]{background:#e4f4ee;color:#20614d}
-      .voiceNote,.planStatus,.planNote{font-size:14px}.moreOptions summary{font-size:13px;min-height:32px;padding:6px 0;color:#61556d}
-      .planSummary{display:grid;grid-template-columns:1fr auto;align-items:baseline;gap:3px 8px;margin:8px 0 10px;color:#473956;font-size:14px;overflow-wrap:anywhere}
-      .planSummary strong{font-size:16px}.planSummary span{font-variant-numeric:tabular-nums}
-      .planSummary progress,.planSummary small{grid-column:1/-1}
-      .planSummary progress{width:100%;height:6px;accent-color:#674ba2}
-      .planSummary small{color:#61586a;font-size:13px}
-      .voiceBar button{min-height:32px;font-size:13px;padding:4px 8px}.panel .status{margin:7px 0;color:#594969}
-      .historyOpen>:not(header):not(.planSummary):not(.chatWorkspace):not(.firstUse){display:none!important}
-      .tourOpen .chatNew,.tourOpen .chatHistory{display:none}
+      .taskRow{justify-content:space-between;margin:0 0 8px;gap:10px}
+      .taskRow:has(.status[hidden]):has(.stopTask[hidden]),.taskRow:has(.stopTask[hidden]) .taskLabel,.taskRow:has(.status:not([hidden])) .taskLabel{display:none}
+      .taskLabel{display:flex;align-items:center;gap:7px;font-size:15px;font-weight:600}.taskLabel::before{content:'';width:8px;height:8px;background:#47835d}
+      .panel .status{margin:0;max-height:min(22dvh,8em);overflow:auto;white-space:pre-line;overflow-wrap:anywhere;font-size:var(--yj-guide-size,18px)}
+      .panel .stopTask{display:inline-flex;align-items:center;gap:6px;align-self:flex-start;flex:none;min-height:40px;padding:5px 10px;border:1px solid #d8b8b3;border-radius:6px;background:white;color:var(--danger);font-weight:600}.stopTask::before{content:'';width:9px;height:9px;border-radius:1px;background:currentColor}
+      .historyOpen .panelBody>:not(.chatWorkspace),.historyOpen .composerArea,.tourOpen .chatNew,.tourOpen .chatHistory{display:none!important}
+      .panel.picking{pointer-events:none}.panel.picking .panelBody,.panel.picking .composerArea>:not(.taskRow),.panel.picking .tools>:not(.close){display:none}.panel.picking .close{pointer-events:auto}
+      .firstUse{padding:14px 17px}.tourTop,.tourNav{display:flex;align-items:center;justify-content:space-between;gap:8px}
+      .tourCount{color:var(--muted);font-size:14px}.tourTitle:focus{outline:none}.tourBody{font-size:var(--yj-guide-size,18px);line-height:1.55;overflow-wrap:anywhere}
+      .firstUse :is(.tourSkip,.tourBack,.tourNext,.tourExample){min-height:44px;padding:6px 11px;border:0;border-radius:5px;background:var(--surface);font-weight:600}
+      .firstUse .tourNext{margin-left:auto;background:var(--ink);color:white}.tourExample{width:100%;text-align:left}.tourNav{border-top:1px solid var(--line);margin-top:15px;padding-top:8px}
+      @media(max-width:380px){.tools .icon{min-width:32px;padding:0 4px}.tools .settings{margin-left:0}.panel header{padding-inline:7px}.workSettings .modeLabel{display:none}}
+      @media(max-width:320px){.tools .chatHistory span,.tools .chatNew span{display:none}.panelBody,.firstUse{padding-inline:11px}}
+      @media(max-height:350px){.panel{max-height:calc(100dvh - 20px)}.panel header{min-height:38px;padding-block:0}.panelBody,.firstUse{padding-block:6px}.composerArea{max-height:48dvh;padding-block:4px}.panel .status{max-height:18dvh}}
+      @media(max-height:200px){.panel{overflow:auto}.panelBody,.firstUse,.composerArea{flex:none;max-height:none;overflow:visible}}
+      @media(forced-colors:active){.composerArea form,.panel,.panel .send,.panel .stopTask{border:1px solid ButtonText}.taskLabel::before{background:CanvasText}}
       .panel{transform-origin:0 0;transition:transform 360ms cubic-bezier(.2,.78,.22,1),border-radius 360ms ease-out,opacity 90ms ease-out,visibility 0s}
       .panel>*{transition:opacity 155ms ease-out 75ms}
       .panel[inert]{transform:var(--fold-transform);border-radius:34%;opacity:0;visibility:hidden;pointer-events:none;
@@ -244,13 +258,6 @@
       }
       .panel.initialFold,.panel.initialFold[inert]{transition:none}
       .panel.tourOpen>:not(header):not(.firstUse){display:none!important}
-      .firstUse{margin-top:6px}.tourTop,.tourNav{display:flex;align-items:center;justify-content:space-between;gap:8px}
-      .tourCount{color:#635473;font-size:14px}.tourTitle:focus{outline:none}
-      .tourBody{margin:0 0 14px;color:#51475f;font-size:var(--yj-guide-size,18px);line-height:1.55;word-break:keep-all;overflow-wrap:anywhere}
-      .firstUse button:is(.tourSkip,.tourBack,.tourNext,.tourExample){border:0;min-height:44px;border-radius:9px;padding:5px 10px;font-weight:600;font-size:16px}
-      .tourSkip,.tourBack{background:transparent;color:#58426f}.tourNext{margin-left:auto;background:#55358c;color:white}
-      .tourExample{width:100%;text-align:left;background:#f2edf8;color:#503671}.tourNav{border-top:1px solid #e8e3ed;margin-top:16px;padding-top:8px}
-      .tourControls .foot{display:flex;gap:8px;flex-wrap:wrap}.tourControls .approvalMenu small{font-size:14px}
       .panel[inert] *{pointer-events:none!important}
       /* The live cursor positions itself with inline visibility; folding takes precedence. */
       .panel[inert]~[data-yj-cursor]{visibility:hidden!important}
@@ -260,54 +267,70 @@
       }
     </style>
     <section class="panel" id="yj-panel" aria-label="요기 AI 도우미">
-      <header><div class="identity"><span class="anchor" aria-hidden="true"></span><div><b>요기</b></div></div>
-      <div class="tools"><button class="icon chatHistory" type="button" title="대화 목록" aria-label="대화 목록" aria-controls="yj-chats" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M4 8a9 9 0 1 1-1 7M3 3v6h6m3-3v6l4 2"/></svg><span>대화 목록</span></button><button class="icon chatNew" type="button" title="새 대화" aria-label="새 대화"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M12 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-6m-9 1 8.5-8.5 2 2L12 15l-3 1z"/></svg></button><button class="icon minimize" type="button" title="로고로 접기 (Esc)" aria-label="로고로 접기" aria-keyshortcuts="Escape">−</button><button class="icon settings" title="설정" aria-label="설정">${gear}</button><button class="icon close" title="닫기" aria-label="닫기">×</button></div></header>
-      <div class="planSummary" role="group" aria-label="남은 사용량" hidden></div>
-      <div class="chatWorkspace">
-        <div class="chatHome"><h2>무엇을 도와드릴까요?</h2><p class="recentLabel" hidden>최근 대화</p><div class="recentChats"></div></div>
-        <section class="chatArchive" aria-label="대화 목록" id="yj-chats" hidden>
-          <div class="chatArchiveTitle"><h2>대화 목록</h2><button class="chatClearHistory" type="button" hidden>전체 삭제</button></div>
-          <p class="chatDeleteNotice" role="status"></p>
-          <div class="chatDeleteBox" role="group" aria-labelledby="yj-delete-prompt" hidden>
-            <p class="chatDeletePrompt" id="yj-delete-prompt"></p>
-            <div class="chatDeleteActions"><button class="chatCancelDelete" type="button">취소</button><button class="chatConfirmDelete" type="button">삭제</button></div>
-          </div>
-          <div class="allChats"></div>
+      <header>
+        <div class="identity"><span class="anchor" aria-hidden="true"></span><b>요기</b></div>
+        <div class="tools">
+          <button class="icon chatNew" type="button" title="새 대화" aria-label="새 대화"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M12 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-6m-9 1 8.5-8.5 2 2L12 15l-3 1z"/></svg><span>새 대화</span></button>
+          <button class="icon chatHistory" type="button" title="대화 목록" aria-label="대화 목록" aria-controls="yj-chats" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M4 8a9 9 0 1 1-1 7M3 3v6h6m3-3v6l4 2"/></svg><span>대화 목록</span></button>
+          <button class="icon settings" type="button" title="설정 열기" aria-label="설정 열기">${gear}</button>
+          <button class="icon minimize" type="button" title="로고로 접기 (Esc)" aria-label="로고로 접기" aria-keyshortcuts="Escape">−</button>
+          <button class="icon close" type="button" title="닫기" aria-label="닫기">×</button>
+        </div>
+      </header>
+      <div class="panelBody">
+        <div class="planSummary" role="group" aria-label="남은 사용량" hidden></div>
+        <div class="chatWorkspace">
+          <div class="chatHome"><h2>무엇을 도와드릴까요?</h2><p class="recentLabel" hidden>최근 대화</p><div class="recentChats"></div></div>
+          <section class="chatArchive" aria-label="대화 목록" id="yj-chats" hidden>
+            <div class="chatArchiveTitle"><h2>대화 목록</h2><button class="chatClearHistory" type="button" hidden>전체 삭제</button></div>
+            <p class="chatDeleteNotice" role="status"></p>
+            <div class="chatDeleteBox" role="group" aria-labelledby="yj-delete-prompt" hidden>
+              <p class="chatDeletePrompt" id="yj-delete-prompt"></p>
+              <div class="chatDeleteActions"><button class="chatCancelDelete" type="button">취소</button><button class="chatConfirmDelete" type="button">삭제</button></div>
+            </div>
+            <div class="allChats"></div>
+          </section>
+          <section class="chatLog" role="region" aria-label="현재 대화" tabindex="0" hidden></section>
+        </div>
+        <p class="historyWarning" role="status" hidden>이 대화를 기기에 저장하지 못했어요.</p>
+        <section class="writer" aria-label="대신 입력" hidden>
+          <label class="writeLabel" for="yj-draft"></label>
+          <textarea id="yj-draft" class="draft" maxlength="6000" rows="4" aria-label="입력할 내용" placeholder="글이나 코드를 입력하세요" spellcheck="false"></textarea>
+          <div class="choices"><button class="cta writeApply" type="button">여기에 입력</button><button class="secondary generate" type="button">AI로 작성</button><button class="link retarget" type="button">위치 변경</button></div>
         </section>
-        <section class="chatLog" role="region" aria-label="현재 대화" tabindex="0" hidden></section>
-      </div>
-      <p class="historyWarning" role="status" hidden>이 대화를 기기에 저장하지 못했어요.</p>
-      <details class="moreOptions"><summary>사용 설정</summary>
-        <div class="accountControls" aria-label="요기 이용권"></div>
-        <label class="readingOption">안내 글자 크기<select class="guideTextSize"><option value="18">크게</option><option value="22">더 크게</option></select></label>
-        <label class="readingOption">읽어주는 속도<select class="speechRate"><option value="0.8">천천히</option><option value="1" selected>보통</option><option value="1.15">조금 빠르게</option></select></label>
-        <div class="voiceBar"><button class="voiceSound" type="button" aria-pressed="false">소리로 듣기</button></div>
-      <div class="foot"><button class="approvalToggle" type="button" aria-haspopup="menu" aria-controls="yj-approval-menu" aria-expanded="false" aria-label="승인 방식: 항상 확인" data-ready="false"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m10 2.3 6.3 2.5v4.1c0 3.6-2.7 6.5-6.3 8.6-3.6-2.1-6.3-5-6.3-8.6V4.8z"/><path d="m7 9.5 2 2.1 4-4"/></svg><span class="approvalLabel">항상 확인</span><svg class="chevron" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m2.5 4.5 3.5 3.3 3.5-3.3"/></svg></button><button class="swatchToggle" aria-expanded="false"><span class="dot"></span>커서 색상</button></div>
-      <div class="approvalMenu" id="yj-approval-menu" role="menu" aria-label="승인 방식" hidden></div>
-      <p class="approvalNotice" role="status" hidden></p>
-      <div class="quick" hidden></div>
-      </details>
-      <section class="writer" aria-label="대신 입력" hidden>
-        <label class="writeLabel" for="yj-draft"></label>
-        <textarea id="yj-draft" class="draft" maxlength="6000" rows="4" aria-label="입력할 내용" placeholder="글이나 코드를 입력하세요" spellcheck="false"></textarea>
-        <div class="choices"><button class="cta writeApply" type="button">여기에 입력</button><button class="secondary generate" type="button">AI로 작성</button><button class="link retarget" type="button">위치 변경</button></div>
-      </section>
-      <p class="status" role="status" hidden></p>
-      <div class="choices"><button class="cta siteAccess" type="button" hidden>이 사이트 접근 허용</button></div>
-      <details class="agentTrace" hidden><summary>작업 기록</summary><ol></ol></details>
-      <section class="result" aria-label="요기 작업 결과" hidden><b class="resultTitle"></b><ol class="resultItems"></ol><textarea class="resultCode draft" aria-label="생성한 코드" readonly hidden></textarea><a class="download" hidden></a></section>
-      <div class="choices motionApproval" hidden><button type="button" class="cta allowMove">이번만 허용</button><button type="button" class="secondary skipMove">취소</button></div>
-      <div class="choices tabChoices" hidden aria-label="이동할 탭"></div>
-      <div class="choices"><button class="cta once" hidden>한 번 보여줘</button><button class="secondary retry" hidden>다시 찾기</button></div>
-      <div class="manualGuide" hidden><label for="yj-manual-target">현재 화면에서 직접 선택</label><select id="yj-manual-target" name="local-target"></select><button type="button" class="secondary pointOnly" disabled>위치 가리키기</button></div>
-      <div class="voiceBar">
-        <button class="stopTask" type="button" hidden>멈추기</button>
-        <button class="voiceRepeat" type="button" hidden>다시 듣기</button>
-        <button class="voiceFold" type="button" hidden>작게 대기</button>
+        <details class="agentTrace" hidden><summary>작업 기록</summary><ol></ol></details>
+        <section class="result" aria-label="요기 작업 결과" hidden><b class="resultTitle"></b><ol class="resultItems"></ol><textarea class="resultCode draft" aria-label="생성한 코드" readonly hidden></textarea><a class="download" hidden></a></section>
+        <div class="choices motionApproval" hidden><button type="button" class="cta allowMove">이번만 허용</button><button type="button" class="secondary skipMove">취소</button></div>
+        <div class="choices tabChoices" hidden aria-label="이동할 탭"></div>
+        <div class="choices"><button class="cta once" hidden>한 번 보여줘</button><button class="secondary retry" hidden>다시 찾기</button></div>
+        <div class="manualGuide" hidden><label for="yj-manual-target">현재 화면에서 직접 선택</label><select id="yj-manual-target" name="local-target"></select><button type="button" class="secondary pointOnly" disabled>위치 가리키기</button></div>
+        <div class="voiceBar">
+          <button class="voiceRepeat" type="button" hidden>다시 듣기</button>
+          <button class="voiceFold" type="button" hidden>작게 대기</button>
+        </div>
+        <div class="workSettings">
+          <div class="foot"><span class="modeLabel">조작 방식</span><button class="approvalToggle" type="button" aria-haspopup="menu" aria-controls="yj-approval-menu" aria-expanded="false" aria-label="승인 방식: 항상 확인" data-ready="false"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m10 2.3 6.3 2.5v4.1c0 3.6-2.7 6.5-6.3 8.6-3.6-2.1-6.3-5-6.3-8.6V4.8z"/><path d="m7 9.5 2 2.1 4-4"/></svg><span class="approvalLabel">항상 확인</span><svg class="chevron" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m2.5 4.5 3.5 3.3 3.5-3.3"/></svg></button></div>
+          <div class="approvalMenu" id="yj-approval-menu" role="menu" aria-label="승인 방식" hidden></div>
+          <p class="approvalNotice" role="status" hidden></p>
+          <details class="moreOptions"><summary>사용 설정</summary>
+            <div class="accountControls" aria-label="요기 이용권"></div>
+            <label class="readingOption">안내 글자 크기<select class="guideTextSize"><option value="18">크게</option><option value="22">더 크게</option></select></label>
+            <label class="readingOption">읽어주는 속도<select class="speechRate"><option value="0.8">천천히</option><option value="1" selected>보통</option><option value="1.15">조금 빠르게</option></select></label>
+            <div class="voiceBar"><button class="voiceSound" type="button" aria-pressed="false">소리로 듣기</button></div>
+            <button class="swatchToggle" aria-expanded="false"><span class="dot"></span>커서 색상</button>
+            <div class="quick" hidden></div>
+          </details>
+        </div>
       </div>
       <div class="composerArea">
+        <div class="taskRow">
+          <span class="taskLabel">작업 진행 중</span>
+          <p class="status" role="status" hidden></p>
+          <button class="stopTask" type="button" hidden>멈추기</button>
+        </div>
+        <div class="choices"><button class="cta siteAccess" type="button" hidden>이 사이트 접근 허용</button></div>
         <p class="voiceNote" id="yj-mic-note" role="status" hidden></p>
-        <form><label class="questionLabel visuallyHidden" for="yj-question">글로 부탁하기</label><input class="question" id="yj-question" maxlength="1000" placeholder="요기에게 물어보기" autocomplete="off">
+        <form><label class="questionLabel visuallyHidden" for="yj-question">글로 부탁하기</label><input class="question" id="yj-question" maxlength="1000" placeholder="이 페이지에서 할 일을 적어주세요" autocomplete="off">
         <button class="voiceMic" type="button" aria-pressed="false" aria-describedby="yj-mic-note" title="이 탭에서 음성을 듣습니다. Chrome 음성 서비스가 음성을 처리할 수 있어요.">
         <svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0m-7 7v4m-4 0h8"/></svg><span class="micLabel">말로 부탁하기</span>
       </button><button class="send" type="submit" aria-label="보내기" title="보내기"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6"/></svg></button></form>
@@ -380,7 +403,7 @@
     document.documentElement.append(host);
     dismiss.focus({preventScroll:true});
   }
-  function open(fromLogo = false, verifiedPreferences, offerFirstUse = true) {
+  function open(fromLogo = false, verifiedPreferences, userOpened = true) {
     YogiDock.dismiss();
     const host = panelHost();
     const root = host.attachShadow({ mode: 'closed' });
@@ -624,7 +647,7 @@
       $('.swatchToggle').setAttribute('aria-expanded', 'false');
       approvalMenu.hidden = false;
       approvalToggle.setAttribute('aria-expanded', 'true');
-      approvalMenu.querySelector('[aria-checked="true"]').focus({ preventScroll: true });
+      approvalMenu.querySelector('[aria-checked="true"]').focus();
     }
     async function selectApproval(mode) {
       closeApprovalMenu(true);
@@ -1750,6 +1773,14 @@
       });
     }
     function deliveryUpdate(msg) {
+      // A site's click handler can open a new tab even when the link itself
+      // targeted this document. Only the worker can identify the actual child.
+      const armed = agent?.childReceipt;
+      if (armed && msg.runId===armed.runId && msg.step===armed.step &&
+          msg.sourceURL===armed.sourceURL && location.href===armed.sourceURL) {
+        delivery = armed;
+        agent.childReceipt = null;
+      }
       if (!delivery || msg.runId!==delivery.runId || msg.step!==delivery.step || location.href!==delivery.sourceURL ||
           msg.sourceURL && msg.sourceURL!==location.href || delivery.terminal) return;
       const site=msg.site || delivery.site;
@@ -1815,8 +1846,9 @@
       }
       const checkpoint = async (type,data) => {
         run.transferring = true;
-        const nextDelivery=type==='agentOpen' || type==='agentReturn' || data.newTab || type==='agentFollow'
-          ? {runId:run.id,step:data.step,sourceURL:location.href} : null;
+        const receipt = {runId:run.id,step:data.step,sourceURL:location.href};
+        run.childReceipt = type==='agentArm' && data.allowPageTab!==false ? receipt : null;
+        const nextDelivery = type==='agentArm' ? null : receipt;
         if (nextDelivery) {
           clearDelivery();
           delivery=nextDelivery;
@@ -1833,6 +1865,7 @@
           return result;
         } catch (e) {
           run.transferring=false;
+          run.childReceipt=null;
           if (nextDelivery && delivery===nextDelivery) clearDelivery();
           throw e;
         }
@@ -1914,7 +1947,9 @@
           let nextCheck=performance.now()+3500;
           do {
             signal.throwIfAborted();
-            if (delivery?.runId===run.id && delivery.state==='received') return 'handoff';
+            // Loading and permission receipts already mean Chrome has bound the
+            // click to a child. The worker owns delivery, even on a slow site.
+            if (delivery?.runId===run.id && delivery.state) return 'handoff';
             if (document.hidden && !background()) return 'handoff';
             const arrived=location.href!==sourceURL || !nav.sameOriginClick && location.href===nav.url;
             if (!nav.newTab && arrived && run.route.accepts(location.href)) {
@@ -1925,6 +1960,7 @@
             if (performance.now()>=nextCheck) {
               if (nav.newTab || nav.fragment) return 'stayed';
               const loading=await message('agentNavigationPending',{runId:run.id});
+              if (delivery?.runId===run.id && delivery.state) return 'handoff';
               if (!loading.pending) return 'stayed';
               status('페이지를 불러오고 있어요. 열리면 같은 작업을 이어갈게요.');
               nextCheck=performance.now()+3500;
@@ -1936,6 +1972,7 @@
         async disarm(runId) {
           run.route.disarm();
           run.transferring = false;
+          run.childReceipt = null;
           await message('agentDisarm',{runId});
         },
         control:perform,
@@ -2311,7 +2348,7 @@
         ArrowUp: (index + items.length - 1) % items.length };
       if (!Object.hasOwn(next, e.key)) return;
       e.preventDefault();
-      items[next[e.key]].focus({ preventScroll: true });
+      items[next[e.key]].focus();
     });
     for (const event of ['pointerdown', 'focusin']) {
       on(root, event, e => {
@@ -2386,7 +2423,7 @@
     ui = {
       close,
       showFirstUse() {
-        if (!offerFirstUse || !globalThis.YogiFirstUse || !host.isConnected || panel.inert ||
+        if (!userOpened || !globalThis.YogiFirstUse || !host.isConnected || panel.inert ||
             document.hidden || agent || arrival || question.value || root.activeElement !== question) return false;
         firstUse=YogiFirstUse.show({panel,question,closeMenus() {
           closeApprovalMenu();
@@ -2463,8 +2500,9 @@
       fold();
       unfold();
     }
-    if (!document.hidden) question.focus({ preventScroll: true });
-    if (offerFirstUse && globalThis.YogiFirstUse && !document.hidden)
+    // Keep the destination site's active editor or field when an existing task arrives.
+    if (userOpened && !document.hidden) question.focus({ preventScroll: true });
+    if (userOpened && globalThis.YogiFirstUse && !document.hidden)
       void message('firstUse').catch(() => {});
     const preferencesReady = (verifiedPreferences ? Promise.resolve(verifiedPreferences) : message('preferences'))
       .then((value) => {

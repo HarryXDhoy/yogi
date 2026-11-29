@@ -33,7 +33,7 @@
         const granted = await chrome.permissions.request(allSites);
         if (granted) await chrome.storage.local.set({logoGrantedAccess:false});
         $('tab-access-note').textContent = granted ? '요기가 작업 중에 이동하는 사이트와 새 탭에서 바로 이어갈 수 있어요.' :
-          '자동 조작 중 필요한 사이트는 작업을 맡긴 패널에서 개별적으로 허용할 수 있어요.';
+          '작업 중에 필요한 사이트는 목적지 탭의 Chrome 도구 모음에서 하나씩 허용할 수 있어요.';
       } else {
         if (await chrome.permissions.remove(allSites)) {
           await chrome.storage.local.set({logoEverywhere:false,logoGrantedAccess:false});

@@ -1,12 +1,17 @@
 :root {
+  --ink: #292824;
+  --muted: #64635d;
+  --line: #deddd7;
+  --surface: #f7f7f4;
+  --focus: #286ca5;
   font:
-    14px/1.5 -apple-system,
+    16px/1.55 system-ui, -apple-system,
     BlinkMacSystemFont,
     'Apple SD Gothic Neo',
     'Malgun Gothic',
     sans-serif;
-  color: #292430;
-  background: #f8f6fa;
+  color: var(--ink);
+  background: #fff;
   color-scheme: light;
   letter-spacing: -0.025em;
 }
@@ -22,7 +27,7 @@ body {
 main {
   max-width: 640px;
   margin: auto;
-  padding: 0 25px 28px;
+  padding: 0 25px 48px;
 }
 .mast,
 .brand,
@@ -34,13 +39,13 @@ main {
 .mast {
   justify-content: space-between;
   padding: 18px 0 16px;
-  color: #665f71;
-  font-size: 12px;
-  border-bottom: 1px solid #dfd9e6;
+  color: var(--muted);
+  font-size: 14px;
+  border-bottom: 1px solid var(--line);
 }
 .brand {
   gap: 8px;
-  color: #25212b;
+  color: var(--ink);
 }
 .brand strong {
   font-size: 19px;
@@ -50,7 +55,7 @@ h1 {
   font-size: clamp(22px, 5.7vw, 32px);
   letter-spacing: -0.07em;
   line-height: 1.2;
-  margin: 23px 0 16px;
+  margin: 25px 0 16px;
 }
 h2 {
   font-size: 19px;
@@ -69,7 +74,7 @@ button {
 button:focus-visible,
 input:focus-visible,
 select:focus-visible {
-  outline: 2px solid #8966c8;
+  outline: 2px solid var(--focus);
   outline-offset: 3px;
 }
 button:disabled {
@@ -79,22 +84,22 @@ button:disabled {
 .light {
   border-radius: 8px;
   padding: 6px 11px;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 650;
   background: white;
-  border: 1px solid #d6cedd;
+  border: 1px solid var(--line);
 }
 label {
   display: block;
   margin: 7px 0;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 650;
 }
 input:not([type='color']),
 select {
   display: block;
   width: 100%;
-  border: 1px solid #d5cfdd;
+  border: 1px solid var(--line);
   border-radius: 7px;
   padding: 6px 9px;
   background: white;
@@ -103,20 +108,16 @@ select {
   margin: 3px 0;
 }
 #color-error {
-  background: #efeaf4;
+  background: #fff0ea;
   border-radius: 8px;
   padding: 8px 10px;
-  color: #4d3c60;
+  color: #8e3b28;
   margin: 9px 0 0;
   overflow-wrap: anywhere;
 }
-#color-error {
-  background: #fff0ea;
-  color: #8e3b28;
-}
 .appearance {
-  border-top: 1px solid #dfd9e6;
-  padding-top: 17px;
+  border-top: 1px solid var(--line);
+  padding: 20px 0;
 }
 .colors,
 #presets {
@@ -127,14 +128,14 @@ select {
   margin-bottom: 11px;
 }
 .colors button {
-  width: 24px;
-  height: 24px;
+  width: 32px;
+  height: 32px;
   border-radius: 50%;
-  border: 1px solid #a99cae;
+  border: 1px solid #96958d;
   box-shadow: inset 0 0 0 2px #fff;
 }
 .colors button[aria-pressed='true'] {
-  outline: 2px solid #57436a;
+  outline: 2px solid var(--ink);
   outline-offset: 1px;
 }
 .picker {
@@ -143,10 +144,10 @@ select {
   margin: 0;
   display: grid;
   place-items: center;
-  width: 25px;
-  height: 25px;
+  width: 32px;
+  height: 32px;
   border-radius: 50%;
-  border: 1px dashed #9585a5;
+  border: 1px dashed #8d8c84;
   background: #fff;
   font-size: 16px;
 }
@@ -175,10 +176,10 @@ input#hex {
   align-items: center;
   justify-content: space-between;
   padding: 0 52px 0 23px;
-  background-color: #f1eef5;
-  background-image: radial-gradient(#c7becf 1px, transparent 1px);
+  background-color: var(--surface);
+  background-image: radial-gradient(#cecdc6 1px, transparent 1px);
   background-size: 12px 12px;
-  border: 1px solid #ded6e4;
+  border: 1px solid var(--line);
   border-radius: 12px;
   margin: 9px 0 8px;
 }
@@ -188,21 +189,21 @@ input#hex {
   height: 40px;
 }
 #sample {
-  border: 1px solid #d5c9df;
+  border: 1px solid var(--line);
   background: #fff;
   border-radius: 8px;
   padding: 7px 12px;
-  font-size: 12px;
-  color: #584b65;
+  font-size: 14px;
+  color: var(--ink);
 }
 #move {
   display: block;
   margin-left: auto;
 }
 
-.logo-option { display:flex; align-items:center; gap:8px; cursor:pointer; }
-.logo-option input { width:16px; height:16px; margin:0; accent-color:#7153a6; }
-#logo-note { margin:5px 0 0; color:#625a6d; font-size:12px; }
+.logo-option { display:flex; align-items:center; gap:10px; min-height:40px; cursor:pointer; }
+.logo-option input { width:18px; height:18px; margin:0; accent-color:var(--ink); }
+#logo-note { margin:5px 0 0; color:var(--muted); font-size:14px; }
 
 #account-controls .planStatus { font-size: 16px; margin: 4px 0 10px; }
 .planSummary {
@@ -211,27 +212,29 @@ input#hex {
   align-items: baseline;
   gap: 5px 10px;
   margin: 0 0 14px;
-  color: #473956;
+  color: var(--ink);
   overflow-wrap: anywhere;
 }
 .planSummary strong { font-size: 20px; }
 .planSummary span { font-size: 16px; font-variant-numeric: tabular-nums; }
 .planSummary progress, .planSummary small { grid-column: 1 / -1; }
-.planSummary progress { width: 100%; height: 8px; accent-color: #674ba2; }
-.planSummary small { color: #61586a; font-size: 14px; }
+.planSummary progress { width: 100%; height: 8px; accent-color: var(--ink); }
+.planSummary small { color: var(--muted); font-size: 14px; }
 .planButtons { display: flex; flex-wrap: wrap; gap: 8px; }
-.planButtons button { padding: 9px 13px; border: 1px solid #d4c7df; border-radius: 8px; color: #483256; background: white; }
-.planButtons button:first-child, .planButtons button:nth-child(2) { background: #584071; color: white; }
-.planNote { color: #594968; }
+.planButtons button { padding: 9px 13px; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); background: white; }
+.planButtons button:first-child, .planButtons button:nth-child(2) { background: var(--ink); color: white; }
+.planNote { color: var(--muted); }
 .planStatus, .planNote { overflow-wrap: anywhere; }
 #account-controls { margin-bottom: 22px; }
 #chat-history summary { cursor:pointer; }
+#chat-history > summary { padding: 12px 0; }
+summary:focus-visible, .picker:focus-within { outline:2px solid var(--focus); outline-offset:3px; }
 #chat-history > summary h2 { display:inline; }
-#history-list details { border-top:1px solid #ded6e4; padding:12px 0; }
+#history-list details { border-top:1px solid var(--line); padding:12px 0; }
 #history-list summary, #history-list p { overflow-wrap:anywhere; white-space:pre-wrap; }
-#history-list small { display:block; margin:4px 0 0 16px; color:#625a6d; }
-#history-list .chat-reply { border-left:2px solid #baa8d3; padding-left:12px; margin:12px 0; }
-#history-list pre { background:#f1eef5; padding:10px; border-radius:6px; white-space:pre-wrap; overflow-wrap:anywhere; }
+#history-list small { display:block; margin:4px 0 0 16px; color:var(--muted); }
+#history-list .chat-reply { border-left:2px solid var(--line); padding-left:12px; margin:12px 0; }
+#history-list pre { background:var(--surface); padding:10px; border-radius:6px; white-space:pre-wrap; overflow-wrap:anywhere; }
 @media (max-width: 380px) {
   main { padding-inline: 14px; }
   .planButtons button { min-height: 40px; }
