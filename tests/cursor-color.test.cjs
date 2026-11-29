@@ -11,7 +11,7 @@ const blue = '#538AE3';
 
 function fixture() {
   const writes = [], rendered = [], errors = [];
-  const selection = context.YeopjariCursor.colorSelection({
+  const selection = context.YogiCursor.colorSelection({
     render: value => rendered.push(value),
     save: value => new Promise((resolve,reject) => writes.push({value,resolve,reject})),
     onError: error => errors.push(error),

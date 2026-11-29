@@ -1,6 +1,6 @@
 # 요기 Chrome 웹 스토어 등록
 
-첫 업로드에는 저장소 루트의 [yogi-webstore.zip](../yogi-webstore.zip)을 사용합니다. 스토어 ZIP은 최상위에 `manifest.json`이 있고, 스토어가 자체 서명 키와 항목 ID를 발급합니다. 직접 설치용 `extension.zip`은 압축을 풀 때 파일이 흩어지지 않도록 `extension/` 폴더를 포함합니다. [Google 등록 안내](https://developer.chrome.com/docs/webstore/publish)
+첫 업로드에는 저장소 루트에서 `./package-extension.sh --store`를 실행해 만든 `dist/yogi-chrome-web-store.zip`을 사용합니다. 스토어 ZIP은 최상위에 `manifest.json`이 있고, 스토어가 자체 서명 키와 항목 ID를 발급합니다. 직접 설치용 `extension.zip`은 압축을 풀 때 파일이 흩어지지 않도록 `extension/` 폴더를 포함합니다. [Google 등록 안내](https://developer.chrome.com/docs/webstore/publish)
 
 ## 스토어 등록정보
 
@@ -20,7 +20,7 @@ Google 계정으로 로그인하면 매달 10건을 무료로 사용할 수 있�
 
 ### 개인정보 및 권한
 
-개인정보 처리방침 URL은 [공개 처리방침](https://github.com/HarryXDhoy/yogi/blob/main/docs/privacy.md)입니다. 지원 URL은 [요기 사용 문의](https://github.com/HarryXDhoy/yogi/issues)입니다. 개인정보 입력란에는 로그인 식별자·인증 정보, 웹사이트 콘텐츠, 브라우징 활동과 사용자 조작, 사용자가 요청에 직접 포함한 내용을 서비스 동작에 맞춰 신고합니다. 그로블에서 별도로 결제하며 요기 서버는 주문·결제 정보와 이용권을 처리합니다.
+개인정보 처리방침 URL은 [공개 처리방침](https://github.com/HarryXDhoy/yogi/blob/main/PRIVACY.md)입니다. 지원 URL은 [요기 사용 문의](https://github.com/HarryXDhoy/yogi/issues)입니다. 개인정보 입력란에는 로그인 식별자·인증 정보, 웹사이트 콘텐츠, 브라우징 활동과 사용자 조작, 사용자가 요청에 직접 포함한 내용을 서비스 동작에 맞춰 신고합니다. 그로블에서 별도로 결제하며 요기 서버는 주문·결제 정보와 이용권을 처리합니다.
 
 | 권한 | 사용 이유 |
 | --- | --- |

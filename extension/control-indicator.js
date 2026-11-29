@@ -1,5 +1,5 @@
 (() => {
-  if (globalThis.YeopjariControlIndicator) return;
+  if (globalThis.YogiControlIndicator) return;
 
   const actions = {
     scroll: ['요기가 화면을 스크롤하고 있어요', '스크롤을 마쳤어요', 'M12 3v18m-4-14 4-4 4 4m-8 10 4 4 4-4'],
@@ -127,5 +127,5 @@
     }
     return { show, hide, color, done, destroy };
   }
-  globalThis.YeopjariControlIndicator = Object.freeze({ create });
+  globalThis.YogiControlIndicator = Object.freeze({ create });
 })();

@@ -14,8 +14,8 @@ function setup() {
   for (const file of files) {
     let source = script(path.basename(file,'.js'));
     // Expose private functions only after the real bundle has passed its startup checks.
-    if (file === 'companion.js') source = source.replace('globalThis.__yeopjariLoaded = true;',
-      'globalThis.plan = {splitSteps, requestsClick, requestsDestination, compact, outsideQuotes}; globalThis.__yeopjariLoaded = true;');
+    if (file === 'companion.js') source = source.replace('globalThis.__yogiLoaded = true;',
+      'globalThis.plan = {splitSteps, requestsClick, requestsDestination, compact, outsideQuotes}; globalThis.__yogiLoaded = true;');
     vm.runInContext(source,ctx,{filename:file});
   }
   assert.ok(ctx.plan,'the production bundle must initialize the compound step planner');
@@ -53,7 +53,7 @@ function watchFixture() {
     getAttribute:k=> k==='aria-expanded'?String(state.expanded):null,hasAttribute:k=>k==='aria-expanded',
     addEventListener:(_name,cb)=>{state.clicked=cb;},removeEventListener(){}};
   Object.assign(ctx,{el, group, marks, state, MutationObserver:class {constructor(cb){state.observe=cb;}observe(){}disconnect(){}},
-    requestAnimationFrame:fn=>{state.queued=fn;},document:{hidden:false},typing:{...ctx.YeopjariTyping,
+    requestAnimationFrame:fn=>{state.queued=fn;},document:{hidden:false},typing:{...ctx.YogiTyping,
     candidates:()=>state.search?[{element:{matches:()=>true}}]:[],name:()=> '검색'},...ctx.plan});
   // Keep the production proof/advance code intact. The second submit is an observation point.
   const guards=companion.slice(companion.indexOf('    function changed()'),companion.indexOf('    function watchNewControls('));

@@ -3,11 +3,11 @@
   const inbox = globalThis.chrome?.runtime?.onMessage;
   // A standby logo has a listener of its own even when the panel never loaded.
   if (!inbox || (globalThis.__yogiPanelListener && inbox.hasListener(globalThis.__yogiPanelListener))) return;
-  const { YeopjariElements: elements, YeopjariTyping: typing, YeopjariScroll: scroll,
-    YeopjariCursor, YeopjariControlIndicator, YogiDestinations } = globalThis;
-  if (!elements || !typing || !scroll || !YeopjariCursor || !YeopjariControlIndicator || !YogiDestinations) return;
+  const { YogiElements: elements, YogiTyping: typing, YogiScroll: scroll,
+    YogiCursor, YogiControlIndicator, YogiDestinations } = globalThis;
+  if (!elements || !typing || !scroll || !YogiCursor || !YogiControlIndicator || !YogiDestinations) return;
   if (!globalThis.YogiVoice || !globalThis.YogiDock || !globalThis.YogiChatPanel) return;
-  const {YogiTasks: tasks, YogiCodeTask: codeTask, YeopjariGraphTask: graphTask, YogiSlidesTask: slidesTask} = globalThis;
+  const {YogiTasks: tasks, YogiCodeTask: codeTask, YogiGraphTask: graphTask, YogiSlidesTask: slidesTask} = globalThis;
   if (!tasks || !codeTask || !graphTask || !slidesTask) return;
   async function message(type, data = {}) {
     let r;
@@ -30,7 +30,7 @@
       && !/^(?:현재|지금|이)\s*탭(?:에서|의)|\b(?:this|current) tab only\b/iu.test(q);
   }
   function mustStay(q) {
-    return /(?:새|다른)\s*탭(?:을|은)?\s*(?:열|띄우|만들)지\s*(?:말|마|않)|다른\s*탭(?:은|으로)?\s*말고|(?:현재|지금|이)\s*(?:브라우저\s*)?(?:탭|페이지|화면)(?:에서|안에서)?\s*만|탭(?:을|은)?\s*(?:바꾸|옮기|전환하|이동하|변경하)지\s*(?:말|마|않)|다른\s*탭(?:으로|에)?\s*(?:가|이동하|전환하)지\s*(?:말|마|않)|\bstay (?:on|in) (?:this|the current) tab\b|\b(?:only (?:on|in) (?:this|the current) tab|(?:this|current) tab only)\b|\b(?:do not|don['’]t) (?:switch|change|leave|move to another|open (?:a )?new) tabs?\b/iu.test(q);
+    return /(?:새|다른)\s*탭(?:을|은)?\s*(?:열|띄우|만들)지\s*(?:말|마|않)|다른\s*탭(?:은|으로)?\s*말고|(?:현재|지금|이)\s*(?:브라우저\s*)?(?:탭|페이지|화면)(?:\s*(?:에서|안에서))?(?:만(?![가-힣])|만(?:은|을|으로|요|이라도)(?![가-힣])|\s+만(?=[\s,.!?]|$)(?!\s*(?:원|명|개|건|번|점|보|년|달러|[\d천백])))|탭(?:을|은)?\s*(?:바꾸|옮기|전환하|이동하|변경하)지\s*(?:말|마|않)|다른\s*탭(?:으로|에)?\s*(?:가|이동하|전환하)지\s*(?:말|마|않)|\bstay (?:on|in) (?:this|the current) tab\b|\b(?:only (?:on|in) (?:this|the current) tab|(?:this|current) tab only)\b|\b(?:do not|don['’]t) (?:switch|change|leave|move to another|open (?:a )?new) tabs?\b/iu.test(q);
   }
   function asksForPrevious(q) {
     return /원래\s*(?:탭|페이지)|이전\s*탭|처음\s*탭|\b(?:original|previous|starting) tab\b|\bback to (?:the )?(?:first|original)\b/iu.test(q);
@@ -252,7 +252,7 @@
         .panel[inert]~.yogi-logo svg{animation:none}
       }
     </style>
-    <section class="panel" id="yj-panel" aria-label="요기 AI 짝꿍">
+    <section class="panel" id="yj-panel" aria-label="요기 AI 도우미">
       <header><div class="identity"><span class="anchor" aria-hidden="true"></span><div><b>요기</b></div></div>
       <div class="tools"><button class="icon chatHistory" type="button" title="대화 목록" aria-label="대화 목록" aria-controls="yj-chats" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M4 8a9 9 0 1 1-1 7M3 3v6h6m3-3v6l4 2"/></svg><span>대화 목록</span></button><button class="icon chatNew" type="button" title="새 대화" aria-label="새 대화"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M12 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-6m-9 1 8.5-8.5 2 2L12 15l-3 1z"/></svg></button><button class="icon minimize" type="button" title="로고로 접기 (Esc)" aria-label="로고로 접기" aria-keyshortcuts="Escape">−</button><button class="icon settings" title="설정" aria-label="설정">${gear}</button><button class="icon close" title="닫기" aria-label="닫기">×</button></div></header>
       <div class="planSummary" role="group" aria-label="남은 사용량" hidden></div>
@@ -301,7 +301,7 @@
   let ui, incoming, updateNotice, olderWorker=false;
   function panelHost() {
     const host = document.createElement('div');
-    host.setAttribute('data-yeopjari', '');
+    host.setAttribute('data-yogi', '');
     host.dataset.yogiVersion = chrome.runtime.getManifest().version;
     host.style.cssText =
       'all:initial!important;position:fixed!important;inset:0!important;pointer-events:none!important;z-index:2147483647!important';
@@ -404,7 +404,7 @@
     while (activeField?.shadowRoot?.activeElement) activeField = activeField.shadowRoot.activeElement;
     lastCaret = typing.capture(typing.surface(activeField));
     let scrollController = null, lastPageElement = activeField;
-    const indicator = YeopjariControlIndicator.create(root);
+    const indicator = YogiControlIndicator.create(root);
     let control = null;
     let flow = null, routing = null, arrival = null, agent = null, delivery = null;
     let motionDecision = null;
@@ -414,7 +414,7 @@
       stopWatchingClick = null,
       pendingControlChange = false,
       routeFrame = 0;
-    const cursor = YeopjariCursor.create({
+    const cursor = YogiCursor.create({
       root,
       onLost: (el) =>
         queueMicrotask(() => {
@@ -639,7 +639,7 @@
       for (const b of $('.quick').children)
         b.setAttribute('aria-pressed', String(b.dataset.hex === color.toUpperCase()));
     }
-    const colors=YeopjariCursor.colorSelection({
+    const colors=YogiCursor.colorSelection({
       render(color) { if (!closed) setColor(color); },
       save:color=>message('setColor',{color}),
       onError() {
@@ -1888,7 +1888,8 @@
       }
       if (location.href !== currentURL) {
         currentURL = location.href;
-        voice.stop();
+        if (YogiPageAgent.publicNavigationURL(currentURL) && !document.hidden) voice.waitForWake();
+        else voice.stop();
         reset();
         lastQuestion = '';
         flow = null;
@@ -2425,5 +2426,5 @@
   };
   inbox.addListener(receivePanel);
   globalThis.__yogiPanelListener = receivePanel;
-  globalThis.__yeopjariLoaded = true;
+  globalThis.__yogiLoaded = true;
 })();

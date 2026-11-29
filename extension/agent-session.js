@@ -135,7 +135,7 @@ globalThis.YogiAgentSession = (() => {
         if (document.visibilityState !== 'visible') return null;
         if (clickTargetId) return globalThis.YogiPageAgent?.canArmClick?.(clickTargetId) ? location.href : null;
         if (!checkLink) return location.href;
-        for (const el of globalThis.YeopjariElements.controls()) {
+        for (const el of globalThis.YogiElements.controls()) {
           if (requireAnchor && !el.matches('a[href]')) continue;
           if (key ? !el.matches('input') : !el.matches('a[href],button,input[type=submit]')) continue;
           const nav = key ? globalThis.YogiAgentKeys?.navigationFor(el,key) : globalThis.YogiPageAgent.navigationFor(el);
@@ -215,7 +215,7 @@ globalThis.YogiAgentSession = (() => {
       await stillAuthorized(record);
       return resumeRecord(await chrome.tabs.get(tab.id),record,invoked,false);
     }
-    await YeopjariTabs.enroll(tab.id, frame.documentId);
+    await YogiTabs.enroll(tab.id, frame.documentId);
     const live = await chrome.tabs.get(tab.id);
     if (live.windowId!==record.windowId || !await front(live)) { await clear(record); return false; }
     if (record.targetTab===record.sourceTab) {

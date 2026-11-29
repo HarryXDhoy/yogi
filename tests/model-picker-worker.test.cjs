@@ -271,3 +271,39 @@ test('the same goal keeps its billing ID through observations and quota refresh 
   await assert.rejects(f.rpc({...next,taskId:''}));
   assert.equal(f.hosted.length,2);
 });
+
+test('a failed status check in one place neither cancels work elsewhere nor lets new work start',async()=>{
+  for (const issue of ['network','limit']) {
+    const f=fixture();
+    const {modelRevision}=await f.rpc({type:'preferences'});
+    let finish, signal;
+    f.state.respond=(data,options)=>{signal=options.signal;return new Promise(resolve=>{finish=resolve;});};
+    const step=f.rpc(agentMessage(modelRevision));
+    while (!finish) await new Promise(setImmediate);
+    Object.assign(f.account,{state:'unavailable',issue});
+    const view=await f.rpc({type:'accountStatus'},f.options);
+    assert.equal(view.account.state,'unavailable');
+    assert.equal(view.modelRevision,modelRevision);
+    assert.equal(signal.aborted,false);
+    await assert.rejects(f.rpc({type:'agentArm'}),{code:'unavailable'});
+    finish({reply:{action:'done'},model:'pro-model'});
+    assert.equal((await step).answer.action,'done');
+    assert.equal(f.local.data.accountBinding.state,'pro');
+    Object.assign(f.account,{state:'pro',issue:undefined});
+    assert.equal((await f.rpc({type:'accountStatus'},f.options)).account.state,'pro');
+  }
+  const changed=fixture(), before=await changed.rpc({type:'preferences'});
+  Object.assign(changed.account,{state:'unavailable',issue:'invalid'});
+  assert.ok((await changed.rpc({type:'accountStatus'},changed.options)).modelRevision>before.modelRevision);
+});
+
+test('the reason a request failed survives a plan change found while settling it',async()=>{
+  const f=fixture();
+  const {modelRevision}=await f.rpc({type:'preferences'});
+  f.state.respond=async()=>{
+    Object.assign(f.account,{state:'free',defaultModel:'free-model',proEndsAt:null,
+      usage:{used:10,limit:10,unit:'tasks',resetsAt:'2099-01-01T00:00:00Z'}});
+    throw Object.assign(Error('이용 한도'),{code:'monthly_limit'});
+  };
+  await assert.rejects(f.rpc(agentMessage(modelRevision)),{code:'monthly_limit'});
+});

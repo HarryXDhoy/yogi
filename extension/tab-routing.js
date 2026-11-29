@@ -1,6 +1,6 @@
 // Navigation tickets and resumable handoffs live in this
 // browser session so a service-worker suspension does not break a web handoff.
-globalThis.YeopjariTabs = (() => {
+globalThis.YogiTabs = (() => {
   const memberKey = (id) => 'route-member:' + id;
   const ticketKey = (id) => 'route-ticket:' + id;
   const previousKey = (id) => 'route-previous:' + id;
@@ -177,9 +177,9 @@ globalThis.YeopjariTabs = (() => {
   }
   async function requestAccess(job, permission) {
     job.switching = false; // The extension-owned permission window takes focus.
-    const result = await YeopjariTabPicker.open(job.source, job.id, permission);
+    const result = await YogiTabPicker.open(job.source, job.id, permission);
     if (jobs.get(job.source.tabId) !== job || job.cancelled) {
-      await YeopjariTabPicker.cancel(job.source, job.id);
+      await YogiTabPicker.cancel(job.source, job.id);
       throw stale();
     }
     return result;
@@ -205,7 +205,7 @@ globalThis.YeopjariTabs = (() => {
       )
         transfer.cancelled = true;
     }
-    await YeopjariTabPicker.cancel({tabId, documentId:sender.documentId}, requestId);
+    await YogiTabPicker.cancel({tabId, documentId:sender.documentId}, requestId);
     await serial(tabId, async () => {
       const key = ticketKey(tabId),
         ticket = await get(key);

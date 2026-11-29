@@ -5,6 +5,7 @@ const {join} = require('node:path');
 const {randomUUID} = require('node:crypto');
 const vm = require('node:vm');
 const adapterSource = readFileSync(join(__dirname,'../extension/page-agent.js'),'utf8');
+const destinationSource = readFileSync(join(__dirname,'../extension/destinations.js'),'utf8');
 const keySource = readFileSync(join(__dirname,'../extension/agent-keys.js'),'utf8');
 
 // Run the isolated-world code passed to scripting.executeScript against the
@@ -55,8 +56,9 @@ function setup() {
     if(target.documentIds && !target.documentIds.includes(t.doc))throw Error('navigated');
     if(files){ctx.loads++;await ctx.injecting?.();return [];}
     const page=vm.createContext({URL, URLSearchParams, args, location:new URL(t.url),
-      YeopjariElements:{visible:el=>el.visible,label:el=>el.innerText,controls:()=>ctx.nodes},document:{
+      YogiElements:{visible:el=>el.visible,label:el=>el.innerText,controls:()=>ctx.nodes},document:{
         visibilityState:t.active ? 'visible' : 'hidden', querySelectorAll:()=>ctx.nodes}});
+    vm.runInContext(destinationSource,page);
     vm.runInContext(adapterSource,page);
     // Candidate IDs are issued by the live runner's observation, not by this worker mock.
     if (ctx.clickTargetId) page.YogiPageAgent={...page.YogiPageAgent,canArmClick:id=>id===ctx.clickTargetId};
@@ -64,7 +66,7 @@ function setup() {
     return [{frameId:0,documentId:t.doc,result:vm.runInContext('('+func.toString()+')(...args)',page)}];
   }}};
   function worker() {
-    const scope=vm.createContext({chrome,URL,URLSearchParams,files:['companion.js'],YeopjariTabs:{enroll:async()=>{}}});
+    const scope=vm.createContext({chrome,URL,URLSearchParams,files:['companion.js'],YogiTabs:{enroll:async()=>{}}});
     for(const name of ['destinations.js','agent-session.js']){
       vm.runInContext(readFileSync(join(__dirname,'../extension',name),'utf8'),scope);
     }

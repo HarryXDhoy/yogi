@@ -1,6 +1,6 @@
 // A restricted math grammar and a DOM-only adapter for the public Desmos expression list.
 (() => {
-  if (globalThis.YeopjariGraphTask) return;
+  if (globalThis.YogiGraphTask) return;
   const functions = new Set(['sin', 'cos', 'tan', 'sqrt', 'abs', 'ln', 'log']);
   const parameters = /^[abchkmnpr]$/;
   const rowSelector = '.dcg-expressionitem[expr-id]';
@@ -311,5 +311,5 @@
     } finally { busy = false; }
   }
 
-  globalThis.YeopjariGraphTask = Object.freeze({isSupported, validate, anchor, run});
+  globalThis.YogiGraphTask = Object.freeze({isSupported, validate, anchor, run});
 })();

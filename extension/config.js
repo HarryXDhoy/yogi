@@ -1,5 +1,5 @@
 // Loaded only in extension-owned pages and the service worker.
-globalThis.YeopjariConfig = (() => {
+globalThis.YogiConfig = (() => {
   const firstColor = '#8062E8';
   const logoCorners = ['top-left','top-right','bottom-left','bottom-right'];
   const approvalModes = ['ask', 'auto', 'guide', 'browser'];

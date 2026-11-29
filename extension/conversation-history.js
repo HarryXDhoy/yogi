@@ -25,7 +25,7 @@ globalThis.YogiHistory = (() => {
     }
     const thread = row => row.threadId || row.id;
     if (panelRead) {
-      const state = await YeopjariConfig.read();
+      const state = await YogiConfig.read();
       if (state.modelRevision !== msg.expectedModelRevision || state.accountBinding?.owner !== owner ||
           (await chrome.storage.session.get(sender.documentId))[sender.documentId] !== sender.tab.id ||
           owner !== await YogiAccount.userId()) throw Error('이 탭에서 대화를 다시 열어 주세요.');
@@ -55,7 +55,7 @@ globalThis.YogiHistory = (() => {
         items.splice(items.indexOf(existing),1);
       }
     } else {
-      const state = await YeopjariConfig.read();
+      const state = await YogiConfig.read();
       if (state.accountBinding?.owner !== owner || state.modelRevision !== msg.expectedModelRevision ||
           (await chrome.storage.session.get(sender.documentId))[sender.documentId] !== sender.tab.id) return {};
       if (msg.type === 'historyStart') {

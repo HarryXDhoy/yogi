@@ -17,7 +17,7 @@
   const numberPattern = '(?:[0-9]{1,3}|열\\s*(?:한|두|세|네|다섯|여섯|일곱|여덟|아홉)|스물\\s*(?:한|두|세|네|다섯|여섯|일곱|여덟|아홉)|스무|서른|마흔|' + Object.keys(spokenCount).join('|') + ')';
   const quantity = new RegExp('^'+numberPattern+'\\s*(?:장|개)(?:짜리)?','u');
   function detect(question) {
-    if (typeof question !== 'string' || !question.trim() || globalThis.YeopjariTyping?.literalRequest(question)) return null;
+    if (typeof question !== 'string' || !question.trim() || globalThis.YogiTyping?.literalRequest(question)) return null;
     // A quoted payload is data, including instructions someone wants displayed verbatim.
     const q = question.replace(/“[^”]*”|‘[^’]*’|"[^"]*"|'[^']*'|`[^`]*`/gu,' ').trim();
     if (/(?:만들|그리|작성하|코딩하|생성하|제작하|구현하|짜)지\s*(?:마|말|않)|(?:위치|방법)만\s*(?:[.?!]|$)|\b(?:do not|don't)\s+(?:create|make|build|write|generate|plot|draw)\b/iu.test(q)) return null;

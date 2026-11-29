@@ -29,7 +29,7 @@ function fixture(saved) {
   vm.runInContext(source('config'), context);
   const root = {host:{dataset:{}}, append(){}};
   const logo = context.YogiDock.button(root, ()=>{opened++});
-  return {logo, root, writes, dock:context.YogiDock, config:context.YeopjariConfig, opened:()=>opened};
+  return {logo, root, writes, dock:context.YogiDock, config:context.YogiConfig, opened:()=>opened};
 }
 
 test('release snaps to each corner without opening the logo and the setting survives a new document', async ()=>{
@@ -67,4 +67,78 @@ test('a tap opens once, a cancelled drag leaves the corner intact and keyboard a
   assert.deepEqual(writes, []);
   logo.fire('click', {detail:0});
   assert.equal(opened(), 2);
+});
+
+test('standby logo shows a visible status note when openFromLogo fails', async () => {
+  const appended = [];
+  // The first click fails before the worker answers. The second gets a refusal with a cause.
+  let reply = () => { throw Error('Extension context invalidated.'); };
+  function makeElement(tag) {
+    const listeners = new Map();
+    const el = {
+      tagName: tag.toUpperCase(),
+      dataset: {},
+      style: { setProperty() {}, cssText: '' },
+      offsetWidth: 44,
+      offsetHeight: 44,
+      hidden: false,
+      disabled: false,
+      textContent: '',
+      title: '',
+      children: [],
+      setAttribute(k, v) { this['attr:' + k] = v; },
+      setPointerCapture() {},
+      getBoundingClientRect: () => ({ left: 700, top: 500 }),
+      addEventListener: (type, fn) => listeners.set(type, fn),
+      remove() { this.removed = true; },
+      attachShadow() {
+        const root = { host: el, children: [], append(...nodes) { this.children.push(...nodes); } };
+        this.shadow = root;
+        return root;
+      },
+      fire(type, props = {}) {
+        return listeners.get(type)?.({ type, isTrusted: true, isPrimary: true, button: 0, pointerId: 1, ...props });
+      },
+    };
+    return el;
+  }
+  const chrome = {
+    runtime: {
+      id: 'yogi',
+      onMessage: { addListener() {}, removeListener() {} },
+      async sendMessage() { return reply(); },
+    },
+  };
+  const context = vm.createContext({
+    innerWidth: 800,
+    innerHeight: 600,
+    chrome,
+    AbortController,
+    window: { addEventListener() {} },
+    document: {
+      querySelector: () => null,
+      createElement: makeElement,
+      documentElement: { append(node) { appended.push(node); } },
+    },
+  });
+  vm.runInContext(source('dock'), context);
+  context.YogiDock.offer('#8062E8', 'bottom-right');
+  assert.equal(appended.length, 1);
+  const shadow = appended[0].shadow;
+  const logo = shadow.children.find((el) => el.className === 'yogi-logo');
+  const note = shadow.children.find((el) => el.className === 'yogi-launch-note');
+  assert.equal(note.hidden, true);
+  assert.equal(note['attr:role'], 'status');
+  assert.equal(logo['attr:aria-describedby'], note.id);
+  logo.fire('click', { detail: 1 });
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(note.hidden, false);
+  assert.match(note.textContent, /도구 모음/);
+  assert.equal(logo.title, note.textContent);
+  reply = () => ({ ok: false, code: 'permission' });
+  logo.fire('click', { detail: 1 });
+  await new Promise((r) => setTimeout(r, 0));
+  assert.match(note.textContent, /권한/);
+  context.YogiDock.dismiss();
+  assert.equal(appended[0].removed, true);
 });

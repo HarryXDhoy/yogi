@@ -89,7 +89,7 @@ python3 scripts/configure_account.py --url https://PROJECT_REF.supabase.co --key
 
 정식 Google Chrome에서 이 ZIP을 풀고 `chrome://extensions` → **개발자 모드** → **압축해제된 확장 프로그램을 로드합니다**에서 안쪽의 `extension` 폴더를 선택하세요. 소스 폴더를 직접 로드하려면 같은 명령에서 `--zip extension.zip`을 빼서 `extension/`에 설정을 적용하세요. Windows의 Python 런처로는 `python3` 대신 `py -3`를 쓸 수 있습니다. 확인한 ZIP을 배포용으로 사용하세요.
 
-공개 설치 버튼은 GitHub `HarryXDhoy/yogi`의 `main`에 있는 `extension.zip`을 내려받습니다. 운영 검증 후 공개할 때에는 검증한 ZIP을 그 위치에 반영하고 README의 공개 버전 안내도 갱신하세요. 설치 버튼에서 다시 받아 로컬 검증본과 SHA-256이 같은지 확인합니다. [현재 공개 설치 파일](https://github.com/HarryXDhoy/yogi/raw/refs/heads/main/extension.zip)
+공개 설치 버튼은 GitHub `HarryXDhoy/yogi`의 `main`에 있는 `extension.zip`을 내려받습니다. `main`에 `extension/` 변경이 올라오면 GitHub Actions가 테스트를 통과한 ZIP을 자동으로 커밋해 바로 공개됩니다. 따라서 운영 검증은 `main`에 병합하기 전에 마치고 README의 공개 버전 안내도 함께 갱신하세요. 공개 뒤에는 설치 버튼에서 다시 받은 ZIP의 파일 내용이 소스와 같은지 확인합니다. [현재 공개 설치 파일](https://github.com/HarryXDhoy/yogi/raw/refs/heads/main/extension.zip)
 
 ## 5. 결제 없이 운영 주소 확인
 

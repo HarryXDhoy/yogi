@@ -42,7 +42,7 @@ function control({ tag = 'button', text = '도움말 펼치기', attrs = {}, inF
   const document = { elementFromPoint: () => occluded ? {shadowRoot:null} : el };
   const context = vm.createContext({ document, innerWidth:800, innerHeight:600 });
   vm.runInContext(readFileSync(path.join(__dirname, '../extension/elements.js'), 'utf8'), context);
-  return { el, api:context.YeopjariElements };
+  return { el, api:context.YogiElements };
 }
 
 test('content and input captions take precedence over fallback tooltips', () => {

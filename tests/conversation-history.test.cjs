@@ -10,7 +10,7 @@ function profile(afterRead) {
   let owner = 'account-a';
   const data = new Map(), sender = {documentId:'doc',tab:{id:8}};
   const ctx = vm.createContext({TextEncoder, YogiAccount:{userId:async()=>owner},
-    YeopjariConfig:{read:async()=>({modelRevision:3,accountBinding:{owner}})},
+    YogiConfig:{read:async()=>({modelRevision:3,accountBinding:{owner}})},
     chrome:{storage:{session:{get:async()=>({doc:8})},local:{
       get:async key=>{
         const stored=structuredClone(data.get(key));

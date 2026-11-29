@@ -1,5 +1,5 @@
 (() => {
-  if (globalThis.YeopjariElements) return;
+  if (globalThis.YogiElements) return;
   const selector =
     'button,a[href],input:not([type=hidden]):not([type=password]),textarea,select,summary,[contenteditable]:not([contenteditable=false]),[role=searchbox],[role=spinbutton],[role=radio],[role=button],[role=link],[role=textbox],[role=slider],[role=combobox],[role=tab],[role=checkbox],[role=switch]';
   const clean = (str) =>
@@ -164,5 +164,5 @@
       panel.getAttribute('role') === 'region' &&
       (panel.getAttribute('aria-labelledby') || '').split(/\s+/).includes(el.id);
   }
-  return void (globalThis.YeopjariElements = { visible, anchor, label, role, collect, safeButton, roots, controls });
+  return void (globalThis.YogiElements = { visible, anchor, label, role, collect, safeButton, roots, controls });
 })();

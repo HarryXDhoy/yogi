@@ -12,7 +12,7 @@ function load(name, globals = {}) {
 }
 
 test('only an explicit no-match response may start wider tab lookup', () => {
-  const provider = load('providers.js').YeopjariProviders;
+  const provider = load('providers.js').YogiProviders;
   const local = { id: 'current_0', name: '도움말', role: 'button' };
   const tab = { id: 'current_1', name: '시간표', role: 'browser tab' };
   const decode = (targetId) => provider.parse(JSON.stringify({
@@ -92,7 +92,7 @@ function fixture() {
     const file=path.join(__dirname,'..','extension',name);
     vm.runInContext(readFileSync(file,'utf8'),ctx,{filename:file});
   }
-  const router=ctx.YeopjariTabs, picker=ctx.YeopjariTabPicker;
+  const router=ctx.YogiTabs, picker=ctx.YogiTabPicker;
   const ask=(q,extra={})=>({question:q,requestId:webcrypto.randomUUID(),explicit:true,...extra});
   const options=(p)=>router.options(p,source);
   const go=(p,row)=>router.switchTo({...p,id:row.id},source);

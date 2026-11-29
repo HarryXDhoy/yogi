@@ -29,8 +29,8 @@ function setup() {
     constructor(type,init) {Object.assign(this,{type,...init});}
   }
   const ctx=vm.createContext({location,URL,URLSearchParams,KeyboardEvent,
-    YeopjariElements:{visible:el=>el.visible,label:el=>el.innerText}});
-  for(const filename of ['page-agent.js','agent-keys.js'])
+    YogiElements:{visible:el=>el.visible,label:el=>el.innerText}});
+  for(const filename of ['destinations.js','page-agent.js','agent-keys.js'])
     vm.runInContext(fs.readFileSync(path.join(__dirname,'../extension',filename),'utf8'),ctx,{filename});
   return {api:ctx.YogiAgentKeys,tree,events,node,form};
 }

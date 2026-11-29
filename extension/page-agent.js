@@ -1,7 +1,7 @@
 // DOM references, field contents and navigation URLs stay in this isolated world.
 (() => {
   if (globalThis.YogiPageAgent) return;
-  const E = globalThis.YeopjariElements, T = globalThis.YeopjariTyping;
+  const E = globalThis.YogiElements, T = globalThis.YogiTyping;
   const headings = 'h1,h2,h3,h4,h5,h6,[role=heading]';
   const outputs = 'output,[role=status],[role=alert],[aria-live=polite],[aria-live=assertive],caption,figcaption';
   const readings = 'p,li,[role=listitem],tr,[role=row]';
@@ -11,8 +11,9 @@
   const regions = 'dialog,[role=dialog],[role=alertdialog],[role=menu],[role=listbox],[role=tabpanel],section,article,main,nav,aside,[role=region],[role=toolbar]';
   const resultItems = 'li,[role=listitem],tr,[role=row],figure,article';
   const privateArea = '[inert],[aria-hidden=true],[hidden],[data-private],[data-sensitive],[data-1p-ignore],.xterm,.terminal-wrapper,[data-terminal],[role=log]';
-  const sensitive = /password|passcode|one.time.code|webauthn|cc-|credit.?card|card.?number|social.?security|api.?key|access.?token|private.?key|비밀번호|인증\s*(?:코드|번호)|신용\s*카드|주민\s*등록|보안\s*코드|계좌\s*번호|시크릿/iu;
-  const secretText = /[\w.+-]+@[\w.-]+\.[\w-]+|\b(?:sk-|gh[pousr]_|eyJ)[\w.-]{8,}|(?:\d[ -]?){13,}|\b01[016789][- ]?\d{3,4}[- ]?\d{4}\b|[\w-]{48,}/u;
+  const sensitive = /password|passcode|one.time.code|webauthn|(?<![a-z0-9])cc-|cc-(?:num|number|exp|csc|cvc|cvv)(?![a-z])|credit.?card|card.?number|social.?security|api.?key|access.?token|private.?key|비밀번호|인증\s*(?:코드|번호)|신용\s*카드|주민\s*등록|보안\s*코드|계좌\s*번호|시크릿/iu;
+  const secretText = /[\w.+-]+@[\w.-]+\.[\w-]+|\b(?:sk-|gh[pousr]_|eyJ)[\w.-]{8,}|\b01[016789][- ]?\d{3,4}[- ]?\d{4}\b|[\w-]{48,}/u;
+  const secret = text => globalThis.YogiDestinations.longNumber(text) || secretText.test(text);
   const dangerous = /삭제|제거|탈퇴|해지|송금|전송|이체|출금|결제|구매|주문|제출|게시|공유|승인|동의|인증|로그(?:인|아웃)|실행|배포|저장|계정|구독|권한|보내|\b(?:delete|remove|erase|transfer|pay(?:ment)?|purchase|checkout|order|send|submit|publish|share|authorize|approve|confirm|agree|sign[ -]?(?:in|out|up)|log[ -]?(?:in|out)|logout|subscribe|unsubscribe|deploy|execute|run|save|account|grant|permissions?|disconnect|install|download|upload|reset)\b/iu;
   const editorSelector = '.cm-editor,.CodeMirror,.monaco-editor,.cell.code .inputarea > .editor';
   const structuralTriggers = '[aria-expanded],[popovertarget],[aria-controls][tabindex],label[for],div[onclick],span[onclick],div[tabindex],span[tabindex]';
@@ -20,7 +21,7 @@
   const failure = reason => ({ok:false, changed:false, evidence:[], reason});
   const clean = value => {
     const s = String(value || '').replace(/[\x00-\x1f\x7f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/gu,' ').replace(/\s+/gu,' ').trim();
-    return (s && !secretText.test(s) && !sensitive.test(s)) ? s.slice(0,84) : '';
+    return (s && !secret(s) && !sensitive.test(s)) ? s.slice(0,84) : '';
   };
   function privateElement(el) {
     if (!el || el.matches('input[type=password],input[type=file],input[type=hidden]')) return true;
@@ -75,7 +76,7 @@
         if (!budget.ranges || fragments.length>256) break;
         if (child.nodeType===3) {
           if (!child.data.trim()) { fragments.push(' '); continue; }
-          if (secretText.test(child.data) || sensitive.test(child.data)) { fragments.push(null); continue; }
+          if (secret(child.data) || sensitive.test(child.data)) { fragments.push(null); continue; }
           collect(child,0,child.length);
         } else if (child.nodeType===1) {
           if (child.matches(readings+','+nonReading) || privateElement(child) || !child.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}))
@@ -88,7 +89,7 @@
     const result=[];
     for (const part of fragments.map(v=>v===null?'\n':v.replace(/\s+/gu,' ')).join('').split('\n')) {
       let line=part.replace(/[\x00-\x1f\x7f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/gu,' ').replace(/\s+/gu,' ').trim();
-      if (secretText.test(line) || sensitive.test(line)) continue;
+      if (secret(line) || sensitive.test(line)) continue;
       while (line && result.length<8) {
         let end=Math.min(line.length,240);
         if (end<line.length) {
@@ -235,7 +236,7 @@
     if (!u) return '';
     try {
       const route=decodeURIComponent(u.pathname+u.search+u.hash);
-      if (secretText.test(route) || sensitive.test(route) ||
+      if (secret(route) || sensitive.test(route) ||
           /(?:^|[/?#&;])(?:oauth2?|sso|auth|session|login|signin|reset-password)(?:$|[/?#&;=])/iu.test(route) ||
           /(?:^|[?#&;])(?:[^=&;]*(?:token|secret|signature|credential|password)|code|key|state|session|sid)=/iu.test(route) ||
           dangerous.test(decodeURIComponent(u.hash).replace(/[-_/+.]/gu,' '))) return '';
@@ -303,7 +304,7 @@
     const field = fields[0];
     if (!field.matches('input[type=search],input[type=text],input:not([type])') || privateElement(field) ||
         !E.visible(field) || field.hasAttribute('dirname') || !field.value.trim() ||
-        sensitive.test(field.value) || secretText.test(field.value)) return null;
+        sensitive.test(field.value) || secret(field.value)) return null;
     const searchForm=form.getAttribute('role')==='search';
     const searchField=field.type==='search' || field.getAttribute('role')==='searchbox';
     const commonName=/^(?:q|query|search|term|keyword|search_query)$/iu.test(field.name);
@@ -1045,7 +1046,7 @@
           const observed=lastObserved.get(el), caret=observed?.mark;
           if (!opts.allowWrite || (r.existing && !opts.allowExisting) || !caret || observed.batch!==batch || !caretUnchanged(caret) ||
               (opts.mode && !canType(id,opts.mode,opts.goal||opts.question) && action==='type') ||
-              typeof value!=='string' || !value.trim() || value.length>6000 || value.includes('\0') || secretText.test(value) || sensitive.test(value))
+              typeof value!=='string' || !value.trim() || value.length>6000 || value.includes('\0') || secret(value) || sensitive.test(value))
             return failure('입력할 내용과 편집 권한을 다시 확인해 주세요.');
           if (action==='replace') {
             if (!canReplace(id,opts.mode,opts.goal||opts.question) || caret.before===value || signal.aborted) return failure('현재 값을 교체할 권한과 내용을 확인해 주세요.');
@@ -1071,7 +1072,7 @@
         } else if (action==='scroll') {
           if (!['up','down'].includes(step.direction)) return failure('스크롤 방향을 확인해 주세요.');
           remember();
-          await globalThis.YeopjariScroll.move(el,{sign:step.direction==='up'?-1:1,pages:1,small:false},signal);
+          await globalThis.YogiScroll.move(el,{sign:step.direction==='up'?-1:1,pages:1,small:false},signal);
         }
         const result=await verify(mark,{signal});
         if (result.ok && m.written) writes.set(el,m.written);

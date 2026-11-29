@@ -8,7 +8,7 @@
   }
 
   function keysFor(el) {
-    if (!el?.isConnected || !globalThis.YeopjariElements?.visible(el) ||
+    if (!el?.isConnected || !globalThis.YogiElements?.visible(el) ||
         el.closest('[inert],[aria-disabled=true],[aria-readonly=true]')) return [];
     if (navigationFor(el,'Enter')) return ['Enter'];
     const role = el.getAttribute('role');
