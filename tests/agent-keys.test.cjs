@@ -52,7 +52,7 @@ test('ordinary fields, hidden payloads, secret values and non-search forms canno
     const query=node(kind==='editor'?'textarea':'input',{type:'search',name:'q',value:'needle',label:'Search'});
     query.form=form;form.elements=[query];
     if(kind==='not-search')query.name='comment';
-    if(kind==='hidden')form.elements.push(node('input',{type:'hidden',name:'extra'}));
+    if(kind==='hidden')form.elements.push(node('input',{type:'hidden',name:'csrf_token',value:'x'}));
     if(kind==='post')form.method='post';
     if(kind==='foreign')form.action='https://'+randomUUID()+'.example/';
     if(kind==='secret')query.value='password';
@@ -108,4 +108,24 @@ test('the guard is rechecked before submission and focus, and cancellation suppr
   tree.activeElement=list;checks=0;
   assert.equal(api.press(list,'Home',()=>++checks<=2),true);
   assert.deepEqual(events.map(({event})=>event.type),['keydown']);
+});
+
+test('Enter accepts ordinary search boxes with hidden defaults, without keeping or exposing their values',()=>{
+  const {api,node,form}=setup();
+  const query=node('textarea',{role:'combobox',name:'q',value:'고래',label:'Search'});
+  const hidden=(name,value='v')=>node('input',{type:'hidden',name,value});
+  query.form=form;form.elements=[query,hidden('hl','ko'),hidden('ei','opaque-value'),node('input',{type:'submit',name:'btnK',label:'Google Search'})];
+  form.elements[3].type='submit';
+  const nav=api.navigationFor(query,'Enter');
+  assert.equal(new URL(nav.url).search,'?'+new URLSearchParams({q:'고래'}));
+  assert.equal(api.press(query,'Enter',()=>true),true);
+  assert.equal(form.submits,1);
+  for (const [name,value] of [['csrf','x'],['authenticity_token','x'],['session_id','x'],['password','x'],['q','다른 검색어'],['action','delete']]) {
+    form.elements=[query,hidden(name,value)];
+    assert.equal(api.navigationFor(query,'Enter'),null,name);
+  }
+  form.elements=[query,node('input',{type:'checkbox',name:'subscribe',value:'1'})];
+  assert.equal(api.navigationFor(query,'Enter'),null);
+  form.elements=[query];query.value='고래\n상어';
+  assert.equal(api.navigationFor(query,'Enter'),null);
 });

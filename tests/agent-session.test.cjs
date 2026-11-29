@@ -551,3 +551,26 @@ test('inaccessible URLs and provisional locations never produce a confirmed redi
   assert.deepEqual(f.notices.map(n=>n.msg.state),['permission','redirected']);
   assert.equal(f.ctx.loads,0);assert.equal(f.messages.length,0);
 });
+
+test('an Enter search may gain site parameters only on its own site and path with the same words',async()=>{
+  for (const kind of ['added','words','repeated','path','origin']) {
+    const f=setup(), api=f.scope.YogiAgentSession, value='고래 '+randomUUID().slice(0,8);
+    const action=new URL('/'+randomUUID(),f.sourceURL).href;
+    const field=element('input',{type:'search',attrs:{name:'q'},value,label:'검색'});
+    const hidden=element('input',{type:'hidden',attrs:{name:'hl'},value:'ko'});
+    hidden.matches=s=>s==='input[type=hidden]';
+    field.form={method:'get',action,getAttribute:()=>null,querySelector:()=>null,elements:[field,hidden]};
+    f.ctx.nodes=[field];
+    const url=new URL(action);url.search=new URLSearchParams([['q',value]]);
+    assert.equal((await api.handle({...f.msg,type:'agentArm',expectedURL:url.href,keyboardKey:'Enter'},f.sender)).armed,true,kind);
+    const arrived=new URL(url);
+    arrived.searchParams.set('hl','ko');arrived.searchParams.set('ei',randomUUID());
+    if(kind==='words')arrived.searchParams.set('q','다른 검색어');
+    if(kind==='repeated')arrived.searchParams.append('q','다른 검색어');
+    if(kind==='path')arrived.pathname='/elsewhere';
+    const final=kind==='origin' ? 'https://'+randomUUID()+'.example'+arrived.pathname+arrived.search : arrived.href;
+    Object.assign(f.tabs.get(1),{url:final,doc:randomUUID()});f.grants.add(final);
+    assert.equal(await api.resume(1),kind==='added',kind);
+    assert.equal(f.messages.some(m=>m.msg.type==='agentResume'),kind==='added',kind);
+  }
+});

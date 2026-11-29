@@ -65,6 +65,16 @@ globalThis.YogiAgentSession = (() => {
   }
   function matchesDestination(record,value) {
     if (value===record.expectedURL) return true;
+    // A submitted search may add its own parameters. It must still be the same
+    // site and path, carrying exactly the words that were in the search field.
+    if (record.search && webURL(value)) {
+      const asked=new URL(record.expectedURL), shown=new URL(value);
+      return asked.origin===shown.origin && asked.pathname===shown.pathname &&
+        [...asked.searchParams].every(([k,v])=>{
+          const values=shown.searchParams.getAll(k);
+          return values.length===1 && values[0]===v;
+        });
+    }
     if (!record.allowWww || !webURL(value)) return false;
     const initial=new URL(record.expectedURL), actual=new URL(value);
     if (initial.protocol!=='https:' || actual.protocol!=='https:' || initial.port || actual.port ||
@@ -126,7 +136,7 @@ globalThis.YogiAgentSession = (() => {
         if (!checkLink) return location.href;
         for (const el of globalThis.YogiElements.controls()) {
           if (requireAnchor && !el.matches('a[href]')) continue;
-          if (key ? !el.matches('input') : !el.matches('a[href],button,input[type=submit]')) continue;
+          if (key ? !el.matches('input,textarea') : !el.matches('a[href],button,input[type=submit]')) continue;
           const nav = key ? globalThis.YogiAgentKeys?.navigationFor(el,key) : globalThis.YogiPageAgent.navigationFor(el);
           if (nav?.url === href && (nav.newTab === opensNew || forceNew && requireAnchor)) return location.href;
         }
@@ -300,6 +310,8 @@ globalThis.YogiAgentSession = (() => {
     if (msg.keyboardKey != null && (opening || msg.keyboardKey !== 'Enter')) throw stale();
     const verifySource = () => inspectSource(record,!explicit && !returning,newTab,msg.keyboardKey,following,msg.openInNewTab === true);
     await verifySource();
+    // Only Enter in a verified search field can reach this point with a key.
+    if (msg.keyboardKey === 'Enter') record.search = true;
     const old = await read(record.windowId);
     if (old) await clear(old);
     await stillAuthorized(record);
