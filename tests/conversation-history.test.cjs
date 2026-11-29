@@ -6,13 +6,17 @@ const fs = require('node:fs');
 const path = require('node:path');
 const source = fs.readFileSync(path.join(__dirname,'../extension/conversation-history.js'),'utf8');
 
-function profile() {
+function profile(afterRead) {
   let owner = 'account-a';
   const data = new Map(), sender = {documentId:'doc',tab:{id:8}};
   const ctx = vm.createContext({TextEncoder, YogiAccount:{userId:async()=>owner},
     YeopjariConfig:{read:async()=>({modelRevision:3,accountBinding:{owner}})},
     chrome:{storage:{session:{get:async()=>({doc:8})},local:{
-      get:async key=>({[key]:structuredClone(data.get(key))}),
+      get:async key=>{
+        const stored=structuredClone(data.get(key));
+        afterRead?.();
+        return {[key]:stored};
+      },
       set:async patch=>Object.entries(patch).forEach(([key,val])=>data.set(key,structuredClone(val))),
       remove:async key=>data.delete(key),
     }}}});
@@ -53,4 +57,13 @@ test('only extension settings can read or delete history, and accounts and priva
   }
   h.login('account-a');
   assert.equal((await h.list())[0].question,'첫 질문');
+});
+
+test('a settings read ending after an account switch withholds the former account history',async()=>{
+  let switchOnRead=false;
+  const h=profile(()=>{if (switchOnRead) h.login('account-b');});
+  await h.send('historyStart',{runId:randomUUID(),question:'첫 번째 계정에서 보낸 질문'});
+  assert.equal((await h.list()).length,1);
+  switchOnRead=true;
+  assert.equal((await h.list()).length,0);
 });

@@ -17,7 +17,11 @@ globalThis.YogiHistory = (() => {
     if (!owner) return reading ? {items:[], signedOut:true} : {};
     const slot = prefix + owner;
     const items = (await chrome.storage.local.get(slot))[slot] || [];
-    if (reading) return {items};
+    if (reading) {
+      const activeOwner = await YogiAccount.userId();
+      if (activeOwner !== owner) return {items:[], signedOut:!activeOwner};
+      return {items};
+    }
     const existing = items.find(row => row.id === msg.runId);
     if (deleting) {
       if (!existing) return {};
