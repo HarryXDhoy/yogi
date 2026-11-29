@@ -38,16 +38,26 @@
         border:1px solid color-mix(in srgb,var(--yj-rim) 72%,transparent);
         box-shadow:inset 0 0 12px 1px #7a9dff7a,inset 0 0 38px 3px #8aa7ff45;
       }
-      /* One fixed, static texture for the viewport. Keep ink and controls legible in the middle.
-         Paired light/dark dots also stay visible on sites with a dark background. */
-      .yj-control-edge::after {
-        content:''; position:absolute; inset:0;
-        background-image:radial-gradient(circle,var(--yj-dot) .85px,transparent 1.15px),
-          radial-gradient(circle,#ffffffa8 .75px,transparent 1.2px);
+      .yj-control-dots {
+        position:absolute; inset:0; overflow:hidden;
+        --yj-dot-pitch:12px;
         --yj-dot:color-mix(in srgb,#4668b2 80%,var(--yj-control-accent));
-        background-size:12px 12px; background-position:0 0,0 1px;
-        mask-image:radial-gradient(ellipse farthest-side at center,#0003 25%,#0007 76%,#000 100%);
-        opacity:.68;
+        --yj-dot-mask:radial-gradient(ellipse farthest-side at center,#0003 25%,#0008 76%,#000 100%);
+        -webkit-mask-image:var(--yj-dot-mask); mask-image:var(--yj-dot-mask);
+        opacity:.76;
+      }
+      .yj-control-dots::before {
+        content:''; position:absolute; inset:calc(0px - var(--yj-dot-pitch));
+        background-image:radial-gradient(circle,var(--yj-dot) 1px,transparent 1.35px),
+          radial-gradient(circle,#ffffffb3 .85px,transparent 1.3px);
+        background-size:var(--yj-dot-pitch) var(--yj-dot-pitch); background-position:0 0,0 1px;
+      }
+      @media (prefers-reduced-motion:no-preference) {
+        .yj-control-dots::before { animation:yj-dot-drift 1.2s linear infinite; }
+      }
+      @keyframes yj-dot-drift {
+        from { transform:translate(0,0); }
+        to { transform:translate(var(--yj-dot-pitch),var(--yj-dot-pitch)); }
       }
       .yj-control-edge::before {
         content:''; position:absolute; inset:-1px;
@@ -101,12 +111,12 @@
       @media (prefers-reduced-motion:reduce) { .yj-control-edge::before { animation:none; opacity:.75; } }
       @media (forced-colors:active) {
         .yj-control-edge { border:3px solid Highlight; }
-        .yj-control-edge::before,.yj-control-edge::after { display:none; }
+        .yj-control-edge::before,.yj-control-dots { display:none; }
         .yj-control-pill,.yj-control-mark { background:Canvas; color:CanvasText; border:1px solid CanvasText; }
         .yj-control-caution,[data-yj-control] .yj-control-stop { color:CanvasText; }
       }
     </style>
-    <div class="yj-control-edge" aria-hidden="true"></div>
+    <div class="yj-control-edge" aria-hidden="true"><div class="yj-control-dots"></div></div>
     <div class="yj-control-pill">
       <span class="yj-control-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path></path></svg></span>
       <span class="yj-control-lines" aria-hidden="true"><span class="yj-control-title"></span><span class="yj-control-caution"></span></span>
