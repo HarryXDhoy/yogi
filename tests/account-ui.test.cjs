@@ -7,8 +7,8 @@ const vm = require('node:vm');
 const source = readFileSync(join(__dirname, '../extension/account-ui.js'), 'utf8');
 const settled = () => new Promise(resolve => setImmediate(resolve));
 const snapshot = (state, modelRevision) => ({
-  account:{state, trialEndsAt:'2026-12-13T00:00:00Z', defaultModel:'체험 모델', monthlyPriceKrw:4900},
-  modelRevision, info:{provider:'yogi'},
+  account:{state, trialEndsAt:'2026-12-13T00:00:00Z', defaultModel:state==='pro' ? '유료 모델' : '체험 모델', monthlyPriceKrw:4900},
+  modelRevision, includedAI:true, info:{provider:'yogi'},
 });
 
 function controls(reply,{settings=true}={}) {
@@ -72,7 +72,7 @@ test('Google login starts trial; checkout leaves it locked until a focus refresh
   ui.win.dispatchEvent(new Event('focus'));
   await settled();
   assert.equal(ui.states.at(-1), 'pro');
-  assert.match(ui.status.textContent, /Pro 이용 중/);
+  assert.match(ui.status.textContent, /Pro 이용 중.*상위 AI 포함.*유료 모델/);
   assert.equal(ui.button('Pro로 업그레이드').hidden, true);
   assert.equal(ui.note.hidden, true);
   assert.equal(ui.timers.size, 0);
@@ -170,15 +170,38 @@ test('a panel left open through the end of its paid period rechecks the server a
   const ui=controls(()=>ended,{settings:false});
   const paid=snapshot('pro',2);
   paid.account.proEndsAt=ended.account.proEndsAt;
-  paid.info.provider='gemini';
   ui.binding.apply(paid);
-  assert.equal(ui.button('요기 기본 모델 사용').hidden,false);
+  assert.match(ui.status.textContent,/상위 AI 포함.*유료 모델/);
   assert.equal(ui.button('로그아웃').hidden,true);
   const [deadline]=ui.timers;
   assert.ok(deadline);
   deadline();await settled();
   assert.equal(ui.timers.size,0);
   assert.deepEqual(ui.states,['pro','expired']);
-  assert.equal(ui.button('요기 기본 모델 사용').hidden,true);
+  assert.doesNotMatch(ui.status.textContent,/유료 모델/);
   assert.equal(ui.button('Pro 구독 갱신').hidden,false);
+});
+
+test('a new account UI blocks model access and checkout until the previous worker is reloaded',async()=>{
+  for (const state of ['trial','expired','pro']) {
+    const view=snapshot(state,1);
+    delete view.includedAI;
+    const ui=controls(()=>view);
+    await ui.binding.check();
+    assert.match(ui.status.textContent,/다시 로드/);
+    assert.equal(ui.states.at(-1),'update_required');
+    assert.equal(ui.button('Pro로 업그레이드').hidden,true);
+  }
+});
+
+test('paid entitlement stays visible and refreshable when the included Pro model is unavailable',async()=>{
+  const paid=snapshot('pro',1);
+  paid.account.defaultModel='';
+  const ui=controls(()=>snapshot('pro',2),{settings:false});
+  ui.binding.apply(paid);
+  assert.match(ui.status.textContent,/Pro 이용 중.*Pro AI를 준비/);
+  assert.equal(ui.button('Pro로 업그레이드').hidden,true);
+  await ui.click('상태 다시 확인');
+  assert.match(ui.status.textContent,/상위 AI 포함.*유료 모델/);
+  assert.equal(ui.button('상태 다시 확인').hidden,true);
 });

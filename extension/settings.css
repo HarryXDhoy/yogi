@@ -27,8 +27,7 @@ main {
 .mast,
 .brand,
 .row,
-#presets,
-#methods {
+#presets {
   display: flex;
   align-items: center;
 }
@@ -77,85 +76,13 @@ button:disabled {
   cursor: wait;
   opacity: 0.6;
 }
-.providers {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 7px;
-}
-.providers button {
-  position: relative;
-  border: 1px solid #d9d4df;
-  border-radius: 12px;
-  text-align: left;
-  padding: 10px 13px;
-  background: #fff;
-}
-.providers button[aria-pressed='true'] {
-  background: #f0eaf9;
-  border-color: #8060ab;
-  box-shadow: inset 0 0 0 1px #8060ab;
-}
-.providers button[aria-pressed='true']:after {
-  content: '✓';
-  position: absolute;
-  right: 10px;
-  top: 9px;
-  color: #69438f;
-  font-weight: 800;
-}
-.providers b {
-  font-size: 15px;
-}
-.providers small {
-  display: block;
-  color: #655d70;
-  font-size: 11px;
-  margin-top: 1px;
-}
-.connection {
-  padding: 13px 0 17px;
-}
-.connection p {
-  font-size: 12px;
-  margin: 0 0 10px;
-  color: #5d5567;
-}
-.primary,
-.light,
-.text,
-#methods button {
+.light {
   border-radius: 8px;
   padding: 6px 11px;
   font-size: 12px;
   font-weight: 650;
-}
-.primary {
-  background: #543d73;
-  color: white;
-  border: 1px solid #543d73;
-}
-.light {
   background: white;
   border: 1px solid #d6cedd;
-}
-.text {
-  border: 0;
-  background: transparent;
-  color: #644985;
-}
-#methods {
-  gap: 3px;
-  margin-bottom: 8px;
-}
-#methods button {
-  border: 1px solid transparent;
-  background: transparent;
-  color: #736a7f;
-}
-#methods button[aria-pressed='true'] {
-  background: #ede6f4;
-  border-color: #d7c9e3;
-  color: #50396a;
 }
 label {
   display: block;
@@ -175,16 +102,6 @@ select {
   font-weight: 400;
   margin: 3px 0;
 }
-input#model,
-input#base {
-  font-family: ui-monospace, monospace;
-  font-size: 12px;
-}
-.actions {
-  gap: 5px;
-  margin: 8px 0;
-}
-.connection .result,
 #color-error {
   background: #efeaf4;
   border-radius: 8px;
@@ -193,23 +110,9 @@ input#base {
   margin: 9px 0 0;
   overflow-wrap: anywhere;
 }
-.connection .result[data-error='true'],
 #color-error {
   background: #fff0ea;
   color: #8e3b28;
-}
-#model-fields { margin: 12px 0 10px; }
-#model-fields label[for] { margin-bottom: 3px; }
-#model-select { min-width: 0; padding: 7px 9px; }
-#model-note { margin: 5px 0 0; font-size: 11px; color: #61586c; }
-#model-note[data-warning='true'] { color: #8e3b28; }
-#effort-field { margin-top: 10px; }
-#effort-select { min-width: 0; padding: 7px 9px; }
-#effort-note { margin: 5px 0 0; font-size: 11px; color: #61586c; }
-#effort-note[data-warning='true'] { color: #8e3b28; }
-.actions { flex-wrap: wrap; }
-#optional {
-  color: #716779;
 }
 .appearance {
   border-top: 1px solid #dfd9e6;
@@ -306,7 +209,7 @@ input#hex {
 .planButtons button { padding: 9px 13px; border: 1px solid #d4c7df; border-radius: 8px; color: #483256; background: white; }
 .planButtons button:first-child, .planButtons button:nth-child(2) { background: #584071; color: white; }
 .planNote { color: #594968; }
-.planStatus, .planNote, #selected-connection { overflow-wrap: anywhere; }
+.planStatus, .planNote { overflow-wrap: anywhere; }
 #account-controls { margin-bottom: 22px; }
 #chat-history summary { cursor:pointer; }
 #chat-history > summary h2 { display:inline; }
@@ -317,7 +220,5 @@ input#hex {
 #history-list pre { background:#f1eef5; padding:10px; border-radius:6px; white-space:pre-wrap; overflow-wrap:anywhere; }
 @media (max-width: 380px) {
   main { padding-inline: 14px; }
-  #methods { flex-wrap: wrap; }
-  .planButtons button, .providers button { min-height: 40px; }
-  .providers button { padding-inline: 9px 22px; }
+  .planButtons button { min-height: 40px; }
 }

@@ -19,6 +19,8 @@ begin
      or has_function_privilege('authenticated', 'public.yogi_access(uuid)', 'execute')
      or has_function_privilege('authenticated', 'public.yogi_apply_billing(text,text,text,uuid,text,text,timestamptz,timestamptz,timestamptz,integer)', 'execute')
      or has_function_privilege('anon', 'public.yogi_reserve_step(uuid,uuid)', 'execute')
+     or has_function_privilege('anon', 'public.yogi_reserve_hosted_step(uuid,uuid,boolean,boolean)', 'execute')
+     or has_function_privilege('authenticated', 'public.yogi_reserve_hosted_step(uuid,uuid,boolean,boolean)', 'execute')
      or has_schema_privilege('authenticated', 'yogi_private', 'usage') then
     raise exception 'a client role can access private entitlements';
   end if;

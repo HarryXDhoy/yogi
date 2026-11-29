@@ -37,7 +37,7 @@ test('Google session exposes only supported monthly KRW offers including a serve
   assert.equal(view.monthlyPriceKrw,4900);
   assert.ok(!JSON.stringify(view).includes('private'));
   await w.checkout(view.monthlyPriceKrw);
-  assert.deepEqual(a.requests.at(-1).req,{expectedPriceKrw:4900,action:'checkout'});
+  assert.deepEqual(a.requests.at(-1).req,{includedAI:true,expectedPriceKrw:4900,action:'checkout'});
 });
 function setup({store = {},config = {supabaseUrl:project,publishableKey:key}}={}) {
   const api = {store,requests:[],popups:[],user:randomUUID(),next:1};
@@ -45,7 +45,7 @@ function setup({store = {},config = {supabaseUrl:project,publishableKey:key}}={}
     user:{id:api.user,email:'private@example.invalid'},provider_token:'google-token'});
   api.tokenResponse = () => json(tokens());
   api.redirect = () => callback+'?code=opaque-authorization-code';
-  api.status = () => json({plan:'trial',trialEndsAt:'2026-12-13T00:00:00Z',proUntil:null,defaultModel:'trial-model',
+  api.status = () => json({includedAI:true,plan:'trial',trialEndsAt:'2026-12-13T00:00:00Z',proUntil:null,defaultModel:'trial-model',
     secretExtra:'filtered-out'});
   api.checkout = () => json({url:'https://www.groble.im/pay/order?ref=abc'});
   api.oauthRefresh = () => api.tokenResponse();
@@ -165,12 +165,14 @@ test('401 refreshes once, provider rotation for a different user is rejected, 42
 test('only HTTPS Groble checkout addresses and results from the same model observation are accepted',async()=>{
   const a=setup(),w=a.worker; await w.signIn();
   assert.equal((await w.checkout()).url,'https://www.groble.im/pay/order?ref=abc');
+  assert.equal(a.requests.find(r=>r.req.action==='checkout').req.includedAI,true);
   for(const url of ['https://www.groble.im.evil.example','https://name@groble.im/a','http://groble.im',
                     'https://groble.im:4040','javascript:alert(1)']){
     a.checkout=()=>json({url}); await assert.rejects(w.checkout(),{code:'invalid'});
   }
   const p={observationId:randomUUID(),observation:['결과'],goal:'보기',history:[],candidates:[]};
   assert.equal((await w.model(p)).reply.action,'done');
+  assert.equal(a.requests.find(r=>r.req.action==='step').req.includedAI,true);
   a.step=()=>json({answer:{observationId:randomUUID(),action:'done',targetId:'',value:'결과',guide:'결과',reason:'결과'},
     model:'trial-model',usedImage:false});
   await assert.rejects(w.model(p),{code:'target_mismatch'});
@@ -221,13 +223,23 @@ test('offline readiness checks the installed folder or chosen ZIP without leakin
     assert.match(empty.stdout,/서버 .env 파일이 없습니다/);
     assert.match(empty.stdout,/GROBLE_WEBHOOK_SECRET — 미입력/);
     assert.equal(run('--url',project,'--key',key,'--zip',archive).status,0);
-    const all=['YOGI_DEFAULT_MODEL','YOGI_MODEL_API_KEY','GROBLE_CHECKOUT_URL','GROBLE_PRODUCT_ID','GROBLE_PRICE_KRW','GROBLE_WEBHOOK_SECRET'];
-    const entries=['private-example-model','unique-key-do-not-print','https://groble.im/unique-private-url','private-test-product','4900','unique-webhook-secret'];
-    writeFileSync(envFile,all.map((name,i)=>name+'="'+entries[i]+'"').join('\n'));
+    const all=['YOGI_DEFAULT_MODEL','YOGI_PRO_MODEL','YOGI_MODEL_API_KEY','GROBLE_CHECKOUT_URL','GROBLE_PRODUCT_ID','GROBLE_PRICE_KRW','GROBLE_WEBHOOK_SECRET'];
+    const entries=['private-trial-model','private-pro-model','unique-key-do-not-print','https://groble.im/unique-private-url','private-test-product','4900','unique-webhook-secret'];
+    const configured=all.map((name,i)=>name+'="'+entries[i]+'"').join('\n');
+    writeFileSync(envFile,configured);
     const complete=check('--zip',archive);
     assert.equal(complete.status,0,complete.stderr);
     for (const name of all) assert.ok(complete.stdout.includes(name+' — 입력됨'));
     for (const secret of [...entries,project,key]) assert.ok(!(complete.stdout+complete.stderr).includes(secret));
+    writeFileSync(envFile,configured.replace('private-pro-model',''));
+    const missingPro=check('--zip',archive);
+    assert.equal(missingPro.status,1);
+    assert.match(missingPro.stdout,/YOGI_PRO_MODEL — 미입력/);
+    writeFileSync(envFile,configured.replace('private-pro-model','private-trial-model'));
+    const duplicate=check('--zip',archive);
+    assert.equal(duplicate.status,1);
+    assert.match(duplicate.stdout,/Pro에는 체험과 다른 상위 모델 ID/);
+    assert.ok(!duplicate.stdout.includes('private-trial-model'));
     writeFileSync(envFile,'YOGI_MODEL_API_KEY="" # 아직 비어 있음\n');
     const partial=check('--zip',archive);
     assert.equal(partial.status,1);
@@ -247,7 +259,7 @@ test('release ZIP is reproducible, carries only runtime assets, and preserves th
     assert.notEqual(run('--zip',archive).status,0);
     assert.equal(readFileSync(archive,'utf8'),'previous release');
     const initial=readFileSync(join(folder,'account-config.js'),'utf8');
-    const files=readdirSync(folder,{recursive:true,withFileTypes:true}).filter(f=>f.isFile() && !f.name.startsWith('.'))
+    const files=readdirSync(folder,{recursive:true,withFileTypes:true}).filter(f=>f.isFile() && !f.name.startsWith('.') && !['providers.js','model-picker.js'].includes(f.name))
       .map(f=>'extension/'+join(f.parentPath || f.path,f.name).slice(folder.length+1).replaceAll('\\','/')).sort();
     writeFileSync(join(folder,'.env'),'PRIVATE_TEST_VALUE');
     writeFileSync(join(folder,'unused-debug.js'),'PRIVATE_TEST_VALUE');
@@ -296,4 +308,22 @@ test('Google login survives hosted service setup failure and a retry can resolve
   a.status=status;
   assert.equal((await a.restart().status()).state,'trial');
   assert.equal(a.popups.length,1);
+});
+
+test('rolling upgrades preserve the hosted trial while blocking older paid offers and Pro routes',async()=>{
+  const a=setup();
+  let plan='trial';
+  a.status=()=>json({plan,trialEndsAt:'2099-01-01T00:00:00Z',proUntil:null,
+    defaultModel:'legacy-trial',offer:{amount:4900,currency:'KRW',intervalMonths:1}});
+  const view=await a.worker.signIn();
+  assert.equal(view.state,'trial');
+  assert.equal(view.monthlyPriceKrw,null);
+  const page={observationId:randomUUID(),goal:'확인',observation:['결과'],history:[],candidates:[]};
+  assert.equal((await a.worker.model(page,{plan:'trial'})).reply.action,'done');
+  assert.deepEqual(Object.keys(a.requests.at(-1).req).sort(),['action','payload']);
+  for (plan of ['expired','pro']) {
+    const blocked=await a.worker.status();
+    assert.equal(blocked.state,'unavailable');
+    assert.equal(blocked.issue,'setup');
+  }
 });

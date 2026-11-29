@@ -115,6 +115,7 @@ def check_local_settings(folder, env_file, archive):
         print(f"  {name} — {'있음' if present else '없음 또는 형식 확인 필요'}")
 
     supplied = {}
+    model_ids = {}
     try:
         for line in env_file.read_text(encoding="utf-8-sig").splitlines():
             match = re.fullmatch(r"\s*(?:export\s+)?([A-Z0-9_]+)\s*=\s*(.*?)\s*", line)
@@ -122,9 +123,13 @@ def check_local_settings(folder, env_file, archive):
                 raw = match[2]
                 if raw.startswith(("'", '"')):
                     end = raw.find(raw[0], 1)
-                    supplied[match[1]] = end > 0 and bool(raw[1:end].strip())
+                    value = raw[1:end].strip() if end > 0 else ""
                 else:
-                    supplied[match[1]] = bool(raw.partition("#")[0].strip())
+                    value = raw.partition("#")[0].strip()
+                name = match[1]
+                supplied[name] = bool(value)
+                if name in ("YOGI_DEFAULT_MODEL", "YOGI_PRO_MODEL"):
+                    model_ids[name] = value
     except FileNotFoundError:
         print("\n서버 .env 파일이 없습니다. supabase/.env.example을 supabase/functions/.env로 복사해 채우세요.")
     except (OSError, UnicodeError):
@@ -132,13 +137,16 @@ def check_local_settings(folder, env_file, archive):
 
     ready = bool(public and origin and scoped)
     for title, names in (
-            ("14일 무료 체험 · 운영자 기본 모델", ("YOGI_DEFAULT_MODEL", "YOGI_MODEL_API_KEY")),
+            ("요기가 제공하는 AI", ("YOGI_MODEL_API_KEY", "YOGI_DEFAULT_MODEL", "YOGI_PRO_MODEL")),
             ("Pro 월간 구독 · 그로블 결제", ("GROBLE_CHECKOUT_URL", "GROBLE_PRODUCT_ID", "GROBLE_PRICE_KRW", "GROBLE_WEBHOOK_SECRET"))):
         print(f"\n[{title}]")
         for name in names:
             present = supplied.get(name, False)
             print(f"  {name} — {'입력됨' if present else '미입력'}")
             ready = ready and present
+    if model_ids.get("YOGI_PRO_MODEL") and model_ids["YOGI_PRO_MODEL"] == model_ids.get("YOGI_DEFAULT_MODEL"):
+        print("  Pro에는 체험과 다른 상위 모델 ID를 입력하세요.")
+        ready = False
     return ready
 
 

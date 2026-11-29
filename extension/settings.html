@@ -17,75 +17,15 @@
       <section aria-labelledby="account-title">
         <h1 id="account-title">요기 이용권</h1>
         <div id="account-controls" aria-label="계정 및 결제"></div>
+        <p id="settings-error" role="alert" hidden></p>
       </section>
       <section aria-labelledby="history-title">
         <details id="chat-history">
           <summary><h2 id="history-title">대화 기록</h2></summary>
-          <p>이 Chrome 프로필에 저장한 내 질문과 답변이에요. 새 질문은 매번 새로운 맥락에서 시작해요.</p>
+          <p>이 Chrome 프로필에 저장한 내 질문과 답변이에요. 요기 패널의 대화 목록을 열면 이전 대화에 이어서 질문할 수 있어요.</p>
           <p id="history-note" role="status"></p>
           <div id="history-list"></div>
         </details>
-      </section>
-      <section id="provider-settings" aria-labelledby="provider-title" hidden>
-        <h2 id="provider-title">Pro 모델 선택</h2>
-        <p id="selected-connection"></p>
-        <div class="providers" role="group" aria-label="AI 선택">
-          <button data-provider="chatgpt"><b>ChatGPT</b><small>구독 자동 연결</small></button>
-          <button data-provider="claude"><b>Claude</b><small>공식 웹앱 · API 키</small></button>
-          <button data-provider="gemini"><b>Gemini</b><small>공식 웹앱 · API 키</small></button>
-          <button data-provider="custom"><b>커스텀 API</b><small>OpenAI 호환 서버</small></button>
-        </div>
-        <div class="connection">
-          <p id="linked-info" hidden>연결을 준비한 뒤 원래 탭의 요기에서 모델을 선택하고 적용하세요.</p>
-          <div id="methods" role="group" aria-label="연결 방식" hidden>
-            <button data-mode="web">공식 웹앱에서 이어가기</button
-            ><button data-mode="api">API 키 사용</button>
-          </div>
-          <p id="explanation"></p>
-          <div id="api-fields" hidden>
-            <label id="base-field"
-              >Base URL<input
-                id="base"
-                type="url"
-                autocomplete="off"
-                spellcheck="false"
-                placeholder="http://localhost:11434/v1"
-            /></label>
-            <label
-              >API 키 <span id="optional"></span
-              ><input
-                id="key"
-                type="password"
-                autocomplete="off"
-                spellcheck="false"
-                placeholder="키 입력"
-            /></label>
-            <div class="row actions">
-              <button id="save" class="light">연결 설정 저장</button
-              ><button id="erase" class="text" hidden>저장된 키 지우기</button>
-            </div>
-          </div>
-          <div id="model-fields">
-            <label for="model-select">사용할 모델</label>
-            <select id="model-select" aria-describedby="model-note"></select>
-            <label id="manual-field" hidden>
-              모델 ID<input id="model" maxlength="180" autocomplete="off" spellcheck="false" placeholder="서버에서 사용하는 모델 ID" />
-            </label>
-            <p id="model-note" hidden></p>
-            <div id="effort-field" hidden>
-              <label for="effort-select">생각 깊이</label>
-              <select id="effort-select" aria-describedby="effort-note"></select>
-              <p id="effort-note">높을수록 신중하게 답하지만 느려지고 구독 사용 한도를 더 써요.</p>
-            </div>
-          </div>
-          <div class="row actions">
-            <button id="connect" class="primary" hidden>ChatGPT 구독 연결</button>
-            <button id="test" class="light">연결 상태 확인</button>
-            <button id="open-web" class="primary" hidden></button>
-            <button id="cancel-login" class="text" hidden>로그인 취소</button>
-          </div>
-          <p id="result" class="result" role="status" hidden></p>
-        </div>
       </section>
       <section class="appearance" aria-labelledby="color-title">
         <h2 id="color-title">커서 색상</h2>
@@ -119,7 +59,6 @@
       </section>
     </main>
     <script src="config.js"></script>
-    <script src="providers.js"></script>
     <script src="cursor.js"></script>
     <script src="account-ui.js"></script>
     <script src="history-view.js"></script>
