@@ -66,9 +66,8 @@ function modelConfig(env, plan) {
   let url;
   try { url = new URL(env('YOGI_MODEL_BASE_URL') || 'https://api.openai.com/v1'); } catch { return null; }
   const official = url.origin==='https://api.openai.com' && ['/v1','/v1/chat/completions'].includes(url.pathname.replace(/\/+$/, ''));
-  const freeModel = env('YOGI_DEFAULT_MODEL')?.trim() ?? (official ? 'gpt-6-luna' : '');
-  const model = plan==='pro' ? env('YOGI_PRO_MODEL')?.trim() ?? (official ? PRO_MODEL : '') : freeModel;
-  if (!model || (plan==='pro' && model===freeModel) || model.length>180 || /[\x00-\x1f\x7f]/.test(model) ||
+  const model = env(plan==='pro' ? 'YOGI_PRO_MODEL' : 'YOGI_DEFAULT_MODEL')?.trim() ?? (official ? PRO_MODEL : '');
+  if (!model || model.length>180 || /[\x00-\x1f\x7f]/.test(model) ||
       !key || !/^[\x21-\x7e]+$/.test(key) || !['true','false'].includes(vision) ||
       url.protocol!=='https:' || url.username || url.password || url.search || url.hash) return null;
   const basePath = url.pathname.replace(/\/+$/, '');
@@ -136,14 +135,18 @@ function monthlyLimit(plan, usage) {
   return Object.assign(problem(429,'monthly_limit',quotaMessages[quotaState]),{quotaState});
 }
 
-async function countedRequest(send,config,payload,image,signal,env,available) {
+function responsesInput(config,payload,image) {
   // These fields are shared verbatim by counting and generation. There is no
   // mutable conversation, remote file, prompt template, tool or URL to resolve.
   // Responses JSON mode checks input messages independently of instructions.
   const content = [{type:'input_text',text:JSON.stringify({...payload,responseFormat:'JSON'})}];
   if (image && config.vision) content.push({type:'input_image',image_url:image,detail:'auto'});
-  const input = {model:config.model,instructions:protocol.instructions,
+  return {model:config.model,instructions:protocol.instructions,
     input:[{role:'user',content}],text:{format:{type:'json_object'}}};
+}
+
+async function countedRequest(send,config,payload,image,signal,env,available) {
+  const input=responsesInput(config,payload,image);
   const minimumOutput = 512;
   if (reserveCost(env,config,1,minimumOutput)>available) throw monthlyLimit();
   const address = new URL('/v1/responses/input_tokens',config.url);
@@ -165,10 +168,7 @@ async function countedRequest(send,config,payload,image,signal,env,available) {
     if (cost(mid)<=available) lo=mid;
     else hi=mid-1;
   }
-  // Explicit cache mode with no breakpoints prevents 30m/12h write charges.
-  // Counted inputs over the short-context pricing threshold are rejected by reserveCost.
-  return {hold:cost(lo),body:{...input,max_output_tokens:lo,service_tier:'default',
-    prompt_cache_options:{mode:'explicit'},store:false,stream:false}};
+  return {hold:cost(lo),input,maxOutput:lo};
 }
 
 function providerUsage(reply,useResponses) {
@@ -182,7 +182,11 @@ async function modelStep(send, config, payload, image, signal,billing,counted) {
   const official = config.url.origin === 'https://api.openai.com';
   const content = JSON.stringify(payload);
   const picture = image && config.vision;
-  const body = counted?.body ?? {
+  const input = counted?.input ?? (countedSol(config) ? responsesInput(config,payload,image) : null);
+  // Both plans use the same Sol endpoint. Only KRW-based entitlements count
+  // tokens first and lower max_output_tokens to fit the remaining balance.
+  const body = input ? {...input,max_output_tokens:counted?.maxOutput ?? MAX_COMPLETION_TOKENS,
+    service_tier:'default',prompt_cache_options:{mode:'explicit'},store:false,stream:false} : {
     model:config.model, stream:false, response_format:{type:'json_object'},
     ...(official ? {store:false, max_completion_tokens:MAX_COMPLETION_TOKENS} : {max_tokens:MAX_COMPLETION_TOKENS}),
     messages:[
@@ -195,7 +199,7 @@ async function modelStep(send, config, payload, image, signal,billing,counted) {
     await billing?.unused();
     upstreamSignal.throwIfAborted();
   }
-  const url = counted ? new URL('/v1/responses',config.url) : config.url;
+  const url = input ? new URL('/v1/responses',config.url) : config.url;
   const res = await send(url, {method:'POST', redirect:'error', cache:'no-store',
     headers:{authorization:'Bearer '+config.key,'content-type':'application/json'},
     body:JSON.stringify(body),signal:upstreamSignal});
@@ -206,7 +210,7 @@ async function modelStep(send, config, payload, image, signal,billing,counted) {
     if (res.headers.get('content-type')?.split(';')[0].trim()==='application/json') {
       try { detail=JSON.parse(await limitedText(res,192*1024)); } catch { /* keep the reservation */ }
     }
-    if (detail?.model===config.model && detail.usage) await billing.usage(providerUsage(detail,counted));
+    if (detail?.model===config.model && detail.usage) await billing.usage(providerUsage(detail,Boolean(input)));
     else if (official && [400,401,403,404,429].includes(res.status) &&
         detail?.error && typeof detail.error.type==='string' && typeof detail.error.message==='string' &&
         !Object.hasOwn(detail,'choices') && !Object.hasOwn(detail,'usage')) await billing.unused();
@@ -227,9 +231,9 @@ async function modelStep(send, config, payload, image, signal,billing,counted) {
   catch { throw problem(502,'invalid','모델 응답 형식을 확인할 수 없어요.'); }
   // A billed response can still be invalid for the planner. Keep settlement
   // separate so that a bookkeeping error cannot trigger a new model attempt.
-  if (billing && reply?.model===config.model) await billing.usage(providerUsage(reply,counted));
+  if (billing && reply?.model===config.model) await billing.usage(providerUsage(reply,Boolean(input)));
   try {
-    const output = counted
+    const output = input
       ? reply?.status==='completed' && reply.output.find(item=>item.type==='message' && item.role==='assistant')
         ?.content.filter(part=>part.type==='output_text').map(part=>part.text).join('')
       : reply?.choices?.[0]?.message?.content;
@@ -243,11 +247,14 @@ async function modelStep(send, config, payload, image, signal,billing,counted) {
 
 export function createHandler(env, send = fetch) {
   const db = createSupabase(env,send);
+  const allowedOrigins = new Set([extensionOrigin]);
+  const storeId = env('YOGI_WEBSTORE_EXTENSION_ID')?.trim();
+  if (/^[a-p]{32}$/.test(storeId || '')) allowedOrigins.add('chrome-extension://'+storeId);
   return async function handle(request) {
     const origin = request.headers.get('origin');
     const headers = {'content-type':'application/json; charset=utf-8','cache-control':'no-store',vary:'Origin'};
     const json = (value,status=200) => Response.json(value,{status,headers});
-    if (origin && origin!==extensionOrigin)
+    if (origin && !allowedOrigins.has(origin))
       return json({code:'forbidden',message:'요기 확장에서 이용해 주세요.'},403);
     if (origin) headers['access-control-allow-origin'] = origin;
     if (request.method==='OPTIONS') return new Response(null,{status:204,headers:{...headers,

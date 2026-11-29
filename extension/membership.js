@@ -25,7 +25,13 @@ globalThis.YogiMembership = (() => {
     if (until && Date.parse(until)<=Date.now()) fail('stale');
   }
   async function load(session,statusOnly) {
-    const account=publicView(await YogiAccount.status());
+    let account=publicView(await YogiAccount.status());
+    // A transient status failure on arrival is not evidence of a different
+    // subscription. Retry this read once before invalidating an in-flight goal.
+    if (!statusOnly && session && account.state==='unavailable' && account.issue==='network') {
+      if (session !== await YogiAccount.accountKey()) fail('stale');
+      account=publicView(await YogiAccount.status());
+    }
     const owner=await YogiAccount.userId();
     // A rejected refresh token is removed by status() during this call.
     if (account.state==='signed_out' && !owner) session='';

@@ -25,7 +25,7 @@ Deno.test('free goals recur monthly and only a verified paid period spends its p
     const sessions = new Map([['Bearer first-session', first], ['Bearer second-session', second]]);
     const settings = {
       SUPABASE_URL:'https://project.invalid', SUPABASE_ANON_KEY:'public', SUPABASE_SECRET_KEYS:'{"default":"sb_secret_test"}',
-      YOGI_DEFAULT_MODEL:'free-model',GROBLE_PRICE_KRW:'9900', GROBLE_PRODUCT_ID:'monthly',
+      YOGI_DEFAULT_MODEL:'gpt-6.2-sol',GROBLE_PRICE_KRW:'9900', GROBLE_PRODUCT_ID:'monthly',
       GROBLE_CHECKOUT_URL:'https://www.groble.im/checkout/yogi', GROBLE_WEBHOOK_SECRET:crypto.randomUUID(),
     };
     const env = name => settings[name];
@@ -88,7 +88,7 @@ Deno.test('free goals recur monthly and only a verified paid period spends its p
     const free=(await call('status')).data;
     assert.equal(free.plan,'free');
     assert.equal(free.monthlyQuota,true);
-    assert.equal(free.defaultModel,'free-model');
+    assert.equal(free.defaultModel,'gpt-6.2-sol');
     assert.deepEqual(free.offer,{amount:9900,currency:'KRW',intervalMonths:1,allowance:{unit:'krw',limit:4500}});
     assert.equal((await call('status','second-session')).data.usage.used,0);
     const taskId = crypto.randomUUID();
@@ -147,9 +147,9 @@ Deno.test('free goals recur monthly and only a verified paid period spends its p
     assert.equal((await call('status')).data.usage.used,4500);
     assert.equal((await call('step')).data.quotaState,'pro_budget_exhausted');
     assert.equal((await call('step','second-session')).data.code,'setup');
-    assert.deepEqual(modelCalls,['free-model','free-model','gpt-6.2-sol','gpt-6.2-sol']);
+    assert.deepEqual(modelCalls,Array(4).fill('gpt-6.2-sol'));
     assert.equal((await db.query('select * from yogi_private.billing_events')).rows.length,1);
-    settings.YOGI_DEFAULT_MODEL='free-model';
+    settings.YOGI_DEFAULT_MODEL='gpt-6.2-sol';
     const lastFreeTask=crypto.randomUUID();
     for (let i=1;i<=10;i++) {
       const start=await call('step','second-session',i===10 ? {taskId:lastFreeTask} : {});

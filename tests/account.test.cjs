@@ -243,11 +243,8 @@ test('offline readiness checks the installed folder or chosen ZIP without leakin
     const missingPro=check('--zip',archive);
     assert.equal(missingPro.status,1);
     assert.match(missingPro.stdout,/YOGI_PRO_MODEL — 미입력/);
-    writeFileSync(envFile,configured.replace('gpt-6.2-sol','private-trial-model'));
-    const duplicate=check('--zip',archive);
-    assert.equal(duplicate.status,1);
-    assert.match(duplicate.stdout,/Pro에는 무료 플랜과 다른 상위 모델 ID/);
-    assert.ok(!duplicate.stdout.includes('private-trial-model'));
+    writeFileSync(envFile,configured.replace('private-trial-model','gpt-6.2-sol'));
+    assert.equal(check('--zip',archive).status,0);
     writeFileSync(envFile,'YOGI_MODEL_API_KEY="" # 아직 비어 있음\n');
     const partial=check('--zip',archive);
     assert.equal(partial.status,1);
@@ -285,6 +282,18 @@ test('release ZIP is reproducible, carries only runtime assets, and preserves th
     assert.deepEqual(contents.files,files);
     assert.ok(contents.config.includes(key) && contents.config.includes(project));
     assert.deepEqual(contents.manifest.host_permissions,[project+'/*']);
+    const storeArchive=join(tmp,'store.zip');
+    const store=run('--url',project,'--key',key,'--webstore','--zip',storeArchive);
+    assert.equal(store.status,0,store.stderr);
+    const storeCheck=spawnSync('python3',['-c',[
+      'import json, sys, zipfile',
+      'with zipfile.ZipFile(sys.argv[1]) as z, zipfile.ZipFile(sys.argv[2]) as direct:',
+      ' assert sorted(z.namelist()) == sorted(p.removeprefix("extension/") for p in direct.namelist())',
+      ' manifest=json.loads(direct.read("extension/manifest.json")); assert manifest.pop("key")',
+      ' assert json.loads(z.read("manifest.json")) == manifest',
+      ' assert all(z.read(p)==direct.read("extension/"+p) for p in z.namelist() if p!="manifest.json")',
+    ].join('\n'),storeArchive,archive],{encoding:'utf8'});
+    assert.equal(storeCheck.status,0,storeCheck.stderr);
     const bytes=readFileSync(archive);
     assert.equal(run(...opts).status,0);assert.deepEqual(readFileSync(archive),bytes);
     const bad=run('--url',project,'--key','sb_secret_private_123456789','--zip',archive);

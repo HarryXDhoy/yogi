@@ -35,9 +35,30 @@ test('reobserves the actual result before accepting a completed objective',async
   assert.match(h.callsSeen[1].history[0],/Selection is active/);
 });
 test('replans after a no-op and never clicks a renamed snapshot ID for the same unchanged action',async()=>{
-  const h=harness(p=>({action:'click',targetId:p.candidates[0].id}),false);
+  const h=harness(p=>p.candidates.length ? {action:'click',targetId:p.candidates[0].id}
+    : {action:'blocked',reason:'다른 대상이 없어요.'},false);
   assert.equal((await h.run()).status,'blocked');assert.equal(h.ops(),1);
   assert.match(h.callsSeen[1].history[0],/미확인/);
+  assert.equal(h.callsSeen[1].candidates.length,0);
+});
+
+test('after a failed click the model can choose another control, and a changed screen can offer the old control again',async()=>{
+  const h=harness((p,n)=>{
+    if(n===2) assert.deepEqual([...p.candidates.map(c=>c.name)],['Options']);
+    if(n===3) assert.ok(p.candidates.some(c=>c.name==='Next'));
+    return n<4 ? {action:'click',targetId:p.candidates.find(c=>c.name===(n===2?'Options':'Next')).id}
+      : {action:'done',value:'Review ready'};
+  });
+  let stage=0; const target={element:{}};
+  h.page.key=id=>id;
+  h.page.observe=()=>({evidence:[['Nothing selected','Option selected','Review ready'][stage]],
+    candidates:['Next','Options'].map(name=>({id:name,name,role:'button',actions:['click']}))});
+  h.page.resolve=()=>target;
+  h.page.execute=({id})=>{
+    if(id==='Next' && stage===0) return {ok:false,changed:false};
+    stage++;return {ok:true,changed:true};
+  };
+  assert.equal((await h.run()).status,'done');
 });
 test('long tasks can use the last action and get a separate read-only completion observation',async()=>{
   const h=harness(p=>p.candidates.length ? {action:'click',targetId:p.candidates[0].id} :
@@ -284,6 +305,41 @@ test('same-document permission is single-use, exact, tied to the current origin 
   route.allow(nav);assert.equal(route.accepts(nav.url),true);
   route.disarm();assert.equal(route.accepts(nav.url),true);
   assert.equal(route.accepts('https://site.example/start'),false);
+});
+
+test('a live scripted button can replace its view and continue the original goal after its href-less click',async()=>{
+  const start='https://view.example/search', found='https://view.example/results?page=2';
+  const h=harness((p,n)=>n===1 ? {action:'click',targetId:'next'} : {action:'done',value:'Result 21'});
+  h.ctx.location=new URL(start); h.ctx.YogiPageAgent={publicNavigationURL:url=>url};
+  const route=h.ctx.YogiAgentRunner.documentRoute(start), element={tagName:'BUTTON'};
+  const source=()=>h.ctx.location.href===start;
+  h.page.observe=()=>({evidence:[source()?'Result 1':'Result 21'],candidates:source()?[{id:'next',name:'Next',role:'button',actions:['click']}]:[]});
+  h.page.resolve=()=>({element});h.page.canArmClick=id=>id==='next' && source();
+  let armed=false, disarmed=false;
+  h.page.execute=(_action,opts)=>{
+    assert.equal(armed,true);assert.equal(opts.navigation,undefined);
+    h.ctx.location=new URL(found);return {ok:false,changed:false,reason:'old document view was replaced'};
+  };
+  const r=await h.run({current:()=>route.accepts(h.ctx.location.href),expectRoute:nav=>route.allow(nav),
+    arm:async cp=>{
+      assert.equal(cp.expectedURL,start);assert.equal(cp.sameOriginClick,true);assert.equal(cp.clickTargetId,'next');
+      assert.equal(cp.allowPageTab,false);assert.equal(cp.newTab,false);assert.equal(cp.history.at(-1).target,'Next');armed=true;
+    },
+    waitForNavigation:async nav=>{assert.ok(nav.sameOriginClick && route.accepts(found));return 'same-document';},
+    disarm:async()=>{route.disarm();disarmed=true;}
+  });
+  assert.equal(r.status,'done');assert.equal(disarmed,true);
+  assert.match(h.callsSeen[1].history[0],/같은 사이트의 새 화면/);
+  assert.equal(route.accepts(found),true);assert.equal(route.accepts(start),false);
+});
+
+test('a scripted navigation ticket never authorizes another origin, protected route or second route',()=>{
+  const h=harness(()=>{}), start='https://view.example/search', next='https://view.example/results';
+  h.ctx.YogiPageAgent={publicNavigationURL:url=>url.includes('/login')?'':url};
+  const route=h.ctx.YogiAgentRunner.documentRoute(start); route.allow({url:start,sameOriginClick:true});
+  assert.equal(route.accepts('https://other.example/results'),false);
+  assert.equal(route.accepts('https://view.example/login'),false);
+  assert.equal(route.accepts(next),true);assert.equal(route.accepts(next+'/other'),false);
 });
 
 test('the planner can open a normal link in a separate tab and carry the source evidence without clicking it',async()=>{

@@ -49,7 +49,7 @@ async function openSettings(permissions = {}) {
 test('existing Pro users get their included AI in settings even with a saved provider and an old connection link',async()=>{
   const app=await openSettings();
   const [status,buttons]=app.nodes.get('account-controls').children;
-  assert.match(status.textContent,/Pro 이용 중.*상위 AI 포함.*included-pro-model/);
+  assert.match(status.textContent,/Pro 이용 중.*included-pro-model/);
   assert.equal(app.nodes.has('key'),false);
   assert.equal(app.nodes.has('model-select'),false);
   assert.deepEqual(buttons.children.filter(b=>!b.hidden).map(b=>b.textContent),['로그아웃']);

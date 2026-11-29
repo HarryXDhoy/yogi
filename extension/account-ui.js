@@ -43,7 +43,7 @@
       if (active) {
         if (account.defaultModel) {
           const name=account.defaultModel==='gpt-6.2-sol' ? 'GPT-6.2 Sol' : account.defaultModel;
-          label+=(state==='pro' ? ' · 상위 AI 포함' : ' · 기본 AI 포함')+' ('+name+')';
+          label+=' · '+name;
         }
         else if (state==='pro' && account.usage?.unit==='krw' && account.usage.limit===0)
           label+=' · 이번 결제 회차에서 사용할 AI 예산이 없어요.';
@@ -92,7 +92,7 @@
       if (canBuy && hasPrice) {
         const allowance=included.limit.toLocaleString('ko-KR');
         const detail=included.unit==='krw' ? 'AI 예산 '+allowance+'원' : '요청 '+allowance+'건';
-        label+=' · Pro 월 '+price.toLocaleString('ko-KR')+'원 (부가세 포함) · '+detail+', 상위 AI 포함';
+        label+=' · Pro 월 '+price.toLocaleString('ko-KR')+'원 (부가세 포함) · '+detail;
       } else if (canBuy) label+=' · Pro 구독 판매를 준비 중이에요.';
       if (settings && state==='setup') label+=' 소스에서 설치했다면 저장소의 docs/service-setup.md를 확인해 주세요.';
       if (text.textContent!==label) text.textContent=label;

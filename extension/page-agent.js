@@ -9,6 +9,7 @@
   const nonReading = 'form,fieldset,input,textarea,select,button,[contenteditable]:not([contenteditable=false]),[role=textbox],pre,code,nav,[role=navigation],footer,[role=menu],[role=listbox],[role=dialog],[role=alertdialog],[role=application],[role=feed],[role=log],.cm-editor,.CodeMirror,.monaco-editor,[data-message-author-role],[data-message-id],[data-chat-message],[data-testid^="conversation-turn"],[aria-label*="chat" i],[aria-label*="대화"],[aria-label*="conversation" i]';
   const composer = 'textarea,[contenteditable]:not([contenteditable=false]),[role=textbox],[role=log],[data-message-author-role],[data-chat-message]';
   const regions = 'dialog,[role=dialog],[role=alertdialog],[role=menu],[role=listbox],[role=tabpanel],section,article,main,nav,aside,[role=region],[role=toolbar]';
+  const resultItems = 'li,[role=listitem],tr,[role=row],figure,article';
   const privateArea = '[inert],[aria-hidden=true],[hidden],[data-private],[data-sensitive],[data-1p-ignore],.xterm,.terminal-wrapper,[data-terminal],[role=log]';
   const sensitive = /password|passcode|one.time.code|webauthn|cc-|credit.?card|card.?number|social.?security|api.?key|access.?token|private.?key|비밀번호|인증\s*(?:코드|번호)|신용\s*카드|주민\s*등록|보안\s*코드|계좌\s*번호|시크릿/iu;
   const secretText = /[\w.+-]+@[\w.-]+\.[\w-]+|\b(?:sk-|gh[pousr]_|eyJ)[\w.-]{8,}|(?:\d[ -]?){13,}|\b01[016789][- ]?\d{3,4}[- ]?\d{4}\b|[\w-]{48,}/u;
@@ -103,6 +104,16 @@
   }
   function relatedContext(el) {
     const parts = [];
+    // "Read more" in each search result or table row needs that item's own
+    // title. A heading from a nested result belongs only to the nested result.
+    const item=el.closest(resultItems);
+    if (item && !item.closest(nonReading) && !privateElement(item)) {
+      const title=item.querySelector('th[scope=row],[role=rowheader],figcaption,'+headings);
+      if (title && title.closest(resultItems)===item && !title.closest(nonReading)) {
+        const text=headingName(title);
+        if (text) parts.push(text);
+      }
+    }
     const legend=el.closest('fieldset')?.querySelector(':scope > legend');
     const groupName=legend && headingName(legend);
     if (groupName) parts.push(groupName);
@@ -111,7 +122,7 @@
     for (let i=0;sibling && i<4;i++,sibling=sibling.previousElementSibling) {
       if (sibling.matches(headings)) {
         const text = headingName(sibling);
-        if (text) parts.push(text);
+        if (text && !parts.includes(text)) parts.push(text);
         break;
       }
     }
@@ -127,6 +138,23 @@
       if (!parts.includes(context)) parts.push(context);
     }
     return parts.join(' / ').slice(0,125);
+  }
+  function chooseVisibleRows(pool) {
+    const limit=64;
+    if (pool.length<=limit) return pool.sort((a,b)=>b.relevance-a.relevance);
+    // Page order breaks ties on most cross-language goals. Interleave tied
+    // controls from visible landmarks so a large nav cannot bury a results
+    // list or a newly opened menu. Explicit goal matches retain priority.
+    const counts=new Map();
+    const landmarks='main,nav,header,footer,aside,dialog,[role=main],[role=navigation],[role=banner],[role=contentinfo],[role=complementary],[role=search],[role=dialog],[role=alertdialog],[role=menu],[role=listbox]';
+    for (const row of pool) {
+      const landmark=row.element.closest(landmarks);
+      const type=landmark?.getAttribute('role') || landmark?.localName || 'page';
+      const bucket=row.relevance+' '+type;
+      row.regionIndex=counts.get(bucket) || 0;
+      counts.set(bucket,row.regionIndex+1);
+    }
+    return pool.sort((a,b)=>b.relevance-a.relevance || a.regionIndex-b.regionIndex).slice(0,limit);
   }
   function flags(el) {
     const out = {};
@@ -199,6 +227,21 @@
       return u;
     } catch { return null; }
   }
+  // A scripted button has no href to vet before clicking. Inspect the actual
+  // route before any observations from a newly reached screen are relayed.
+  function publicNavigationURL(raw) {
+    if (typeof raw!=='string' || !/^https?:\/\//iu.test(raw)) return '';
+    const u = publicURL(raw);
+    if (!u) return '';
+    try {
+      const route=decodeURIComponent(u.pathname+u.search+u.hash);
+      if (secretText.test(route) || sensitive.test(route) ||
+          /(?:^|[/?#&;])(?:oauth2?|sso|auth|session|login|signin|reset-password)(?:$|[/?#&;=])/iu.test(route) ||
+          /(?:^|[?#&;])(?:[^=&;]*(?:token|secret|signature|credential|password)|code|key|state|session|sid)=/iu.test(route) ||
+          dangerous.test(decodeURIComponent(u.hash).replace(/[-_/+.]/gu,' '))) return '';
+      return u.href;
+    } catch { return ''; }
+  }
   function navTarget(el, form) {
     const raw = (form ? (el.getAttribute('formtarget') ?? form.getAttribute('target')) : el.getAttribute('target')) ??
       el.ownerDocument?.querySelector('base[target]')?.getAttribute('target') ?? '';
@@ -259,9 +302,21 @@
     if (fields.length !== 1 || (implicit ? fields[0]!==el : el.name)) return null;
     const field = fields[0];
     if (!field.matches('input[type=search],input[type=text],input:not([type])') || privateElement(field) ||
-        !E.visible(field) || !/^(?:q|query|search|term|keyword|search_query)$/iu.test(field.name) ||
-        !field.value.trim() || sensitive.test(field.value) || secretText.test(field.value) ||
-        !/검색|찾기|\bsearch\b|\bfind\b/iu.test([E.label(el),E.label(field),field.type,form.getAttribute('role')].join(' '))) return null;
+        !E.visible(field) || field.hasAttribute('dirname') || !field.value.trim() ||
+        sensitive.test(field.value) || secretText.test(field.value)) return null;
+    const searchForm=form.getAttribute('role')==='search';
+    const searchField=field.type==='search' || field.getAttribute('role')==='searchbox';
+    const commonName=/^(?:q|query|search|term|keyword|search_query)$/iu.test(field.name);
+    if (commonName) {
+      if (!searchForm && !searchField && !/검색|찾기|\bsearch\b|\bfind\b/iu.test([E.label(el),E.label(field)].join(' '))) return null;
+    } else {
+      // A GET alone can still change state. Accept alternate query parameters
+      // only on an explicit search destination, with independent form/field semantics.
+      const lookup=/\/(?:search|find|lookup|results)(?:\.(?:html?|php|aspx?))?\/?$/iu.test(u.pathname);
+      const queryParam=/^(?:s|k|wd|text|keywords|full[-_]?text|(?:search|query)[-_]?(?:text|terms?|keywords?|words?|phrase|string))$/iu.test(field.name);
+      const homeSearch=u.pathname==='/' && field.name==='s' && searchForm && searchField;
+      if (!queryParam || !(searchForm || searchField) || !(lookup || homeSearch)) return null;
+    }
     // The browser encodes a GET submission in the form's charset (e.g. EUC-KR); URLSearchParams always uses UTF-8.
     const charset = String(form.acceptCharset || '').trim().split(/[\s,]+/u)[0] || form.ownerDocument?.characterSet || 'UTF-8';
     if (!/^utf-?8$/iu.test(charset) && /[^\x00-\x7f]/u.test(field.value)) return null;
@@ -379,6 +434,7 @@
   // No image data or SVG paths leave the document. Only an isolated, icon-sized
   // SVG inside a known, caption-less control can be sampled by the local worker.
   let checkVisual = () => null;
+  let activeClick = () => false;
   function glyphBox(row) {
     const el=row.element;
     if (row.editor || row.scroll || privateElement(el) || blocked(el,row.name) || el.isContentEditable ||
@@ -549,7 +605,7 @@
         const n = occurrences.get(schema) || 0;
         occurrences.set(schema,n+1); r.key = keyOf(schema+'\n'+n);
       }
-      const shown = pool.sort((a,b) => b.relevance-a.relevance).slice(0,64);
+      const shown = chooseVisibleRows(pool);
       if (document.scrollingElement) areas.add(document.scrollingElement);
       const modal = document.querySelector('dialog:modal,[aria-modal=true]');
       const scrollAreas = [...areas].filter(el => !modal || !E.visible(modal) || modal.contains(el));
@@ -699,6 +755,18 @@
       const nav=globalThis.YogiAgentKeys.navigationFor(r.element,value);
       const before=r.keyNavigation?.[value];
       return before?.url===nav?.url && before?.newTab===nav?.newTab ? nav : null;
+    }
+    function canArmClick(id) {
+      const r=resolve(id);
+      if (!r || r.navigation || r.section || r.dismissal || r.scroll) return false;
+      const el=r.element;
+      // A wizard can navigate from a non-submitting button inside a form.
+      // Submit controls require their separately verified search destination.
+      const inForm=el.form || el.closest('form');
+      if (inForm && (!el.matches('button[type=button],input[type=button]') || el.hasAttribute('formaction'))) return false;
+      return !el.closest('a[href]') && !el.disabled &&
+        !el.matches('[aria-disabled=true]') && supported(r).actions.includes('click') &&
+        (el.matches('button,input[type=button],[role=button],[role=menuitem],[role=tab]') || structuralButton(el));
     }
     function canType(id,mode) {
       const r=resolve(id), caret=r && lastObserved.get(r.element)?.mark;
@@ -1013,7 +1081,9 @@
         return failure('페이지에서 조작 결과를 확인하지 못했어요.');
       } finally {busy=false;}
     }
-    return {observe,resolve,snapshot,verify,waitForUser,guidedReplacement,execute,canType,canReplace,navigation:stepNavigation,key:id=>resolve(id)?.key || ''};
+    activeClick=canArmClick;
+    scopeSignal?.addEventListener('abort',()=>{ if (activeClick===canArmClick) activeClick=()=>false; },{once:true});
+    return {observe,resolve,snapshot,verify,waitForUser,guidedReplacement,execute,canType,canReplace,canArmClick,navigation:stepNavigation,key:id=>resolve(id)?.key || ''};
   }
-  globalThis.YogiPageAgent=Object.freeze({create,navigationFor,searchNavigation,visualMap:(...args)=>checkVisual(...args)});
+  globalThis.YogiPageAgent=Object.freeze({create,navigationFor,searchNavigation,publicNavigationURL,canArmClick:id=>activeClick(id),visualMap:(...args)=>checkVisual(...args)});
 })();

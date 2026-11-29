@@ -79,7 +79,7 @@ test('Google login opens the monthly free tier; checkout leaves it locked until 
   ui.win.dispatchEvent(new Event('focus'));
   await settled();
   assert.equal(ui.states.at(-1), 'pro');
-  assert.match(ui.status.textContent, /Pro 이용 중.*상위 AI 포함.*유료 모델/);
+  assert.match(ui.status.textContent, /Pro 이용 중.*유료 모델/);
   assert.equal(ui.button('Pro로 업그레이드').hidden, true);
   assert.equal(ui.note.hidden, true);
   assert.equal(ui.timers.size, 1);
@@ -180,7 +180,7 @@ test('a panel left open through the end of its paid period rechecks the server a
   const paid=snapshot('pro',2);
   paid.account.proEndsAt=ended.account.proEndsAt;
   ui.binding.apply(paid);
-  assert.match(ui.status.textContent,/상위 AI 포함.*유료 모델/);
+  assert.match(ui.status.textContent,/Pro 이용 중.*유료 모델/);
   assert.equal(ui.button('로그아웃').hidden,true);
   const [deadline]=ui.timers;
   assert.ok(deadline);
@@ -211,7 +211,7 @@ test('paid entitlement stays visible and refreshable when the included Pro model
   assert.match(ui.status.textContent,/Pro 이용 중.*Pro AI를 준비/);
   assert.equal(ui.button('Pro로 업그레이드').hidden,true);
   await ui.click('상태 다시 확인');
-  assert.match(ui.status.textContent,/상위 AI 포함.*유료 모델/);
+  assert.match(ui.status.textContent,/Pro 이용 중.*유료 모델/);
   assert.equal(ui.button('상태 다시 확인').hidden,true);
 });
 

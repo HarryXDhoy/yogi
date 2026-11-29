@@ -103,6 +103,21 @@ test('invalid session, non-Google accounts and untrusted page origins cannot sta
   assert.ok(requests.every(r=>r.url.pathname==='/auth/v1/user'));
 });
 
+test('only the configured store item and unpacked Yogi receive CORS permission',async()=>{
+  const {createHandler}=await modulePromise;
+  const storeId='abcdefghijklmnopabcdefghijklmnop';
+  const storeOrigin='chrome-extension://'+storeId;
+  for (const configured of [storeId,'*','']) {
+    const handler=createHandler(k=>k==='YOGI_WEBSTORE_EXTENSION_ID' ? configured : undefined);
+    for (const [source,allowed] of [[origin,true],[storeOrigin,configured===storeId],
+      [storeOrigin+'.example',false],['https://'+storeId+'.chromiumapp.org',false]]) {
+      const res=await handler(new Request('https://project.example',{method:'OPTIONS',headers:{origin:source}}));
+      assert.equal(res.status,allowed ? 204 : 403);
+      assert.equal(res.headers.get('access-control-allow-origin'),allowed ? source : null);
+    }
+  }
+});
+
 test('checkout uses the server-owned SKU, amount and random ref, never a client-supplied user or price',async()=>{
   const {submit,requests,state,settings} = await fixture(true);
   for(const includedAI of [undefined,false,'true']) {
@@ -323,22 +338,43 @@ test('only the verified plan selects the hosted model, and a paid account can ru
   assert.equal(requests.filter(r=>r.url.hostname==='api.openai.com').length,2);
 });
 
-test('an unavailable or identical Pro model does not sell upgrades or fall back to a different model',async()=>{
+test('an unavailable Pro model does not sell upgrades or fall back to a different model',async()=>{
   const {submit,settings,state,requests}=await fixture();
-  for (const pro of ['  ',settings.YOGI_DEFAULT_MODEL]) {
-    settings.YOGI_PRO_MODEL=pro;
-    for (const plan of ['free','pro']) {
-      state.plan=plan;
-      const {value}=await submit({action:'status'});
-      assert.equal(value.plan,plan);
-      assert.equal(value.includedAI,true);
-      assert.equal(value.defaultModel,plan==='free' ? settings.YOGI_DEFAULT_MODEL : '');
-      assert.equal(value.offer,null);
-      assert.equal((await submit({action:'checkout'})).status,503);
-    }
-    assert.equal((await submit({action:'step',payload:sample})).status,503);
+  settings.YOGI_PRO_MODEL='  ';
+  for (const plan of ['free','pro']) {
+    state.plan=plan;
+    const {value}=await submit({action:'status'});
+    assert.equal(value.plan,plan);
+    assert.equal(value.includedAI,true);
+    assert.equal(value.defaultModel,plan==='free' ? settings.YOGI_DEFAULT_MODEL : '');
+    assert.equal(value.offer,null);
+    assert.equal((await submit({action:'checkout'})).status,503);
   }
+  assert.equal((await submit({action:'step',payload:sample})).status,503);
   assert.ok(requests.every(r=>r.url.hostname==='project.example' && !r.url.pathname.endsWith('/yogi_monthly_checkout')));
+});
+
+test('free and Pro default to Sol while only the paid period reserves a won budget',async()=>{
+  const {submit,settings,state,requests}=await fixture(true);
+  delete settings.YOGI_DEFAULT_MODEL;
+  const sol='gpt-6.2-sol';
+  for (const plan of ['free','pro']) {
+    state.plan=plan;
+    if (plan==='pro') settings.YOGI_DEFAULT_MODEL=settings.YOGI_PRO_MODEL=sol;
+    const status=(await submit({action:'status'})).value;
+    assert.equal(status.defaultModel,sol);
+    assert.equal(status.usage.unit,plan==='free' ? 'tasks' : 'krw');
+    assert.equal(status.usage.limit,plan==='free' ? 10 : 4500);
+    assert.equal(status.offer.amount,9900);
+    const before=requests.length;
+    const step=(await submit({action:'step',payload:sample})).value;
+    assert.equal(step.model,sol);
+    assert.equal(step.answer.targetId,answer.targetId);
+    const paths=requests.slice(before).map(r=>r.url.pathname);
+    assert.equal(paths.includes('/v1/responses'),true);
+    assert.equal(paths.includes('/v1/responses/input_tokens'),plan==='pro');
+    assert.equal(paths.some(path=>path.endsWith('/yogi_settle_monthly_step')),plan==='pro');
+  }
 });
 
 test('operator-key and migration failures preserve Google sessions; transient errors do not expose upstream details',async()=>{

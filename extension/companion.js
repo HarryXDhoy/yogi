@@ -427,7 +427,8 @@
       pauseWork(){ if (agent) { reset(); status(''); } },
       resetWork(){ reset(); traceAgent([]); status(''); flow=arrival=incoming=null; question.value=''; }
     });
-    const accountControls=YogiAccountUI.bind($('.accountControls'),{send:message,summary:$('.planSummary'),signal:listeners.signal,
+    const accountControls=YogiAccountUI.bind($('.accountControls'),{
+      send:(type,fields)=>message(type,{...fields,observedURL:location.href}),summary:$('.planSummary'),signal:listeners.signal,
       onChange(value) {
         const previousState=memberState, previousRevision=modelRevision, wasReady=canUseAI;
         memberState=value.account.state;
@@ -1774,19 +1775,27 @@
         returnDestination:data => checkpoint('agentReturn',data), returnTab:resume?.returnTab,
         reference:resume?.reference,
         allowNewTabs, tabDestinations:allowNewTabs ? YogiDestinations.tabDestinations(run.goal,location.href) : [],
-        async waitForNavigation(nav, signal) {
-          const end = performance.now() + 3500;
+        async waitForNavigation(nav, signal, sourceURL) {
+          let nextCheck=performance.now()+3500;
           do {
             signal.throwIfAborted();
             if (document.hidden) return 'handoff';
-            if (!nav.newTab && location.href===nav.url && run.route.accepts(location.href)) {
+            const arrived=location.href!==sourceURL || !nav.sameOriginClick && location.href===nav.url;
+            if (!nav.newTab && arrived && run.route.accepts(location.href)) {
               currentURL=location.href;
               return 'same-document';
             }
             if (!run.route.accepts(location.href)) throw Error('요기가 누른 링크와 다른 화면으로 이동해 작업을 멈췄어요.');
+            if (performance.now()>=nextCheck) {
+              if (nav.newTab || nav.fragment) return 'stayed';
+              const loading=await message('agentNavigationPending',{runId:run.id});
+              if (!loading.pending) return 'stayed';
+              status('페이지를 불러오고 있어요. 열리면 같은 작업을 이어갈게요.');
+              nextCheck=performance.now()+3500;
+            }
             await new Promise(resolve => setTimeout(resolve, 80));
-          } while (performance.now() < end);
-          return 'stayed';
+          } while (!signal.aborted);
+          signal.throwIfAborted();
         },
         async disarm(runId) {
           run.route.disarm();
@@ -1860,6 +1869,7 @@
       closed = true;
       const pagehide = departedRequestId?.type === 'pagehide';
       stopAgent(pagehide);
+      if (pagehide) delivery=null;
       voice.close();
       incoming = null;
       if (!replacingPanel) void message('closed', {pagehide, departedRequestId: typeof departedRequestId === 'string' ? departedRequestId : undefined }).catch(() => {});
@@ -1944,6 +1954,12 @@
           stopAgent(); cursor.idle(anchor); status('탭이 바뀌어 작업을 멈췄어요.');
         }
         suspendControl();
+      }
+    });
+    if (window.navigation) on(window.navigation,'navigate',e=>{
+      // A browser Back/Forward gesture can change an SPA without a click in the page.
+      if (agent && e.navigationType==='traverse' && e.userInitiated) {
+        stopAgent(); cursor.idle(anchor); status('직접 이동해서 요기가 멈췄어요.');
       }
     });
     on(window, 'blur', e => {

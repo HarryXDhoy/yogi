@@ -126,8 +126,9 @@ def check_local_settings(folder, env_file, archive):
     try:
         if archive:
             with ZipFile(archive) as bundle:
-                config = parse_config(bundle.read("extension/account-config.js"))
-                manifest = json.loads(bundle.read("extension/manifest.json"))
+                prefix = "" if "manifest.json" in bundle.namelist() else "extension/"
+                config = parse_config(bundle.read(prefix + "account-config.js"))
+                manifest = json.loads(bundle.read(prefix + "manifest.json"))
         else:
             config = parse_config(read_file(folder, "account-config.js"))
             manifest = json.loads(read_file(folder, "manifest.json"))
@@ -168,15 +169,12 @@ def check_local_settings(folder, env_file, archive):
         print(f"\n[{title}]")
         for name in names:
             present = supplied.get(name, False)
-            default_model = {"YOGI_DEFAULT_MODEL": "gpt-6-luna", "YOGI_PRO_MODEL": "gpt-6.2-sol"}.get(name)
+            default_model = "gpt-6.2-sol" if name in ("YOGI_DEFAULT_MODEL", "YOGI_PRO_MODEL") else None
             if name not in supplied and default_model and paid_allowance_ready(plan_settings):
                 print(f"  {name} — 기본 모델 {default_model}")
                 continue
             print(f"  {name} — {'입력됨' if present else '미입력'}")
             ready = ready and present
-    if plan_settings.get("YOGI_PRO_MODEL") and plan_settings["YOGI_PRO_MODEL"] == plan_settings.get("YOGI_DEFAULT_MODEL"):
-        print("  Pro에는 무료 플랜과 다른 상위 모델 ID를 입력하세요.")
-        ready = False
     if not paid_allowance_ready(plan_settings):
         print("  Pro 판매 설정을 확인하세요. 월 9,900원, AI 예산 4,500원, 공식 GPT-6.2 Sol 모델과 단가가 필요합니다.")
         ready = False
@@ -202,23 +200,29 @@ def release_files(folder, configured):
     return files
 
 
-def release_zip(folder, destination, settings):
+def release_zip(folder, destination, settings, *, webstore=False):
     destination = destination.absolute()
     if destination.suffix.lower() != ".zip" or folder in destination.resolve().parents:
         raise ValueError("Choose a .zip output outside the extension source folder")
+    if webstore:
+        # Chrome Web Store signs the upload and assigns its own item ID.
+        manifest = json.loads(settings["manifest.json"])
+        manifest.pop("key", None)
+        settings = {**settings, "manifest.json": (json.dumps(manifest, ensure_ascii=False, indent=2) + "\n").encode()}
+    prefix = "" if webstore else "extension/"
     files = release_files(folder, settings)
     with NamedTemporaryFile(dir=destination.parent, prefix=".yogi-", suffix=".zip", delete=False) as tmp:
         temporary = Path(tmp.name)
     try:
         with ZipFile(temporary, "w") as archive:
             for name in sorted(files):
-                info = ZipInfo("extension/" + name)  # Fixed timestamp for repeatable releases.
+                info = ZipInfo(prefix + name)  # Fixed timestamp for repeatable releases.
                 info.create_system = 3
                 info.external_attr = 0o100644 << 16
                 info.compress_type = ZIP_DEFLATED
                 archive.writestr(info, files[name])
         with ZipFile(temporary) as archive:
-            if archive.testzip() or any(archive.read("extension/" + name) != data for name, data in settings.items()):
+            if archive.testzip() or any(archive.read(prefix + name) != data for name, data in settings.items()):
                 raise ValueError("Could not verify the release ZIP")
         temporary.chmod(0o644)
         os.replace(temporary, destination)
@@ -232,11 +236,14 @@ if __name__ == "__main__":
     parser.add_argument("--key", default=os.environ.get("SUPABASE_PUBLISHABLE_KEY"))
     parser.add_argument("--extension-dir", type=Path, default=EXTENSION)
     parser.add_argument("--zip", type=Path, metavar="PATH", help="Build an installable ZIP, keeping unpacked sources unchanged")
+    parser.add_argument("--webstore", action="store_true", help="Place manifest.json at the archive root for Chrome Web Store upload")
     parser.add_argument("--check", action="store_true", help="Check local settings without writing files or contacting a service")
     parser.add_argument("--env-file", type=Path, help="Server settings to inspect with --check (default: supabase/functions/.env)")
     args = parser.parse_args()
     try:
         folder = args.extension_dir.resolve()
+        if args.webstore and not args.zip:
+            parser.error("--webstore requires --zip")
         if args.check:
             env_file = args.env_file or EXTENSION.parent / "supabase/functions/.env"
             parser.exit(0 if check_local_settings(folder, env_file, args.zip) else 1)
@@ -244,7 +251,7 @@ if __name__ == "__main__":
             parser.error("--env-file requires --check")
         settings = public_files(folder, args.url, args.key)
         if args.zip:
-            release_zip(folder, args.zip, settings)
+            release_zip(folder, args.zip, settings, webstore=args.webstore)
             print("Verified and built the configured extension ZIP.")
         else:
             for name, data in settings.items():

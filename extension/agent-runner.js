@@ -28,26 +28,33 @@
     return error.source==='response' ? '목적지 서버가 HTTP '+error.code+' 오류를 반환해 작업을 멈췄어요.' :
       '목적지 화면에 '+error.code+' 오류가 표시되어 작업을 멈췄어요.';
   }
-  // A running goal can cross a pushState route only for the exact same-origin
-  // destination of its issued action, even if Chrome paints after disarming.
+  // An issued link has an exact destination. A scripted button may instead
+  // produce one public same-origin route while that click is being observed.
   function documentRoute(initialURL) {
-    let confirmed=initialURL, expected='';
+    let confirmed=initialURL, expected='', scriptedUntil=0;
     return {
       allow(nav) {
-        expected='';
+        expected=''; scriptedUntil=0;
         if (!nav?.url || nav.newTab) return;
         const from=new URL(confirmed), to=new URL(nav.url);
-        if (['http:','https:'].includes(from.protocol) && from.origin===to.origin && !to.username && !to.password)
+        if (nav.sameOriginClick && nav.url===confirmed) {
+          scriptedUntil=Date.now()+5000;
+          return;
+        }
+        if (['http:','https:'].includes(from.protocol) && from.origin===to.origin && !to.username && !to.password) {
           expected=to.href;
+          if (nav.allowRedirect) scriptedUntil=Date.now()+5000;
+        }
       },
       accepts(url) {
         if (url===confirmed) return true;
-        if (!expected || url!==expected) return false;
+        if ((!expected || url!==expected) && !(scriptedUntil>Date.now() && new URL(url).origin===new URL(confirmed).origin &&
+            globalThis.YogiPageAgent?.publicNavigationURL(url)===url)) return false;
         confirmed=url;
-        expected='';
+        expected=''; scriptedUntil=0;
         return true;
       },
-      disarm() { expected=''; },
+      disarm() { expected=''; scriptedUntil=0; },
     };
   }
   function observationId() {
@@ -138,18 +145,34 @@
     const arrivalStep = step;
     const references = reference?.source && Array.isArray(reference.evidence) ?
       reference.evidence.slice(0,4).map(quote=>({quote,line:clip('다녀온 탭 '+reference.source+' · '+quote)})) : [];
+    const failedClicks=new Map();
     let stalls = 0, blockedReplans = 0, arrivedURL='';
     while (step <= maxSteps) {
       check();
       // Even the last permitted action deserves a fresh, read-only result check.
       const finalCheck=step===maxSteps;
       step++;
-      const frame = page.observe(goal);
+      let frame = page.observe(goal);
+      if (step===arrivalStep+1 && arrivalStep>0) {
+        // Frameworks may mount the new view after Chrome's load event.
+        for (const ms of [120,300,650,1100,1600]) {
+          if (frame.candidates.some(c=>c.role!=='scrollbar' && c.actions.length) ||
+              frame.evidence.some(line=>line.length>12 && !/(?:loading|please wait|로딩|불러오는 중)/iu.test(line))) break;
+          await pause(ms,signal); check(); frame=page.observe(goal);
+        }
+      }
       const receipts = step===arrivalStep+1 ? references : [];
       const localEvidence = frame.evidence.slice(0,20-receipts.length).map(line=>clip(line)).filter(Boolean);
       const observation = [...localEvidence,...receipts.map(r=>r.line)];
-      const candidates = finalCheck ? [] : frame.candidates.map(c => candidateFor(c,page,mode,goal,allowNewTabs)).filter(c => c.actions.length);
       const observedURL = location.href;
+      const stateKey = screenKey(frame);
+      const candidates = finalCheck ? [] : frame.candidates.map(c => {
+        const choice=candidateFor(c,page,mode,goal,allowNewTabs);
+        if (failedClicks.size && choice.actions.includes('click') &&
+            failedClicks.get(page.key(c.id))===observedURL+'\n'+stateKey)
+          choice.actions=choice.actions.filter(a=>a!=='click');
+        return choice;
+      }).filter(c => c.actions.length);
       const frameId = observationId();
       const routes = new Map();
       if (!finalCheck) {
@@ -180,7 +203,7 @@
           let changed = false;
           // Re-read immediately after inference; only a loading result warrants
           // a longer wait. Never ask the model again for the same blocked view.
-          for (const ms of temporary.test(reason) ? [0,220,480,800] : [0]) {
+          for (const ms of temporary.test(reason) ? [0,220,480,800,1200,1600] : [0]) {
             if (ms) await pause(ms,signal);
             check();
             if (screenKey(page.observe(goal)) !== before) { changed = true; break; }
@@ -293,7 +316,7 @@
           catch { check(); }
           const result=await observed;
           if (result.navigationPending) {
-            const arrival=await waitForNavigation(nav,signal);
+            const arrival=await waitForNavigation(nav,signal,observedURL);
             if (arrival==='handoff') {
               handedOff=true;
               return {status:'handoff',message:'이동한 탭에서 다음 단계를 확인해요.',history:log};
@@ -332,9 +355,10 @@
       const move = {id:row.id,action:answer.action,value:answer.value,direction:answer.value};
       // The action identity omits the random observation ID. Distinguish controls on
       // different screens and successive positions in a scrollable list.
-      const identity = [location.origin, location.pathname, page.key(row.id), move.action, move.value];
+      const controlKey=page.key(row.id);
+      const identity = [location.origin, location.pathname, controlKey, move.action, move.value];
       const key = await digest([...identity, row.state, observation]);
-      const failedKey = await digest(identity);
+      const failedKey = await digest([...identity, stateKey]);
       if (log.some(h => h.key === key || h.key === failedKey)) {
         record('재계획', row.name, '같은 상태에서 이미 시도한 행동입니다. 다른 동작이나 완료 근거를 찾으세요.');
         if (++stalls >= 3) break;
@@ -351,8 +375,12 @@
         if (++stalls >= 3) break;
         continue;
       }
-      const checkpoint = nav && {runId,goal,step,expectedURL:nav.url,newTab:nav.newTab,
+      const scripted = !nav && move.action==='click' && page.canArmClick?.(row.id);
+      const redirectedLink=move.action==='click' && !nav?.newTab && nav && latest.element.tagName==='A';
+      const intent = scripted ? {url:observedURL,newTab:false,sameOriginClick:true} : redirectedLink ? {...nav,allowRedirect:true} : nav;
+      const checkpoint = intent && {runId,goal,step,expectedURL:intent.url,newTab:intent.newTab,
         ...(move.action === 'press' ? {keyboardKey:move.value} : {}),...(!allowNewTabs ? {allowPageTab:false} : {}),
+        ...(scripted ? {sameOriginClick:true,clickTargetId:row.id,allowPageTab:false} : {}),
         history:transferHistory(move.action,row.name,key)};
       const followLink = !!follow && ['open_tab','click'].includes(move.action) && nav?.newTab && latest.element.tagName === 'A';
       if (move.action==='open_tab' && !followLink) {
@@ -360,12 +388,18 @@
         if (++stalls>=3) break;
         continue;
       }
-      if (checkpoint && !followLink) await arm(checkpoint);
+      if (checkpoint && !followLink && !scripted) await arm(checkpoint);
       let result, handedOff = false;
       try {
         check();
         result = await control(move.action, async () => {
           check();
+          if (scripted) {
+            await arm(checkpoint);
+            check();
+            if (!page.canArmClick(row.id)) return {ok:false,changed:false,reason:'누르기 전에 버튼이 바뀌었어요.'};
+            expectRoute?.(intent);
+          }
           if (followLink) {
             const link = page.resolve(row.id);
             const destination = link && navigation(page,row.id,move.action,move.value,link);
@@ -379,21 +413,22 @@
             return {ok:false,changed:false,reason:'입력할 내용이나 선택 범위가 바뀌었습니다.'};
           return page.execute(move, {signal,navigation:nav || undefined,allowWrite:true,
             allowExisting:true,mode,question:goal,goal});
-        },nav);
+        },scripted ? null : intent);
         if (result.handoff) {
           handedOff = true;
           return {status:'handoff',message:'새 탭을 열었어요. 작업 전달 상태를 확인하고 있어요.',history:checkpoint.history};
         }
-        if (result.navigationPending) {
-          const arrival = await waitForNavigation(nav, signal);
+        if (result.navigationPending || scripted && (observedURL!==location.href || globalThis.document?.hidden || !result.changed)) {
+          const arrival = await waitForNavigation(intent, signal, observedURL);
           if (arrival === 'handoff') {
             handedOff = true;
             return {status:'handoff',message:'탭 이동을 요청했어요. 목적지에서 요기가 작업을 받았는지 확인하고 있어요.',history:log};
           }
           if (arrival==='same-document') {
-            arrivedURL=nav.url;
-            const before=screenKey(frame), evidence=['현재 문서의 주소가 요청한 링크와 일치해요.'];
-            for (const wait of [0,100,250,450]) {
+            arrivedURL=location.href;
+            const before=screenKey(frame), evidence=[scripted ? '누른 버튼이 같은 사이트의 새 화면을 열었어요.'
+              : arrivedURL!==nav.url ? '누른 링크가 같은 사이트의 다른 공개 주소로 연결됐어요.' : '현재 문서의 주소가 요청한 링크와 일치해요.'];
+            for (const wait of [0,100,250,450,800,1400]) {
               if (wait) await pause(wait,signal);
               check();
               if (screenKey(page.observe(goal))!==before) {
@@ -402,17 +437,18 @@
               }
             }
             result={ok:true,changed:true,evidence};
-          } else result={ok:false,changed:false,reason:'클릭 후 목적지 주소로 이동하지 않았습니다.'};
+          } else if (!scripted) result={ok:false,changed:false,reason:'클릭 후 목적지 주소로 이동하지 않았습니다.'};
         }
       } finally {
         // On full-document navigation pagehide aborts this runner. Its successor
         // consumes the checkpoint. A same-document or rejected click releases it.
-        if (nav && !handedOff && !signal.aborted && current()) await disarm(runId);
+        if (intent && !handedOff && !signal.aborted && current()) await disarm(runId);
       }
       check();
       const evidence = (result.evidence || []).slice(0, 3).join(' / ');
       const expected = ' · 예상 ' + clip(answer.reason, 90);
       if (!result.changed || !result.ok) {
+        if (move.action==='click') failedClicks.set(controlKey,observedURL+'\n'+stateKey);
         record(move.action, row.name, '예상한 변화 미확인. ' + (result.reason || evidence || '대상과 주변 단서를 다시 확인하세요.') + expected, failedKey);
         if (++stalls >= 3) break;
       } else {

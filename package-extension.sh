@@ -11,3 +11,4 @@ if ! git diff --quiet HEAD -- extension || [ -n "$(git ls-files --others --exclu
   exit 1
 fi
 python3 scripts/configure_account.py --zip extension.zip
+python3 scripts/configure_account.py --zip yogi-webstore.zip --webstore

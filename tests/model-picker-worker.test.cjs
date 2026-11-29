@@ -40,7 +40,7 @@ function fixture({plan='pro'}={}) {
   };
   const ctx=vm.createContext({chrome,URL,AbortController,TextEncoder,crypto:require('node:crypto').webcrypto,importScripts(){},
     YogiAccount:{
-      status:async()=>({...account}),accountKey:async()=>account.session,userId:async()=>account.owner,
+      status:async()=>state.readStatus ? state.readStatus() : {...account},accountKey:async()=>account.session,userId:async()=>account.owner,
       checkout:async (price,allowance)=>{checkoutCalls.push(account.session);checkoutPrices.push([price,allowance]);return {url:'https://www.groble.im/pay?ref=opaque'};},
       signOut:async()=>Object.assign(account,{state:'signed_out',owner:'',session:'',trialEndsAt:null,proEndsAt:null,defaultModel:''}),
       model:async(data,options)=>{hosted.push({data,options});return state.respond ? state.respond(data,options) : {reply:{action:'done'},model:account.defaultModel,usedImage:!!options.image};},
@@ -86,8 +86,12 @@ test('model turns on a changed same-document path use its live observation and s
   const request={...agentMessage(view.modelRevision),observedURL:url};
   await f.rpc(request);
   assert.equal(f.hosted.length,1);
+  const usage=await f.rpc({type:'accountStatus',observedURL:url});
+  assert.equal(usage.account.state,'free');
+  assert.equal(usage.modelRevision,view.modelRevision);
   for(const target of [f.source.url,'https://outside.example/genres/']){
     await assert.rejects(f.rpc({...request,observedURL:target}),{code:'document_changed'});
+    await assert.rejects(f.rpc({type:'accountStatus',observedURL:target}),{code:'document_changed'});
   }
   f.state.visible=false;
   await assert.rejects(f.rpc(request),{code:'document_changed'});
@@ -231,6 +235,20 @@ test('a status outage during post-step settlement does not erase the reason a mo
   };
   await assert.rejects(f.rpc(agentMessage(modelRevision)),{code:'monthly_limit'});
   assert.equal((await f.rpc({type:'accountStatus'})).account.state,'unavailable');
+});
+
+test('one failed account read on arrival preserves the current task and still requires a confirmed plan',async()=>{
+  const f=fixture({plan:'free'});
+  const before=await f.rpc({type:'preferences'});
+  let reads=0;
+  f.state.readStatus=()=>++reads===1 ? {state:'unavailable',issue:'network'} : {...f.account};
+  const arrival=await f.rpc({type:'preferences'});
+  assert.equal(reads,2);
+  assert.equal(arrival.account.state,'free');
+  assert.equal(arrival.modelRevision,before.modelRevision);
+  f.state.readStatus=()=>({state:'unavailable',issue:'network'});
+  await assert.rejects(f.rpc(agentMessage(arrival.modelRevision)),{code:'unavailable'});
+  assert.equal(f.hosted.length,0);
 });
 
 test('the same goal keeps its billing ID through observations and quota refresh does not cancel its last accepted job',async()=>{

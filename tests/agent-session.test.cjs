@@ -58,6 +58,8 @@ function setup() {
       YeopjariElements:{visible:el=>el.visible,label:el=>el.innerText,controls:()=>ctx.nodes},document:{
         visibilityState:t.active ? 'visible' : 'hidden', querySelectorAll:()=>ctx.nodes}});
     vm.runInContext(adapterSource,page);
+    // Candidate IDs are issued by the live runner's observation, not by this worker mock.
+    if (ctx.clickTargetId) page.YogiPageAgent={...page.YogiPageAgent,canArmClick:id=>id===ctx.clickTargetId};
     vm.runInContext(keySource,page);
     return [{frameId:0,documentId:t.doc,result:vm.runInContext('('+func.toString()+')(...args)',page)}];
   }}};
@@ -216,6 +218,102 @@ test('an SPA stays with its existing runner and an uncorrelated new tab never re
     assert.equal(f.messages.length,Number(correlated));
     assert.equal(f.store['agent-navigation:1'],undefined);
   }
+});
+
+test('a script-driven click survives a full same-tab navigation, worker restart and duplicate completion events',async()=>{
+  const f=setup(),api=f.scope.YogiAgentSession, tab=f.tabs.get(1);
+  f.ctx.clickTargetId='batch_7';
+  const action={...f.msg,type:'agentArm',expectedURL:f.sourceURL,newTab:false,allowPageTab:false,
+    sameOriginClick:true,clickTargetId:f.ctx.clickTargetId};
+  for (const invalid of [{clickTargetId:'not-issued'}, {newTab:true}, {type:'agentOpen'}, {allowPageTab:true},
+    {expectedURL:f.destination}, {keyboardKey:'Enter'}])
+    await assert.rejects(api.handle({...action,...invalid},f.sender));
+  assert.equal((await api.handle(action,f.sender)).armed,true);
+  assert.equal(await api.resume(tab.id),false); // A late completion belongs to the source document.
+  assert.ok(f.store['agent-navigation:1']);
+  const finalURL=new URL('/articles/dynamic',f.sourceURL).href;
+  tab.status='loading'; f.chrome.tabs.onUpdated.emit(tab.id,{status:'loading'});
+  await api.resume(tab.id);
+  assert.equal(f.store['agent-navigation:1'].loadingAfterClick,true);
+  f.store['agent-navigation:1'].clickStartUntil=Date.now()-1; // Slow destination.
+  Object.assign(tab,{url:finalURL,doc:randomUUID(),status:'complete'}); f.grants.add(finalURL);
+  const newWorker=f.worker().YogiAgentSession;
+  await Promise.all([newWorker.resume(tab.id),newWorker.resume(tab.id)]);
+  assert.equal(f.messages.length,1);
+  assert.equal(f.messages[0].msg.expectedURL,finalURL);assert.equal(f.messages[0].msg.runId,f.msg.runId);
+  assert.equal(f.messages[0].msg.step,f.msg.step);assert.deepEqual(f.messages[0].msg.history[0],f.msg.history[0]);
+});
+
+test('same-tab fallbacks never deliver to a later navigation, another origin, or a private landing',async()=>{
+  for (const final of ['expired','another-origin','/checkout','/guide?access_token=secret','/login#access_token=secret']) {
+    const f=setup(),api=f.scope.YogiAgentSession,tab=f.tabs.get(1);
+    f.ctx.clickTargetId='batch_1';
+    await api.handle({...f.msg,type:'agentArm',expectedURL:f.sourceURL,newTab:false,allowPageTab:false,
+      sameOriginClick:true,clickTargetId:f.ctx.clickTargetId},f.sender);
+    const finalURL=final==='another-origin' ? f.destination : new URL(final,f.sourceURL).href;
+    if (final==='expired') f.store['agent-navigation:1'].clickStartUntil=Date.now()-1;
+    Object.assign(tab,{doc:randomUUID(),url:finalURL});f.grants.add(finalURL);
+    assert.equal(await api.resume(tab.id),false,final);
+    assert.equal(f.messages.length,0,final);
+    assert.equal(f.store['agent-navigation:1'],undefined,final);
+  }
+});
+
+test('a same-site link that commits a public canonical URL resumes once at its real location',async()=>{
+  const f=setup(),api=f.scope.YogiAgentSession,tab=f.tabs.get(1);
+  const href=new URL('/books',f.sourceURL).href, finalURL=href+'/';
+  f.ctx.nodes=[element('a',{href,label:'Books'})];
+  await api.handle({...f.msg,type:'agentArm',expectedURL:href},f.sender);
+  Object.assign(tab,{url:finalURL,doc:randomUUID()}); f.grants.add(finalURL);
+  assert.equal(await api.resume(tab.id),true);
+  assert.equal(f.messages[0].msg.expectedURL,finalURL);assert.equal(f.messages[0].msg.goal,f.msg.goal);
+});
+
+test('an external article may canonicalize its trailing slash without changing the requested site, query or section',async()=>{
+  for (const [suffix,expected] of [['/guide/?lang=ko#intro',true],['/guide/?lang=fr#intro',false],['/guide/?lang=ko#other',false],['/account/',false]]) {
+    const f=setup(),api=f.scope.YogiAgentSession,tab=f.tabs.get(1);
+    const href=new URL('/guide?lang=ko#intro',f.destination).href;
+    const finalURL=new URL(suffix,f.destination).href;
+    f.ctx.nodes=[element('a',{href,label:'Guide'})];
+    await api.handle({...f.msg,type:'agentArm',expectedURL:href},f.sender);
+    Object.assign(tab,{url:finalURL,doc:randomUUID()});f.grants.add(finalURL);
+    assert.equal(await api.resume(tab.id),expected,suffix);
+    assert.equal(f.messages.length,expected ? 1 : 0);
+    if (expected) assert.equal(f.messages[0].msg.expectedURL,finalURL);
+  }
+});
+
+test('waiting for a slow link requires Chrome loading evidence for this tab, document and run',async()=>{
+  const f=setup(),api=f.scope.YogiAgentSession,tab=f.tabs.get(1);
+  const query={type:'agentNavigationPending',runId:f.msg.runId};
+  await api.handle({...f.msg,type:'agentArm'},f.sender);
+  assert.equal((await api.handle(query,f.sender)).pending,false);
+  tab.status='loading';
+  assert.equal((await api.handle(query,f.sender)).pending,false); // An uncorrelated loading tab.
+  f.chrome.tabs.onUpdated.emit(1,{status:'loading'});
+  assert.equal((await api.handle(query,f.sender)).pending,true);
+  assert.equal((await api.handle({...query,runId:'other'},f.sender)).pending,false);
+  assert.equal((await api.handle(query,{...f.sender,documentId:randomUUID()})).pending,false);
+  assert.equal((await api.handle(query,{...f.sender,frameId:2})).pending,false);
+  tab.pendingUrl=f.sourceURL+'/wrong';assert.equal((await api.handle(query,f.sender)).pending,false);
+  tab.pendingUrl=f.destination; assert.equal((await api.handle(query,f.sender)).pending,true);
+  await api.handle({type:'agentDisarm',runId:f.msg.runId},f.sender);
+  assert.equal((await api.handle(query,f.sender)).pending,false);
+  assert.equal(f.messages.length,0);
+});
+
+test('a top frame replaced while injecting is checked again before a single delivery',async()=>{
+  const f=setup(),api=f.scope.YogiAgentSession,tab=f.tabs.get(1);
+  const href=new URL('/item',f.sourceURL).href,finalURL=href+'/';
+  f.ctx.nodes=[element('a',{href,label:'Item'})];
+  await api.handle({...f.msg,type:'agentArm',expectedURL:href},f.sender);
+  Object.assign(tab,{url:href,doc:randomUUID()});f.grants.add(href);f.grants.add(finalURL);
+  f.ctx.injecting=()=>{
+    f.ctx.injecting=null;Object.assign(tab,{url:finalURL,doc:randomUUID()});
+    throw Error('The document was replaced.');
+  };
+  assert.equal(await api.resume(tab.id),true);
+  assert.equal(f.messages.length,1);assert.equal(f.messages[0].msg.expectedURL,finalURL);
 });
 
 test('changed approval revision, Esc and a revoked policy during injection prevent agentResume', async () => {
