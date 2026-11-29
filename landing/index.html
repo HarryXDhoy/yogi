@@ -154,13 +154,6 @@
   .ypanel .st{position:relative;margin-top:.3em;font-size:.8em;color:#51475f;min-height:2.9em}
   .ypanel [data-s]{position:absolute;inset:0 auto auto 0;width:100%;opacity:0;transform:translateY(.4em);transition:opacity .3s,transform .4s var(--ease)}
   .ypanel .ok{display:inline-block;margin-top:.35em;border:.08em solid #d9cde6;background:#f3edf9;color:#49345f;border-radius:.55em;padding:.15em .7em;font-weight:700}
-  .edge{position:absolute;inset:0;z-index:3;display:none;overflow:clip;pointer-events:none;
-    box-shadow:inset 0 0 0 .22em var(--violet),inset 0 0 3em #8062e866;
-    mask-image:radial-gradient(ellipse farthest-side at center,#0004 15%,#000 95%)}
-  .edge::after{content:'';position:absolute;inset:-10px;
-    background:radial-gradient(circle,#70628f99 .8px,transparent 1.2px) 0 0 / 10px 10px;
-    animation:work-dots 1.15s linear infinite}
-  @keyframes work-dots{from{transform:translate(0,0)}to{transform:translate(10px,10px)}}
   .banner{position:absolute;z-index:6;left:50%;top:.9em;transform:translate(-50%,-180%);background:#282331;color:#fff;border-radius:99em;
     padding:.35em 1.1em;font-size:.8em;font-weight:600;white-space:nowrap;transition:transform .5s var(--ease)}
 
@@ -180,7 +173,6 @@
   #s-task .art{opacity:0;transform:translateY(1.5em)}
   #s-task[data-step="2"] .art{opacity:1;transform:none}
   #s-task[data-step="2"] .home{opacity:0}
-  #s-task[data-step="0"] .edge,#s-task[data-step="1"] .edge{display:block}
   #s-task[data-step="0"] .banner,#s-task[data-step="1"] .banner{transform:translate(-50%,0)}
 
   /* scene 2 states */
@@ -198,7 +190,6 @@
   #s-mode[data-step="1"] .hbtn{animation:press .5s .85s both;box-shadow:0 0 0 .3em #8062e84d}
   @keyframes press{40%{transform:scale(.93)}}
   #s-mode[data-step="1"] .help{opacity:1;transform:none}
-  #s-mode[data-step="1"] .edge,#s-mode[data-step="2"] .edge{display:block}
   #s-mode[data-step="1"] .banner,#s-mode[data-step="2"] .banner{transform:translate(-50%,0)}
   #s-mode[data-step="2"] .field{border-color:var(--violet);box-shadow:0 0 0 .3em #8062e82b}
   #s-mode[data-step="2"] .field .old{opacity:0}
@@ -293,10 +284,6 @@
   @keyframes ripple2{0%{opacity:.9;transform:scale(.3)}100%{opacity:0;transform:scale(2.4)}}
   #s-task[data-step="0"] .ycur::after,#s-mode[data-step="1"] .ycur::after{animation:ripple .7s .9s both}
   #s-task[data-step="1"] .ycur::after,#s-mode[data-step="2"] .ycur::after{animation:ripple2 .7s .9s both}
-  .scan{position:absolute;left:0;right:0;top:0;height:22%;z-index:3;pointer-events:none;opacity:0;
-    background:linear-gradient(transparent,#8062e833 75%,#8062e8b3)}
-  #s-task[data-step="1"] .scan{animation:scan 1.3s .1s ease-in-out both}
-  @keyframes scan{0%{opacity:1;transform:translateY(-100%)}85%{opacity:1}100%{opacity:0;transform:translateY(460%)}}
   .dd{counter-reset:n}
   .dd div{position:relative}
   .dd div::after{counter-increment:n;content:counter(n);position:absolute;right:.7em;top:50%;width:1.6em;height:1.6em;margin-top:-.8em;border-radius:50%;
@@ -494,8 +481,6 @@
                   <div class="box"></div>
                 </div>
               </div>
-              <div class="edge"></div>
-              <i class="scan"></i>
               <div class="banner">요기가 조작 중 · 잠시 마우스와 키보드를 사용하지 마세요</div>
               <div class="ycur"><svg viewBox="0 0 24 24"><path d="M3.2 2.4 21 9.6l-7.6 2.9-3 7.9z" fill="#8062E8" stroke="#2c2150" stroke-width="1.1" stroke-linejoin="round"/></svg></div>
               <div class="ypanel">
@@ -546,7 +531,6 @@
                 <div class="hbtn">도움말 열기</div>
                 <div class="help">공지는 저장 전까지 나에게만 보여요.</div>
               </div>
-              <div class="edge"></div>
               <div class="banner">요기가 조작 중 · 잠시 마우스와 키보드를 사용하지 마세요</div>
               <div class="ycur"><svg viewBox="0 0 24 24"><path d="M3.2 2.4 21 9.6l-7.6 2.9-3 7.9z" fill="#8062E8" stroke="#2c2150" stroke-width="1.1" stroke-linejoin="round"/></svg></div>
               <div class="bubble">여기를 누르면 돼요</div>
@@ -623,7 +607,7 @@
     </div>
     <div class="grid3">
       <div class="glass reveal"><h3>필요한 화면 정보만 보내요</h3><p>질문과 지금 화면에 보이는 글, 버튼·입력칸의 이름과 상태를 모델에 보냅니다. 입력칸에 이미 적힌 글과 코드, 대화창의 내용은 보내지 않아요.</p></div>
-      <div class="glass reveal"><h3>언제든 멈출 수 있어요</h3><p>조작 중에는 화면 가장자리가 빛나요. <kbd>Esc</kbd>를 누르면 바로 멈추고, 한 번의 요청은 최대 18단계까지만 진행합니다.</p></div>
+      <div class="glass reveal"><h3>언제든 멈출 수 있어요</h3><p>상태 표시줄에서 요기가 지금 하는 일을 볼 수 있어요. <kbd>Esc</kbd>를 누르면 바로 멈추고, 한 번의 요청은 최대 18단계까지만 진행합니다.</p></div>
       <div class="glass reveal"><h3>부른 탭에서만 시작해요</h3><p>아이콘이나 단축키로 호출한 탭에서 시작하고, 다른 사이트는 Chrome에서 접근을 허용했을 때만 이어갑니다.</p></div>
     </div>
   </div>

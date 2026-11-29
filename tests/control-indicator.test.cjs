@@ -40,15 +40,13 @@ function indicatorFixture() {
   };
 }
 
-test('the repeating dot texture moves by one grid tile only with motion enabled', () => {
+test('the work indicator displays a compact status and stop control without a viewport effect', () => {
   const {layer} = indicatorFixture();
-  const css = layer.innerHTML.split('</style>')[0];
-  assert.match(css, /\.yj-control-dots::before\s*\{[^}]*background-image:\s*radial-gradient\([^}]*background-size:\s*var\(--yj-dot-pitch\) var\(--yj-dot-pitch\)/);
-  const motion = css.match(/@media\s*\(prefers-reduced-motion:\s*no-preference\)\s*\{\s*\.yj-control-dots::before\s*\{\s*animation:\s*([\w-]+)\s+[\d.]+s linear infinite/);
-  assert.ok(motion, 'motion preference applies to the dots themselves');
-  const keyframes = css.split('@keyframes ' + motion[1] + ' {')[1];
-  assert.ok(keyframes);
-  assert.match(keyframes, /^\s*from\s*\{\s*transform:translate\(0,0\);\s*\}\s*to\s*\{\s*transform:translate\(var\(--yj-dot-pitch\),var\(--yj-dot-pitch\)\)/);
+  const [css, markup] = layer.innerHTML.split('</style>');
+  assert.match(css, /\[data-yj-control\]\s*\{[^}]*display:contents/);
+  assert.doesNotMatch(layer.innerHTML, /yj-control-(edge|dots)|yj-dot-drift|yj-control-breathe/);
+  assert.match(markup, /class="yj-control-pill"/);
+  assert.match(markup, /aria-label="요기 작업 멈추기"/);
 });
 
 test('observing and recovering stay visible between actions; only active input asks the user to wait', () => {
