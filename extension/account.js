@@ -1,0 +1,264 @@
+// Service worker only. Content scripts receive plan and expiry, never the session.
+globalThis.YogiAccount = (() => {
+  const slot = 'yogiCloudSession';
+  const uuid = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
+  const restricted = chrome.storage.local.setAccessLevel({accessLevel:'TRUSTED_CONTEXTS'});
+  const errors = Object.freeze({
+    setup:'이 배포본의 요기 서비스 연결 설정을 확인해 주세요.',
+    login:'Google로 로그인해 주세요.',
+    cancelled:'Google 로그인을 취소했어요.',
+    stale:'로그인 계정이 바뀌었어요. 다시 시도해 주세요.',
+    expired:'이용 기간이 끝났어요. 요기 이용권에서 Pro를 구독하거나 갱신해 주세요.',
+    limit:'요기 기본 모델의 사용 한도에 도달했어요. 잠시 뒤 다시 시도해 주세요.',
+    duplicate:'이미 처리한 요청이에요. 현재 화면에서 다시 시도해 주세요.',
+    already_pro:'이미 Pro를 사용하고 있어요. 계정 상태를 새로고침해 주세요.',
+    price_changed:'구독료가 변경됐어요. 새 월 구독료를 확인한 뒤 다시 눌러 주세요.',
+    store_unavailable:'지금은 Pro 구독 판매를 준비 중이에요.',
+    network:'요기 서버에 연결할 수 없어요. 네트워크를 확인하고 다시 시도해 주세요.',
+    invalid:'요기 서버의 요청 또는 응답 형식을 확인할 수 없어요.',
+    target_mismatch:'답변의 대상이 현재 화면과 일치하지 않아요.',
+    unverified:'현재 화면에서 결과를 확인하지 못했어요.',
+  });
+  const problem = code => Object.assign(new Error(errors[code]), {code});
+  const config = globalThis.YogiAccountConfig || {};
+  let lifetime = new AbortController();
+  let writes = Promise.resolve(), refreshJob = null, signInJob = null;
+
+  function origin() {
+    try {
+      const u = new URL(config.supabaseUrl);
+      const key = config.publishableKey;
+      if (typeof key !== 'string' || u.protocol !== 'https:' || u.username || u.password || u.port ||
+          u.pathname !== '/' || u.search || u.hash) return '';
+      if (/^sb_publishable_[\w-]{12,}$/.test(key)) return u.origin;
+      const parts = key.split('.');
+      if (parts.length === 3 && parts.every(p => /^[\w-]+$/.test(p)) &&
+          JSON.parse(atob(parts[1].replace(/-/g,'+').replace(/_/g,'/'))).role === 'anon') return u.origin;
+    } catch { /* An unconfigured build can still open its settings. */ }
+    return '';
+  }
+  const service = origin();
+  function queue(fn) {
+    const task = writes.then(async () => { await restricted; return fn(); });
+    writes = task.catch(() => {});
+    return task;
+  }
+  function check(owner) {
+    if (owner !== lifetime || owner.signal.aborted) throw problem('stale');
+  }
+  function invalidate() {
+    lifetime.abort(problem('stale'));
+    lifetime = new AbortController();
+    refreshJob = null;
+    signInJob = null;
+    return lifetime;
+  }
+  async function read() {
+    if (!service) return null;
+    await restricted;
+    await writes;
+    const row = (await chrome.storage.local.get(slot))[slot];
+    return row?.service === service && uuid.test(row.userId) && uuid.test(row.loginKey) &&
+      typeof row.accessToken === 'string' && typeof row.refreshToken === 'string' &&
+      Number.isFinite(row.expiresAt) ? row : null;
+  }
+  function tokenRecord(data, loginKey) {
+    const {user,access_token:accessToken,refresh_token:refreshToken,expires_in:seconds} = data || {};
+    if (!uuid.test(user?.id) || typeof accessToken !== 'string' || !accessToken ||
+        typeof refreshToken !== 'string' || !refreshToken || !Number.isFinite(seconds) || seconds <= 0)
+      throw problem('invalid');
+    return {service,loginKey,userId:user.id,accessToken,refreshToken,expiresAt:Date.now()+seconds*1000};
+  }
+  async function save(row, owner) {
+    return queue(async () => {
+      check(owner);
+      await chrome.storage.local.set({[slot]:row});
+      check(owner);
+      return row;
+    });
+  }
+  async function send(path, body, {token,signal,owner,timeout=20000} = {}) {
+    const signals = [AbortSignal.timeout(timeout),owner?.signal,signal].filter(Boolean);
+    const combined = AbortSignal.any(signals);
+    const headers = {apikey:config.publishableKey,'Content-Type':'application/json'};
+    if (token) headers.Authorization = 'Bearer '+token;
+    let response, data;
+    try {
+      response = await fetch(service+path, {method:'POST',headers,body:JSON.stringify(body),signal:combined,
+        credentials:'omit',redirect:'error',cache:'no-store',referrerPolicy:'no-referrer'});
+      if (response.status !== 204) data = await response.json().catch(() => null);
+    } catch {
+      if (owner) check(owner);
+      signal?.throwIfAborted();
+      throw problem('network');
+    }
+    if (owner) check(owner);
+    signal?.throwIfAborted();
+    return {response,data};
+  }
+  async function dropIfCurrent(row, owner) {
+    if (lifetime !== owner) return;
+    const present = await read();
+    if (lifetime === owner && present?.loginKey === row.loginKey && present.refreshToken === row.refreshToken) {
+      invalidate();
+      await queue(() => chrome.storage.local.remove(slot));
+    }
+  }
+  async function refresh(row, owner) {
+    check(owner);
+    if (refreshJob?.loginKey === row.loginKey) return refreshJob.promise;
+    const promise = (async () => {
+      const current = await read();
+      check(owner);
+      if (current?.loginKey !== row.loginKey) throw problem('stale');
+      if (current.accessToken !== row.accessToken || current.refreshToken !== row.refreshToken) return current;
+      const {response,data} = await send('/auth/v1/token?grant_type=refresh_token',
+        {refresh_token:row.refreshToken},{owner});
+      if (!response.ok) {
+        if ([400,401,403].includes(response.status)) {
+          await dropIfCurrent(row,owner);
+          throw problem('login');
+        }
+        throw problem(response.status === 429 ? 'limit' : 'network');
+      }
+      const next = tokenRecord(data,row.loginKey);
+      if (next.userId !== row.userId) {
+        await dropIfCurrent(row,owner);
+        throw problem('login');
+      }
+      return save(next,owner);
+    })();
+    refreshJob = {loginKey:row.loginKey,promise};
+    try { return await promise; }
+    finally { if (refreshJob?.promise === promise) refreshJob = null; }
+  }
+  function apiError(response, data) {
+    const code = data?.code;
+    if (typeof code === 'string' && Object.hasOwn(errors,code)) return problem(code);
+    if (response.status === 401) return problem('login');
+    if (response.status === 429) return problem('limit');
+    return problem(response.status >= 500 ? 'network' : 'invalid');
+  }
+  async function rpc(action, fields, signal) {
+    if (!service) throw problem('setup');
+    const owner = lifetime;
+    let row = await read();
+    check(owner);
+    if (!row) throw problem('login');
+    if (row.expiresAt-Date.now() < 60000) row = await refresh(row,owner);
+    const call = () => {
+      check(owner);
+      return send('/functions/v1/yogi-api',{...fields,action},
+        {token:row.accessToken,owner,signal,timeout:action === 'step' ? 90000 : 20000});
+    };
+    let result = await call();
+    if (result.response.status === 401) {
+      row = await refresh(row,owner);
+      result = await call();
+    }
+    if (!result.response.ok) {
+      if (result.response.status === 401 || (result.response.status === 403 && result.data?.code === 'login'))
+        await dropIfCurrent(row,owner);
+      throw apiError(result.response,result.data);
+    }
+    check(owner);
+    return result.data;
+  }
+  async function status({signal} = {}) {
+    if (!service) return {state:'setup'};
+    const owner = lifetime;
+    try {
+      const data = await rpc('status',{},signal);
+      if (!['trial','expired','pro'].includes(data?.plan) || typeof data.defaultModel !== 'string' ||
+          !Number.isFinite(Date.parse(data.trialEndsAt)) ||
+          (data.proUntil != null && !Number.isFinite(Date.parse(data.proUntil)))) throw problem('invalid');
+      return {state:data.plan,trialEndsAt:data.trialEndsAt,proEndsAt:data.proUntil ?? null,
+        defaultModel:data.defaultModel,
+        monthlyPriceKrw:data.offer?.currency==='KRW' && data.offer.intervalMonths===1 &&
+          Number.isSafeInteger(data.offer.amount) && data.offer.amount>0 && data.offer.amount<=2147483647
+          ? data.offer.amount : null};
+    } catch (err) {
+      if (err.code === 'login') return {state:'signed_out'};
+      check(owner);
+      signal?.throwIfAborted();
+      if (['setup','network','limit','invalid'].includes(err.code)) {
+        const row = await read();
+        check(owner);
+        if (row) return {state:'unavailable',issue:err.code};
+      }
+      throw err;
+    }
+  }
+  const base64url = bytes => btoa(String.fromCharCode(...bytes)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+  async function authorize(owner) {
+    const callback = chrome.identity.getRedirectURL('supabase');
+    const verifier = base64url(crypto.getRandomValues(new Uint8Array(48)));
+    const challenge = base64url(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(verifier))));
+    const url = new URL('/auth/v1/authorize',service);
+    url.search = new URLSearchParams({provider:'google',redirect_to:callback,code_challenge:challenge,
+      code_challenge_method:'s256',prompt:'select_account'});
+    let redirect;
+    try {
+      check(owner);
+      redirect = await chrome.identity.launchWebAuthFlow({url:url.href,interactive:true});
+    } catch (e) {
+      check(owner);
+      throw problem(/cancel|closed|did not approve/i.test(e?.message || '') ? 'cancelled' : 'login');
+    }
+    check(owner);
+    if (!redirect) throw problem('cancelled');
+    const end = new URL(redirect), expected = new URL(callback);
+    const code = end.searchParams.get('code');
+    if (end.origin !== expected.origin || end.pathname !== expected.pathname || end.username || end.password ||
+        end.hash || end.searchParams.has('error') || end.searchParams.getAll('code').length !== 1 || !code || code.length > 2048)
+      throw problem('login');
+    const {response,data} = await send('/auth/v1/token?grant_type=pkce',{auth_code:code,code_verifier:verifier},{owner});
+    if (!response.ok) throw problem(response.status >= 500 ? 'network' : 'login');
+    await save(tokenRecord(data,crypto.randomUUID()),owner);
+    return status();
+  }
+  function signIn() {
+    if (!service) return Promise.reject(problem('setup'));
+    if (signInJob) return signInJob;
+    const owner = lifetime;
+    const promise = (async () => {
+      const current = await read();
+      check(owner);
+      if (current) return status();
+      return authorize(owner);
+    })();
+    signInJob = promise;
+    return promise.finally(() => { if (signInJob === promise) signInJob = null; });
+  }
+  async function signOut() {
+    invalidate();
+    const saved = await queue(async () => {
+      const row = (await chrome.storage.local.get(slot))[slot];
+      await chrome.storage.local.remove(slot);
+      return row;
+    });
+    if (service && saved?.service === service && saved.accessToken) {
+      // Revoke only this device's refresh session. Offline logout still clears it locally.
+      await send('/auth/v1/logout?scope=local',{}, {token:saved.accessToken,timeout:4000}).catch(() => {});
+    }
+    return {state:service ? 'signed_out' : 'setup'};
+  }
+  async function checkout(expectedPriceKrw) {
+    const {url} = await rpc('checkout',expectedPriceKrw===undefined ? {} : {expectedPriceKrw}) || {};
+    let dest;
+    try { dest = new URL(url); } catch { throw problem('invalid'); }
+    if (dest.protocol !== 'https:' || dest.username || dest.password || dest.port ||
+        !(dest.hostname === 'groble.im' || dest.hostname.endsWith('.groble.im'))) throw problem('invalid');
+    return {url:dest.href};
+  }
+  async function model(payload,{signal,image} = {}) {
+    const data = await rpc('step',{payload,...(image ? {image} : {})},signal);
+    // Re-check model output against only this observation just like the personal providers.
+    if (typeof data?.model !== 'string' || !data.model.trim() || typeof data.usedImage !== 'boolean' ||
+        !data.answer) throw problem('invalid');
+    return {reply:YogiAgentModel.parse(JSON.stringify(data.answer),payload),model:data.model,usedImage:data.usedImage};
+  }
+  const accountKey = async () => (await read())?.loginKey || '';
+  const userId = async () => (await read())?.userId || '';
+  return Object.freeze({signIn,signOut,status,checkout,model,accountKey,userId});
+})();

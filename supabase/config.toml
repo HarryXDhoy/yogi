@@ -1,0 +1,11 @@
+project_id = "yogi"
+
+[auth]
+additional_redirect_urls = ["https://pkdhonmhnimkehmfdklgkgjieaeiiolc.chromiumapp.org/supabase"]
+
+[functions.yogi-api]
+verify_jwt = true
+
+# Groble authenticates the original request body with its webhook signature.
+[functions.groble-webhook]
+verify_jwt = false

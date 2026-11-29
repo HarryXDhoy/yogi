@@ -14,8 +14,21 @@
         </div>
         <span>짝꿍 설정</span>
       </header>
-      <section aria-labelledby="provider-title">
-        <h1 id="provider-title">어떤 AI와 함께할까요?</h1>
+      <section aria-labelledby="account-title">
+        <h1 id="account-title">요기 이용권</h1>
+        <div id="account-controls" aria-label="계정 및 결제"></div>
+      </section>
+      <section aria-labelledby="history-title">
+        <details id="chat-history">
+          <summary><h2 id="history-title">대화 기록</h2></summary>
+          <p>이 Chrome 프로필에 저장한 내 질문과 답변이에요. 새 질문은 매번 새로운 맥락에서 시작해요.</p>
+          <p id="history-note" role="status"></p>
+          <div id="history-list"></div>
+        </details>
+      </section>
+      <section id="provider-settings" aria-labelledby="provider-title" hidden>
+        <h2 id="provider-title">Pro 모델 선택</h2>
+        <p id="selected-connection"></p>
         <div class="providers" role="group" aria-label="AI 선택">
           <button data-provider="chatgpt"><b>ChatGPT</b><small>구독 자동 연결</small></button>
           <button data-provider="claude"><b>Claude</b><small>공식 웹앱 · API 키</small></button>
@@ -108,6 +121,8 @@
     <script src="config.js"></script>
     <script src="providers.js"></script>
     <script src="cursor.js"></script>
+    <script src="account-ui.js"></script>
+    <script src="history-view.js"></script>
     <script src="settings.js"></script>
   </body>
 </html>
