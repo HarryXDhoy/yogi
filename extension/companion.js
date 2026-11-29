@@ -2195,10 +2195,13 @@
       lastQuestion = q;
       $('.historyWarning').hidden=true;
       currentURL=location.href;
+      // A cursor hint describes the visible page to the person looking at it.
+      // The worker accepts user-guidance requests only in that foreground tab.
+      const foregroundGuidance = subject?.mode==='locate' || subject?.mode==='explain' || YogiAgentRunner.asksForControlLocation(q);
       const run = {id:resumed?.runId || requestUuid(), goal:q, attachments:resumed?.attachments ?? files, subject, startedHere, route:YogiAgentRunner.documentRoute(currentURL), controller:new AbortController(),
         revision:resumed?.expectedModelRevision ?? modelRevision,
         approvalRevision:resumed?.approvalRevision ?? savedApproval?.revision,
-        backgroundRequested:resumed ? resumed.backgroundAuthorized===true : automaticMode() && modelRevision>=0,
+        backgroundRequested:resumed ? resumed.backgroundAuthorized===true : !foregroundGuidance && automaticMode() && modelRevision>=0,
         backgroundAuthorized:resumed?.backgroundAuthorized===true};
       if (resumed) chat.clear();
       Object.assign(run,chat.begin(run.id,q));

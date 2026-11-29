@@ -112,6 +112,8 @@
     const request=normalize(goal).replace(/[?!.。！？]+$/u,'').trim();
     const multipleClauses=/[.,;:!?。！？]|\S고\s|\S[아어]서\s|(?:한|연|누른|친)\s*(?:뒤|후|다음)|\b(?:and|then|after|before)\b/iu;
     if (multipleClauses.test(request)) return false;
+    if (/^어디(?:를)?\s*(?:눌러(?:요|야\s*(?:해(?:요)?|하나요|돼(?:요)?))?|클릭해야\s*(?:해(?:요)?|하나요|돼(?:요)?))$/u.test(request) ||
+        /^where (?:should|do) i click$/iu.test(request)) return true;
     const control=/^.*(?:검색\s*(?:창|칸)|입력\s*(?:창|칸|란)|버튼|메뉴|링크|아이콘|도구\s*모음|탭|체크\s*박스|슬라이더|드롭다운)(?:이|가|은|는|의|을|를)?\s*(.*)$/u.exec(request);
     if (control) {
       const ending=control[1];

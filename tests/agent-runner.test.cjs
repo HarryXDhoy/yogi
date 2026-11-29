@@ -212,6 +212,7 @@ test('ordinary location questions point from the selected approval mode without 
   for (const [goal,mode] of [
     ['검색창이 어디 있어?',undefined],['로그인 버튼 위치만 알려줘','browser'],
     ['설정 아이콘을 가리켜 줘','ask'],['Where is the search box?','auto'],
+    ['어디를 눌러?','browser'],['어디 눌러야 해요?','auto'],['Where should I click?','browser'],
   ]) {
     const h=harness((p,n)=>{
       assert.equal(p.actor,'user',goal);

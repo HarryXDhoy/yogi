@@ -626,6 +626,19 @@ test('a spoken delegation after a location reply binds that same live control an
   assert.equal(panel.prefs.approvalMode,'guide');
 });
 
+test('a location question in automatic mode reaches the model as foreground guidance',async()=>{
+  const panel=taskPanel('browser',async controls=>{
+    await controls.decide({actor:'user',observationId:'here',candidates:[]});
+    return {status:'guidance',message:'여기를 가리킬게요.'};
+  });
+  panel.send({type:'toggle'}); await turn();
+  panel.ask('어디를 눌러?'); await turn();
+  assert.equal(panel.calls.some(msg=>msg.type==='agentBegin'),false);
+  const sent=panel.calls.find(msg=>msg.type==='agentStep');
+  assert.equal(sent.payload.actor,'user');
+  assert.equal(sent.backgroundAuthorized,false);
+});
+
 test('automatic panel run survives switching tabs before the worker responds and during cursor flight',async()=>{
   let admit, finish, controls, writes=0;
   const gate=new Promise(resolve=>{admit=resolve;});
