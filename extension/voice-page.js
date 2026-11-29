@@ -1,6 +1,23 @@
 (() => {
   const mic = document.getElementById('mic');
   const status = document.getElementById('status');
+  const permissions = document.getElementById('permissions');
+  async function showPermissionSettingsIfBlocked() {
+    try {
+      const permission = await navigator.permissions.query({name:'microphone'});
+      const refresh = () => { permissions.hidden = permission.state !== 'denied'; };
+      refresh();
+      permission.addEventListener('change', refresh);
+    } catch { /* Some Chrome configurations do not expose microphone permission status. */ }
+  }
+  permissions.addEventListener('click', async event => {
+    if (!event.isTrusted || permissions.hidden) return;
+    try {
+      await chrome.tabs.create({url:'chrome://settings/content/siteDetails?site=' + encodeURIComponent(location.origin)});
+    } catch {
+      status.textContent = 'Chrome 설정에서 요기의 마이크 사용을 허용한 뒤 돌아와 주세요.';
+    }
+  });
   let sending = false;
   async function send(type, fields) {
     const reply = await chrome.runtime.sendMessage({type, ...fields});
@@ -41,13 +58,17 @@
   document.addEventListener('visibilitychange', () => { if (document.hidden) input?.stop(); });
   window.addEventListener('pagehide', () => input?.close());
   mic.addEventListener('click', event => { if (event.isTrusted && !mic.disabled) input?.toggleMic(true); });
-  send('voicePageReady').then(({site,mode}) => {
+  send('voicePageReady').then(({site,mode,autoStart}) => {
     const dictating=mode==='dictation';
     input=recognition(dictating);
     document.getElementById('heading').textContent=dictating ? '입력칸에 받아쓰기' : '말로 부탁하기';
-    document.getElementById('destination').textContent = dictating ? '마이크를 켜고 입력할 문장을 말하면 '+site+'에서 선택한 입력칸에 적어요.' :
-      '마이크를 켜고 할 일을 말씀해 주세요. 듣기가 끝나면 ' + site + ' 탭으로 돌아가요.';
+    document.getElementById('destination').textContent = dictating ? '마이크가 켜지면 '+site+'에서 선택한 입력칸에 넣을 문장을 말해 주세요.' :
+      '마이크가 켜지면 할 일을 말해 주세요. 말씀을 마치면 '+site+' 탭으로 돌아가요.';
+    void showPermissionSettingsIfBlocked();
     mic.disabled = false;
     status.textContent = '';
+    // The worker confirms this tab belongs to a microphone request. A manually
+    // opened or expired voice page never gets here.
+    if (autoStart===true && !document.hidden) input.toggleMic(true);
   }).catch(error => { status.textContent = error.message; });
 })();

@@ -147,3 +147,18 @@ test('a policy-blocked microphone can explicitly hand off a marked caret, never 
     else { h.write(); assert.equal(h.field.value,'앞 요기야 취소뒤'); }
   }
 });
+
+
+test('first microphone permission automatically carries only the pinned dictation mark to the voice window',()=>{
+  const h=harness();
+  h.node('.dictate').click({isTrusted:true});
+  h.client.pick(h.field);
+  h.voice.openVoicePage(true);
+  assert.equal(h.handoffs.length,1);
+  const [mark]=h.handoffs;
+  assert.equal(mark.field,h.field);
+  assert.equal(h.client.listening(),false);
+  h.field.caret=h.field.end=0;
+  assert.equal(h.client.acceptVoicePage(mark,'잘못된 위치'),false);
+  assert.deepEqual(h.panels,[]);
+});

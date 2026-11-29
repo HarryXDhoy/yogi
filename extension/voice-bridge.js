@@ -3,6 +3,7 @@ globalThis.YogiVoiceBridge = (() => {
   const page = chrome.runtime.getURL('voice-page.html');
   const key = id => 'voice-input:' + id;
   const submitting = new Set();
+  const preparing = new Set();
   const expired = () => Error('이 음성 입력은 끝났어요. 원래 탭에서 마이크를 다시 눌러 주세요.');
 
   async function open(sender, {requestId,mode='command'}) {
@@ -27,6 +28,18 @@ globalThis.YogiVoiceBridge = (() => {
     }
   }
 
+  async function verifyRoute(id,record) {
+    const [probe,source,voice,win]=await Promise.all([
+      chrome.tabs.sendMessage(record.tabId,{type:'voiceProbe',requestId:record.requestId},
+        {documentId:record.documentId}).catch(()=>null),
+      chrome.tabs.get(record.tabId).catch(()=>null),chrome.tabs.get(id).catch(()=>null),
+      chrome.windows.get(record.windowId).catch(()=>null),
+    ]);
+    return probe?.ok && source?.windowId===record.windowId && !source.pendingUrl &&
+      !source.discarded && !source.frozen && voice?.windowId===record.windowId &&
+      !voice.pendingUrl && voice.active && win?.focused;
+  }
+
   async function handle(msg, sender) {
     if (sender.id !== chrome.runtime.id || sender.frameId !== 0 || sender.url !== page ||
         !Number.isInteger(sender.tab?.id)) throw expired();
@@ -38,21 +51,29 @@ globalThis.YogiVoiceBridge = (() => {
       throw expired();
     }
     const dictating=record.mode==='dictation';
-    if (msg.type === 'voicePageReady') return {site:record.site,mode:dictating ? 'dictation' : 'command'};
-    if (msg.type !== 'voicePageSubmit' || submitting.has(id)) throw expired();
+    if (msg.type === 'voicePageReady') {
+      const info={site:record.site,mode:dictating ? 'dictation' : 'command',autoStart:false};
+      if (record.autoStartUsed || preparing.has(id) || submitting.has(id)) return info;
+      preparing.add(id);
+      try {
+        if (!await verifyRoute(id,record)) throw expired();
+        const current=(await chrome.storage.session.get(k))[k];
+        if (current?.requestId!==record.requestId || current.expires<=Date.now()) throw expired();
+        if (current.autoStartUsed) return info;
+        await chrome.storage.session.set({[k]:{...current,autoStartUsed:true}});
+        return {...info,autoStart:true};
+      } finally {
+        preparing.delete(id);
+      }
+    }
+    if (msg.type !== 'voicePageSubmit' || submitting.has(id) || preparing.has(id)) throw expired();
     const text = typeof msg.text === 'string' ? msg.text.trim() : '';
     const maxLength=dictating ? 6000 : 1000;
     if (!text || text.length > maxLength) throw Error(maxLength.toLocaleString('ko-KR')+'자 이내로 다시 말씀해 주세요.');
     submitting.add(id);
     try {
       const target = {documentId:record.documentId};
-      const probe = await chrome.tabs.sendMessage(record.tabId, {type:'voiceProbe', requestId:record.requestId}, target).catch(() => null);
-      const [original, voice, win] = await Promise.all([
-        chrome.tabs.get(record.tabId).catch(() => null), chrome.tabs.get(id).catch(() => null),
-        chrome.windows.get(record.windowId).catch(() => null),
-      ]);
-      if (!probe?.ok || original?.windowId !== record.windowId || original.pendingUrl || original.discarded ||
-          original.frozen || voice?.windowId !== record.windowId || !voice.active || !win?.focused) throw expired();
+      if (!await verifyRoute(id,record)) throw expired();
       // Consume before delivery. A repeated click or a worker restart cannot replay a spoken goal.
       await chrome.storage.session.remove(k);
       await chrome.tabs.update(record.tabId, {active:true});

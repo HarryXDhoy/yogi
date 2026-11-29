@@ -39,13 +39,19 @@
     }
     throw changed();
   }
-  function attach({root,on,typing,safe,active,preview,status,revise,canRevise,cancelCommand,openFallback}) {
+  function attach({root,on,typing,safe,active,preview,status,revise,canRevise,cancelCommand,openFallback,microphone}) {
     const doc=root.ownerDocument, button=root.querySelector('.dictate'), edit=root.querySelector('.editDictation');
     const fallback=root.querySelector('.dictationFallback');
     let choosing=false, target=null, failedMark=null, staged=null, last=null, revision=0, revising=null, requestEdit=false;
     const issued = new WeakSet();
     const speech=globalThis.YogiVoice.session({
-      win:doc.defaultView, active, literal:true, maxLength:6000,
+      win:doc.defaultView, active, literal:true, maxLength:6000, microphone,
+      openVoicePage() {
+        const mark=target;
+        stop();
+        if (!mark || !safe(mark.el) || !typing.current(mark)) { status(changed().message); return; }
+        openFallback(mark);
+      },
       update(state) {
         button.setAttribute('aria-pressed',String(state.mic || choosing));
         button.textContent=state.mic || choosing ? '받아쓰기 취소' : '받아쓰기';
@@ -116,7 +122,10 @@
       if (!active()) return false;
       try {
         if (!mark || !safe(mark.el) || !typing.current(mark)) throw changed();
-        if (plain(mark.field) && (mark.field.selectionStart!==mark.start || mark.field.selectionEnd!==mark.end)) throw changed();
+        const current=typing.capture(mark.el);
+        if (!current || current.field!==mark.field) throw changed();
+        const [start,end]=offsets(mark), [currentStart,currentEnd]=offsets(current);
+        if (start!==currentStart || end!==currentEnd) throw changed();
         stage(mark,text,true);
         return true;
       } catch(error) { status(error.message); return false; }

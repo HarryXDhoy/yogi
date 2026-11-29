@@ -12,7 +12,7 @@ ensureUninstallSurvey();
 importScripts('config.js', 'account-config.js', 'account.js', 'membership.js', 'agent-model.js', 'agent-vision.js', 'agent-layout.js', 'destinations.js', 'tab-routing.js', 'tab-picker.js', 'agent-session.js', 'presence.js');
 importScripts('conversation-history.js');
 importScripts('handoff-permission.js');
-importScripts('voice-bridge.js');
+importScripts('voice-bridge.js','voice-capture.js');
 
 const configStore = YogiConfig;
 const files = ['attachments.js', 'theme.js', 'dock.js', 'destinations.js', 'cursor.js', 'control-indicator.js', 'elements.js', 'scroll.js', 'typing.js', 'voice.js', 'dictation.js', 'subject-selection.js',
@@ -313,6 +313,8 @@ async function handle(msg, sender) {
   const content =
     !trusted && sender.tab?.id != null && sender.frameId === 0 && /^https?:/.test(sender.url || '');
   if (['voicePageReady','voicePageSubmit'].includes(msg.type)) return YogiVoiceBridge.handle(msg,sender);
+  if (content && msg.type === 'voiceCaptureStart') return YogiVoiceCapture.start(sender,msg,()=>modelDocument(sender,msg.observedURL));
+  if (content && msg.type === 'voiceCaptureStop') return YogiVoiceCapture.cancel(sender,msg);
   if (content && msg.type === 'openVoicePage') return YogiVoiceBridge.open(await modelDocument(sender,msg.observedURL),msg);
   if (msg.type === 'startWebGoal') return YogiTabs.startWebGoal(msg,sender);
   const picker = sender.frameId === 0 && sender.url?.startsWith(chrome.runtime.getURL('tab-picker.html') + '?');

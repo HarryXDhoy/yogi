@@ -1,8 +1,8 @@
 # 개인정보처리방침 (Privacy Policy)
 
-2026년 11월 29일 갱신
+2026년 11월 30일 갱신
 
-대상 제품: **요기 (Yogi)** Chrome 확장 프로그램 0.26.0 및 요기 서버
+대상 제품: **요기 (Yogi)** Chrome 확장 프로그램 0.26.11 및 요기 서버
 
 요기는 Google 로그인으로 계정을 확인하고, 요기 서버를 거쳐 AI 모델을 호출합니다. 이 문서는 요기가 어떤 정보를 어디로 전송하고, 어디에 저장하며, Chrome 권한을 왜 요청하는지 실제 동작 기준으로 설명합니다.
 
@@ -60,9 +60,9 @@
 
 ## 4. 음성 호출 기능
 
-음성 호출을 사용자가 직접 켠 경우에만 현재 탭의 마이크가 활성화됩니다. 음성 인식은 Chrome의 Web Speech API를 사용하며, 음성이 Chrome 음성 인식 서비스에서 처리될 수 있습니다. 탭을 떠나거나 패널을 닫으면 마이크가 즉시 중지됩니다.
+사용자가 음성 입력이나 받아쓰기를 켜면 요기 확장에서 마이크를 사용합니다. 첫 사용 시 요기 화면에서 Chrome의 마이크 권한을 요청합니다. 지속적으로 허용하면 같은 Chrome 프로필에서 다른 사이트를 열어도 이 권한을 재사용합니다. 사이트별 마이크 권한은 바뀌지 않습니다.
 
-사이트가 마이크를 차단한 경우 사용자가 요기 음성 창을 열고 직접 마이크를 켤 수 있습니다. 인식된 문장은 음성 입력을 요청한 원래 탭과 문서로 한 번 전달됩니다. 이 연결을 위해 사이트 이름과 탭·문서·요청 식별자를 Chrome 세션에 잠시 보관합니다. 요기는 음성 녹음 파일을 저장하지 않습니다.
+Chrome의 Web Speech API로 음성을 인식하며 호출을 기다리는 동안에도 Chrome 음성 서비스가 음성을 처리할 수 있습니다. 인식 결과는 음성 입력을 요청한 탭의 해당 문서에 전달됩니다. 요기 음성 입력 탭에서 원래 문서로 돌아갈 때는 사이트 이름과 탭·문서·요청 식별자를 Chrome 세션에 잠시 보관합니다. 사용 중인 탭을 떠나거나 패널을 닫으면 듣기가 중지됩니다. 요기는 음성 녹음 파일을 저장하지 않습니다.
 
 받아쓰기 결과는 사용자가 선택한 입력칸에 넣습니다. 사용자가 그 글을 다듬어 달라고 요청하면, 요기가 직전에 입력한 부분과 수정 요청을 요기 서버에 보내 수정안을 만듭니다. 화면에서 선택한 부분을 설명하거나 가리켜 달라고 요청하면 해당 영역에서 읽을 수 있는 문구와 요소의 이름·역할·주변 문맥을 모델에 보냅니다.
 
@@ -76,6 +76,7 @@
 | `scripting` | 호출한 웹페이지에 요기 패널과 커서 UI를 표시하고 화면 요소를 관찰·조작하기 위해 사용합니다. |
 | `storage` | 로그인 세션, 이용권 상태, 승인 방식, 화면 테마, 커서 색상, 로고 위치, 대화 기록을 유지하기 위해 사용합니다. |
 | `alarms` | 작업 탭의 사이트 접근 확인 시간이 지나면 Chrome을 통해 요기를 깨워 대기 상태와 권한 요청 표시를 정리합니다. |
+| `offscreen` | 사용자가 마이크를 켠 동안 요기 확장 안에서 음성을 인식해 현재 문서의 요기 패널에 전달합니다. |
 | `identity` | Google 로그인 창을 열고 로그인 결과를 확장으로 돌려받기 위해 사용합니다. |
 | 요기 서버 주소 (`https://…supabase.co/*`) | 로그인, 이용권 확인, 대화 동기화, 모델 호출에 사용합니다. |
 | `tabs` (선택 권한) | 사용자가 다른 탭이나 사이트로 작업을 이어갈 때 열린 탭 목록을 확인하고 전환하기 위해 요청 시에만 사용합니다. |
@@ -106,4 +107,4 @@
 - **Local storage:** The sign-in session, preferences, and conversation history (up to the 30 most recent entries per account, never saved in incognito windows) are kept in `chrome.storage.local` (`TRUSTED_CONTEXTS`).
 - **Payments:** Card details are entered on Groble's checkout page and never reach Yogi.
 - After removal, Chrome opens the same Google Forms survey URL for every user. Respondents may submit their reasons for removing Yogi and suggestions to the operator, or close the tab.
-- **Voice input:** Microphone access is strictly opt-in per session via Chrome's Web Speech API and stops when leaving the tab or closing the panel.
+- **Voice input:** Starting voice input or dictation activates the extension’s microphone. A persistent Chrome permission for Yogi can be reused across websites within the same profile. The website does not receive microphone access. Chrome’s speech service may process audio, including while listening for the wake word. Recognition results go to the requesting document. Capture stops when leaving the listening tab or closing the panel. Yogi does not save audio recordings.

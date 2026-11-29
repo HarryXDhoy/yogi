@@ -5,7 +5,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const source = fs.readFileSync(path.join(__dirname, '../extension/voice.js'), 'utf8');
 
-function harness({literal=false}={}) {
+function harness({literal=false,shared=false,startCapture=async()=>({started:true})}={}) {
   const sessions = [], spoken = [], asked = [], states = [], wakes=[], timers = new Map();
   let now = 0, id = 0, visible = true;
   const ctx = vm.createContext({
@@ -24,8 +24,24 @@ function harness({literal=false}={}) {
     speechSynthesis: {speak(u) { spoken.push(u); }, cancel() {}, getVoices:() => [{lang:'ko-KR'}]},
     SpeechSynthesisUtterance:class { constructor(text) { this.text = text; } },
   };
+  const transport = [], handoffs = [];
+  let uid = 0, url = 'http://example.test/form', siteRequests = 0;
+  const microphone = shared && ctx.YogiVoice.sharedMicrophone({
+    newId:()=>String(++uid), url:()=>url, visible:()=>visible,
+    async send(type,data) {
+      transport.push({type,...data});
+      if (type === 'voiceCaptureStart') return startCapture(data);
+    },
+  });
+  if (shared) {
+    win.isSecureContext = false;
+    win.webkitSpeechRecognition = undefined;
+    win.document = {permissionsPolicy:{allowsFeature() { throw Error('visited website policy accessed'); }}};
+    win.navigator = {mediaDevices:{getUserMedia() { siteRequests++; throw Error('website microphone accessed'); }}};
+  }
   const voice = ctx.YogiVoice.session({
-    win, active:() => visible, update:state => states.push(state), maxLength:500, literal,
+    win, active:() => visible, update:state => states.push(state), maxLength:500, literal, microphone,
+    openVoicePage:resume=>handoffs.push(resume),
     onWake:() => wakes.push(now),
     ask(text) { asked.push(text); voice.question(text); },
   });
@@ -44,7 +60,8 @@ function harness({literal=false}={}) {
       isFinal:typeof text === 'string', 0:{transcript:typeof text === 'string' ? text : text.interim},
     }))});
   }
-  return {voice, win, sessions, spoken, asked, states, wakes, tick, results, hidden() { visible = false; }};
+  return {voice, win, sessions, spoken, asked, states, wakes, tick, results, handoffs, transport, microphone,
+    get siteRequests(){return siteRequests;}, navigate(next){url=next;}, hidden() { visible = false; }};
 }
 
 test('only an intentional wake at the start opens a question, and a final is consumed once', () => {
@@ -451,4 +468,135 @@ test('changing the read-aloud setting is silent and does not activate the microp
   h.voice.say('다음 안내');
   assert.equal(h.spoken.length,1);
   assert.equal(h.sessions.length,0);
+});
+
+
+test('websites use the extension microphone even over HTTP; command, narration and wake retain separate capture IDs', async () => {
+  const h = harness({shared:true});
+  h.voice.toggleMic(true);
+  const send = (id,event,data={}) => h.microphone.receive({requestId:id,event,...data});
+  const row = (...alternatives) => ({final:true,alternatives});
+  assert.equal(h.transport[0].observedURL,'http://example.test/form');
+  assert.ok(send('1','start'));
+  assert.ok(send('1','result',{resultIndex:0,results:[row('첫 번째')]}));
+  assert.ok(send('1','result',{resultIndex:1,results:[row('명령')]}));
+  h.tick(1600);
+  assert.deepEqual(h.asked,['첫 번째 명령']);
+  assert.equal(h.transport.at(-1).type,'voiceCaptureStop');
+  assert.equal(send('1','result',{resultIndex:2,results:[row('소리의 메아리')]}),false);
+  h.spoken[0].onend();
+  assert.ok(send('2','start'));
+  assert.ok(send('2','result',{resultIndex:0,results:[row('주변 대화')]}));
+  assert.ok(send('2','result',{resultIndex:1,results:[row('여기야, 부산역 검색','요기야 서울역 검색')]}));
+  h.tick(1600);
+  assert.deepEqual(h.asked,['첫 번째 명령','부산역 검색']);
+  assert.deepEqual(h.wakes,[1600]);
+  assert.deepEqual(h.handoffs,[]);
+  assert.equal(h.siteRequests,0);
+});
+
+test('automatic enrollment opens once for a direct request; delayed or revoked permissions never reopen it', async () => {
+  let reply;
+  const h = harness({shared:true,startCapture:()=>new Promise(resolve=>{reply=resolve;})});
+  h.voice.toggleMic(true);
+  h.voice.stop();
+  reply({permissionRequired:true});
+  await new Promise(setImmediate);
+  assert.deepEqual(h.handoffs,[]);
+  h.voice.toggleMic(true);
+  reply({permissionRequired:true});
+  await new Promise(setImmediate);
+  assert.deepEqual(h.handoffs,[true]);
+  assert.equal(h.states.at(-1).mic,false);
+  h.voice.resumeWake();
+  reply({permissionRequired:true});
+  await new Promise(setImmediate);
+  assert.deepEqual(h.handoffs,[true]);
+  assert.equal(h.states.at(-1).mic,false);
+  assert.equal(h.siteRequests,0);
+});
+
+test('unavailable offscreen capture uses the foreground window once; late matches after navigation or hiding are rejected', async () => {
+  const h = harness({shared:true,startCapture:async()=>({useVoicePage:true})});
+  h.voice.toggleMic(true);
+  await new Promise(setImmediate);
+  assert.deepEqual(h.handoffs,[false]);
+  for (const invalidate of [s=>s.hidden(),s=>s.navigate('http://example.test/another-form')]) {
+    const s=harness({shared:true,literal:true});
+    s.voice.toggleMic(true);
+    assert.equal(s.microphone.receive({requestId:'1',event:'listening'}),true);
+    invalidate(s);
+    assert.equal(s.microphone.receive({requestId:'1',event:'listening'}),false);
+    assert.equal(s.microphone.receive({requestId:'1',event:'result',resultIndex:0,
+      results:[{final:true,alternatives:['새 입력']}]}),false);
+    assert.deepEqual(s.asked,[]);
+    assert.equal(s.states.at(-1).mic,false);
+    assert.equal(s.transport.at(-1).type,'voiceCaptureStop');
+  }
+});
+
+
+test('silent extension recognition rearms for a wake, and losing the microphone owner ends that session', () => {
+  const h=harness({shared:true});
+  h.voice.toggleMic(false);
+  h.microphone.receive({requestId:'1',event:'start'});
+  h.tick(1000);
+  h.microphone.receive({requestId:'1',event:'error',error:'no-speech'});
+  h.tick(310);
+  assert.equal(h.transport.at(-1).requestId,'2');
+  assert.equal(h.transport.at(-1).type,'voiceCaptureStart');
+  h.microphone.receive({requestId:'2',event:'error',error:'aborted'});
+  h.tick(20000);
+  assert.equal(h.states.at(-1).mic,false);
+  assert.equal(h.states.at(-1).fallbackAvailable,false);
+  assert.deepEqual(h.asked,[]);
+});
+
+
+test('an engine that requires a visible view opens the extension window only before the first actual start', () => {
+  const h=harness({shared:true});
+  h.voice.toggleMic(true);
+  h.microphone.receive({requestId:'1',event:'error',error:'service-not-allowed'});
+  assert.deepEqual(h.handoffs,[false]);
+  h.voice.toggleMic(true);
+  h.microphone.receive({requestId:'2',event:'start'});
+  h.microphone.receive({requestId:'2',event:'error',error:'not-allowed'});
+  assert.deepEqual(h.handoffs,[false]);
+  assert.equal(h.states.at(-1).mic,false);
+});
+
+
+test('the extension permission dialog can stay open for a minute; the recognition watchdog starts only after the grant', async () => {
+  const h=harness();
+  let grant;
+  h.win.navigator={mediaDevices:{getUserMedia:()=>new Promise(resolve=>{grant=resolve;})}};
+  h.voice.toggleMic(true);
+  h.tick(65000);
+  assert.equal(h.states.at(-1).mic,true);
+  assert.equal(h.sessions[0].started,undefined);
+  const granted=microphone();
+  grant(granted);
+  await new Promise(setImmediate);
+  assert.equal(h.sessions[0].input,granted.tracks[0]);
+  assert.match(h.states.at(-1).note,/듣고 있어요/);
+  h.voice.close();
+  assert.ok(granted.tracks.every(track=>track.readyState==='ended'));
+});
+
+
+test('pressing the mic keeps a command after an approximate Korean wake word, including split finals', () => {
+  const goal='페이지 맨 아래로 내려 줘';
+  for (const parts of [['여기야 '+goal],['여기야, '+goal],['여기야',goal]]) {
+    const h=harness();
+    h.voice.toggleMic(true);
+    h.results(h.sessions[0],0,...parts);
+    h.tick(1600);
+    assert.deepEqual(h.asked,[goal]);
+    assert.deepEqual(h.wakes,[]);
+  }
+  const h=harness({literal:true});
+  h.voice.toggleMic(true);
+  h.results(h.sessions[0],0,'여기야, '+goal);
+  h.tick(1600);
+  assert.deepEqual(h.asked,['여기야, '+goal]);
 });

@@ -50,10 +50,12 @@ test('a worker restart preserves only routing metadata and delivers one result t
   const worker = f.boot();
   const ready = await worker.handle({type:'voicePageReady'}, voice);
   assert.equal(ready.site, 'site.example');
+  assert.equal(ready.autoStart, true);
+  assert.equal((await f.boot().handle({type:'voicePageReady'},voice)).autoStart, false);
   const responses = await Promise.allSettled([worker.handle(submit,voice), worker.handle(submit,voice)]);
   assert.equal(responses.filter(r => r.status === 'fulfilled').length, 1);
   assert.equal(f.state.active, 5);
-  assert.deepEqual(f.messages, [{type:'voiceProbe', requestId}, {type:'voiceResult', requestId, text:submit.text}]);
+  assert.deepEqual(f.messages, [{type:'voiceProbe', requestId}, {type:'voiceProbe', requestId}, {type:'voiceResult', requestId, text:submit.text}]);
   assert.deepEqual(f.store, {});
   await assert.rejects(f.boot().handle(submit,voice));
 });
@@ -100,4 +102,20 @@ test('the original tab fixes dictation intent and its 6,000-character limit befo
   const command=fixture();
   await command.open();
   await assert.rejects(command.api.handle({...submit,text,mode:'dictation'},voice));
+});
+
+test('only a live focused consent tab gets one automatic start even on simultaneous readiness', async () => {
+  const ready={type:'voicePageReady'};
+  for (const change of [f=>{f.state.active=5;},f=>{f.state.focused=false;},f=>{f.state.pending=false;}]) {
+    const f=fixture();
+    await f.open();
+    change(f);
+    await assert.rejects(f.api.handle(ready,voice));
+  }
+  const f=fixture();
+  await assert.rejects(f.api.handle(ready,voice));
+  await f.open();
+  const pair=await Promise.all([f.api.handle(ready,voice),f.api.handle(ready,voice)]);
+  assert.equal(pair.filter(r=>r.autoStart).length,1);
+  assert.equal((await f.boot().handle(ready,voice)).autoStart,false);
 });

@@ -382,7 +382,7 @@
             <button class="subjectPick" type="button" title="화면에서 선택" aria-label="화면에서 선택"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M3 9V4h5m8 0h5v5M3 15v5h5m13-5v5h-5M9 9l6 3-3 1-1 3z"/></svg></button>
             <button class="attachFile" type="button" title="파일 첨부" aria-label="파일 첨부"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M10 3.5v13m-6.5-6.5h13"/></svg></button>
             <div class="foot"><button class="approvalToggle" type="button" aria-haspopup="menu" aria-controls="yj-approval-menu" aria-expanded="false" aria-label="승인 방식: 항상 확인" data-ready="false"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m10 2.3 6.3 2.5v4.1c0 3.6-2.7 6.5-6.3 8.6-3.6-2.1-6.3-5-6.3-8.6V4.8z"/><path d="m7 9.5 2 2.1 4-4"/></svg><span class="approvalLabel">항상 확인</span><svg class="chevron" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m2.5 4.5 3.5 3.3 3.5-3.3"/></svg></button></div>
-            <button class="voiceMic" type="button" aria-pressed="false" aria-describedby="yj-mic-note" title="이 탭에서 음성을 듣습니다. Chrome 음성 서비스가 음성을 처리할 수 있어요.">
+            <button class="voiceMic" type="button" aria-pressed="false" aria-describedby="yj-mic-note" title="요기의 마이크로 말하기. Chrome 음성 서비스가 음성을 처리할 수 있어요.">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0m-7 7v4m-4 0h8"/></svg><span class="micLabel">말로 부탁하기</span>
             </button>
             <button class="send" type="submit" aria-label="보내기" title="보내기 (Enter)"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6"/></svg></button>
@@ -616,23 +616,24 @@
       }
     }
     on($('.minimize'), 'click', e => { if (e.isTrusted) fold(true); });
-    const voice = globalThis.YogiVoice.attach({root, on, maxLength:question.maxLength, ask:askFromPanel,
+    const microphone = YogiVoice.sharedMicrophone({send:message,newId:requestUuid,url:()=>location.href,
+      visible:()=>!closed && !document.hidden && host.isConnected});
+    const voice = globalThis.YogiVoice.attach({root, on, maxLength:question.maxLength, ask:askFromPanel, microphone,
+      openVoicePage:resumeWake=>openVoicePage(null,resumeWake),
+      beforeMic() { voiceTicket = null; if (dictation?.listening() || dictation?.awaitingTarget()) dictation.stop(); },
       fold:() => fold(true), unfold, fallback:openVoicePage});
-    dictation=globalThis.YogiDictation?.attach({root,on,typing,safe:YogiPageAgent.dictationField,
+    dictation=globalThis.YogiDictation?.attach({root,on,typing,microphone,safe:YogiPageAgent.dictationField,
       active:()=>!closed && !document.hidden, status:text=>status(text,false), preview, openFallback:openVoicePage,
       canRevise:()=>canUseAI && !needsModelRefresh && modelRevision>=0,
       cancelCommand(){ reset(); flow=arrival=incoming=null; voice.stop(); }, revise:reviseDictation});
-    on($('.voiceMic'),'click',e => {
-      if (e.isTrusted && (dictation?.listening() || dictation?.awaitingTarget())) dictation.stop();
-    });
     async function reviseDictation(instruction,text) {
       const id=requestUuid(), payload=YogiDictation.revisionRequest(id,instruction,text);
       const {answer}=await message('agentStep',{payload,taskId:id,observedURL:location.href,expectedModelRevision:modelRevision});
       return YogiDictation.replacement(payload,answer);
     }
-    async function openVoicePage(dictationMark=null) {
-      if (closed || document.hidden) return;
-      const ticket = {requestId:requestUuid(), url:location.href, dictationMark};
+    async function openVoicePage(dictationMark=null,resumeWake=false) {
+      if (closed || !host.isConnected || document.hidden) return;
+      const ticket = {requestId:requestUuid(), url:location.href, dictationMark, resumeWake};
       voiceTicket = ticket;
       try {
         await message('openVoicePage',{requestId:ticket.requestId, observedURL:ticket.url,...(dictationMark ? {mode:'dictation'} : {})});
@@ -643,7 +644,7 @@
       }
     }
     function expectsVoice(id) {
-      return !!voiceTicket && !closed && !panel.inert && voiceTicket.requestId === id && voiceTicket.url === location.href;
+      return !!voiceTicket && !closed && host.isConnected && !panel.inert && voiceTicket.requestId === id && voiceTicket.url === location.href;
     }
     async function receiveVoice(msg) {
       if (!expectsVoice(msg.requestId) || typeof msg.text !== 'string' || !msg.text.trim() ||
@@ -655,9 +656,10 @@
         document.addEventListener('visibilitychange',finish);
       });
       if (document.hidden || !expectsVoice(msg.requestId)) return false;
-      const {dictationMark}=voiceTicket;
+      const {dictationMark,resumeWake}=voiceTicket;
       voiceTicket = null;
       if (dictationMark) return dictation?.acceptVoicePage(dictationMark,msg.text) === true;
+      if (resumeWake) voice.resumeWake();
       askFromPanel(msg.text);
       return true;
     }
@@ -2638,7 +2640,7 @@
     on(once, 'click', e => { if (e.isTrusted) void clickTarget(); });
     ui = {
       close,
-      expectsVoice, receiveVoice,
+      expectsVoice, receiveVoice, captureEvent:microphone.receive,
       cancelVoice(id) { if (voiceTicket?.requestId === id) voiceTicket = null; },
       showFirstUse() {
         if (!userOpened || !globalThis.YogiFirstUse || !host.isConnected || panel.inert ||
@@ -2761,6 +2763,7 @@
       respond({shown:Boolean(ui?.showFirstUse())});
       return;
     }
+    if (msg.type === 'voiceCaptureEvent') { respond({ok:!sender.tab && !!ui?.captureEvent(msg)}); return; }
     if (msg.type === 'voiceProbe') { respond({ok:!!ui?.expectsVoice(msg.requestId)}); return; }
     if (msg.type === 'voiceCanceled') { ui?.cancelVoice(msg.requestId); respond({ok:true}); return; }
     if (msg.type === 'voiceResult') {

@@ -9,22 +9,78 @@
   const listenTimeout = 12000;
   const startTimeout = 20000;
   const errors = {
-    'not-allowed': 'Chrome 주소창 왼쪽의 사이트 설정에서 마이크를 허용한 뒤 마이크 버튼을 다시 눌러 주세요. 이미 허용했다면 컴퓨터의 마이크 권한도 확인해 주세요.',
+    'not-allowed': '요기 음성 창에서 마이크 권한을 확인해 주세요. 이미 허용했다면 컴퓨터 설정에서 Chrome의 마이크 권한을 확인해 주세요.',
     'service-not-allowed': '이 환경에서는 Chrome 음성 인식을 사용할 수 없어요.',
     'audio-capture': '마이크를 찾지 못했어요. 입력 장치를 확인해 주세요.',
     network: '음성 인식 연결이 끊겼어요. 연결을 확인한 뒤 다시 켜 주세요.',
     'language-not-supported': '이 환경의 음성 인식기가 한국어를 지원하지 않아요.',
   };
 
-  function session({ win, active, update, ask, onWake, maxLength, literal = false }) {
-    const Recognition = win.SpeechRecognition || win.webkitSpeechRecognition;
+  // Both command listening and dictation share one route to this visible document.
+  // The worker owns capture. The page receives only the events for its current request.
+  function sharedMicrophone({send, newId, url, visible}) {
+    let current;
+    function create() {
+      const requestId = newId(), observedURL = url();
+      const input = {
+        requestId, observedURL,
+        start() {
+          current = input;
+          return send('voiceCaptureStart', {requestId, observedURL, local:input.processLocally === true});
+        },
+        abort() {
+          if (current === input) current = undefined;
+          void send('voiceCaptureStop', {requestId}).catch(() => {});
+        },
+      };
+      return input;
+    }
+    function receive(msg) {
+      const input = current;
+      if (!input || msg.requestId !== input.requestId) return false;
+      if (!visible() || input.observedURL !== url()) {
+        input.oninactive();
+        return false;
+      }
+      switch (msg.event) {
+        case 'listening': break; // Acknowledge only a still-mounted, visible owner.
+        case 'start': input.onstart(); break;
+        case 'speechstart': input.onspeechstart(); break;
+        case 'end': current = undefined; input.onend(); break;
+        case 'error':
+          // The recorder releases its stream after every error, including silence.
+          current = undefined;
+          if (msg.error === 'no-speech') input.onend();
+          else if (msg.error === 'aborted') input.oninactive();
+          else input.onerror({error:msg.error});
+          break;
+        case 'result': {
+          const index = msg.resultIndex;
+          if (!Number.isSafeInteger(index) || index < 0 || !Array.isArray(msg.results)) return false;
+          const results = [];
+          for (const [offset, row] of msg.results.entries()) {
+            if (!row || !Array.isArray(row.alternatives) || !row.alternatives.every(text => typeof text === 'string')) return false;
+            results[index + offset] = Object.assign(row.alternatives.map(transcript => ({transcript})), {isFinal:row.final === true});
+          }
+          input.onresult({resultIndex:index, results});
+          break;
+        }
+        default: return false;
+      }
+      return true;
+    }
+    return {create, receive};
+  }
+
+  function session({ win, active, update, ask, onWake, maxLength, literal = false, microphone, openVoicePage }) {
+    const Recognition = microphone ? null : win.SpeechRecognition || win.webkitSpeechRecognition;
     const synth = win.speechSynthesis;
     const canSpeak = !!(synth && win.SpeechSynthesisUtterance);
     let mic = false, sound = false, chosenSound = false, closed = false;
     let rec = null, collecting = false, direct = false, words = '', timer, restart, startTimer, shortEnds = 0, networkRetries = 0;
     let capture = null, localKorean = false, useLocal = false, fallbackAvailable = false;
     let prefix = '', prefixAt = 0, bareWake = false, previewingWake = false;
-    let confirmingWake = false;
+    let confirmingWake = false, mayOpenVoicePage = false;
     let speech = null, queue = [], outputTimer, rate = 1, replayOnce = false;
     const ready = () => !closed && active();
     function waiting() {
@@ -127,8 +183,11 @@
         return;
       }
       prefix='';
-      const match = wake.exec(text);
-      if (!match && !words && uncertainCall.test(text)) {
+      // Pressing the mic already authorizes this utterance. An imperfect wake
+      // prefix must not discard the instruction that follows it.
+      const uncertain = !words && uncertainCall.exec(text);
+      const match = wake.exec(text) || (direct && uncertain);
+      if (!match && uncertain) {
         const first = !confirmingWake;
         clearQuestion();
         confirmingWake = true;
@@ -155,7 +214,7 @@
       if (!collecting && !previewingWake) onWake?.();
       previewingWake=false;
       if (match && !words) {
-        text=text.slice(match[0].length).trim();
+        text=text.slice(match[0].length).replace(/^[\s,，.!?…]+/u,'').trim();
         bareWake=!text && !match[0].includes('야');
       } else if (bareWake) {
         text=text.replace(/^야(?=$|[\s,，.!?…])[\s,，.!?…]*/u,'');
@@ -177,14 +236,35 @@
       if (words) defer(submitWords, finalPause);
       else defer(endSilence, listenTimeout);
     }
+    function switchToVoicePage(resumeWake) {
+      const handoff = mayOpenVoicePage && openVoicePage;
+      stop(handoff ? '' : '마이크 버튼을 다시 눌러 요기 음성 입력을 시작해 주세요.');
+      if (handoff) openVoicePage(resumeWake);
+    }
+    function watchStart(next) {
+      startTimer = setTimeout(() => {
+        if (rec === next && ready()) stop('Chrome이 듣기를 시작하지 못했어요. 마이크 권한과 입력 장치를 확인해 주세요.', true);
+      }, startTimeout);
+    }
     async function startWithMicrophone(next) {
+      if (microphone) {
+        watchStart(next);
+        const reply = await next.start();
+        if (rec !== next || !mic || !ready()) return;
+        if (reply?.started) return;
+        if (reply?.permissionRequired || reply?.useVoicePage) {
+          switchToVoicePage(reply.permissionRequired === true);
+          return;
+        }
+        throw Error('마이크를 시작할 수 없어요.');
+      }
       const policy = win.document?.permissionsPolicy || win.document?.featurePolicy;
       if (policy?.allowsFeature('microphone') === false) {
         stop('이 페이지는 마이크 사용을 제한하고 있어요.', true);
         return;
       }
       const devices = win.navigator?.mediaDevices;
-      if (!devices?.getUserMedia) { next.start(); return; }
+      if (!devices?.getUserMedia) { watchStart(next); next.start(); return; }
       const stream = await devices.getUserMedia({audio:true});
       if (rec !== next || !mic || !ready() || speech) { releaseTracks(stream); return; }
       capture = stream;
@@ -196,6 +276,8 @@
       track.onended = () => {
         if (rec === next) stop('마이크 연결이 끊겼어요. 입력 장치를 확인해 주세요.', true);
       };
+      // A person can take as long as needed to respond to the extension's permission prompt.
+      watchStart(next);
       try { next.start(track); }
       catch (error) {
         if (error.name !== 'TypeError') throw error;
@@ -216,17 +298,19 @@
       if (!mic || !ready() || rec || speech) return;
       let next;
       try {
-        next = new Recognition();
+        next = microphone ? microphone.create() : new Recognition();
         rec = next;
         next.lang = 'ko-KR';
-        if (useLocal) next.processLocally = true;
+        if (useLocal || (microphone && networkRetries > 0)) next.processLocally = true;
         next.continuous = true;
         next.interimResults = true;
         next.maxAlternatives = 4;
         let consumed = 0;
         const since = Date.now();
+        next.oninactive = () => { if (rec === next) stop(); };
         next.onstart = () => {
           if (rec !== next || !ready()) return;
+          mayOpenVoicePage = false;
           clearTimeout(startTimer);
           paint(words ? '듣고 있어요 · ' + words : waiting());
           // Silence may end and restart several recognition sessions during one question.
@@ -268,6 +352,10 @@
         };
         next.onerror = event => {
           if (rec !== next || event.error === 'no-speech') return;
+          if (microphone && mayOpenVoicePage && ready() && ['not-allowed','service-not-allowed'].includes(event.error)) {
+            switchToVoicePage(false);
+            return;
+          }
           if (event.error==='network' && networkRetries<2 && ready()) {
             stopRecognition();
             networkRetries++;
@@ -289,9 +377,6 @@
           if (shortEnds >= 3) { stop('마이크 연결이 끊겼어요. ‘말로 부탁하기’를 다시 눌러 주세요.', true); return; }
           restart = setTimeout(listen, 300);
         };
-        startTimer = setTimeout(() => {
-          if (rec === next && ready()) stop('Chrome이 듣기를 시작하지 못했어요. 마이크 권한과 입력 장치를 확인해 주세요.', true);
-        }, startTimeout);
         void startWithMicrophone(next).catch(error => captureFailed(next,error));
       } catch { stop('마이크를 시작할 수 없어요. Chrome의 마이크 설정을 확인해 주세요.', true); }
     }
@@ -336,14 +421,15 @@
       queue.push(line);
       playNext();
     }
-    function toggleMic(immediate = false) {
-      if (mic) { stop(); return; }
+    function startListening(immediate, resumeWake) {
+      if (mic) return;
       if (!ready()) return;
-      if (!Recognition || !win.isSecureContext) {
+      if (!microphone && (!Recognition || !win.isSecureContext)) {
         paint('이 페이지에서 음성 인식을 시작할 수 없어요.', true);
         return;
       }
-      cancelSpeech();
+      if (!resumeWake) cancelSpeech();
+      mayOpenVoicePage = !resumeWake;
       mic = true;
       collecting = immediate || literal;
       direct = collecting;
@@ -351,16 +437,21 @@
       shortEnds = 0;
       networkRetries = 0;
       if (!chosenSound) sound = canSpeak;
-      paint('이 사이트의 마이크 권한을 확인하고 있어요. Chrome 음성 서비스가 음성을 처리할 수 있어요.');
+      paint('요기 마이크를 준비하고 있어요. Chrome 음성 서비스가 음성을 처리할 수 있어요.');
       listen();
       // The first start stays inside the button gesture. Only use an already installed pack on a network error.
-      if (typeof Recognition.available === 'function' && 'processLocally' in Recognition.prototype) {
+      if (typeof Recognition?.available === 'function' && 'processLocally' in Recognition.prototype) {
         void (async () => {
           try { localKorean = await Recognition.available({langs:['ko-KR'],processLocally:true}) === 'available'; }
           catch { localKorean = false; }
         })();
       }
     }
+    function toggleMic(immediate = false) {
+      if (mic) stop();
+      else startListening(immediate, false);
+    }
+    function resumeWake() { startListening(false, true); }
     function setSound(enabled) {
       chosenSound = true;
       const next = enabled === true && canSpeak;
@@ -387,6 +478,7 @@
       playNext();
     }
     function waitForWake() {
+      mayOpenVoicePage = false;
       clearQuestion();
       if (mic) paint(waiting());
     }
@@ -401,10 +493,10 @@
       closed = true;
       stop();
     }
-    return {toggleMic, toggleSound, setSound, say, repeat, setRate, waitForWake, question, stop, close};
+    return {toggleMic, resumeWake, toggleSound, setSound, say, repeat, setRate, waitForWake, question, stop, close};
   }
 
-  function attach({root, on, ask, maxLength, fold, unfold, fallback, onMicChange}) {
+  function attach({root, on, ask, maxLength, fold, unfold, fallback, onMicChange, microphone, openVoicePage, beforeMic}) {
     const mic = root.querySelector('.voiceMic');
     const label = root.querySelector('.micLabel');
     const note = root.querySelector('.voiceNote');
@@ -414,7 +506,7 @@
     const doc = root.ownerDocument;
     let lastMic = false;
     const client = session({
-      win: doc.defaultView, active: () => !doc.hidden && root.host.isConnected, ask, onWake:unfold, maxLength,
+      win: doc.defaultView, active: () => !doc.hidden && root.host.isConnected, ask, onWake:unfold, maxLength, microphone, openVoicePage,
       update(state) {
         foldButton.hidden = !state.mic;
         if (fallbackButton) fallbackButton.hidden = !state.fallbackAvailable || !fallback;
@@ -433,7 +525,11 @@
         note.textContent = state.note || (state.mic ? '“요기야”라고 불러 주세요.' : '마이크 꺼짐');
       },
     });
-    on(mic, 'click', e => { if (e.isTrusted) client.toggleMic(true); });
+    on(mic, 'click', e => {
+      if (!e.isTrusted) return;
+      beforeMic?.();
+      client.toggleMic(true);
+    });
     if (fallbackButton && fallback) on(fallbackButton, 'click', e => {
       if (e.isTrusted && !fallbackButton.hidden) { client.stop(); fallback(); }
     });
@@ -443,5 +539,5 @@
     on(doc, 'visibilitychange', () => { if (doc.hidden) client.stop(); });
     return client;
   }
-  globalThis.YogiVoice = {attach, session};
+  globalThis.YogiVoice = {attach, session, sharedMicrophone};
 })();
