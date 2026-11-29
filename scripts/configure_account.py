@@ -7,7 +7,7 @@ from pathlib import Path
 import re
 from tempfile import NamedTemporaryFile
 from urllib.parse import urlsplit
-from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
+from zipfile import BadZipFile, ZIP_DEFLATED, ZipFile, ZipInfo
 
 EXTENSION = Path(__file__).resolve().parents[1] / "extension"
 PREFIX = "// Public release settings. Generate with scripts/configure_account.py.\n"
@@ -94,6 +94,54 @@ def public_files(folder, url, key):
     }
 
 
+def check_local_settings(folder, env_file, archive):
+    print("로컬 설정 입력 여부를 점검합니다. Google 로그인, 배포, 모델 응답, 결제는 별도 확인이 필요합니다.")
+    print("\n[확장 프로그램 · Google 로그인]")
+    try:
+        if archive:
+            with ZipFile(archive) as bundle:
+                config = parse_config(bundle.read("extension/account-config.js"))
+                manifest = json.loads(bundle.read("extension/manifest.json"))
+        else:
+            config = parse_config(read_file(folder, "account-config.js"))
+            manifest = json.loads(read_file(folder, "manifest.json"))
+        public = public_key(config["publishableKey"])
+        origin = project_origin(config["supabaseUrl"]) if config["supabaseUrl"] else ""
+        scoped = bool(origin and origin + "/*" in manifest.get("host_permissions", []))
+    except (ValueError, OSError, BadZipFile, KeyError, AttributeError, TypeError):
+        print("  확장 설정을 읽을 수 없습니다. 설치할 폴더 또는 ZIP을 확인하세요.")
+        public, origin, scoped = False, "", False
+    for name, present in (("Supabase 프로젝트 URL", origin), ("Supabase 공개 키", public), ("Chrome 프로젝트 접근 권한", scoped)):
+        print(f"  {name} — {'있음' if present else '없음 또는 형식 확인 필요'}")
+
+    supplied = {}
+    try:
+        for line in env_file.read_text(encoding="utf-8-sig").splitlines():
+            match = re.fullmatch(r"\s*(?:export\s+)?([A-Z0-9_]+)\s*=\s*(.*?)\s*", line)
+            if match:
+                raw = match[2]
+                if raw.startswith(("'", '"')):
+                    end = raw.find(raw[0], 1)
+                    supplied[match[1]] = end > 0 and bool(raw[1:end].strip())
+                else:
+                    supplied[match[1]] = bool(raw.partition("#")[0].strip())
+    except FileNotFoundError:
+        print("\n서버 .env 파일이 없습니다. supabase/.env.example을 supabase/functions/.env로 복사해 채우세요.")
+    except (OSError, UnicodeError):
+        print("\n서버 .env 파일을 읽을 수 없습니다. 파일 위치와 인코딩을 확인하세요.")
+
+    ready = bool(public and origin and scoped)
+    for title, names in (
+            ("14일 무료 체험 · 운영자 기본 모델", ("YOGI_DEFAULT_MODEL", "YOGI_MODEL_API_KEY")),
+            ("Pro 월간 구독 · 그로블 결제", ("GROBLE_CHECKOUT_URL", "GROBLE_PRODUCT_ID", "GROBLE_PRICE_KRW", "GROBLE_WEBHOOK_SECRET"))):
+        print(f"\n[{title}]")
+        for name in names:
+            present = supplied.get(name, False)
+            print(f"  {name} — {'입력됨' if present else '미입력'}")
+            ready = ready and present
+    return ready
+
+
 def release_files(folder, configured):
     pending = ["manifest.json"]
     files = {}
@@ -143,9 +191,16 @@ if __name__ == "__main__":
     parser.add_argument("--key", default=os.environ.get("SUPABASE_PUBLISHABLE_KEY"))
     parser.add_argument("--extension-dir", type=Path, default=EXTENSION)
     parser.add_argument("--zip", type=Path, metavar="PATH", help="Build an installable ZIP, keeping unpacked sources unchanged")
+    parser.add_argument("--check", action="store_true", help="Check local settings without writing files or contacting a service")
+    parser.add_argument("--env-file", type=Path, help="Server settings to inspect with --check (default: supabase/functions/.env)")
     args = parser.parse_args()
     try:
         folder = args.extension_dir.resolve()
+        if args.check:
+            env_file = args.env_file or EXTENSION.parent / "supabase/functions/.env"
+            parser.exit(0 if check_local_settings(folder, env_file, args.zip) else 1)
+        if args.env_file:
+            parser.error("--env-file requires --check")
         settings = public_files(folder, args.url, args.key)
         if args.zip:
             release_zip(folder, args.zip, settings)

@@ -208,6 +208,33 @@ test('release configuration accepts only public values and grants exactly the ac
     assert.equal(run('https://auth.custom.example',legacy).status,0);
   } finally {rmSync(folder,{recursive:true,force:true});}
 });
+test('offline readiness checks the installed folder or chosen ZIP without leaking settings or changing files',()=>{
+  const tmp=mkdtempSync(join(tmpdir(),'yogi-readiness-'));
+  try {
+    const folder=join(tmp,'extension'), archive=join(tmp,'release.zip'), envFile=join(tmp,'server.env');
+    cpSync(join(root,'extension'),folder,{recursive:true});
+    const run=(...args)=>spawnSync('python3',[join(root,'scripts/configure_account.py'),'--extension-dir',folder,...args],{encoding:'utf8'});
+    const check=(...args)=>run('--check','--env-file',envFile,...args);
+    const before=readFileSync(join(folder,'account-config.js'),'utf8');
+    const empty=check();
+    assert.equal(empty.status,1);
+    assert.match(empty.stdout,/서버 .env 파일이 없습니다/);
+    assert.match(empty.stdout,/GROBLE_WEBHOOK_SECRET — 미입력/);
+    assert.equal(run('--url',project,'--key',key,'--zip',archive).status,0);
+    const all=['YOGI_DEFAULT_MODEL','YOGI_MODEL_API_KEY','GROBLE_CHECKOUT_URL','GROBLE_PRODUCT_ID','GROBLE_PRICE_KRW','GROBLE_WEBHOOK_SECRET'];
+    const entries=['private-example-model','unique-key-do-not-print','https://groble.im/unique-private-url','private-test-product','4900','unique-webhook-secret'];
+    writeFileSync(envFile,all.map((name,i)=>name+'="'+entries[i]+'"').join('\n'));
+    const complete=check('--zip',archive);
+    assert.equal(complete.status,0,complete.stderr);
+    for (const name of all) assert.ok(complete.stdout.includes(name+' — 입력됨'));
+    for (const secret of [...entries,project,key]) assert.ok(!(complete.stdout+complete.stderr).includes(secret));
+    writeFileSync(envFile,'YOGI_MODEL_API_KEY="" # 아직 비어 있음\n');
+    const partial=check('--zip',archive);
+    assert.equal(partial.status,1);
+    assert.match(partial.stdout,/YOGI_MODEL_API_KEY — 미입력/);
+    assert.equal(readFileSync(join(folder,'account-config.js'),'utf8'),before);
+  } finally {rmSync(tmp,{recursive:true,force:true});}
+});
 test('release ZIP is reproducible, carries only runtime assets, and preserves the previous ZIP after a bad build',()=>{
   const tmp=mkdtempSync(join(tmpdir(),'yogi-archive-'));
   try {

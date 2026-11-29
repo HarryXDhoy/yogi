@@ -10,7 +10,15 @@
   const {YogiTasks: tasks, YogiCodeTask: codeTask, YeopjariGraphTask: graphTask, YogiSlidesTask: slidesTask} = globalThis;
   if (!tasks || !codeTask || !graphTask || !slidesTask) return;
   async function message(type, data = {}) {
-    const r = await chrome.runtime.sendMessage({ type, ...data });
+    let r;
+    try {
+      r = await chrome.runtime.sendMessage({ type, ...data });
+    } catch (error) {
+      if (!/extension context invalidated/i.test(error?.message) && globalThis.chrome?.runtime?.id) throw error;
+      if (ui) ui.contextInvalidated();
+      else updateNotice?.pageReload();
+      throw Object.assign(Error('이 페이지를 새로고침하고 요기를 다시 열어 주세요.'), {code:'context_invalidated'});
+    }
     if (!r?.ok) throw Object.assign(Error(r?.message || '요기를 다시 열어 주세요.'), { code: r?.code });
     return r.value;
   }
@@ -238,7 +246,7 @@
       'all:initial!important;position:fixed!important;inset:0!important;pointer-events:none!important;z-index:2147483647!important';
     return host;
   }
-  function showUpdateNotice() {
+  function showUpdateNotice(pageOnly=false) {
     if (updateNotice) return;
     YogiDock.dismiss();
     const host=panelHost(), root=host.attachShadow({mode:'closed'});
@@ -261,10 +269,17 @@
       previous?.focus?.({preventScroll:true});
       void message('closed').catch(()=>{});
     }
-    const notice={close};
+    function pageReload() {
+      root.querySelector('strong').textContent='이 페이지를 새로고침해 주세요';
+      root.querySelector('p').textContent='확장이 업데이트되어 이 탭의 요기 연결이 끊겼어요. 작성 중인 내용을 저장한 뒤 이 페이지를 새로고침하고 요기를 다시 열어 주세요.';
+      retry.hidden=true;
+      status.textContent='';
+    }
+    const notice={close,pageReload};
+    if (pageOnly) pageReload();
     updateNotice=notice;
     retry.addEventListener('click',async event=>{
-      if (!event.isTrusted || retry.disabled) return;
+      if (!event.isTrusted || retry.disabled || retry.hidden) return;
       retry.disabled=true;
       try {
         const prefs=await message('preferences');
@@ -277,7 +292,7 @@
         }
         olderWorker=true;
         status.textContent='아직 이전 버전이 열려 있어요.';
-      } catch { if (notice===updateNotice) status.textContent='현재 페이지를 새로고침한 뒤 요기를 열어 주세요.'; }
+      } catch { if (notice===updateNotice && !retry.hidden) status.textContent='현재 페이지를 새로고침한 뒤 요기를 열어 주세요.'; }
       finally { retry.disabled=false; }
     },{signal:events.signal});
     dismiss.addEventListener('click',event=>{if(event.isTrusted)close();},{signal:events.signal});
@@ -545,6 +560,13 @@
       for (const b of $('.quick').children)
         b.setAttribute('aria-pressed', String(b.dataset.hex === color.toUpperCase()));
     }
+    const colors=YeopjariCursor.colorSelection({
+      render(color) { if (!closed) setColor(color); },
+      save:color=>message('setColor',{color}),
+      onError() {
+        if (!closed) status('커서 색상을 저장하지 못했어요. 원하는 색을 다시 선택해 주세요.');
+      },
+    });
     function clearVerify() {
       stopWatchingClick?.();
       stopWatchingClick = null;
@@ -2082,10 +2104,7 @@
       b.setAttribute('aria-label', name);
       b.style.backgroundColor = hex;
       on(b, 'click', (e) => {
-        if (e.isTrusted) {
-          setColor(hex);
-          void message('setColor', { color: hex }).catch(fail);
-        }
+        if (e.isTrusted) void colors.select(hex);
       });
       $('.quick').append(b);
     }
@@ -2202,6 +2221,11 @@
     on(once, 'click', e => { if (e.isTrusted) void clickTarget(); });
     ui = {
       close,
+      contextInvalidated() {
+        if (closed) return;
+        close(undefined,true);
+        showUpdateNotice(true);
+      },
       resumeAgent(msg) {
         unfold();
         const pageError=YogiAgentRunner.documentError();
@@ -2251,7 +2275,7 @@
             submit(msg.question, true, msg.requestId);
         });
       },
-      color: setColor,
+      color: colors.receive,
       corner: value => YogiDock.place(root, value),
       approval: receiveApproval,
       model: value => accountControls.apply(value),
@@ -2275,7 +2299,7 @@
           }
           if (!receiveApproval(value) && !approvalReady && !approvalSaving && !approvalSaveFailed)
             approvalNote('승인 방식을 확인하지 못했어요. 사용할 방식을 다시 선택해 주세요.');
-          setColor(value.color);
+          colors.receive(value.color,true);
           YogiDock.place(root, value.logoCorner);
           accountControls.apply(value);
         }

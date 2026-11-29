@@ -1,6 +1,6 @@
 /* One companion, in viewport coordinates. Load in the content isolated world or options page. */
 (() => {
-  const version = '0.1.1';
+  const version = '0.1.2';
   if (globalThis.YeopjariCursor?.version === version) return;
   const ns = 'http://www.w3.org/2000/svg';
   const defaultColor = '#8062E8';
@@ -443,5 +443,38 @@
       isArrived: () => mode === 'guide' && arrived && layer.style.visibility === 'visible',
     };
   }
-  globalThis.YeopjariCursor = Object.freeze({ create, version });
+  // Show locally selected colors as soon as storage acknowledges them. A later
+  // selection waits for the previous write so rapid taps keep their order.
+  function colorSelection({ render, save, onError }) {
+    let confirmed = '', wanted = '', saving = false, updates = 0;
+    function receive(hex, initial = false) {
+      if (!/^#[a-f\d]{6}$/i.test(hex) || (initial && confirmed)) return;
+      confirmed = hex.toUpperCase();
+      if (!initial) updates++;
+      if (!saving) render(confirmed);
+    }
+    async function select(hex) {
+      if (!/^#[a-f\d]{6}$/i.test(hex)) return;
+      wanted = hex.toUpperCase();
+      if (saving) return;
+      saving = true;
+      try {
+        while (wanted) {
+          const color = wanted, before = updates;
+          wanted = '';
+          try {
+            await save(color);
+            if (before === updates) confirmed = color;
+          } catch (error) {
+            if (!wanted) onError(error);
+          }
+        }
+      } finally {
+        saving = false;
+        if (confirmed) render(confirmed);
+      }
+    }
+    return { receive, select };
+  }
+  globalThis.YeopjariCursor = Object.freeze({ create, version, colorSelection });
 })();

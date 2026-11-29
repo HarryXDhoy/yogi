@@ -148,5 +148,12 @@ test('old worker injection can probe and open update guidance, without accepting
   close.handlers.get('click')({isTrusted:true});
   assert.equal(roots[0].removed,true);assert.equal(calls.at(-1),'closed');
   assert.equal(send(route).ok,false);
+  send({type:'expandLogo'});
+  const staleNotice=roots[1].root, staleRetry=staleNotice.querySelector('.retry');
+  doc.context.chrome.runtime.sendMessage=()=>{ throw Error('Extension context invalidated.'); };
+  await staleRetry.handlers.get('click')({isTrusted:true});
+  assert.equal(staleRetry.hidden,true);
+  assert.match(staleNotice.querySelector('p').textContent,/이 페이지를 새로고침/);
+  assert.doesNotMatch(staleNotice.querySelector('[role=status]').textContent,/invalidated|찾기/);
   assert.ok(!calls.some(c=>['ask','agentStep','routeSwitch','selectModel'].includes(c)));
 });
