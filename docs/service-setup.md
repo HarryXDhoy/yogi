@@ -48,7 +48,7 @@ https://pkdhonmhnimkehmfdklgkgjieaeiiolc.chromiumapp.org/supabase
 
 서버는 계정의 동시 요청과 잔액을 확인한 뒤, OpenAI의 입력 토큰 계산 API에 이번 단계의 실제 입력(화면 도식 포함)을 보내 비용을 계산합니다. 272,000 입력 토큰 이하에서 예상 입력 비용과 잔액에 맞는 최대 출력 비용을 예약합니다. 출력은 최대 4,096토큰이며, 입력과 최소 출력 512토큰을 감당하기 어려우면 모델 실행을 중단합니다. 그래서 작은 잔액이 남은 상태에서도 이번 단계가 중단될 수 있습니다. [OpenAI 토큰 계산](https://developers.openai.com/api/docs/guides/token-counting)
 
-모델 응답의 사용량으로 정산하고 남은 예약액을 반환합니다. 모델 실행을 시작하기 전 중단한 경우에는 예약을 해제합니다. 응답이 끊겨 제공자의 과금 여부를 확인할 수 없으면 해당 예약액이 잔액에 반영됩니다. 이용권은 사용·예약액을 포함해 남은 사용량과 다음 갱신 시점을 보여줍니다. 운영자가 사용자에게 초과 요금을 청구하는 흐름은 없습니다.
+모델 응답의 사용량으로 정산하고 남은 예약액을 반환합니다. 모델 실행을 시작하기 전 중단한 경우에는 예약을 해제합니다. 모델 서버가 사용량이나 출력 없이 5xx 오류를 반환하면 예약액을 모두 돌려주며, 제공자가 과금했더라도 운영자가 부담합니다. 응답이 끊기거나 시간이 초과되어 제공자의 과금 여부를 확인할 수 없으면 해당 예약액이 잔액에 반영됩니다. 이용권은 사용·예약액을 포함해 남은 사용량과 다음 갱신 시점을 보여줍니다. 운영자가 사용자에게 초과 요금을 청구하는 흐름은 없습니다.
 
 **기본 원화 상품의 검수용 설명 예시**
 
@@ -61,7 +61,7 @@ https://pkdhonmhnimkehmfdklgkgjieaeiiolc.chromiumapp.org/supabase
 
 ## 3. 데이터베이스와 함수 배포
 
-저장소 루트에서 Supabase CLI로 대상 프로젝트를 연결하세요. `202611290006_yogi_plan_allowance.sql`까지 순서대로 적용한 뒤 Edge Functions와 확장을 갱신합니다. 마지막 마이그레이션은 모델 호출의 분당·일일 횟수 제한을 제거합니다. CLI 3.x에서 다음 명령을 사용합니다. CLI 2.x는 `db push --remote` 대신 `db push --linked`를 사용합니다. [CLI 대상 선택](https://supabase.com/docs/guides/local-development/local-and-hosted-projects) · [함수 배포 안내](https://supabase.com/docs/guides/functions/deploy)
+저장소 루트에서 Supabase CLI로 대상 프로젝트를 연결하세요. `202611290007_yogi_failed_requests.sql`까지 순서대로 적용한 뒤 Edge Functions와 확장을 갱신합니다. `202611290006`은 모델 호출의 분당·일일 횟수 제한을 제거하고, `202611290007`은 실패한 요청을 집계에서 되돌립니다. CLI 3.x에서 다음 명령을 사용합니다. CLI 2.x는 `db push --remote` 대신 `db push --linked`를 사용합니다. [CLI 대상 선택](https://supabase.com/docs/guides/local-development/local-and-hosted-projects) · [함수 배포 안내](https://supabase.com/docs/guides/functions/deploy)
 
 ```sh
 supabase login
@@ -125,6 +125,7 @@ with routines(signature) as (values
   ('public.yogi_monthly_checkout(uuid,text,integer,integer,integer)'),
   ('public.yogi_reserve_monthly_step(uuid,uuid,uuid,text,boolean,boolean,integer,integer,bigint)'),
   ('public.yogi_settle_monthly_step(uuid,uuid,bigint)'),
+  ('public.yogi_fail_monthly_step(uuid,uuid)'),
   ('public.yogi_known_billing_product(text)'),
   ('public.yogi_apply_billing(text,text,text,uuid,text,text,timestamptz,timestamptz,timestamptz,integer)')
 ), installed as (
@@ -142,7 +143,7 @@ from installed;
 ## 6. 모델 응답과 실제 구독 운영
 
 - **기본 모델** — 운영자 테스트 계정에서 실제 웹페이지를 열고 목표를 한 번 입력해 요기가 화면에 맞는 행동을 반환하는지 확인하세요. 이 단계는 운영자 모델 API 사용량에 포함됩니다.
-- **무료 요청 집계** — 한국 시간 매달 1일 자정에 무료 한도 10건을 갱신합니다. 작업의 첫 모델 호출을 예약할 때 한 건을 집계합니다. 같은 작업의 탭 전환, 재관찰과 다음 단계에서는 추가 건수를 차감하지 않습니다. 같은 목표를 다시 보내 새 작업을 시작하면 한 건이 추가됩니다. 11번째 새 작업은 모델을 호출하기 전에 거절합니다.
+- **무료 요청 집계** — 한국 시간 매달 1일 자정에 무료 한도 10건을 갱신합니다. 작업의 첫 모델 호출을 예약할 때 한 건을 집계합니다. 모델 오류, 시간 초과, 잘못된 응답처럼 서버가 실패를 확인한 단계는 되돌리며, 성공한 단계가 하나도 없는 작업은 집계에서 빠집니다. 되돌리기는 계정당 직전 24시간 20단계까지입니다. 실패한 호출에도 모델 비용이 생길 수 있어 반복 실패로 한도를 우회하지 못하게 합니다. 모델 실행 중 사용자가 중단했거나 서버가 실패를 기록하지 못한 경우에는 집계를 유지합니다. 실패한 호출도 작업당 단계 한도에는 포함됩니다. 같은 작업의 탭 전환, 재관찰과 다음 단계에서는 추가 건수를 차감하지 않습니다. 같은 목표를 다시 보내 새 작업을 시작하면 한 건이 추가됩니다. 11번째 새 작업은 모델을 호출하기 전에 거절합니다.
 - **실제 사용량과 갱신** — 서버는 각 계정의 무료 월 요청 수 또는 결제 회차의 Pro 잔액을 확인합니다. 한 작업에는 결과 확인을 포함해 최대 33번 모델을 호출할 수 있습니다. 가격과 포함 사용량은 주문 참조값을 만들 때 함께 기록합니다. 이후 운영 설정을 바꿔도 해당 구독에 이미 약속한 단위와 수량은 유지됩니다. 원화 예산은 서명 검증된 새 회차의 결제로 갱신하며, 결제 완료 알림을 재전송해도 같은 회차의 잔액은 유지됩니다. Pro가 종료되면 해당 달의 무료 잔여 이용량으로 돌아갑니다.
 - **구독 전환** — 실제 구매 한 건이 발생하면 그로블 전송 기록의 `subscription_payment.completed` 응답과 해당 계정의 **요기 Pro 이용 중**을 함께 확인하세요. 원래 탭에서 새 작업을 시작해 결제 회차의 AI 예산에서 사용량이 차감되는지 확인하세요. 모델 제공자의 운영 계정에서 해당 호출의 모델 ID가 `YOGI_PRO_MODEL`과 일치하는지 대조하세요. 이 구매는 실제 과금됩니다. 이후 갱신할 때는 새 회차의 주문번호와 같은 계정 참조값으로 이용기간이 연장됩니다. [그로블 웹훅 이벤트](https://www.groble.im/help/guides/webhook-events)
 - **결제했는데 무료로 표시될 때** — 구매 당시 Google 계정으로 요기 설정을 다시 열어 상태를 갱신하세요. 그로블 전송 기록에서 결제 완료의 상품 ID, 원화 실결제액, 주문번호(`merchantUid`), `sellerReference`를 대조하세요. 401은 서명 키와 요청 시각을, 503은 Supabase 설정과 마이그레이션을 점검하세요. 해당 상품에 참조값이 누락되거나 영수증이 기존 주문과 충돌하면 400으로 기록됩니다. 그로블은 400을 최종 실패로 처리하므로 운영자가 이 거래를 확인해야 합니다. 구매자에게 재결제를 요구하거나 이메일 일치만으로 권한을 발급하면 이중 청구나 다른 계정 활성화가 생길 수 있습니다. [웹훅 재시도 및 주문 매칭](https://www.groble.im/help/guides/webhook)
