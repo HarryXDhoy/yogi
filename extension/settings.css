@@ -203,6 +203,10 @@ input#base {
 #model-select { min-width: 0; padding: 7px 9px; }
 #model-note { margin: 5px 0 0; font-size: 11px; color: #61586c; }
 #model-note[data-warning='true'] { color: #8e3b28; }
+#effort-field { margin-top: 10px; }
+#effort-select { min-width: 0; padding: 7px 9px; }
+#effort-note { margin: 5px 0 0; font-size: 11px; color: #61586c; }
+#effort-note[data-warning='true'] { color: #8e3b28; }
 .actions { flex-wrap: wrap; }
 #optional {
   color: #716779;

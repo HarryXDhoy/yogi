@@ -292,6 +292,36 @@ test('only an automatic agent step captures; the worker sends sanitized output a
   assert(!JSON.stringify(f.session.data).includes('raw-'));assert(!JSON.stringify(f.session.data).includes('sanitized-only'));
 });
 
+test('subscription reasoning levels are sanitized, checked against the live model and reset with a new model',async()=>{
+  const f=fixture();
+  f.state.response={models:[{id:'id-1',name:'Model one',efforts:['bogus','high',7,'low','high'],defaultEffort:'low'},
+    {id:'id-2',name:'Two',efforts:['low'],defaultEffort:'xhigh'},{id:'id-3',name:'Three'}],defaultModel:'id-1'};
+  const menu=await f.choices('chatgpt');
+  assert.deepEqual(menu.models,[{id:'id-1',name:'Model one',efforts:['low','high'],defaultEffort:'low'},
+    {id:'id-2',name:'Two',efforts:['low']},{id:'id-3',name:'Three'}]);
+  assert.equal(menu.effort,'');
+  const chosen=await f.select('chatgpt','subscription','id-1',{effort:'high'});
+  assert.equal(chosen.info.effort,'high');assert.equal(f.local.data.profiles.chatgpt.effort,'high');
+  assert.equal((await f.choices('chatgpt')).effort,'high');
+  // The Codex default model is checked with its own reported levels.
+  assert.equal((await f.select('chatgpt','subscription','',{effort:'low'})).info.effort,'low');
+  await assert.rejects(f.select('chatgpt','subscription','id-2',{effort:'high'}),{code:'stale'});
+  await assert.rejects(f.select('chatgpt','subscription','id-3',{effort:'low'}),{code:'stale'});
+  await assert.rejects(f.select('chatgpt','subscription','id-1',{effort:'max'}),{code:'setup'});
+  await assert.rejects(f.select('gemini','api','gemini-3',{manual:true,effort:'high'}),{code:'setup'});
+  assert.equal(f.local.data.profiles.chatgpt.effort,'low');
+  assert.equal((await f.select('chatgpt','subscription','id-3')).info.effort,'');
+  assert.equal(f.local.data.profiles.chatgpt.effort,'');
+  const saved=await f.patch('chatgpt',{effort:'medium'});
+  assert.equal(saved.info.effort,'medium');
+  await assert.rejects(f.patch('chatgpt',{effort:'max'}),{code:'setup'});
+  await assert.rejects(f.patch('claude',{effort:'high'}),{code:'setup'});
+  f.state.ask=async config=>{assert.equal(config.effort,'medium');return {reply:{targetId:'x'},model:'id-3'};};
+  assert.equal((await f.rpc({type:'ask',payload,expectedModelRevision:saved.modelRevision})).model,'id-3');
+  const api=await f.choices('claude','api');
+  assert.equal(api.effort,undefined);assert(!JSON.stringify(api.models).includes('efforts'));
+});
+
 function agentMessage(modelRevision=0) {
   return {type:'agentStep',expectedModelRevision:modelRevision,payload:{
     observationId:require('node:crypto').randomUUID(),goal:'결과',observation:['결과'],history:[],candidates:[],

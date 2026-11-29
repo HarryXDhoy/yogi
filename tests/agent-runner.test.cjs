@@ -208,6 +208,19 @@ test('verified links opening a new tab are handed to the worker once, with no du
   assert.equal(output.status,'handoff');assert.equal(opens,1);assert.equal(h.ops(),0);
 });
 
+test('a resumed run that already carries 32 history rows can still arm its next navigation',async()=>{
+  const h=harness(p=>({action:'press',value:'Enter',targetId:p.candidates[0].id}));
+  const el={};let checkpoint;
+  h.page.observe=()=>({evidence:['대기'],candidates:[{id:'query',role:'searchbox',name:'검색',actions:['press'],keys:['Enter']}]});
+  h.page.resolve=()=>({element:el});h.page.navigation=(id,action,key)=>action==='press'&&key==='Enter'?{url:'destination',newTab:false}:null;
+  h.page.execute=async()=>({navigationPending:true});
+  const history=Array.from({length:32},(_,i)=>({action:'click',target:'이전 단계 '+i,result:'확인',key:''}));
+  const res=await h.run({mode:'auto',history,arm:async cp=>{checkpoint=cp;},waitForNavigation:async()=>'handoff'});
+  assert.equal(res.status,'handoff');
+  // agent-session's checkpoint() rejects more than 32 rows.
+  assert.equal(checkpoint.history.length,32);assert.equal(checkpoint.history.at(-1).action,'press');
+});
+
 test('only an observable current document error is reported, with HTTP and visible-page evidence distinguished',async()=>{
   const href='https://status.example/not-found';
   const ctx=vm.createContext({location:{href},performance:{getEntriesByType:()=>[{name:href,responseStatus:404}]},

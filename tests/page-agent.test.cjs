@@ -348,6 +348,37 @@ test('auto can draft in a verified empty code surface without executing it, whil
   assert.equal(page.canReplace(row.id,'browser',goal),false);
 });
 
+test('an SVG role=button neither crashes observation nor loses its click (SVG has no innerText or click())',async()=>{
+  const {node,page,context}=environment();
+  context.window=context;context.MouseEvent=class MouseEvent extends Event {};
+  const icon=node('svg','',{role:'button','aria-label':'메뉴'});
+  icon.innerText=undefined;icon.click=undefined;
+  const c=page.observe('메뉴를 열어줘').candidates.find(c=>c.name==='메뉴');
+  assert.ok(c);assert.deepEqual([...c.actions],['click']);
+  await page.execute({id:c.id,action:'click'});
+  assert.deepEqual(icon.events,['click']);
+});
+
+test('an SVG <a> exposes href as an object, so its real target is never skipped by the URL check',()=>{
+  // A harmless label over a dangerous target: the old code vetted "[object SVGAnimatedString]" instead.
+  const {node,page,api}=environment(),link=node('a','더 보기',{href:'/account/delete'});
+  const svgHref={baseVal:'/account/delete',animVal:'/account/delete',toString:()=>'[object SVGAnimatedString]'};
+  Object.defineProperty(link,'href',{get:()=>svgHref});
+  assert.equal(api.navigationFor(link),null);
+  assert.ok(!page.observe('더 보기').candidates.some(c=>c.name==='더 보기'&&c.actions.includes('click')));
+});
+
+test('a GET search in a legacy-charset form is not predicted with a UTF-8 URL for non-ASCII text',()=>{
+  const {node,api,document}=environment(),form=node('form','',{role:'search'}),query=node('input','검색창',{type:'search',name:'q'},form);
+  const submit=node('button','검색',{type:'submit'},form);
+  form.method='get';form.action='https://reading.example/search';form.elements=[query,submit];submit.form=form;
+  document.characterSet='EUC-KR';
+  query.value='빛 굴절';assert.equal(api.navigationFor(submit),null);
+  query.value='light';assert.equal(new URL(api.navigationFor(submit).url).searchParams.get('q'),'light');
+  form.acceptCharset='utf-8';query.value='빛 굴절';
+  assert.equal(new URL(api.navigationFor(submit).url).searchParams.get('q'),'빛 굴절');
+});
+
 test('a non-submitting Close can dismiss an authentication modal; only its observed disappearance is accepted',async()=>{
   const {node,page}=environment();
   const dlg=node('div','Sign up to the service',{role:'dialog','aria-label':'Sign up to the service'});

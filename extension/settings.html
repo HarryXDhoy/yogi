@@ -72,6 +72,11 @@
               모델 ID<input id="model" maxlength="180" autocomplete="off" spellcheck="false" placeholder="서버에서 사용하는 모델 ID" />
             </label>
             <p id="model-note" hidden></p>
+            <div id="effort-field" hidden>
+              <label for="effort-select">생각 깊이</label>
+              <select id="effort-select" aria-describedby="effort-note"></select>
+              <p id="effort-note">높을수록 신중하게 답하지만 느려지고 구독 사용 한도를 더 써요.</p>
+            </div>
           </div>
           <div class="row actions">
             <button id="connect" class="primary" hidden>ChatGPT 구독 연결</button>
