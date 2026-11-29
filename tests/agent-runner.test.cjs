@@ -6,7 +6,7 @@ const path = require('node:path');
 const {webcrypto} = require('node:crypto');
 const source = fs.readFileSync(path.join(__dirname,'../extension/agent-runner.js'),'utf8');
 function harness(choose, change = true) {
-  const ctx = vm.createContext({crypto:webcrypto,TextEncoder,setTimeout,clearTimeout,location:{origin:'',pathname:''}});
+  const ctx = vm.createContext({crypto:webcrypto,URL,TextEncoder,AbortController,setTimeout,clearTimeout,location:{origin:'',pathname:''}});
   vm.runInContext(source,ctx);
   let count=0, calls=0, value=false;
   const element={}, callsSeen=[], records=[];
@@ -24,7 +24,7 @@ function harness(choose, change = true) {
     update:u=>{if(u.history) records.push(u.history);},
     decide:async p=>{callsSeen.push(p);return {observationId:p.observationId,value:'',guide:'result',reason:'why',...choose(p,callsSeen.length)};},
   };
-  return {run:(extra={})=>ctx.YogiAgentRunner.run({...opts,...extra}),ops:()=>calls,controller,callsSeen,records,page};
+  return {ctx,run:(extra={})=>ctx.YogiAgentRunner.run({...opts,...extra}),ops:()=>calls,controller,callsSeen,records,page};
 }
 test('reobserves the actual result before accepting a completed objective',async()=>{
   const h=harness((p,n)=>n===1?{action:'click',targetId:p.candidates[0].id}:{action:'done',value:p.observation[0]});
@@ -37,6 +37,13 @@ test('replans after a no-op and never clicks a renamed snapshot ID for the same 
   const h=harness(p=>({action:'click',targetId:p.candidates[0].id}),false);
   assert.equal((await h.run()).status,'blocked');assert.equal(h.ops(),1);
   assert.match(h.callsSeen[1].history[0],/미확인/);
+});
+test('long tasks can use the last action and get a separate read-only completion observation',async()=>{
+  const h=harness(p=>p.candidates.length ? {action:'click',targetId:p.candidates[0].id} :
+    {action:'done',value:'Selection is active'});
+  const result=await h.run({step:h.ctx.YogiAgentRunner.maxSteps-1});
+  assert.equal(result.status,'done');assert.equal(h.ops(),1);
+  assert.equal(h.callsSeen[1].candidates.length,0);
 });
 test('completion claims without a verifiable on-screen quote exhaust the recovery budget',async()=>{
   const h=harness(()=>({action:'done',value:'made-up result'}));
@@ -71,12 +78,40 @@ test('automatic mode completes two distinct actions from one goal even after the
   const output=await h.run();
   assert.equal(output.status,'done');assert.equal(actions,2);assert.equal(h.callsSeen.length,4);
 });
-test('guidance mode only points and never invokes the executor',async()=>{
-  const h=harness(p=>{
-    assert.deepEqual(Array.from(p.candidates[0].actions),['focus']);
-    return {action:'focus',targetId:p.candidates[0].id};
+test('guidance waits for the user, reobserves and completes without invoking approval or execution',async()=>{
+  const h=harness((p,n)=>{
+    assert.equal(p.actor,'user');
+    if(n===1) return {action:'click',targetId:p.candidates[0].id};
+    assert.match(p.history[0],/사용자 click/);
+    return {action:'done',value:p.observation[0]};
   });
-  assert.equal((await h.run({guideOnly:true})).status,'guidance');assert.equal(h.ops(),0);
+  let acted=false, release;
+  h.page.observe=()=>({evidence:[acted?'Selection is active':'Selection is inactive'],candidates:[{
+    id:'control',name:'Control',role:'button',actions:['click']}]});
+  h.page.resolve=()=>({element:{}});
+  h.page.waitForUser=()=>new Promise(resolve=>{release=()=>{acted=true;resolve({ok:true,changed:true,evidence:['checked=true']});};});
+  const running=h.run({guideOnly:true,authorize:()=>assert.fail(),control:()=>assert.fail()});
+  await new Promise(r=>setImmediate(r));
+  assert.equal(h.callsSeen.length,1);release();
+  assert.equal((await running).status,'done');assert.equal(h.ops(),0);
+});
+
+test('guidance commits the focused field when the requested replacement already matches',async()=>{
+  let committed=false;
+  const h=harness(p=>committed ? {action:'done',value:'Updated total'} :
+    {action:'replace',targetId:'first',value:'4'});
+  h.page.observe=()=>({evidence:[committed?'Updated total':'Previous total'],
+    candidates:['first','last'].map(id=>({id,name:id,role:'textbox',actions:['replace']}))});
+  h.page.resolve=id=>({element:{id}});
+  h.page.guidedReplacement=(id,value)=>{
+    assert.equal(id,'first');assert.equal(value,'4');return {focusId:'last'};
+  };
+  h.page.waitForUser=async(id,move)=>{
+    assert.equal(id,'last');assert.equal(move.value,'Tab');assert.equal(move.commitEdit,true);
+    committed=true;return {ok:true,changed:true,evidence:['Focus changed']};
+  };
+  const result=await h.run({guideOnly:true,control:()=>assert.fail()});
+  assert.equal(result.status,'done');assert.equal(h.ops(),0);
 });
 
 test('both automatic modes complete a series of edits without invoking the approval dialog',async()=>{
@@ -184,4 +219,68 @@ test('a resumed run that already carries 32 history rows can still arm its next 
   assert.equal(res.status,'handoff');
   // agent-session's checkpoint() rejects more than 32 rows.
   assert.equal(checkpoint.history.length,32);assert.equal(checkpoint.history.at(-1).action,'press');
+});
+
+test('only an observable current document error is reported, with HTTP and visible-page evidence distinguished',async()=>{
+  const href='https://status.example/not-found';
+  const ctx=vm.createContext({location:{href},performance:{getEntriesByType:()=>[{name:href,responseStatus:404}]},
+    document:{visibilityState:'visible'}});
+  vm.runInContext(source,ctx);
+  const runner=ctx.YogiAgentRunner;
+  assert.equal(runner.documentError().source,'response');
+  const blocked=await runner.run({goal:'도움말 찾아줘',runId:'x',page:{observe:()=>assert.fail()},decide:()=>assert.fail()});
+  assert.equal(blocked.status,'blocked');assert.match(blocked.message,/HTTP 404/);
+  ctx.location.href=href+'/another-route';assert.equal(runner.documentError(),null);
+  ctx.document.title='404 Not Found';
+  const heading={innerText:'404 Not Found',checkVisibility:()=>true};
+  ctx.document.body={childElementCount:1,innerText:'404 Not Found',checkVisibility:()=>true,
+    querySelector:q=>q==='h1,pre'?heading:null};
+  assert.deepEqual({...runner.documentError()},{code:404,source:'page'});
+  assert.doesNotMatch(runner.errorMessage(runner.documentError()),/HTTP/);
+  ctx.document.title='HTTP 상태 코드 설명';heading.innerText='What does 404 Not Found mean?';
+  assert.equal(runner.documentError(),null);
+  ctx.document.visibilityState='hidden';assert.equal(runner.documentError(),null);
+});
+
+test('a verified SPA navigation survives the frame after disarm, reobserves the destination and preserves the goal and click receipt',async()=>{
+  const start=new URL('https://view.example/'),to=new URL('/genres/',start);
+  const h=harness((p,n)=>{
+    assert.equal(p.goal,'find a listed item');
+    if(n===1 || n===2)return {action:'click',targetId:p.candidates[0].id};
+    return {action:'done',value:'Reggae list'};
+  });
+  h.ctx.location=start;
+  const route=h.ctx.YogiAgentRunner.documentRoute(start.href),node={tagName:'A'};
+  const nav={url:to.href,newTab:false};
+  let count=0,clicks=0,disarmed=0;
+  h.page.observe=()=>({evidence:[h.ctx.location.href===to.href?'Reggae list':'Discover'],candidates:[
+    {id:'a'+(++count),name:'Browse',role:'link',state:'',actions:['click']} ]});
+  h.page.resolve=()=>({element:node,navigation:nav});
+  h.page.execute=()=>{clicks++;h.ctx.location=to;return {ok:true,changed:false,navigationPending:true};};
+  const result=await h.run({goal:'find a listed item',
+    current:()=>route.accepts(h.ctx.location.href),
+    control:async(_action,go,issued)=>{route.allow(issued);return go();},
+    waitForNavigation:async issued=>{
+      assert.equal(issued.url,h.ctx.location.href);assert.ok(route.accepts(h.ctx.location.href));
+      return 'same-document';
+    },
+    disarm:async()=>{route.disarm();disarmed++;assert.ok(route.accepts(h.ctx.location.href));},
+  });
+  assert.equal(result.status,'done');assert.equal(clicks,1);assert.equal(disarmed,1);
+  assert.match(h.callsSeen[1].history[0],/화면 변화 확인/);
+  assert.match(h.callsSeen[2].history.at(-1),/이미 이 링크의 목적지/);
+  assert.deepEqual([...h.callsSeen[1].observation],['Reggae list']);
+});
+test('same-document permission is single-use, exact, tied to the current origin and cleared on cancellation',()=>{
+  const h=harness(()=>{}),route=h.ctx.YogiAgentRunner.documentRoute('https://site.example/start');
+  const nav={url:'https://site.example/browse?q=one#top'};
+  for(const next of ['https://site.example/other','https://site.example/browse?q=two#top','https://other.example/browse?q=one#top'])
+    {route.allow(nav);assert.equal(route.accepts(next),false);route.disarm();}
+  assert.equal(route.accepts(nav.url),false);
+  for(const invalid of [{url:'https://elsewhere.example/path'},{url:'https://name@site.example/private'},{...nav,newTab:true}]) {
+    route.allow(invalid);assert.equal(route.accepts(invalid.url),false);
+  }
+  route.allow(nav);assert.equal(route.accepts(nav.url),true);
+  route.disarm();assert.equal(route.accepts(nav.url),true);
+  assert.equal(route.accepts('https://site.example/start'),false);
 });

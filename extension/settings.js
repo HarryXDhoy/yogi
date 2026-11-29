@@ -3,6 +3,7 @@
     P = YogiProviders,
     $ = (id) => document.getElementById(id);
   const state = await C.read();
+  let plan='loading', personalActive=false;
   const allSites = {origins:['http://*/*', 'https://*/*']};
   const logoSwitch = $('logo-everywhere');
   const logoCorner = $('logo-corner');
@@ -90,16 +91,25 @@
   }
   async function rpc(type, fields) {
     const r = await chrome.runtime.sendMessage({type, ...fields});
-    if (!r?.ok) throw Error(r?.message || '설정을 저장하지 못했어요. 다시 시도해 주세요.');
+    if (!r?.ok) throw Object.assign(Error(r?.message || '설정을 저장하지 못했어요. 다시 시도해 주세요.'),{code:r?.code});
     return r.value;
+  }
+  async function checkedProfileState(session) {
+    const latest = await C.read();
+    if (!session || latest.accountBinding?.session !== session || latest.accountBinding.state !== 'pro')
+      throw Error('이용 계정이 바뀌었어요. 현재 계정에서 연결 설정을 다시 입력해 주세요.');
+    return latest;
   }
   // Send only the fields changed here. Other panels can select a different model
   // while this page is open or while an API credential is being saved.
-  function persist(patch, options = {}) {
+  function persist(patch, options = {}, session = state.accountBinding?.session) {
     const provider = active.provider;
     if (options.activate) state.provider = provider;
     state.profiles[provider] = {...state.profiles[provider], ...patch};
-    write = write.catch(() => {}).then(() => rpc('patchProfile', {provider, patch, ...options}));
+    write = write.catch(() => {}).then(async () => {
+      const latest = await checkedProfileState(session);
+      return rpc('patchProfile', {provider, patch, ...options, expectedRevision:latest.modelRevision});
+    });
     write.catch(async error => {
       await syncProfiles(false).catch(() => {});
       result(error.message, true);
@@ -123,7 +133,7 @@
     if (!preserveInput) $('key').value = '';
     $('erase').hidden = true;
     $('key').placeholder = '키 입력';
-    if (p.mode !== 'api') return;
+    if (plan !== 'pro' || p.mode !== 'api') return;
     const exists = await rpc('hasSecret', {provider:p.provider, baseUrl:p.baseUrl}).then(r => r.hasSecret).catch(() => false);
     if (token !== credentialView) return;
     $('key').placeholder = exists
@@ -246,7 +256,7 @@
     return request;
   }
   async function discoverAccount() {
-    if (active.mode !== 'subscription') return;
+    if (plan !== 'pro' || active.mode !== 'subscription') return;
     const view = revision, run = testRun;
     const current = () => view === revision && run === testRun && active.mode === 'subscription';
     try {
@@ -299,7 +309,7 @@
   document.querySelectorAll('[data-provider]').forEach(
     (b) =>
       (b.onclick = () => {
-        if (!linkedProvider && active.provider === b.dataset.provider) return;
+        if (plan !== 'pro' || (!linkedProvider && personalActive && active.provider === b.dataset.provider)) return;
         if (linkedProvider) history.replaceState(null, '', location.pathname);
         linkedProvider = linkedMode = null;
         active = C.profile(state, b.dataset.provider);
@@ -433,8 +443,9 @@
     return u.protocol + '//' + u.hostname + '/*';
   }
   $('connect').onclick = async () => {
-    if (active.mode !== 'subscription' || loginController) return;
+    if (plan !== 'pro' || active.mode !== 'subscription' || loginController) return;
     clearTest();
+    const session = state.accountBinding?.session;
     // A status started before a fresh login belongs to the old account state.
     accountRequest = null;
     const controller = new AbortController();
@@ -450,6 +461,10 @@
     $('cancel-login').hidden = false;
     result('이 컴퓨터의 ChatGPT 구독 계정을 확인하고 있어요…');
     try {
+      const membership = await rpc('accountStatus');
+      if (membership.account.state !== 'pro') throw Error('Pro에서 ChatGPT를 연결할 수 있어요.');
+      await checkedProfileState(session);
+      signal.throwIfAborted();
       const settingsTab = await chrome.tabs.getCurrent();
       const catalog = await P.connectChatGPT({
         signal,
@@ -483,7 +498,7 @@
         }
       }
       if (signal.aborted) return;
-      await persist({}, {refreshAccount:true});
+      await persist({}, {refreshAccount:true}, session);
       if (!signal.aborted) showCatalog(catalog);
     } catch (e) {
       if (loginController === controller) {
@@ -612,6 +627,14 @@
     await queued.catch(() => {});
     const latest = await C.read();
     if (ticket !== refreshTicket || write !== queued) return;
+    const accountChanged = state.accountBinding?.session !== latest.accountBinding?.session;
+    if (accountChanged) {
+      clearTest();
+      $('key').value = '';
+      credentialView++;
+      catalogs.clear();
+      accountRequest = null;
+    }
     Object.assign(state, latest);
     const next = shownProfile(latest);
     const sameScope = active.provider === next.provider && active.mode === next.mode && active.baseUrl === next.baseUrl;
@@ -622,9 +645,9 @@
       catalogs.clear();
       accountRequest = null;
     }
-    if (changed) {
-      render(sameScope);
-      if (!sameScope) void discoverAccount();
+    if (changed || accountChanged) {
+      render(sameScope && !accountChanged);
+      if (!sameScope || accountChanged) void discoverAccount();
     } else if (credentialsChanged) {
       renderModels();
       void showKey(true);
@@ -637,9 +660,21 @@
     if (changes.modelRevision || changes.provider || changes.profiles)
       void syncProfiles(!!changes.modelRevision && !changes.provider && !changes.profiles).catch(e => result(e.message, true));
   });
+  const accountControls=YogiAccountUI.bind($('account-controls'),{settings:true,send:rpc,onChange(value) {
+    const prior=plan;
+    plan=value.account.state;
+    personalActive=value.info.provider !== 'yogi';
+    $('provider-settings').hidden=plan!=='pro';
+    $('selected-connection').textContent='현재 사용 중 · '+[value.info.name,value.info.model].filter(Boolean).join(' · ');
+    if (plan==='pro' && prior!=='pro') void syncProfiles(true).catch(e=>result(e.message,true));
+    if (plan!=='pro' && prior==='pro') {clearTest();$('key').value='';credentialView++;catalogs.clear();}
+  }});
+  chrome.storage.onChanged.addListener((changes,area)=>{
+    if (area==='local' && changes.modelRevision) void accountControls.check();
+  });
   render();
   color(state.color, false);
-  void discoverAccount();
+  await accountControls.check();
 })().catch(() => {
   const out = document.getElementById('result');
   out.hidden = false;

@@ -71,8 +71,8 @@ test('a tap opens once, a cancelled drag leaves the corner intact and keyboard a
 
 test('standby logo shows a visible status note when openFromLogo fails', async () => {
   const appended = [];
-  let timerFired = false;
-  let cleared = false;
+  // The first click fails before the worker answers. The second gets a refusal with a cause.
+  let reply = () => { throw Error('Extension context invalidated.'); };
   function makeElement(tag) {
     const listeners = new Map();
     const el = {
@@ -106,7 +106,7 @@ test('standby logo shows a visible status note when openFromLogo fails', async (
     runtime: {
       id: 'yogi',
       onMessage: { addListener() {}, removeListener() {} },
-      async sendMessage() { throw Error('Extension context invalidated.'); },
+      async sendMessage() { return reply(); },
     },
   };
   const context = vm.createContext({
@@ -115,8 +115,6 @@ test('standby logo shows a visible status note when openFromLogo fails', async (
     chrome,
     AbortController,
     window: { addEventListener() {} },
-    setTimeout(fn) { timerFired = fn; return 42; },
-    clearTimeout(id) { if (id === 42) cleared = true; },
     document: {
       querySelector: () => null,
       createElement: makeElement,
@@ -128,14 +126,19 @@ test('standby logo shows a visible status note when openFromLogo fails', async (
   assert.equal(appended.length, 1);
   const shadow = appended[0].shadow;
   const logo = shadow.children.find((el) => el.className === 'yogi-logo');
-  const note = shadow.children.find((el) => el.className === 'yogi-dock-note');
+  const note = shadow.children.find((el) => el.className === 'yogi-launch-note');
   assert.equal(note.hidden, true);
   assert.equal(note['attr:role'], 'status');
+  assert.equal(logo['attr:aria-describedby'], note.id);
   logo.fire('click', { detail: 1 });
   await new Promise((r) => setTimeout(r, 0));
   assert.equal(note.hidden, false);
-  assert.match(note.textContent, /확장 아이콘/);
-  assert.equal(typeof timerFired, 'function');
+  assert.match(note.textContent, /도구 모음/);
+  assert.equal(logo.title, note.textContent);
+  reply = () => ({ ok: false, code: 'permission' });
+  logo.fire('click', { detail: 1 });
+  await new Promise((r) => setTimeout(r, 0));
+  assert.match(note.textContent, /권한/);
   context.YogiDock.dismiss();
-  assert.equal(cleared, true);
+  assert.equal(appended[0].removed, true);
 });

@@ -1,5 +1,5 @@
-// Service worker only. Recognize a small, closed vocabulary on-device. No crop,
-// SVG path, captured bitmap, page caption, URL or source color enters the output.
+// The worker reduces eligible SVG icon buttons to a canonical glyph or a tiny
+// monochrome silhouette. The full screenshot stays on-device.
 (() => {
   if (globalThis.YogiAgentVision) return;
   const marker = tabId => 'vision-tab:'+tabId;
@@ -56,7 +56,20 @@
       for (let i=0;i<shape.length;i++) {overlap+=shape[i]*model[i];mass+=shape[i]+model[i];}
       return 2*overlap/(mass||1);
     }))]).sort((a,b)=>b[1]-a[1]);
-    return ranked[0][1]>=.77 && ranked[0][1]-ranked[1][1]>=.085 ? ranked[0][0] : null;
+    if (ranked[0][1]>=.77 && ranked[0][1]-ranked[1][1]>=.085) return {kind:ranked[0][0]};
+    // Reject clipped or patterned artwork. Only a simple, isolated symbol
+    // inside an already verified control may reach the numbered contact sheet.
+    const silhouette=[];
+    let edges=0;
+    for (let y=0;y<size;y++) for (let x=0;x<size;x++) {
+      const i=y*size+x;
+      if ((x===0 || y===0 || x===size-1 || y===size-1) && mask[i]) return null;
+      if (x>0 && mask[i]!==mask[i-1]) edges++;
+      if (y>0 && mask[i]!==mask[i-size]) edges++;
+      if (x%2===0 && y%2===0 && shape[i]+shape[i+1]+shape[i+size]+shape[i+size+1]>=2)
+        silhouette.push([x,y]);
+    }
+    return edges<=145 && silhouette.length>=6 && silhouette.length<=72 ? {silhouette} : null;
   }
   function validMap(map,candidates) {
     if (!map || map.version!==1 || !/^[a-z0-9]{3,64}$/u.test(map.batch || '') ||
@@ -94,11 +107,12 @@
     const columns=Math.min(4,items.length), canvas=new OffscreenCanvas(columns*80,Math.ceil(items.length/columns)*62);
     const ctx=canvas.getContext('2d',{alpha:false});
     ctx.fillStyle='#ffffff';ctx.fillRect(0,0,canvas.width,canvas.height);
-    items.forEach(({number,kind},i)=>{
+    items.forEach(({number,kind,silhouette},i)=>{
       const x=(i%columns)*80,y=Math.floor(i/columns)*62;
       ctx.fillStyle='#f0f1f4';ctx.fillRect(x+2,y+2,76,58);
       ctx.save();ctx.translate(x+27,y+6);ctx.strokeStyle='#17202d';ctx.fillStyle='#17202d';ctx.lineWidth=2.6;ctx.lineCap='round';
-      for (const [a,b,c,d] of glyphs[kind]) {
+      if (silhouette) for (const [sx,sy] of silhouette) ctx.fillRect(sx,sy,2,2);
+      for (const [a,b,c,d] of glyphs[kind] || []) {
         ctx.beginPath();
         if (a===c && b===d) {ctx.arc(a,b,1.7,0,2*Math.PI);ctx.fill();}
         else {ctx.moveTo(a,b);ctx.lineTo(c,d);ctx.stroke();}
@@ -158,8 +172,8 @@
         if (index<0) continue;
         const [x,y,w,h]=item.rect;
         ctx.drawImage(bitmap,x*sx,y*sy,w*sx,h*sy,0,0,size,size);
-        const kind=classify(ctx.getImageData(0,0,size,size).data);
-        if (kind) tiles.push({number:index+1,kind});
+        const symbol=classify(ctx.getImageData(0,0,size,size).data);
+        if (symbol) tiles.push({number:index+1,...symbol});
       }
       bitmap.close();bitmap=null;
       if (!tiles.length) return null;

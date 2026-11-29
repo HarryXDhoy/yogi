@@ -7,6 +7,11 @@
       pointer-events:auto;touch-action:none;user-select:none;box-shadow:0 3px 12px #28203229,0 1px 3px #33293918;color:#8062e8;
       transition:opacity 130ms,transform 180ms cubic-bezier(.2,.72,.2,1),visibility 0s}
     .yogi-logo svg{width:29px;height:29px;pointer-events:none}
+    .yogi-launch-note{position:fixed;bottom:72px;right:18px;width:max-content;max-width:min(280px,85vw);margin:0;padding:9px 12px;
+      background:#302938;color:white;border-radius:10px;box-shadow:0 2px 10px #28203229;font:13px/1.5 system-ui,sans-serif;pointer-events:none}
+    .yogi-launch-note[hidden]{display:none}
+    :host([data-yogi-corner^="top-"]) .yogi-launch-note{top:72px;bottom:auto}
+    :host([data-yogi-corner$="-left"]) .yogi-launch-note{left:18px;right:auto}
     .yogi-logo:hover{background:#f7f4fc;transform:translateY(-2px)}
     .yogi-logo:active{transform:scale(.95)}
     .yogi-logo:focus-visible{outline:2px solid #7155bd;outline-offset:3px}
@@ -17,16 +22,7 @@
     :host([data-yogi-corner$="-left"]) :is(.yogi-logo,.panel){--dock-right:auto;--dock-left:var(--dock-gap)}
     .panel.away,.panel.picking{inset:var(--dock-bottom) var(--dock-left) var(--dock-top) var(--dock-right)}
     .yogi-logo[data-dragging]{inset:var(--drag-top) auto auto var(--drag-left);transform:none;transition:none;cursor:grabbing}
-    .yogi-dock-note{all:initial;box-sizing:border-box;position:fixed;max-width:248px;padding:8px 11px;border-radius:11px;
-      border:1px solid #d7cfdf;background:#fffdff;color:#282331;word-break:keep-all;pointer-events:none;
-      font:500 12.5px/1.45 -apple-system,BlinkMacSystemFont,'Apple SD Gothic Neo','Malgun Gothic',sans-serif;
-      box-shadow:0 6px 18px #2820322e,0 1px 3px #33293918;
-      --note-gap:18px;--note-offset:70px;--note-top:auto;--note-right:var(--note-gap);--note-bottom:var(--note-offset);--note-left:auto;
-      inset:var(--note-top) var(--note-right) var(--note-bottom) var(--note-left)}
-    .yogi-dock-note[hidden]{display:none}
-    :host([data-yogi-corner^="top-"]) .yogi-dock-note{--note-top:var(--note-offset);--note-bottom:auto}
-    :host([data-yogi-corner$="-left"]) .yogi-dock-note{--note-right:auto;--note-left:var(--note-gap)}
-    @media(max-width:420px){.yogi-logo,.panel{--dock-gap:10px}.yogi-dock-note{--note-gap:10px;--note-offset:62px}}
+    @media(max-width:420px){.yogi-logo,.panel{--dock-gap:10px}}
     @media(prefers-reduced-motion:reduce){.yogi-logo{transition:none}.yogi-logo:hover,.yogi-logo:active{transform:none}}
   `;
   let dormant, dismissed = false, corner = 'bottom-right';
@@ -93,7 +89,6 @@
   }
   function remove() {
     if (!dormant) return;
-    clearTimeout(dormant.noteTimer);
     dormant.events.abort();
     chrome.runtime.onMessage.removeListener(dormant.receive);
     dormant.host.remove();
@@ -107,29 +102,35 @@
     host.setAttribute('data-yogi-standby', '');
     host.style.cssText = 'all:initial!important;position:fixed!important;inset:0!important;pointer-events:none!important;z-index:2147483647!important';
     const root = host.attachShadow({mode:'closed'});
+    const activationHelp = {
+      inactive:'이 탭을 먼저 선택한 뒤 요기 로고를 다시 눌러 주세요.',
+      permission:'Chrome 도구 모음의 요기 아이콘을 눌러 이 페이지에서 사용할 권한을 주세요.',
+      update:'Chrome 확장 관리에서 요기를 새로고침한 뒤 이 페이지를 다시 열어 주세요.',
+    };
     const note = document.createElement('p');
-    note.className = 'yogi-dock-note';
-    note.setAttribute('role', 'status');
+    note.className = 'yogi-launch-note';
+    note.id = 'yogi-launch-note';
+    note.setAttribute('role','status');
     note.hidden = true;
-    function showNote(text) {
-      if (!dormant) return;
-      clearTimeout(dormant.noteTimer);
-      note.textContent = text;
-      note.hidden = !text;
-      if (text) dormant.noteTimer = setTimeout(() => { note.hidden = true; }, 4500);
-    }
     const logo = button(root, async () => {
       logo.disabled = true;
-      note.hidden = true;
+      note.textContent = '요기를 열고 있어요…';
+      note.hidden = false;
       try {
         const reply = await chrome.runtime.sendMessage({type:'openFromLogo'});
-        if (!reply?.ok) throw Error();
-      } catch {
-        const guidance = '요기를 다시 열려면 도구 모음의 확장 아이콘을 눌러 주세요.';
-        logo.title = guidance;
-        showNote(guidance);
+        if (!reply?.ok) {
+          // Older workers returned a Korean message without a code.
+          const legacy = reply?.message === '현재 탭에서 요기를 다시 열어 주세요.' ? 'inactive' :
+            reply?.message === '탭이나 질문이 바뀌었어요. 현재 화면에서 다시 질문해 주세요.' ? 'update' : '';
+          throw Object.assign(Error(),{code:reply?.code || legacy});
+        }
+        note.hidden = true;
+      } catch (error) {
+        note.textContent = activationHelp[error.code] || 'Chrome 도구 모음에서 요기 아이콘을 눌러 이 탭을 열어 주세요.';
+        logo.title = note.textContent;
       } finally { logo.disabled = false; }
     });
+    logo.setAttribute('aria-describedby',note.id);
     root.append(note);
     color(logo, hex);
     place(root, position);
@@ -140,7 +141,7 @@
       if (msg.type === 'standbyColor') color(logo, msg.color);
       if (msg.type === 'logoCorner') place(root, msg.corner);
     };
-    dormant = {host, logo, note, noteTimer: 0, events, receive};
+    dormant = {host, logo, events, receive};
     chrome.runtime.onMessage.addListener(receive);
     window.addEventListener('pagehide', remove, {once:true, signal:events.signal});
     document.documentElement.append(host);

@@ -237,6 +237,13 @@
     const ok = document.execCommand('insertText', false, text);
     if (!ok || (expected !== undefined ? field.value !== expected : contents(el) === mark.before))
       throw Error('페이지에서 입력 결과를 확인하지 못했어요. 입력칸의 내용을 확인해 주세요.');
+    // Some editable widgets update their results on key release. Deliver only
+    // a printable character from this edit, never a shortcut or a submit key.
+    if (plain && field.getAttribute('onkeyup') && field.getRootNode().activeElement===field) {
+      const key=Array.from(text).at(-1);
+      if (key && !/\p{C}/u.test(key))
+        field.dispatchEvent(new KeyboardEvent('keyup',{key,bubbles:true,composed:true}));
+    }
   }
   globalThis.YogiTyping = {
     intents,

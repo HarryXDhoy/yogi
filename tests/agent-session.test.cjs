@@ -20,7 +20,7 @@ function element(tag, {type, label = '', attrs = {}, ...props} = {}) {
 function setup() {
   const freshURL = () => 'https://' + randomUUID() + '.example/' + randomUUID();
   const sourceURL = freshURL(), destination = freshURL(), startDoc = randomUUID();
-  const store = {[startDoc]:1}, grants = new Set([sourceURL]), tabs = new Map(), messages = [], badges = [];
+  const store = {[startDoc]:1}, grants = new Set([sourceURL]), tabs = new Map(), messages = [], notices = [], badges = [];
   const ctx = {focus:1, next:10, loads:0, revision:0, model:0, nodes:[element('a',{href:destination,label:'More'})]};
   const event = () => ({callbacks:[],addListener(f) {this.callbacks.push(f);}, emit(...args) {this.callbacks.forEach(f=>f(...args));}});
   function tab(id, url, active = false) {
@@ -35,18 +35,19 @@ function setup() {
   }},action:{setTitle:async()=>{},setBadgeText:async obj=>{badges.push(obj);}},
   tabs:{
     onUpdated:event(),onActivated:event(),onReplaced:event(),onRemoved:event(),onDetached:event(),
-    get:async id=>({...tabs.get(id)}),query:async()=>[...tabs.values()].map(t=>({...t})),
+    get:async id=>({...tabs.get(id),...(ctx.hideDestinationURL && id!==1 ? {url:undefined} : {})}),query:async()=>[...tabs.values()].map(t=>({...t})),
     create:async opts=>Object.assign(tab(ctx.next++,opts.url),opts),
     update:async(id, opts)=>{
       const t=tabs.get(id);
       if(opts.active) for(const item of tabs.values()) item.active=item.id===id;
       if(opts.url) { t.status='loading';t.doc=randomUUID(); }
-      return {...Object.assign(t,opts)};
+      Object.assign(t,opts);if(opts.url) ctx.afterNavigation?.(t);return {...t};
     },
     remove:async id=>{tabs.delete(id);},
     sendMessage:async(id,msg,scope)=>{
       if(tabs.get(id).doc!==scope.documentId)throw Error('changed');
-      messages.push({id,msg:structuredClone(msg)});return {ok:true};
+      if (msg.type==='agentDelivery') {notices.push({id,doc:scope.documentId,msg:structuredClone(msg)});return {ok:true};}
+      messages.push({id,msg:structuredClone(msg)});return ctx.resumeReply || {ok:true};
     },
   },windows:{onFocusChanged:event(),get:async id=>({focused:id===ctx.focus})},
   scripting:{executeScript:async ({target, func, args = [], files})=>{
@@ -61,7 +62,7 @@ function setup() {
     return [{frameId:0,documentId:t.doc,result:vm.runInContext('('+func.toString()+')(...args)',page)}];
   }}};
   function worker() {
-    const scope=vm.createContext({chrome,URL,files:['companion.js'],YogiTabs:{enroll:async()=>{}}});
+    const scope=vm.createContext({chrome,URL,URLSearchParams,files:['companion.js'],YogiTabs:{enroll:async()=>{}}});
     for(const name of ['destinations.js','agent-session.js']){
       vm.runInContext(readFileSync(join(__dirname,'../extension',name),'utf8'),scope);
     }
@@ -71,7 +72,7 @@ function setup() {
   const msg={type:'agentOpen',runId:randomUUID(),step:4,goal:destination+' 에서 '+randomUUID(),
     expectedURL:destination,history:[{action:'click',target:randomUUID(),result:randomUUID(),key:randomUUID()}]};
   const sender={documentId:startDoc,frameId:0,url:sourceURL,tab:{id:1,windowId:1}};
-  return {scope,worker,ctx,chrome,tabs,grants,store,messages,badges,sourceURL,destination,tab,msg,sender};
+  return {scope,worker,ctx,chrome,tabs,grants,store,messages,notices,badges,sourceURL,destination,tab,msg,sender};
 }
 
 test('one verified active destination receives the original goal, step and checkpoint after worker restart', async()=>{
@@ -273,7 +274,7 @@ test('following a visible new-tab link carries the goal to exactly one fresh tab
 
 test('Enter arms only the exact search recognized on the input in the active document', async () => {
   const f=setup(), api=f.scope.YogiAgentSession;
-  const query=randomUUID(), url=new URL('/find',f.sourceURL);
+  const query='interesting places', url=new URL('/find',f.sourceURL);
   const field=element('input',{type:'search',attrs:{name:'q'},value:query,label:'Search'});
   const form={method:'get',action:url.href,getAttribute:()=>null,querySelector:()=>null,elements:[field]};
   field.form=form; f.ctx.nodes=[field];
@@ -284,4 +285,137 @@ test('Enter arms only the exact search recognized on the input in the active doc
   await assert.rejects(api.handle(request,f.sender));
   form.method='get';
   assert.equal((await api.handle(request,f.sender)).armed,true);
+});
+
+test('new-tab source gets scoped progress, permission and a granted HTTP error without a success receipt',async()=>{
+  const f=setup(),api=f.scope.YogiAgentSession;
+  const opened=await api.handle(f.msg,f.sender);
+  assert.equal(opened.delivery.state,'loading');
+  const dest=f.tabs.get(10);dest.status='complete';
+  await api.resume(dest.id);
+  assert.deepEqual(f.notices.map(n=>n.msg.state),['permission']);
+  assert.equal(f.messages.length,0); // No destination code could execute while permission was absent.
+  f.grants.add(dest.url);f.ctx.resumeReply={ok:false,pageError:{code:404,source:'response'}};
+  assert.equal(await api.resume(dest.id,true),true);
+  assert.deepEqual(f.notices.map(n=>n.msg.state),['permission','page-error']);
+  for (const n of f.notices) {
+    assert.equal(n.id,f.sender.tab.id);assert.equal(n.doc,f.sender.documentId);
+    assert.equal(n.msg.runId,f.msg.runId);assert.equal(n.msg.step,f.msg.step);
+    assert.equal(n.msg.sourceURL,f.sender.url);assert.ok(!('goal' in n.msg));
+  }
+  assert.deepEqual(f.notices.at(-1).msg.error,{code:404,source:'response'});
+  assert.equal(f.store['agent-navigation:1'],undefined);
+});
+
+test('a failed or interrupted destination sends a distinct result only to its original source document',async()=>{
+  for (const kind of ['received','failed','redirected','replaced source']) {
+    const f=setup(),api=f.scope.YogiAgentSession;
+    await api.handle(f.msg,f.sender);
+    const target=f.tabs.get(10);target.status='complete';f.grants.add(target.url);
+    if (kind==='failed') f.ctx.resumeReply={ok:false};
+    if (kind==='redirected') target.url+='/changed';
+    if (kind==='replaced source') f.tabs.get(1).doc=randomUUID();
+    await api.resume(10);
+    assert.deepEqual(f.notices.map(n=>n.msg.state),kind==='replaced source'?[]:[kind]);
+  }
+});
+
+test('fresh tabs for literal URLs may resume on exactly the observed HTTPS www alias with the same public URL suffix',async()=>{
+  for(const hostname of ['pages.example','www.pages.example']) {
+    const f=setup(),api=f.scope.YogiAgentSession;
+    const address='https://'+hostname+'/help?q=hello#section';
+    const expected='https://'+(hostname.startsWith('www.')?'pages.example':'www.pages.example')+'/help?q=hello#section';
+    const m={...f.msg,expectedURL:address,goal:address+' 안내를 확인해줘'};
+    await api.handle(m,f.sender);
+    const target=f.tabs.get(10);target.status='complete';target.url=expected;
+    await api.resume(10);assert.equal(f.notices.at(-1).msg.state,'permission');
+    f.grants.add(expected);
+    assert.equal(await f.worker().YogiAgentSession.resume(10,true),true);
+    assert.equal(f.messages.length,1);assert.equal(f.messages[0].msg.expectedURL,expected);
+    assert.equal(f.messages[0].msg.goal,m.goal);assert.equal(f.notices.at(-1).msg.state,'received');
+  }
+});
+
+test('canonical-host handling does not follow a changed path/query, credential, redirect, unrelated host, port, reused tab or link',async()=>{
+  const cases=[
+    ['https://pages.example/help','https://www.pages.example/other'],
+    ['https://pages.example/help?a=b','https://www.pages.example/help?a=c'],
+    ['https://pages.example/help#old','https://www.pages.example/help#new'],
+    ['https://pages.example/help','https://www.pages.example.evil.example/help'],
+    ['https://pages.example/help','https://user@www.pages.example/help'],
+    ['https://pages.example/help','https://www.pages.example:444/help'],
+    ['https://pages.example/help','http://www.pages.example/help'],
+    ['https://pages.example/?token=secret','https://www.pages.example/?token=secret'],
+    ['https://pages.example/?next=%2Faccount','https://www.pages.example/?next=%2Faccount'],
+    ['https://pages.example/help','https://www.pages.example/help','old tab'],
+    ['https://pages.example/help','https://www.pages.example/help','link'],
+  ];
+  for(const [initial,final,kind] of cases) {
+    const f=setup(),api=f.scope.YogiAgentSession;
+    const req={...f.msg,expectedURL:initial,goal:initial+' 안내를 확인해줘'};
+    if(kind==='old tab'){f.tab(9,initial);f.ctx.injecting=()=>{f.tabs.get(9).url=final;};f.grants.add(initial);}
+    if(kind==='link'){
+      req.type='agentFollow';req.newTab=true;
+      f.ctx.nodes=[element('a',{href:initial,label:'Guide',attrs:{target:'_blank'}})];
+    }
+    await api.handle(req,f.sender);
+    const target=f.tabs.get(kind==='old tab'?9:10);
+    target.status='complete';target.url=final;f.grants.add(final);
+    assert.equal(await api.resume(target.id,true),false);
+    assert.equal(f.messages.length,0,initial+' '+kind);
+    assert.equal(f.store['agent-navigation:1'],undefined);
+  }
+});
+
+test('a fresh goal after pushState binds the checkpoint to the live path of the same active document',async()=>{
+  const f=setup(),api=f.scope.YogiAgentSession;
+  const live=new URL('/browse/',f.sourceURL).href;
+  f.tabs.get(1).url=live;f.grants.add(live);
+  // The same document may retain its original sender URL after changing its current path.
+  for(const bad of [f.sourceURL,'https://different.example/browse/'])
+    await assert.rejects(async()=>api.handle({...f.msg,sourceURL:bad},f.sender));
+  f.tabs.get(1).active=false;
+  await assert.rejects(api.handle({...f.msg,sourceURL:live},f.sender));
+  f.tabs.get(1).active=true;
+  const result=await api.handle({...f.msg,sourceURL:live},f.sender);
+  assert.equal(result.opened,true);assert.equal(f.store['agent-navigation:1'].sourceURL,live);
+  assert.equal(f.store['agent-navigation:1'].sourceDocument,f.sender.documentId);
+});
+
+test('a settled redirect during initial tab activation reports to the source immediately, without sending the goal or destination URL',async()=>{
+  for(const hideURL of [false,true]) {
+    const f=setup(),api=f.scope.YogiAgentSession;
+    const final='https://unrelated.example/faq?private=private-destination-marker';
+    f.ctx.hideDestinationURL=hideURL;
+    f.ctx.afterNavigation=tab=>{tab.url=final;tab.status='complete';};
+    f.grants.add(final); // The frame URL is observable when tabs.get omits it.
+    const result=await api.handle(f.msg,f.sender);
+    assert.equal(result.opened,true);assert.equal(result.pending,false);
+    assert.equal(result.delivery.state,'redirected');
+    assert.equal(f.notices.length,1);assert.equal(f.notices[0].id,f.sender.tab.id);
+    assert.equal(f.notices[0].doc,f.sender.documentId);
+    assert.deepEqual(Object.keys(f.notices[0].msg).sort(),['runId','sourceURL','state','step','type'].sort());
+    assert.ok(!JSON.stringify([result,f.notices]).includes('private-destination-marker'));
+    assert.ok(!JSON.stringify([result,f.notices]).includes(f.msg.goal));
+    assert.equal(f.ctx.loads,0);assert.equal(f.messages.length,0);
+    assert.equal(f.store['agent-navigation:1'],undefined);
+  }
+});
+
+test('inaccessible URLs and provisional locations never produce a confirmed redirect',async()=>{
+  const f=setup(),api=f.scope.YogiAgentSession;
+  const final='https://unrelated.example/private';
+  f.ctx.hideDestinationURL=true;
+  f.ctx.afterNavigation=t=>{t.url=final;t.status='complete';};
+  const opened=await api.handle(f.msg,f.sender);
+  assert.equal(opened.delivery.state,'permission');assert.equal(opened.awaitingAccess,true);
+  assert.equal(f.messages.length,0);
+  f.ctx.hideDestinationURL=false;
+  const tab=f.tabs.get(10);tab.pendingUrl=final;tab.status='loading';
+  await api.resume(tab.id);
+  assert.deepEqual(f.notices.map(n=>n.msg.state),['permission']);
+  delete tab.pendingUrl;tab.status='complete';
+  await api.resume(tab.id);
+  assert.deepEqual(f.notices.map(n=>n.msg.state),['permission','redirected']);
+  assert.equal(f.ctx.loads,0);assert.equal(f.messages.length,0);
 });

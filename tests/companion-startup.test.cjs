@@ -81,6 +81,23 @@ test('a legacy loaded flag without a working listener does not block recovery', 
   doc.assertReady();
 });
 
+test('a standby receiver and a stale loaded flag still allow exactly one panel listener', () => {
+  const doc = page();
+  const inbox = doc.context.chrome.runtime.onMessage;
+  const standby = () => {};
+  inbox.addListener(standby);
+  doc.context.__yogiLoaded = true;
+  doc.inject();
+  const panel = doc.context.__yogiPanelListener;
+  assert.ok(inbox.hasListener(standby));
+  assert.ok(inbox.hasListener(panel));
+  doc.inject();
+  assert.equal(doc.context.__yogiPanelListener, panel);
+  let probe;
+  panel({type:'routeProbe'},{id:'yogi'}, value=>{probe=value;});
+  assert.equal(probe.url,'https://example.test/help');
+});
+
 test('opening the tab picker as a local file does not initialize the companion', () => {
   const doc = page('file:///tmp/extension/tab-picker.html');
   doc.inject();
@@ -131,4 +148,57 @@ test('first install opens the settings tab once without touching updates', async
   installed[0]({ reason: 'install' });
   await new Promise((r) => setTimeout(r, 0));
   assert.deepEqual(created, [{ url: 'chrome-extension://yogi/settings.html', active: true }]);
+});
+
+test('old worker injection can probe and open update guidance, without accepting routes or model work',async()=>{
+  const doc=page(), roots=[], calls=[];
+  doc.context.AbortController=AbortController;
+  doc.context.window=new EventTarget();
+  function element() {
+    const handlers=new Map();
+    return {style:{},dataset:{},handlers,hidden:false,setAttribute(){},focus(){},remove(){this.removed=true;},
+      addEventListener(type,fn){handlers.set(type,fn);},
+      attachShadow(){const nodes=new Map();return this.root={querySelector(sel){
+        if (!nodes.has(sel)) nodes.set(sel,element());return nodes.get(sel);
+      }};},
+    };
+  }
+  doc.context.document.createElement=element;
+  doc.context.document.documentElement={append:n=>roots.push(n)};
+  doc.context.chrome.runtime.sendMessage=async msg=>{
+    calls.push(msg.type);
+    return {ok:true,value:{info:{provider:'chatgpt'},modelRevision:1}};
+  };
+  doc.inject(files.filter(name=>name!=='account-ui.js'));
+  doc.assertReady();
+  const send=(msg,source='yogi')=>{
+    let reply;doc.listeners[0](msg,{id:source},v=>{reply=v;});return reply;
+  };
+  const route={type:'routeReady',expectedURL:doc.context.location.href,requestId:'one',question:'탐색'};
+  assert.equal(send(route).ok,false);
+  assert.equal(send({type:'agentResume',expectedURL:doc.context.location.href,runId:'a',goal:'탐색'}).ok,false);
+  send({type:'expandLogo'},'other');assert.equal(roots.length,0);
+  assert.equal(send({type:'expandLogo'}).ok,true);
+  assert.equal(send({type:'expandLogo'}).ok,true);
+  assert.equal(roots.length,1);
+  const notice=roots[0].root, retry=notice.querySelector('.retry'), close=notice.querySelector('.close');
+  assert.match(notice.innerHTML,/chrome:\/\/extensions/);assert.match(notice.innerHTML,/웹페이지를 새로고침/);
+  await retry.handlers.get('click')({isTrusted:false});assert.deepEqual(calls,[]);
+  await retry.handlers.get('click')({isTrusted:true});
+  assert.deepEqual(calls,['preferences']);
+  assert.match(notice.querySelector('[role=status]').textContent,/이전 버전/);
+  doc.inject();doc.assertReady(); // New script list is available in the same isolated world.
+  await retry.handlers.get('click')({isTrusted:true}); // Old worker's preferences still have no account.
+  assert.equal(roots.length,1);assert.equal(send(route).ok,false);
+  close.handlers.get('click')({isTrusted:true});
+  assert.equal(roots[0].removed,true);assert.equal(calls.at(-1),'closed');
+  assert.equal(send(route).ok,false);
+  send({type:'expandLogo'});
+  const staleNotice=roots[1].root, staleRetry=staleNotice.querySelector('.retry');
+  doc.context.chrome.runtime.sendMessage=()=>{ throw Error('Extension context invalidated.'); };
+  await staleRetry.handlers.get('click')({isTrusted:true});
+  assert.equal(staleRetry.hidden,true);
+  assert.match(staleNotice.querySelector('p').textContent,/이 페이지를 새로고침/);
+  assert.doesNotMatch(staleNotice.querySelector('[role=status]').textContent,/invalidated|찾기/);
+  assert.ok(!calls.some(c=>['ask','agentStep','routeSwitch','selectModel'].includes(c)));
 });
