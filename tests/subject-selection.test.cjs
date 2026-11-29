@@ -59,6 +59,28 @@ test('the expanded panel uncovers the same link before each read, but an actual 
   assert.equal(subject.read().length,0);
 });
 
+test('a rotating selection keeps only public text for explanation and requires an unambiguous live link for action',()=>{
+  const location={href:'https://example.test/news'};
+  const ctx=vm.createContext({location}); vm.runInContext(source,ctx);
+  const anchors=[], tree={querySelectorAll:()=>anchors};
+  const story=href=>({tagName:'A',href,isConnected:true,visible:true,getRootNode:()=>tree});
+  const original=story('https://example.test/story'), other=story('https://example.test/different');
+  anchors.push(original,other);
+  const describe=el=>el.visible && {name:'기사 읽기',role:'link',context:'대학 뉴스',control:true};
+  const selected=ctx.YogiSubjectSelection.capture([original],null,location.href,describe);
+  original.visible=false;
+  assert.equal(selected.read().length,0);
+  assert.deepEqual(Object.keys(selected.excerpt()[0]).sort(),['context','name','role']);
+  const a=story(original.href), b=story(original.href); anchors.push(a,b);
+  assert.equal(selected.read().length,0);
+  b.visible=false;
+  assert.equal(selected.read()[0].element,a);
+  a.href=other.href;
+  assert.equal(selected.read().length,0);
+  location.href+='/new';
+  assert.equal(selected.excerpt().length,0);
+});
+
 test('a narrow screen can keep a shortened chat and a selected button visible together',()=>{
   const ctx=vm.createContext({}); vm.runInContext(source,ctx);
   const box={left:10,right:380,top:20,bottom:780,width:370,height:760};
@@ -66,4 +88,19 @@ test('a narrow screen can keep a shortened chat and a selected button visible to
   const pos=ctx.YogiSubjectSelection.panelPlacement(box,[button],390,800,10);
   assert.equal(pos.bottom,true);
   assert.equal(pos.maxHeight,405);
+});
+
+test('a title card can reflow without losing its live control, but every originally selected control must still match',()=>{
+  const location={href:'https://example.test/news'}, ctx=vm.createContext({location});
+  vm.runInContext(source,ctx);
+  const button={isConnected:true}, caption={isConnected:true}, other={isConnected:true};
+  const describe=el=>el.hidden ? null : {control:el!==caption,name:el===caption?'뉴스':'자세히',context:'공개 기사',role:el===caption?'text':'button'};
+  const capture=elements=>ctx.YogiSubjectSelection.capture(elements,null,location.href,describe);
+  const one=capture([button,caption]), two=capture([button,caption,other]);
+  caption.hidden=true;
+  assert.equal(one.read().length,0);
+  assert.equal(one.read(true)[0].element,button);
+  assert.equal(two.read(true).length,2);
+  other.hidden=true;
+  assert.equal(two.read(true).length,0);
 });

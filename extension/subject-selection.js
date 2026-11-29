@@ -25,10 +25,18 @@
     for (const el of new Set(elements)) {
       const info=describe(el,rect);
       if (!info) continue;
-      marks.push({element:el, fraction:relative(el,rect), name:info.name, role:info.role, context:info.context});
+      const href=info.role==='link' && el.tagName==='A' ? el.href : '';
+      marks.push({element:el, fraction:relative(el,rect), name:info.name, role:info.role, context:info.context,
+        control:info.control===true, href, tree:href ? el.getRootNode() : null});
       if (marks.length===8) break;
     }
     if (!marks.length) return null;
+    const controls=marks.filter(mark=>mark.control);
+    function match(mark, el) {
+      if (!el.isConnected || (mark.href && el.href!==mark.href)) return null;
+      const info=describe(el,project(el,mark.fraction));
+      return info && info.name===mark.name && info.role===mark.role && info.context===mark.context ? {...info,element:el} : null;
+    }
     function reveal() {
       if (!makeRoom || location.href!==url) return;
       const regions=[];
@@ -41,15 +49,29 @@
       makeRoom(regions);
     }
     return {reveal,label:marks[0].name+(marks.length>1 ? ' 외 '+(marks.length-1)+'개' : ''),
-      read() {
+      excerpt() {
+        return location.href===url ? marks.map(({name,role,context})=>({name,role,context})) : [];
+      },
+      read(controlsOnly=false) {
         if (location.href!==url) return [];
         reveal();
         const rows=[];
-        for (const mark of marks) {
-          if (!mark.element.isConnected) return [];
-          const info=describe(mark.element,project(mark.element,mark.fraction));
-          if (!info || info.name!==mark.name || info.role!==mark.role || info.context!==mark.context) return [];
-          rows.push({...info,element:mark.element});
+        for (const mark of controlsOnly && controls.length ? controls : marks) {
+          let row=match(mark,mark.element);
+          if (!row && /^https?:\/\//iu.test(mark.href)) {
+            // A carousel can render a new anchor for the same story. A label alone
+            // cannot establish identity. More than one visible match is ambiguous.
+            for (const link of mark.tree.querySelectorAll('a[href]')) {
+              if (link===mark.element || link.href!==mark.href) continue;
+              const candidate=match(mark,link);
+              if (!candidate) continue;
+              if (row) return [];
+              row=candidate;
+            }
+          }
+          if (!row) return [];
+          mark.element=row.element;
+          rows.push(row);
         }
         return rows;
       }
@@ -81,7 +103,7 @@
     const box=root.querySelector('.subjectOverlay'), area=root.querySelector('.subjectRect');
     const trigger=root.querySelector('.subjectPick'), options=root.querySelector('.subjectOptions');
     const label=root.querySelector('.subjectLabel');
-    let selection=null, lastGuided=null, origin=null, pointer=null, picking=false;
+    let selection=null, lastGuided=null, origin=null, pointer=null, picking=false, revision=0;
     const panel=root.querySelector('.panel');
     function restorePlacement() {
       if (Object.hasOwn(panel.dataset,'subjectMoved')) {
@@ -107,7 +129,7 @@
     }
     on(window,'resize',revealSelection);
     on(window,'scroll',revealSelection,{capture:true,passive:true});
-    function clear() { restorePlacement(); selection=lastGuided=null; options.hidden=true; label.textContent=''; }
+    function clear() { revision++; restorePlacement(); selection=lastGuided=null; options.hidden=true; label.textContent=''; }
     function cancel(restoreFocus=false) {
       if (!picking) return;
       picking=false; pointer=null; origin=null; area.hidden=true; box.hidden=true;
@@ -116,6 +138,7 @@
       if (restoreFocus) trigger.focus({preventScroll:true});
     }
     function set(elements, rect=null) {
+      revision++;
       restorePlacement();
       selection=capture(elements,rect,location.href,page.describeSubject,makeRoom);
       options.hidden=!selection;
@@ -139,8 +162,8 @@
     }
     function startAction(mode) {
       if (!selection || !Object.hasOwn(goals,mode)) return false;
-      const rows=selection.read();
-      if (!rows.length) { clear(); notice('선택한 부분이 바뀌었어요. 다시 선택해 주세요.'); return false; }
+      const rows=mode==='explain' ? selection.excerpt() : selection.read(true);
+      if (!rows.length) { notice('지금 그 항목이 보이지 않아요. 다시 나타나면 누르거나 원하는 항목을 새로 선택해 주세요.'); return false; }
       if (mode==='act' && rows.filter(row=>row.control).length!==1) {
         notice('대신 누를 버튼 하나를 선택하거나, 어떤 일을 원하는지 적어 주세요.');
         root.querySelector('.question').focus({preventScroll:true});
@@ -197,12 +220,16 @@
     on(document,'visibilitychange',()=>{if(document.hidden) cancel();});
     function reference(mode,goal='') {
       const short=goal.trim().replace(/^(?:그럼|그러면)[\s,]+/u,'').replace(/[.!?。！？]+$/u,'').trim();
+      const explanation=/^(?:이게|이건|이거|그게)\s*(?:뭐야|뭐예요|설명해\s*줘)$/u.test(short) ||
+        (!/(?:\S고\s|\S[아어]서\s|(?:한|연|누른|친)\s*(?:뒤|후|다음))/u.test(short) && /(?:^|\s)(?:설명|번역)해\s*(?:줘(?:요)?|주세요|줄래(?:요)?)$/u.test(short));
       const inferred=/^(?:(?:네가|니가|요기가|직접|대신)\s*)+(?:대신\s*)?(?:해|눌러)\s*(?:줘|주세요|줄래)$/u.test(short) ? 'act' :
-        /^(?:이게|이건|이거|그게)\s*(?:뭐야|뭐예요|설명해\s*줘)$/u.test(short) ? 'explain' :
-        /^어디를?\s*눌러(?:야\s*(?:해|돼))?$/u.test(short) ? 'locate' : '';
+        explanation ? 'explain' :
+        (/^어디를?\s*눌러(?:야\s*(?:해|돼))?$/u.test(short) || globalThis.YogiAgentRunner?.asksForControlLocation(short)) ? 'locate' : '';
       const intent=mode || Object.keys(goals).find(key=>goals[key]===goal) || inferred;
       const target=selection || (intent ? lastGuided : null);
-      return target && {read:target.read,mode:intent || 'custom'};
+      const version=revision;
+      return target && {read:()=>revision===version ? target.read(intent==='locate' || intent==='act') : [],mode:intent || 'custom',
+        ...(intent==='explain' ? {excerpt:()=>revision===version ? target.excerpt() : []} : {})};
     }
     return {clear, cancel, selectElement, startAction, reference, get picking(){return picking;},
       rememberGuidance(el) {

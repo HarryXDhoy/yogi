@@ -238,7 +238,7 @@
       .historyWarning,.voiceNote{color:var(--muted);font-size:14px;margin:4px 0 8px;overflow-wrap:anywhere}
       .chatWorkspace:has(.chatArchive:not([hidden])) .followups{display:none}
       .composerArea{flex:none;max-height:52dvh;overflow:auto;overscroll-behavior:contain;padding:6px 13px 13px;background:var(--paper)}
-      .composerArea form{display:grid;gap:4px;padding:8px;border:1px solid var(--edge);border-radius:17px;background:var(--surface)}
+      .composerArea form{display:grid;grid-template-columns:minmax(0,1fr);gap:4px;padding:8px;border:1px solid var(--edge);border-radius:17px;background:var(--surface)}
       .composerArea form:focus-within{border-color:var(--muted)}
       .composerArea .question{display:block;width:100%;min-width:0;height:auto;min-height:40px;max-height:min(22dvh,132px);resize:none;field-sizing:content;padding:6px 7px;border:0;border-radius:6px;background:transparent;font-size:16px;line-height:1.5}
       .panel .question:focus-visible{outline:none}.composerArea form:has(.question:focus-visible){outline:2px solid var(--focus);outline-offset:1px}
@@ -739,8 +739,8 @@
       const goal = text.trim() || (files.length ? '첨부한 파일의 내용을 요약해 줘.' : '');
       voice.question(goal);
       const selected=subjectPicker?.reference(subjectMode,goal);
-      if (selected && !selected.read().length) {
-        subjectPicker.clear(); status('선택한 부분이 바뀌었어요. 다시 선택해 주세요.',false); return;
+      if (selected && !(selected.excerpt || selected.read)().length) {
+        status('지금 그 항목이 보이지 않아요. 다시 나타나면 누르거나 원하는 항목을 새로 선택해 주세요.',false); return;
       }
       if (selected?.mode==='act' && selected.read().filter(row=>row.control).length!==1) {
         status('대신 누를 버튼 하나를 선택하거나 원하는 작업을 적어 주세요.',false); return;
@@ -2255,6 +2255,7 @@
       ui = null;
     }
     function route() {
+      if (location.href!==currentURL) subjectPicker?.clear();
       if (location.href!==currentURL && (!document.hidden || backgroundAllowed(agent)) && agent?.route.accepts(location.href)) currentURL=location.href;
       if (location.href !== currentURL && !agent && typing.sameCellLocation(writing?.el || applying?.el || pickCell, currentURL)) {
         currentURL = location.href;

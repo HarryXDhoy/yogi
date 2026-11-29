@@ -112,6 +112,7 @@
     const request=normalize(goal).replace(/[?!.。！？]+$/u,'').trim();
     const multipleClauses=/[.,;:!?。！？]|\S고\s|\S[아어]서\s|(?:한|연|누른|친)\s*(?:뒤|후|다음)|\b(?:and|then|after|before)\b/iu;
     if (multipleClauses.test(request)) return false;
+    if (/(?:^|\s)(?:가리켜|짚어)\s*(?:줘(?:요)?|주세요|줄래(?:요)?)$/u.test(request)) return true;
     if (/^어디(?:를)?\s*(?:눌러(?:요|야\s*(?:해(?:요)?|하나요|돼(?:요)?))?|클릭해야\s*(?:해(?:요)?|하나요|돼(?:요)?))$/u.test(request) ||
         /^where (?:should|do) i click$/iu.test(request)) return true;
     const control=/^.*(?:검색\s*(?:창|칸)|입력\s*(?:창|칸|란)|버튼|메뉴|링크|아이콘|도구\s*모음|탭|체크\s*박스|슬라이더|드롭다운)(?:이|가|은|는|의|을|를)?\s*(.*)$/u.exec(request);
@@ -213,8 +214,13 @@
       const answer=await decide(payload);
       check();
       if (answer.observationId===payload.observationId && answer.action==='done' && answer.value &&
-          observation.some(line=>line.includes(answer.value)) && page.observe(goal).evidence.some(line=>line.includes(answer.value)))
-        return {status:'answer',message:answer.guide,evidence:answer.value,history:log};
+          observation.some(line=>line.includes(answer.value))) {
+        const final=page.observe(goal);
+        if (final.evidence.some(line=>line.includes(answer.value))) {
+          const message=final.selectionMoved ? '선택했을 때 보이던 내용이에요. '+answer.guide : answer.guide;
+          return {status:'answer',message,evidence:answer.value,history:log};
+        }
+      }
       return {status:'blocked',message:answer.action==='blocked' ? answer.reason : '선택한 부분에서 설명의 근거를 확인하지 못했어요.',history:log};
     }
     if (!subjectMode && attachments.length && !requestsPageAction(goal)) {

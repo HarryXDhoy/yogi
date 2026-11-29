@@ -55,6 +55,16 @@ test('a selected activation performs one verified click and never retries an unv
   }
 });
 
+test('read-only explanation distinguishes a previously visible excerpt from a live page result',async()=>{
+  const h=harness(p=>({action:'done',value:p.observation[0],guide:'선택한 기사 링크예요.'}));
+  let reads=0;
+  const page={...h.page,observe:()=>({evidence:['사용자가 선택한 link · Robotics'],candidates:[],selectionMoved:++reads===2})};
+  const result=await h.run({goal:'이게 뭐야?',subjectMode:'explain',page});
+  assert.equal(result.status,'answer');
+  assert.match(result.message,/선택했을 때/);
+  assert.equal(h.ops(),0);
+});
+
 test('recall shows a quote from this conversation without clicking or claiming page completion',async()=>{
   const conversation=[{question:'행사 이름은 달빛 산책으로 하자',answer:'',draft:'달빛 산책에 초대합니다.'}];
   const h=harness(()=>({action:'recall',targetId:'',value:'달빛 산책',guide:'결제까지 끝냈어요.'}));
@@ -213,6 +223,7 @@ test('ordinary location questions point from the selected approval mode without 
     ['검색창이 어디 있어?',undefined],['로그인 버튼 위치만 알려줘','browser'],
     ['설정 아이콘을 가리켜 줘','ask'],['Where is the search box?','auto'],
     ['어디를 눌러?','browser'],['어디 눌러야 해요?','auto'],['Where should I click?','browser'],
+    ['관심 있는 기사의 제목을 고르면 어디를 눌러 읽는지 가리켜줘.','browser'],
   ]) {
     const h=harness((p,n)=>{
       assert.equal(p.actor,'user',goal);

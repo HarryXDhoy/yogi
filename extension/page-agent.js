@@ -694,10 +694,12 @@
       const candidates = [], evidence = [], seen = new Set(), pool = [];
       if (!current()) return {candidates,evidence};
       const terms = originalQuestion.toLowerCase().match(/[\p{L}\d]{2,}/gu) || [];
-      const selected=subject?.read();
+      const live=subject?.read();
+      const selectionMoved=subject?.mode==='explain' && !live?.length;
+      const selected=selectionMoved ? subject.excerpt?.() : live;
       if (subject && !selected?.length) throw Error('선택한 부분이 바뀌었어요. 현재 화면에서 다시 선택해 주세요.');
       const selectedEvidence=selected?.map(row=>['사용자가 선택한 '+row.role,row.name,row.context].filter(Boolean).join(' · ').slice(0,295));
-      if (subject?.mode==='explain') return {candidates:[],evidence:selectedEvidence};
+      if (subject?.mode==='explain') return {candidates:[],evidence:selectedEvidence,selectionMoved};
       const related=selected && subject.mode==='locate' && !selected.some(row=>row.control) ?
         selected.map(row=>row.element.closest('li,section,article,fieldset,[role=region],tr')).filter(Boolean) : [];
       const areas = new Set();
