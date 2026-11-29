@@ -2207,9 +2207,15 @@
     } else if (msg.type === 'toggle') {
       if (ui) ui.toggle();
       else open();
-    } else if (msg.type === 'color') ui?.color(msg.color);
-    else if (msg.type === 'logoCorner') ui?.corner(msg.corner);
-    else if (msg.type === 'approvalMode') {
+      respond({ok:true});
+    } else if (msg.type === 'color') {
+      // The worker unregisters a document whose message is not answered.
+      ui?.color(msg.color);
+      respond({ok:true});
+    } else if (msg.type === 'logoCorner') {
+      ui?.corner(msg.corner);
+      respond({ok:true});
+    } else if (msg.type === 'approvalMode') {
       ui?.approval(msg);
       respond({ok:true});
     }

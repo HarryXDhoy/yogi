@@ -138,6 +138,8 @@
   }
   function navigation(el) {
     if (el.matches('a[href]')) {
+      // An SVG <a> exposes href as an SVGAnimatedString, not its URL. Never vet a stand-in string.
+      if (typeof el.href !== 'string') return null;
       const u = publicURL(el.href,information.test(E.label(el))), target = navTarget(el);
       return u && target !== null && !el.hasAttribute('download') && !el.relList?.contains('payment')
         ? {url:u.href,newTab:target === '_blank'} : null;
@@ -164,6 +166,9 @@
         !E.visible(field) || !/^(?:q|query|search|term|keyword|search_query)$/iu.test(field.name) ||
         !field.value.trim() || sensitive.test(field.value) || secretText.test(field.value) ||
         !/검색|찾기|\bsearch\b|\bfind\b/iu.test([E.label(el),E.label(field),field.type,form.getAttribute('role')].join(' '))) return null;
+    // The browser encodes a GET submission in the form's charset (e.g. EUC-KR); URLSearchParams always uses UTF-8.
+    const charset = String(form.acceptCharset || '').trim().split(/[\s,]+/u)[0] || form.ownerDocument?.characterSet || 'UTF-8';
+    if (!/^utf-?8$/iu.test(charset) && /[^\x00-\x7f]/u.test(field.value)) return null;
     u.search = new URLSearchParams([[field.name,field.value]]).toString();
     return {url:u.href,newTab:target === '_blank'};
   }
@@ -245,7 +250,9 @@
   function glyphBox(row) {
     const el=row.element;
     if (row.editor || row.scroll || privateElement(el) || blocked(el,row.name) || el.isContentEditable ||
-        !el.matches('button,[role=button],[role=tab],summary') || el.innerText.trim() ||
+        !el.matches('button,[role=button],[role=tab],summary') ||
+        // SVG elements (e.g. <svg role=button>) have no innerText; they never hold an inner glyph SVG either.
+        typeof el.innerText !== 'string' || el.innerText.trim() ||
         el.closest('form,[contenteditable],pre,code,article [role=document],iframe,object') ||
         el.querySelector('img,image,canvas,iframe,object,embed,input,textarea,video,picture,[contenteditable]')) return null;
     const svgs=el.querySelectorAll('svg');
@@ -590,7 +597,10 @@
         if (action==='click') {
           if (r.navigation && (opts.navigation?.url!==r.navigation.url || opts.navigation?.newTab!==r.navigation.newTab)) return failure('탐색할 실제 링크를 먼저 확인해 주세요.');
           if (opts.navigation && !r.navigation) return failure('탐색할 링크가 바뀌었어요.');
-          remember(); el.click();
+          remember();
+          // click() exists only on HTMLElement. SVG controls such as <svg role=button> need a dispatched click.
+          if (typeof el.click === 'function') el.click();
+          else el.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,composed:true,view:window}));
           if (r.navigation) return {ok:true,changed:false,evidence:[],navigationPending:true};
         } else if (action==='press') {
           const keys=globalThis.YogiAgentKeys;
