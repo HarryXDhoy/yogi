@@ -7,8 +7,8 @@
 #   ./package-extension.sh --release   # Builds dist/yogi-release.zip (extension + docs)
 #   ./package-extension.sh --all       # Builds all three archives
 #
-# extension.zip is binary, so git cannot merge two people's versions: rebuild it once, right before
-# a demo or release, on the branch that will be shared.
+# extension.zip is binary, so git cannot merge two people's versions. GitHub Actions rebuilds it on main
+# (.github/workflows/package.yml); do not commit it on other branches.
 set -euo pipefail
 cd "$(dirname "$0")"
 

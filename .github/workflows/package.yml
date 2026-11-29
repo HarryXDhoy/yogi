@@ -1,0 +1,56 @@
+name: Package extension.zip
+
+# The landing page and README download extension.zip from main, so rebuild it whenever the shipped sources change.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'extension/**'
+      - 'scripts/configure_account.py'
+      - 'package-extension.sh'
+      - '.github/workflows/package.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: package-extension
+
+jobs:
+  package:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Rebuild extension.zip and commit it if its contents changed
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          for attempt in 1 2 3; do
+            git fetch origin main
+            git reset --hard origin/main
+            cp extension.zip "$RUNNER_TEMP/old.zip"
+            ./package-extension.sh
+            # Compare files, not bytes: zlib versions compress the same sources differently.
+            if python3 scripts/same_zip.py "$RUNNER_TEMP/old.zip" extension.zip; then
+              echo 'extension.zip is already up to date.'
+              exit 0
+            fi
+            git commit -m 'Rebuild extension.zip from main' -- extension.zip
+            # Rejected when main moved during the build: start again from the new main.
+            if git push origin HEAD:main; then exit 0; fi
+          done
+          exit 1
