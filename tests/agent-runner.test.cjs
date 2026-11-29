@@ -6,7 +6,7 @@ const path = require('node:path');
 const {webcrypto} = require('node:crypto');
 const source = fs.readFileSync(path.join(__dirname,'../extension/agent-runner.js'),'utf8');
 function harness(choose, change = true) {
-  const ctx = vm.createContext({crypto:webcrypto,URL,TextEncoder,setTimeout,clearTimeout,location:{origin:'',pathname:''}});
+  const ctx = vm.createContext({crypto:webcrypto,URL,TextEncoder,AbortController,setTimeout,clearTimeout,location:{origin:'',pathname:''}});
   vm.runInContext(source,ctx);
   let count=0, calls=0, value=false;
   const element={}, callsSeen=[], records=[];
@@ -37,6 +37,13 @@ test('replans after a no-op and never clicks a renamed snapshot ID for the same 
   const h=harness(p=>({action:'click',targetId:p.candidates[0].id}),false);
   assert.equal((await h.run()).status,'blocked');assert.equal(h.ops(),1);
   assert.match(h.callsSeen[1].history[0],/미확인/);
+});
+test('long tasks can use the last action and get a separate read-only completion observation',async()=>{
+  const h=harness(p=>p.candidates.length ? {action:'click',targetId:p.candidates[0].id} :
+    {action:'done',value:'Selection is active'});
+  const result=await h.run({step:h.ctx.YogiAgentRunner.maxSteps-1});
+  assert.equal(result.status,'done');assert.equal(h.ops(),1);
+  assert.equal(h.callsSeen[1].candidates.length,0);
 });
 test('completion claims without a verifiable on-screen quote exhaust the recovery budget',async()=>{
   const h=harness(()=>({action:'done',value:'made-up result'}));
@@ -71,12 +78,40 @@ test('automatic mode completes two distinct actions from one goal even after the
   const output=await h.run();
   assert.equal(output.status,'done');assert.equal(actions,2);assert.equal(h.callsSeen.length,4);
 });
-test('guidance mode only points and never invokes the executor',async()=>{
-  const h=harness(p=>{
-    assert.deepEqual(Array.from(p.candidates[0].actions),['focus']);
-    return {action:'focus',targetId:p.candidates[0].id};
+test('guidance waits for the user, reobserves and completes without invoking approval or execution',async()=>{
+  const h=harness((p,n)=>{
+    assert.equal(p.actor,'user');
+    if(n===1) return {action:'click',targetId:p.candidates[0].id};
+    assert.match(p.history[0],/사용자 click/);
+    return {action:'done',value:p.observation[0]};
   });
-  assert.equal((await h.run({guideOnly:true})).status,'guidance');assert.equal(h.ops(),0);
+  let acted=false, release;
+  h.page.observe=()=>({evidence:[acted?'Selection is active':'Selection is inactive'],candidates:[{
+    id:'control',name:'Control',role:'button',actions:['click']}]});
+  h.page.resolve=()=>({element:{}});
+  h.page.waitForUser=()=>new Promise(resolve=>{release=()=>{acted=true;resolve({ok:true,changed:true,evidence:['checked=true']});};});
+  const running=h.run({guideOnly:true,authorize:()=>assert.fail(),control:()=>assert.fail()});
+  await new Promise(r=>setImmediate(r));
+  assert.equal(h.callsSeen.length,1);release();
+  assert.equal((await running).status,'done');assert.equal(h.ops(),0);
+});
+
+test('guidance commits the focused field when the requested replacement already matches',async()=>{
+  let committed=false;
+  const h=harness(p=>committed ? {action:'done',value:'Updated total'} :
+    {action:'replace',targetId:'first',value:'4'});
+  h.page.observe=()=>({evidence:[committed?'Updated total':'Previous total'],
+    candidates:['first','last'].map(id=>({id,name:id,role:'textbox',actions:['replace']}))});
+  h.page.resolve=id=>({element:{id}});
+  h.page.guidedReplacement=(id,value)=>{
+    assert.equal(id,'first');assert.equal(value,'4');return {focusId:'last'};
+  };
+  h.page.waitForUser=async(id,move)=>{
+    assert.equal(id,'last');assert.equal(move.value,'Tab');assert.equal(move.commitEdit,true);
+    committed=true;return {ok:true,changed:true,evidence:['Focus changed']};
+  };
+  const result=await h.run({guideOnly:true,control:()=>assert.fail()});
+  assert.equal(result.status,'done');assert.equal(h.ops(),0);
 });
 
 test('both automatic modes complete a series of edits without invoking the approval dialog',async()=>{

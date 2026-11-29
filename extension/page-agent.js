@@ -103,6 +103,9 @@
   }
   function relatedContext(el) {
     const parts = [];
+    const legend=el.closest('fieldset')?.querySelector(':scope > legend');
+    const groupName=legend && headingName(legend);
+    if (groupName) parts.push(groupName);
     // Flat documents often associate controls with a preceding heading rather than a <section>.
     let sibling = el.previousElementSibling;
     for (let i=0;sibling && i<4;i++,sibling=sibling.previousElementSibling) {
@@ -302,13 +305,16 @@
     if (el.matches('a[href]') && copySection.test([name,el.getAttribute('title'),el.getAttribute('aria-label')].join(' '))) return true;
     const owner=el.form || el.closest('dialog,[role=dialog],[role=alertdialog],form,fieldset');
     const localTitle=owner?.querySelector('legend,'+headings);
-    if (dangerous.test([owner?.getAttribute('aria-label'),localTitle && visibleText(localTitle)].join(' ')) ||
+    const consequential=s=>dangerous.test(s.replace(/\b((?:(?:reverse|alphabetical|ascending|descending|sort(?:ing)?|display)\s+)+)order\b/giu,'$1'));
+    if (consequential([owner?.getAttribute('aria-label'),localTitle && visibleText(localTitle)].join(' ')) ||
         owner?.querySelector('input[type=password],input[autocomplete^="cc-"]')) return true;
     const labels = [name,el.getAttribute('title'),el.getAttribute('aria-label'),el.matches('button,a,[role=button]') ? el.innerText : '']
       .filter(Boolean);
+    if (el.matches('input[type=checkbox],input[type=radio],[role=checkbox],[role=switch],[role=radio]') &&
+        /\b(?:consent|terms|privacy policy|subscribe|accept|authorize)\b|약관|수신\s*동의|개인정보|구독/u.test(labels.join(' ').toLowerCase())) return true;
     const passive = !owner && (el.matches('a[href],summary') || controlled(el) &&
       /^(true|false)$/u.test(el.getAttribute('aria-expanded')));
-    return labels.some(label => dangerous.test(label) && !(passive && information.test(label) && !operation.test(label)));
+    return labels.some(label => consequential(label) && !(passive && information.test(label) && !operation.test(label)));
   }
   function navigationFor(el) {
     if (!el?.isConnected || !E.visible(el) || privateElement(el) || blocked(el,E.label(el))) return null;
@@ -324,6 +330,8 @@
         (!el.closest('a[href]') || el.matches('a[href="#"]'))) return ['click'];
     if (el.matches('a[href]') || el.form && el.type === 'submit') return navigation(el) ? ['click'] : [];
     if (rangeOf(el) || (el.matches('select') && !el.multiple && options(el).length)) return ['select'];
+    if (el.matches('input[type=checkbox],input[type=radio],[role=checkbox][aria-checked],[role=radio][aria-checked],[role=switch][aria-checked]') &&
+        !el.closest('a[href]')) return ['click'];
     if ((editor || el.matches('input,textarea') || el.isContentEditable) && T?.allowed(el)) return ['type'];
     if (E.safeButton(el)) return ['click'];
     // An ordinary local button may reveal content without any ARIA state. Its click
@@ -416,6 +424,59 @@
   function create({host,signal:scopeSignal} = {}) {
     let rows = new Map(), batch = '', url = '', originalQuestion = '', busy = false;
     const attempts = new WeakMap(), marks = new WeakMap(), lastObserved = new WeakMap(), writes = new WeakMap();
+    const guidedInputs=new WeakMap();
+    // Previously verified controls may be above the viewport when the last
+    // subtask finishes. Recheck only those exact nodes in this same document.
+    const confirmed=new Map();
+    function liveFact(r,edit) {
+      const el=r.element;
+      if (!el.isConnected || privateElement(el) || el.closest('[hidden],[inert],[aria-hidden=true]') ||
+          !el.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) || modelName(el)!==r.name) return '';
+      let detail;
+      if (edit) {
+        if (writtenContent(el)!==edit.after) return '';
+        const excerpt=clean(edit.value);
+        if (!excerpt) return '';
+        const lines=edit.value.split(/\r\n|\r|\n/).length;
+        detail='입력 확인 '+(lines>1?lines+'줄 · ':'')+excerpt.slice(0,65);
+      } else if (el.tagName==='SELECT') {
+        const choice=clean(el.selectedOptions?.[0]?.label);
+        if (choice) detail='선택 '+choice;
+      } else if (rangeOf(el)) detail='현재 값 '+el.value;
+      else detail=stateText(el);
+      return detail ? r.name+' · '+detail : '';
+    }
+    function rememberFact(r,edit) {
+      const fact=liveFact(r,edit);
+      confirmed.delete(r.element);
+      if (!fact) return;
+      if (confirmed.size>=12) confirmed.delete(confirmed.keys().next().value);
+      confirmed.set(r.element,{r,edit,fact});
+    }
+    function recentFacts() {
+      const facts=[];
+      for (const [el,{r,edit,fact}] of confirmed) {
+        if (liveFact(r,edit)===fact) facts.push(fact);
+        else confirmed.delete(el);
+      }
+      return facts.reverse();
+    }
+    function guidedReplacement(id,value) {
+      const row=resolve(id);
+      if (!row || !supported(row).actions.includes('replace') || !value || writtenContent(row.element)!==value)
+        return null;
+      const previous=guidedInputs.get(row.element);
+      if (previous?.expected!==value && !originalQuestion.includes(value)) return null;
+      rememberFact(row,{after:value,value});
+      // A native field can defer its change handler until the user leaves it.
+      // Only offer Tab for a still-focused field whose exact input we witnessed.
+      for (const [focusId,candidate] of rows) {
+        const el=candidate.element, edit=guidedInputs.get(el);
+        if (edit && el.matches('input,textarea') && el.getRootNode().activeElement===el &&
+            writtenContent(el)===edit.after && resolve(focusId)) return {focusId};
+      }
+      return {};
+    }
     function current() {
       return !scopeSignal?.aborted && document.visibilityState === 'visible' && url === location.href;
     }
@@ -439,6 +500,7 @@
       return {...r, existing:!r.scroll && textSize(el)>0, navigation:nav};
     }
     function observe(question = '') {
+      if (url!==location.href) confirmed.clear();
       rows = new Map(); batch = tokens(); url = location.href;
       originalQuestion = String(question).slice(0,1200);
       const candidates = [], evidence = [], seen = new Set(), pool = [];
@@ -510,11 +572,22 @@
         const written = writes.get(r.element);
         if (written && writtenContent(r.element)===written.after && written.after.includes(written.value))
           evidence.unshift(r.name+' · 입력 확인 '+clean(written.value).slice(0,65));
+        const guided=guidedInputs.get(r.element);
+        if (guided && guided.after===writtenContent(r.element))
+          evidence.unshift(r.name+' · 입력 확인 '+clean(guided.expected).slice(0,65));
         if (details && !r.scroll && !r.section && evidence.length<14) evidence.push(r.name+' · '+details);
         if (actions.includes('type')) lastObserved.set(r.element,{batch, mark:T.capture(r.element)});
       }
-      const structure = [], content=[], passages=[], safeAreas=new Map(), budget={ranges:600};
+      const structure = [], content=[], passages=[], readouts=[], safeAreas=new Map(), budget={ranges:600,readouts:60};
       for (const tree of E.roots(host)) {
+        // Public calculators sometimes render a numeric result in a plain div.
+        for (const node of tree.querySelectorAll('[id*="result" i],.result,.results,[role=meter]')) {
+          if (readouts.length>=4 || budget.readouts--<=0) break;
+          if (node.childElementCount>3 || node.closest(nonReading) || !E.visible(node)) continue;
+          const value=visibleText(node);
+          if (value && /^(?:results?\s*:?\s*|결과\s*:?\s*)?[-+\d.,]/iu.test(value) &&
+              /\d\s*(?:[=:%°×÷]|[\p{L}]{1,20}\b)/u.test(value) && !readouts.includes(value)) readouts.push(value);
+        }
         for (const node of tree.querySelectorAll(readings)) {
           if (passages.length>=8 || !budget.ranges) break;
           const area=node.closest('main,[role=main]') || node.closest(documentArea);
@@ -548,7 +621,11 @@
         }
         if (structure.length>=12) break;
       }
-      const result={candidates,evidence:[...new Set([...evidence.filter(s=>s.includes(' · 입력 확인 ')),...passages,...content,...structure,...evidence])].slice(0,24)};
+      const edited=evidence.filter(s=>s.includes(' · 입력 확인 '));
+      const active=evidence.filter(s=>/checked=true|selected=true| · 선택 |현재 값 /.test(s)).slice(0,5);
+      const retained=recentFacts();
+      const summary=retained.length>1 ? ['조작 결과 재확인 · '+retained.slice(0,4).join(' / ').slice(0,276)] : [];
+      const result={candidates,evidence:[...new Set([...summary,...readouts,...retained,...edited,...active,...content.slice(0,4),...passages,...content,...structure,...evidence])].slice(0,24)};
       if (typeof innerWidth==='number' && typeof innerHeight==='number' && innerWidth>0 && innerHeight>0) {
         const items=[];
         for (const c of candidates) {
@@ -602,9 +679,11 @@
     function scrollState(el) {
       return (el.scrollTop>1?'위로 가능':'맨 위')+', '+(el.scrollTop+el.clientHeight<el.scrollHeight-1?'아래로 가능':'맨 아래');
     }
-    function stepNavigation(id,action,value) {
+    function stepNavigation(id,action,value,manual=false) {
       const r=resolve(id);
       if (!r) return null;
+      if (manual && action==='click' && r.section && r.element.href!==location.href)
+        return {url:r.element.href,newTab:false,fragment:true};
       if (action==='click') return r.navigation;
       if (action!=='press' || !supported(r).keys.includes(value)) return null;
       const nav=globalThis.YogiAgentKeys.navigationFor(r.element,value);
@@ -744,6 +823,97 @@
       }
       return failure('이 조작과 연결된 화면 변화를 확인하지 못했어요.');
     }
+    // Only an actual user gesture on this issued target may advance guidance.
+    // Keep field contents local; only the proposed text can become model evidence.
+    function waitForUser(id,move,signal) {
+      const r=resolve(id), token=r && snapshot(id);
+      if (!token || signal.aborted) return Promise.resolve(failure('안내 대상을 다시 확인해 주세요.'));
+      const m=marks.get(token), el=r.element, root=el.getRootNode(), action=move.action;
+      const commitEdit=move.commitEdit===true && action==='press' && move.value==='Tab';
+      const editing=action==='type' || action==='replace';
+      const original=editing ? writtenContent(el) : null;
+      const nav=stepNavigation(id,action,move.value,true);
+      m.action=action==='focus' ? undefined : action;
+      const events=new AbortController();
+      return new Promise(resolveResult=>{
+        let busy=false, finished=false, scrollGesture=false;
+        const finish=result=>{
+          if (finished) return;
+          finished=true;
+          events.abort();
+          clearInterval(poll);
+          signal.removeEventListener('abort',cancel);
+          resolveResult(result);
+        };
+        const cancel=()=>finish(failure('안내가 취소됐어요.'));
+        const poll=setInterval(()=>{
+          if (!busy && (!current() || !el.isConnected || privateElement(el) || (commitEdit && root.activeElement!==el) ||
+              (!r.scroll && (modelName(el)!==r.name || !E.visible(r.anchor)))))
+            finish(failure('안내한 대상이 바뀌어 새 화면에서 다시 찾아요.'));
+        },400);
+        signal.addEventListener('abort',cancel,{once:true});
+        async function onUser(e) {
+          if (!e.isTrusted || finished || busy || e.isComposing || e.keyCode===229) return;
+          if (!current() || !el.isConnected || privateElement(el)) { finish(failure('안내 대상이 바뀌었어요.')); return; }
+          const path=e.composedPath();
+          if (host && path.includes(host)) return;
+          if (!(path.includes(el) || path.includes(r.anchor) ||
+              el.labels && [...el.labels].some(label=>path.includes(label)) ||
+              r.scroll && el===root.scrollingElement && path.includes(root))) return;
+          if (commitEdit) {
+            const edit=guidedInputs.get(el);
+            if (!edit || e.type!=='keydown' || e.key!=='Tab' || e.ctrlKey || e.metaKey || e.altKey ||
+                root.activeElement!==el || writtenContent(el)!==edit.after) return;
+            busy=true;
+            await delay(90);
+            if (finished) return;
+            if (!current() || !el.isConnected || privateElement(el) || writtenContent(el)!==edit.after) {
+              finish(failure('입력 상태가 달라져 다시 확인해요.'));
+            } else if (root.activeElement!==el) {
+              finish({ok:true,changed:true,evidence:[r.name+' · 입력칸에서 포커스가 이동했어요. 화면의 결과를 다시 확인하세요.']});
+            } else busy=false;
+            return;
+          }
+          if (action==='scroll') {
+            if (e.type!=='scroll') {
+              if (['wheel','touchstart','pointerdown'].includes(e.type) ||
+                  e.type==='keydown' && ['ArrowDown','ArrowUp','PageDown','PageUp','Home','End',' '].includes(e.key)) scrollGesture=true;
+              return;
+            }
+            if (!scrollGesture || (el.scrollTop-m.before.scroll)*(move.value==='down'?1:-1)<=1) return;
+          } else if (editing) {
+            if (!['input','compositionend','change'].includes(e.type)) return;
+            const after=writtenContent(el);
+            if (after===original || (action==='replace' ? after!==move.value : !after.includes(move.value) ||
+                after.split(move.value).length<=original.split(move.value).length)) return;
+            // A controlled editor may reject an input on its next render.
+            const confirmed=await verifyInput(after);
+            if (!confirmed || finished) return;
+            guidedInputs.set(el,{after,expected:move.value});
+            rememberFact(r,{after,value:move.value});
+            finish({ok:true,changed:true,evidence:[r.name+' · 안내한 텍스트 입력 확인']});
+            return;
+          } else if (action==='press' ? e.type!=='keydown' || e.key!==move.value :
+              action==='select' ? !['change','input'].includes(e.type) :
+              e.type!=='click' || e.button!==0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+          if (action==='select') {
+            if (el.tagName==='SELECT' ? clean(el.selectedOptions?.[0]?.label)!==move.value : el.valueAsNumber!==Number(move.value)) return;
+          }
+          if (nav) { finish({navigationPending:true}); return; }
+          busy=true;
+          const result=await verify(token,{signal:events.signal});
+          if (result.ok && !finished && !r.scroll) rememberFact(r);
+          finish(result);
+        }
+        async function verifyInput(after) {
+          await delay(90);
+          return !finished && current() && el.isConnected && !privateElement(el) && writtenContent(el)===after;
+        }
+        const receive=e=>void onUser(e).catch(()=>finish(failure('안내한 조작 뒤 화면이 바뀌어 다시 확인해요.')));
+        for (const kind of ['click','keydown','input','change','compositionend','wheel','touchstart','pointerdown','scroll'])
+          root.addEventListener(kind,receive,{capture:true,passive:true,signal:events.signal});
+      });
+    }
     async function execute(step,opts={}) {
       const {id,action,value} = step || {}, r = resolve(id), signal = opts.signal || scopeSignal || new AbortController().signal;
       if (busy || !r || signal.aborted || !supported(r).actions.includes(action)) return failure('현재 실행할 수 있는 조작인지 다시 확인해 주세요.');
@@ -825,12 +995,13 @@
         }
         const result=await verify(mark,{signal});
         if (result.ok && m.written) writes.set(el,m.written);
+        if (result.ok && !r.scroll) rememberFact(r,m.written);
         return result;
       } catch {
         return failure('페이지에서 조작 결과를 확인하지 못했어요.');
       } finally {busy=false;}
     }
-    return {observe,resolve,snapshot,verify,execute,canType,canReplace,navigation:stepNavigation,key:id=>resolve(id)?.key || ''};
+    return {observe,resolve,snapshot,verify,waitForUser,guidedReplacement,execute,canType,canReplace,navigation:stepNavigation,key:id=>resolve(id)?.key || ''};
   }
   globalThis.YogiPageAgent=Object.freeze({create,navigationFor,searchNavigation,visualMap:(...args)=>checkVisual(...args)});
 })();

@@ -304,6 +304,13 @@ input#hex {
 .planNote { color: #594968; }
 .planStatus, .planNote, #selected-connection { overflow-wrap: anywhere; }
 #account-controls { margin-bottom: 22px; }
+#chat-history summary { cursor:pointer; }
+#chat-history > summary h2 { display:inline; }
+#history-list details { border-top:1px solid #ded6e4; padding:12px 0; }
+#history-list summary, #history-list p { overflow-wrap:anywhere; white-space:pre-wrap; }
+#history-list small { display:block; margin:4px 0 0 16px; color:#625a6d; }
+#history-list .chat-reply { border-left:2px solid #baa8d3; padding-left:12px; margin:12px 0; }
+#history-list pre { background:#f1eef5; padding:10px; border-radius:6px; white-space:pre-wrap; overflow-wrap:anywhere; }
 @media (max-width: 380px) {
   main { padding-inline: 14px; }
   #methods { flex-wrap: wrap; }

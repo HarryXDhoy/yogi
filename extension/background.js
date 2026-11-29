@@ -1,9 +1,10 @@
 importScripts('config.js', 'account-config.js', 'account.js', 'membership.js', 'agent-model.js', 'agent-vision.js', 'agent-layout.js', 'providers.js', 'destinations.js', 'tab-routing.js', 'tab-picker.js', 'agent-session.js', 'presence.js');
+importScripts('conversation-history.js');
 
 const configStore = YeopjariConfig;
 const providers = YeopjariProviders;
 const files = ['dock.js', 'destinations.js', 'cursor.js', 'control-indicator.js', 'elements.js', 'scroll.js', 'typing.js', 'voice.js',
-  'code-task.js', 'graph-task.js', 'slides-task.js', 'tasks.js', 'account-ui.js', 'model-picker.js', 'agent-keys.js', 'page-agent.js', 'agent-runner.js', 'companion.js'];
+  'code-task.js', 'graph-task.js', 'slides-task.js', 'tasks.js', 'account-ui.js', 'model-picker.js', 'agent-keys.js', 'page-agent.js', 'agent-runner.js', 'first-use.js', 'companion.js'];
 const webApps = { claude: 'https://claude.ai/new', gemini: 'https://gemini.google.com/app' };
 const inflight = new Map();
 let manualStepWrite = Promise.resolve();
@@ -18,6 +19,20 @@ async function fingerprint(payload) {
   return Array.from(digest, b => b.toString(16).padStart(2,'0')).join('');
 }
 const settingsURL = chrome.runtime.getURL('settings.html');
+let firstUseWrite = Promise.resolve();
+function offerFirstUse(sender) {
+  const next = firstUseWrite.then(async () => {
+    const {firstUseShown} = await chrome.storage.local.get('firstUseShown');
+    if (firstUseShown !== true && sender.documentId) {
+      const reply = await chrome.tabs.sendMessage(sender.tab.id, {type:'showFirstUse'},
+        {documentId:sender.documentId}).catch(() => null);
+      if (reply?.shown) await chrome.storage.local.set({firstUseShown:true});
+    }
+    return {};
+  });
+  firstUseWrite = next.catch(() => {});
+  return next;
+}
 let approvalWrite = Promise.resolve();
 
 function saveApproval(approvalMode) {
@@ -287,6 +302,9 @@ async function handle(msg, sender) {
   if (picker && ['routePermissionInfo', 'routePermissionFinish'].includes(msg.type))
     return YeopjariTabPicker.handle(msg, sender);
   if (!trusted && !content) throw Error('허용되지 않은 화면이에요.');
+  if (content && msg.type === 'firstUse') return offerFirstUse(sender);
+  if (['historyList','historyDelete','historyStart','historyReply','historyOutcome'].includes(msg.type))
+    return YogiHistory.handle(msg,sender,trusted);
   const documentKey = sender.documentId;
   const expectedModel = content ? msg.expectedModelRevision : undefined;
   if (['accountStatus','accountSignIn','accountSignOut','accountCheckout','useHosted'].includes(msg.type)) {

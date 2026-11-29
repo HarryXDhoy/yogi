@@ -33,7 +33,8 @@ function setup() {
       const rgba=new Uint8ClampedArray(24*24*4).fill(255);
       for(let y=0;y<24;y++) for(let x=0;x<24;x++){
         const plus=(Math.abs(x-12)<=1 && y>=3 && y<=21)||(Math.abs(y-12)<=1 && x>=3 && x<=21);
-        if(state.shape==='plus' && plus || state.shape==='noise' && ((x+3*y)%7<3)){
+        const radius=Math.hypot(x-12,y-12);
+        if(state.shape==='ring' && radius>=5 && radius<8 || state.shape==='plus' && plus || state.shape==='noise' && ((x+3*y)%7<3)){
           const n=(y*24+x)*4;rgba[n]=rgba[n+1]=rgba[n+2]=10;
         }
       }
@@ -76,6 +77,13 @@ test('missing/user-inactive/foreign or changed document never releases a visual'
     assert.equal(await run(),null,change);assert.equal(state.canvases.length<2,true,change);
     assert.equal(chrome.tabs.onActivated.size,0);
   }
+});
+test('an unfamiliar isolated symbol is represented without including the browser bitmap',async()=>{
+  const {api,tab,run,state}=setup();
+  state.shape='ring';await api.grant(tab);
+  assert.ok(await run());
+  assert.deepEqual(state.canvases[1].draw,[]);
+  assert.deepEqual(state.canvases[1].text,['#2']);
 });
 test('invalid regions and unknown silhouettes fall back with no attached image',async()=>{
   for(const kind of ['out of bounds','large','unknown id','secret source','zero','noise']){

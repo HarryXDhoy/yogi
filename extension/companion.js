@@ -145,9 +145,9 @@
   const gear =
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" aria-hidden="true"><path d="M4 7h6m4 0h6M4 17h10m4 0h2"/><circle cx="12" cy="7" r="2.3"/><circle cx="16" cy="17" r="2.3"/></svg>';
   const approvalModes = {
-    ask: ['항상 확인', '조작하기 전에 매번 물어봐요.'],
+    ask: ['항상 확인', '매 단계에서 허용하면 요기가 대신 조작해요.'],
     auto: ['안전한 조작 자동', '기존 내용을 보존하며 목표까지 스스로 조작해요.'],
-    guide: ['안내만', '위치를 가리키면 내가 직접 조작해요.'],
+    guide: ['안내만', '내가 직접 조작하면 요기가 결과를 보고 다음 단계를 가리켜요.'],
     browser: ['브라우저 자동 조작', '필드 수정과 편집기 입력도 맡겨서 목표까지 진행해요.'],
   };
   const markup = `
@@ -209,6 +209,14 @@
         100%{transform:scale(1) rotate(0)}
       }
       .panel.initialFold,.panel.initialFold[inert]{transition:none}
+      .panel.tourOpen>:not(header):not(.firstUse){display:none!important}
+      .firstUse{margin-top:6px}.tourTop,.tourNav{display:flex;align-items:center;justify-content:space-between;gap:8px}
+      .tourCount{color:#635473;font-size:14px}.tourTitle:focus{outline:none}
+      .tourBody{margin:0 0 14px;color:#51475f;font-size:var(--yj-guide-size,18px);line-height:1.55;word-break:keep-all;overflow-wrap:anywhere}
+      .firstUse button:is(.tourSkip,.tourBack,.tourNext,.tourExample){border:0;min-height:44px;border-radius:9px;padding:5px 10px;font-weight:600;font-size:16px}
+      .tourSkip,.tourBack{background:transparent;color:#58426f}.tourNext{margin-left:auto;background:#55358c;color:white}
+      .tourExample{width:100%;text-align:left;background:#f2edf8;color:#503671}.tourNav{border-top:1px solid #e8e3ed;margin-top:16px;padding-top:8px}
+      .tourControls .foot{display:flex;gap:8px;flex-wrap:wrap}.tourControls .approvalMenu small{font-size:14px}
       .panel[inert] *{pointer-events:none!important}
       /* The live cursor positions itself with inline visibility; folding takes precedence. */
       .panel[inert]~[data-yj-cursor]{visibility:hidden!important}
@@ -233,6 +241,7 @@
         <button class="voiceFold" type="button" hidden>작게 대기</button>
       </div>
       <div class="accountControls" aria-label="요기 이용권"></div>
+      <p class="historyWarning" role="status" hidden>이 대화를 기기에 저장하지 못했어요.</p>
       <details class="moreOptions"><summary>사용 설정</summary>
         <label class="readingOption">안내 글자 크기<select class="guideTextSize"><option value="18">크게</option><option value="22">더 크게</option></select></label>
         <label class="readingOption">읽어주는 속도<select class="speechRate"><option value="0.8">천천히</option><option value="1" selected>보통</option><option value="1.15">조금 빠르게</option></select></label>
@@ -325,7 +334,7 @@
     document.documentElement.append(host);
     dismiss.focus({preventScroll:true});
   }
-  function open(fromLogo = false, verifiedPreferences) {
+  function open(fromLogo = false, verifiedPreferences, offerFirstUse = true) {
     YogiDock.dismiss();
     const host = panelHost();
     const root = host.attachShadow({ mode: 'closed' });
@@ -411,6 +420,11 @@
     $('.modelToggle').disabled=true;
     $('.send').disabled=true;
     const panel = $('.panel');
+    let firstUse = null;
+    function leaveFirstUse() {
+      firstUse?.finish(false);
+      firstUse = null;
+    }
     let previousFocus = null;
     const logo = YogiDock.button(root, () => unfold(true));
     logo.dataset.resting = '';
@@ -1643,6 +1657,8 @@
       }
       const run = agent;
       if (!run) return;
+      if (run.historyStarted && !run.historyFinished && !keepHandoff && !run.transferring)
+        void saveHistory(run,'historyOutcome',{outcome:'작업을 중단했어요.'});
       agent = null;
       $('.stopTask').hidden = true;
       run.controller.abort();
@@ -1662,6 +1678,11 @@
         return li;
       });
       box.querySelector('ol').replaceChildren(...items);
+    }
+    async function saveHistory(run, type, fields) {
+      if (type==='historyOutcome') run.historyFinished=true;
+      try { await message(type,{runId:run.id,expectedModelRevision:run.revision,...fields}); }
+      catch { if (!closed) $('.historyWarning').hidden=false; }
     }
     async function decideAgent(run, payload, viewportMap, layoutMap) {
       run.observationId = payload.observationId;
@@ -1759,12 +1780,20 @@
         throw Error('이동 중에 모델이 바뀌었어요. 새 모델로 진행하려면 질문을 다시 보내 주세요.');
       run.revision = modelRevision;
       if (!current() || !approvalReady || modelRevision < 0) throw Error('현재 탭의 모델과 승인 방식을 확인해 주세요.');
+      run.historyStarted = true;
+      if (!resume) await saveHistory(run,'historyStart',{question:run.goal});
+      signal.throwIfAborted();
       const log = resume?.history || [];
       traceAgent(log);
       const destination = !resume && YogiDestinations.explicitURLs(run.goal)[0];
       if (destination && new URL(destination).href !== location.href) {
-        if (approvalMode === 'guide') { status('요청한 주소를 열어 주세요. ' + destination); return; }
-        if (!await agentApproval({}, {action:'click',guide:'요청한 주소를 열어요. ' + destination})) return;
+        if (approvalMode === 'guide') {
+          const guide='요청한 주소를 열어 주세요. ' + destination;
+          status(guide); await saveHistory(run,'historyOutcome',{outcome:guide}); return;
+        }
+        if (!await agentApproval({}, {action:'click',guide:'요청한 주소를 열어요. ' + destination})) {
+          await saveHistory(run,'historyOutcome',{outcome:'탭 열기를 취소했어요.'}); return;
+        }
         signal.throwIfAborted();
         status('요청한 주소를 새 탭에서 열고 있어요…');
         await checkpoint('agentOpen',{runId:run.id,goal:run.goal,history:log,step:0,expectedURL:destination});
@@ -1772,7 +1801,15 @@
       }
       const result = await YogiAgentRunner.run({goal:run.goal,runId:run.id,history:log,step:resume?.step || 0,
         page:YogiPageAgent.create({host,signal}), signal,current,mode:approvalMode,guideOnly:approvalMode === 'guide',
-        authorize:agentApproval,point:pointAgent,decide:(payload,icons,layout) => decideAgent(run,payload,icons,layout),
+        authorize:agentApproval,point:pointAgent,
+        expectRoute:nav=>run.route.allow(nav),
+        async decide(payload,icons,layout) {
+          const answer = await decideAgent(run,payload,icons,layout);
+          signal.throwIfAborted();
+          await saveHistory(run,'historyReply',{replyId:payload.observationId,guide:answer.guide,reason:answer.reason,
+            draft:['type','replace'].includes(answer.action) ? answer.value : ''});
+          return answer;
+        },
         arm:data => checkpoint('agentArm',data),
         follow:data => checkpoint('agentFollow',data),
         async waitForNavigation(nav, signal) {
@@ -1815,6 +1852,7 @@
       if (result.status==='handoff' && delivery?.state) return;
       const prefix = result.status === 'done' ? '완료 · ' : result.status === 'blocked' ? '멈춤 · ' : '';
       status(prefix + result.message + (result.evidence ? '\n화면에서 확인 · ' + result.evidence : ''));
+      if (result.status!=='handoff') await saveHistory(run,'historyOutcome',{outcome:prefix + result.message});
     }
     function submit(q, localOnly = false, arrivedId = null, resumed = null) {
       if (!resumed && !['trial','pro'].includes(memberState)) { status($('.planStatus').textContent || '요기 이용 상태를 확인하고 있어요.'); return false; }
@@ -1826,14 +1864,17 @@
       incoming = null;
       arrival = arrivedId;
       lastQuestion = q;
+      $('.historyWarning').hidden=true;
       currentURL=location.href;
       const run = {id:resumed?.runId || requestUuid(), goal:q, route:YogiAgentRunner.documentRoute(currentURL), controller:new AbortController(), revision:modelRevision};
       agent = run;
       $('.stopTask').hidden = false;
-      void runGoal(run,resumed).catch(err => {
+      void runGoal(run,resumed).catch(async err => {
         if (agent === run && !run.controller.signal.aborted) {
           cursor.idle(anchor);
-          status('멈춤 · ' + (err.message || '현재 화면에서 진행할 수 없어요.'));
+          const detail='멈춤 · ' + (err.message || '현재 화면에서 진행할 수 없어요.');
+          status(detail);
+          if (run.historyStarted) await saveHistory(run,'historyOutcome',{outcome:detail});
         }
       }).finally(() => {
         if (agent === run) { agent = null; $('.stopTask').hidden = true; }
@@ -1888,6 +1929,7 @@
       if (!e.isTrusted) return;
       if (agent) {
         if (e.composedPath().includes(host)) return;
+        if (approvalMode==='guide') return;
         stopAgent();
         cursor.idle(anchor);
         status('직접 조작을 감지해 요기가 멈췄어요.');
@@ -1997,7 +2039,7 @@
     }
     on(document, 'click', e => {
       const path = e.composedPath();
-      const followingGuide = target && (path.includes(target.el) || path.includes(target.anchor));
+      const followingGuide = agent && approvalMode==='guide' || target && (path.includes(target.el) || path.includes(target.anchor));
       if (e.isTrusted && !path.includes(host) && !picking && !followingGuide) fold();
       clickedField(e);
     }, {capture:true});
@@ -2281,12 +2323,23 @@
     on(once, 'click', e => { if (e.isTrusted) void clickTarget(); });
     ui = {
       close,
+      showFirstUse() {
+        if (!offerFirstUse || !globalThis.YogiFirstUse || !host.isConnected || panel.inert ||
+            document.hidden || agent || arrival || question.value || root.activeElement !== $('.voiceMic')) return false;
+        firstUse=YogiFirstUse.show({panel,question,closeMenus() {
+          closeApprovalMenu();
+          $('.quick').hidden=true;
+          $('.swatchToggle').setAttribute('aria-expanded','false');
+        }});
+        return true;
+      },
       contextInvalidated() {
         if (closed) return;
         close(undefined,true);
         showUpdateNotice(true);
       },
       resumeAgent(msg) {
+        leaveFirstUse();
         unfold();
         const pageError=YogiAgentRunner.documentError();
         if (pageError) { status(YogiAgentRunner.errorMessage(pageError));return {ok:false,pageError}; }
@@ -2324,6 +2377,7 @@
         if (arrival === id) close();
       },
       enter(msg) {
+        leaveFirstUse();
         unfold();
         reset();
         indicator.done('tab');
@@ -2348,6 +2402,8 @@
       unfold();
     }
     $('.voiceMic').focus({ preventScroll: true });
+    if (offerFirstUse && globalThis.YogiFirstUse && !document.hidden)
+      void message('firstUse').catch(() => {});
     const preferencesReady = (verifiedPreferences ? Promise.resolve(verifiedPreferences) : message('preferences'))
       .then((value) => {
         if (!closed) {
@@ -2378,6 +2434,10 @@
       respond({url:location.href,title:document.title});
       return;
     }
+    if (msg.type === 'showFirstUse') {
+      respond({shown:Boolean(ui?.showFirstUse())});
+      return;
+    }
     // An old worker may inject the updated companion with its previous scripts list.
     if (!globalThis.YogiAccountUI) olderWorker=true;
     if (olderWorker || updateNotice) {
@@ -2389,7 +2449,7 @@
     }
     if (msg.type === 'agentResume') {
       if (msg.expectedURL !== location.href || document.hidden || !msg.runId || !msg.goal) {respond({ok:false});return;}
-      if (!ui) open();
+      if (!ui) open(false,undefined,false);
       respond(ui.resumeAgent(msg));
     } else if (msg.type==='agentDelivery') {
       ui?.deliveryUpdate(msg);
@@ -2407,7 +2467,7 @@
         incoming.url === location.href && msg.expectedURL === location.href && document.visibilityState === 'visible';
       if (ok) {
         incoming = null;
-        if (!ui) open();
+        if (!ui) open(false,undefined,false);
         ui.enter(msg);
       }
       respond({ ok });

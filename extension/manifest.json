@@ -12,8 +12,13 @@
     "identity",
     "nativeMessaging"
   ],
-  "optional_permissions": ["tabs"],
-  "optional_host_permissions": ["https://*/*", "http://*/*"],
+  "optional_permissions": [
+    "tabs"
+  ],
+  "optional_host_permissions": [
+    "https://*/*",
+    "http://*/*"
+  ],
   "background": {
     "service_worker": "background.js"
   },
@@ -41,5 +46,8 @@
       },
       "description": "현재 탭에서 요기 열기"
     }
-  }
+  },
+  "host_permissions": [
+    "https://zozcmydtvlqinyvevigs.supabase.co/*"
+  ]
 }
