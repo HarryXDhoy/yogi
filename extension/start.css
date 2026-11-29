@@ -3,6 +3,18 @@
 #intro, #status, #destination, .mast a { color: var(--muted); }
 #intro { font-size: 16px; margin: 0 0 22px; }
 .mast a { padding: 8px 4px; text-underline-offset: 4px; }
+.mast-tools { display: flex; align-items: center; gap: 6px; }
+#close-popup { display: grid; place-items: center; width: 36px; height: 36px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); }
+#close-popup:hover { background: var(--hover); color: var(--ink); }
+:root[data-toolbar] { width: 368px; }
+[data-toolbar] main { padding: 0 16px 16px; }
+[data-toolbar] .mast { padding: 8px 0; }
+[data-toolbar] .start { padding-top: 16px; }
+[data-toolbar] .start h1 { margin: 0 0 6px; font-size: 22px; }
+[data-toolbar] #intro { margin-bottom: 14px; font-size: 14px; }
+[data-toolbar] #start-form { padding: 10px; }
+[data-toolbar] .tools { gap: 5px; }
+[data-toolbar] #status:empty { margin: 0; }
 #start-form { display: grid; gap: 8px; padding: 14px; border: 1px solid var(--line); border-radius: 18px; background: var(--surface); }
 #start-form:focus-within { border-color: var(--muted); }
 #start-form:has(#goal:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
@@ -26,6 +38,11 @@
 #start { display: grid; place-items: center; flex: none; width: 44px; height: 44px; padding: 0; border: 1px solid transparent; border-radius: 50%; background: var(--ink); color: var(--button-ink); }
 #start:disabled { cursor: default; }
 #status { margin: 12px 0 0; }
+#permission-intro, #permission-status { color: var(--muted); overflow-wrap: anywhere; }
+#permission-goal { margin: 16px 0; padding: 10px 14px; border-inline-start: 3px solid var(--line); white-space: pre-wrap; overflow-wrap: anywhere; }
+.permission-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.permission-actions button { min-height: 44px; padding: 8px 14px; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); background: var(--paper); }
+#permission-allow { border-color: var(--ink); background: var(--ink); color: var(--button-ink); }
 .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 @media (forced-colors: active) {
   #start-form:focus-within { outline: 2px solid Highlight; }

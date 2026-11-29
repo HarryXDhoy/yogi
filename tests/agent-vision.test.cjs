@@ -61,6 +61,17 @@ test('uses the exact action-granted document and returns only a canonical icon a
   assert.deepEqual(state.canvases[1].draw,[]);assert.deepEqual(state.canvases[1].text,['#2']);
   assert.ok(state.phases.filter(x=>x==='after').length>=2);
 });
+test('the native toolbar popup can authorize its document while actual capture still requires the focused page',async()=>{
+  const {api,tab,run,state}=setup();
+  state.focus=false;
+  assert.equal(await api.grant(tab),false);
+  assert.equal(await api.grant(tab,async()=>false),false);
+  assert.equal(await api.grant(tab,async()=>true),true);
+  assert.equal(await run(),null);
+  assert.equal(state.captures,0);
+  state.focus=true;
+  assert.ok(await run());
+});
 test('missing/user-inactive/foreign or changed document never releases a visual',async()=>{
   for(const change of ['inactive','wrong tab','frame','id','before','during','back-and-forth','DOM','approval','scale']) {
     const {api,tab,run,sender,state,chrome}=setup();await api.grant(tab);

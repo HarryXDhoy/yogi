@@ -129,6 +129,141 @@ function starterFixture() {
     URL,crypto:webcrypto,TextEncoder,setTimeout,clearTimeout,files:['companion.js']}).YogiTabs;
   return {...f,sender,msg:{goal,url},freshWorker};
 }
+function popupFixture() {
+  const f = starterFixture(), {chrome, tabs} = f;
+  const start = chrome.runtime.getURL('start.html');
+  const context = {contextType:'POPUP', documentId:'popup-1', documentUrl:start, frameId:0, tabId:-1, windowId:-1, incognito:false};
+  f.state.popup = context;
+  chrome.windows.getLastFocused = async () => ({id:f.state.lastFocused ?? f.state.focused});
+  const sender = {id:chrome.runtime.id, url:start, origin:'chrome-extension://permission-test'};
+  const msg = {...f.msg, tabId:1, windowId:1, popupDocumentId:context.documentId};
+  tabs.get(1).url = undefined; // Chrome can hide the current new tab's URL even from the toolbar popup.
+  chrome.runtime.getContexts = async filter => {
+    if (filter.contextTypes.includes('POPUP')) return f.state.popup ? [f.state.popup] : [];
+    const docs = [...tabs.values()].map(tab => ({contextType:'TAB',frameId:0,tabId:tab.id,windowId:tab.windowId,
+      documentId:tab.doc, documentUrl:tab.url}));
+    return docs.filter(d => filter.tabIds.includes(d.tabId) && filter.windowIds.includes(d.windowId) &&
+      filter.frameIds.includes(d.frameId) && (!filter.documentIds || filter.documentIds.includes(d.documentId)) &&
+      (!filter.documentUrls || filter.documentUrls.includes(d.documentUrl)));
+  };
+  chrome.tabs.create = async () => { throw Error('unexpected extra tab'); };
+  chrome.tabs.remove = async () => { throw Error('unexpected tab removal'); };
+  const navigate = chrome.tabs.update;
+  chrome.tabs.update = async (id,opts) => {
+    if (opts.url) Object.assign(tabs.get(id),{doc:'document-of-' + opts.url, status:'loading'});
+    return navigate(id,opts);
+  };
+  function permissionSender() {
+    const tab=tabs.get(1);
+    return {id:chrome.runtime.id,url:tab.url,frameId:0,documentId:tab.doc,tab:{id:tab.id,windowId:tab.windowId}};
+  }
+  return {...f,start,context,sender,msg,permissionSender};
+}
+test('a toolbar popup without sender tab metadata binds silently to the focused tab, including a hidden URL',async()=>{
+  const f=popupFixture(), {router,msg,sender}=f;
+  assert.equal((await router.popupSource({tabId:1,windowId:1},sender)).popupDocumentId,f.context.documentId);
+  assert.equal(await router.popupFailure(1),null);
+  assert.equal(f.tabs.size,3); assert.equal(f.tabs.get(1).url,undefined); assert.equal(f.sent.length,0);
+  for (const change of [{url:f.start+'?fake'},{id:'other'},{documentId:'old'},{frameId:1},{tab:{id:1,windowId:1}}])
+    await assert.rejects(router.popupSource(msg,{...sender,...change}));
+  for (const change of [{popupDocumentId:'closed'},{tabId:2},{windowId:2},{tabId:-1}])
+    await assert.rejects(router.startWebGoal({...msg,...change},sender));
+  for (const change of [{contextType:'TAB'},{frameId:1},{documentUrl:f.start+'?fake'},{windowId:2},{incognito:true}]) {
+    f.state.popup={...f.context,...change};
+    await assert.rejects(router.popupSource(msg,sender));
+  }
+  f.state.popup=f.context; f.state.focused=-1; f.state.lastFocused=1;
+  assert.equal((await router.popupSource(msg,sender)).id,1);
+  delete f.state.lastFocused; f.state.focused=2;
+  await assert.rejects(router.startWebGoal(msg,sender));
+  assert.equal(f.tabs.get(1).url,undefined); assert.equal(f.moves.length,0);
+});
+test('explicit popup submission resumes once in the original tab after popup dismissal and worker restart',async()=>{
+  const f=popupFixture(), {router,msg,sender}=f;
+  const [a,b]=await Promise.allSettled([router.startWebGoal(msg,sender),router.startWebGoal(msg,sender)]);
+  assert.equal(a.value.opened,true); assert.equal(b.status,'rejected'); assert.equal(f.tabs.size,3);
+  assert.equal(f.tabs.get(1).url,msg.url); assert.equal(f.records['route-arrival:1'].id,a.value.requestId);
+  f.state.popup=null;
+  f.tabs.get(1).status='complete';
+  const restarted=f.freshWorker();
+  await Promise.all([restarted.resume(1),restarted.resume(1,true)]);
+  assert.equal(f.records['route-arrival:1'],undefined);
+  assert.deepEqual(f.sent.filter(e=>e.msg.type==='routeEnter').map(({id,msg})=>[id,msg.question]),[[1,msg.goal]]);
+  assert.deepEqual(f.moves,[]);
+});
+test('active popup and source are rechecked after storage writes and an existing route cannot be overwritten',async()=>{
+  for(const scenario of ['closed','unfocused','superseded','navigation-failure']){
+    const f=popupFixture(), {chrome,router,msg,sender}=f;
+    const original=chrome.storage.session.set;
+    chrome.storage.session.set=async data=>{
+      await original(data);
+      if(scenario==='closed') f.state.popup=null;
+      if(scenario==='unfocused') f.state.focused=2;
+    };
+    if(scenario==='superseded') f.records['route-arrival:1']={id:'already-running',expires:Date.now()+30000};
+    if(scenario==='navigation-failure') chrome.tabs.update=async()=>{throw Error('tab closed');};
+    await assert.rejects(router.startWebGoal(msg,sender));
+    assert.equal(f.records['route-arrival:1']?.id,scenario==='superseded'?'already-running':undefined);
+    assert.equal(f.tabs.size,3); assert.equal(f.tabs.get(1).url,undefined); assert.equal(f.moves.length,0);
+  }
+});
+test('failure after popup dismissal stays with its source tab and is consumed only once',async()=>{
+  const f=popupFixture(), {router,msg,sender}=f;
+  const started=await router.startWebGoal(msg,sender);
+  f.state.popup=null;
+  Object.assign(f.tabs.get(1),{url:'https://other.test/',status:'complete'});
+  await router.resume(1);
+  assert.equal(f.records['route-arrival:1'],undefined);
+  assert.equal(await router.popupFailure(2),null);
+  const failure=await router.popupFailure(1);
+  assert.equal(failure.requestId,started.requestId); assert.match(failure.message,/다른 주소/);
+  assert.equal(await router.popupFailure(1),null);
+  assert.deepEqual(f.moves,[]); assert.ok(!f.sent.some(e=>e.msg.question)); assert.equal(f.tabs.size,3);
+});
+test('first-time site access survives Chrome dismissing the popup and starts the goal in the very same tab',async()=>{
+  const f=popupFixture(), {router,msg,sender}=f; f.grants.clear();
+  const started=await router.startWebGoal(msg,sender);
+  assert.equal(f.tabs.size,3); assert.equal(f.tabs.get(1).url,f.start+'#permission');
+  f.state.popup=null; f.tabs.get(1).status='complete';
+  const restarted=f.freshWorker(), page=f.permissionSender();
+  assert.equal(await restarted.resume(1),true);
+  const info=await restarted.getStartPermission({},page);
+  assert.equal(info.requestId,started.requestId); assert.equal(info.goal,msg.goal); assert.equal(info.hostname,'example.org');
+  assert.deepEqual([...info.origins],['https://example.org/*']);
+  await assert.rejects(restarted.finishStartPermission({requestId:info.requestId},page),/접근/);
+  f.grants.add('https://example.org');
+  await assert.rejects(restarted.finishStartPermission({requestId:'stale-id'},page));
+  await assert.rejects(restarted.finishStartPermission({requestId:info.requestId},{...page,documentId:'stranger'}));
+  await assert.rejects(restarted.getStartPermission({},sender));
+  assert.equal(f.tabs.get(1).url,f.start+'#permission');
+  assert.equal((await restarted.finishStartPermission({requestId:info.requestId},page)).requestId,started.requestId);
+  assert.equal(f.tabs.get(1).url,msg.url); assert.equal(f.moves.length,0);
+  f.tabs.get(1).status='complete'; await restarted.resume(1);
+  assert.deepEqual(f.sent.filter(e=>e.msg.type==='routeEnter').map(({id,msg})=>[id,msg.question]),[[1,f.msg.goal]]);
+  assert.equal(f.records['route-arrival:1'],undefined);
+});
+test('cancelling, navigating away, or replacing the permission document abandons its pending goal',async()=>{
+  for (const scenario of ['cancel','navigate','leave-before-ready','close','expired']) {
+    const f=popupFixture(), {router,msg,sender}=f; f.grants.clear();
+    const {requestId}=await router.startWebGoal(msg,sender);
+    f.state.popup=null;
+    const page=f.permissionSender();
+    if(scenario!=='leave-before-ready') await router.getStartPermission({},page);
+    if(scenario==='cancel') await router.cancelStartPermission({requestId},page);
+    else if(scenario==='navigate' || scenario==='leave-before-ready') {
+      Object.assign(f.tabs.get(1),{doc:'new-page',url:'https://other.test/',status:'complete'});
+      await router.resume(1);
+    } else if(scenario==='close') {
+      f.tabs.delete(1); await f.chrome.tabs.onRemoved.emit(1); await new Promise(r=>setImmediate(r));
+    } else {
+      f.records['route-arrival:1'].expires=Date.now()-10;
+      await assert.rejects(router.getStartPermission({},page),/시간/);
+    }
+    assert.equal(f.records['route-arrival:1'],undefined);
+    assert.ok(!f.sent.some(e=>e.msg.question));
+  }
+});
+
 test('only the visible packaged start document can start its derived, permitted destination',async()=>{
   const f=starterFixture(), {sender,msg,router}=f;
   for (const change of [{id:'other'},{url:'https://example.org/'},{url:sender.url+'?again'},{documentId:'old'},

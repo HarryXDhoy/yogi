@@ -17,17 +17,22 @@
     <script defer src="start.js"></script>
   </head>
   <body>
-    <main>
+    <main id="starter" hidden>
       <header class="mast">
         <div class="brand"><img src="icons/icon-48.png" width="28" height="28" alt=""><strong>요기</strong></div>
-        <a href="settings.html" target="_blank" rel="noopener">설정</a>
+        <div class="mast-tools">
+          <a href="settings.html" target="_blank" rel="noopener">설정</a>
+          <button type="button" id="close-popup" aria-label="요기 닫기" title="요기 닫기" hidden>
+            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="m4 4 8 8m0-8-8 8"/></svg>
+          </button>
+        </div>
       </header>
-      <section class="start" aria-labelledby="title">
+      <section class="start" id="composer" aria-labelledby="title">
         <h1 id="title">무엇을 도와드릴까요?</h1>
-        <p id="intro">할 일을 적으면 요기가 웹페이지를 열어 시작해요. 원래 탭의 내용은 읽지 않아요.</p>
+        <p id="intro">할 일을 적거나 말하면 요기가 필요한 웹사이트에서 시작해요.</p>
         <form id="start-form">
           <label class="sr-only" for="goal">요기에게 맡길 일</label>
-          <textarea id="goal" maxlength="1000" rows="2" autofocus aria-describedby="intro"
+          <textarea id="goal" maxlength="1000" rows="2" aria-describedby="intro"
             placeholder="이번 주말 서울 날씨를 찾아줘"></textarea>
           <div id="files" class="yogi-file-list"></div>
           <p id="file-note" role="status"></p>
@@ -47,6 +52,16 @@
         </form>
         <p id="mic-note" role="status" hidden></p>
         <p id="status" role="status"></p>
+      </section>
+      <section class="start" id="site-permission" aria-labelledby="permission-title" hidden>
+        <h1 id="permission-title">사이트 접근을 허용할까요?</h1>
+        <p id="permission-intro"></p>
+        <blockquote id="permission-goal" dir="auto" hidden></blockquote>
+        <div class="permission-actions">
+          <button type="button" id="permission-allow" disabled>사이트 접근 허용</button>
+          <button type="button" id="permission-cancel">취소</button>
+        </div>
+        <p id="permission-status" role="status"></p>
       </section>
     </main>
   </body>

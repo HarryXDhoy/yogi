@@ -1,11 +1,18 @@
 (() => {
+  if (window.location.hash === '#permission') {
+    void openPermission();
+    return;
+  }
+
   const field = document.getElementById('goal');
   const form = document.getElementById('start-form');
   const start = document.getElementById('start');
   const destination = document.getElementById('destination');
   const status = document.getElementById('status');
   const unsupported = '일반 웹사이트 주소를 쓰거나, 주소 없이 할 일을 적어 주세요.';
-  const failureKey = chrome.tabs.getCurrent().then(tab => Number.isInteger(tab?.id) ? 'start-failure:' + tab.id : '').catch(() => '');
+  const starter = document.getElementById('starter');
+  const closePopup = document.getElementById('close-popup');
+  let popupSource, failureKey, ready = false;
   let pending = false;
   let accountGeneration = 0;
   let requestId = '';
@@ -17,7 +24,7 @@
   const mic = document.getElementById('mic');
   const micNote = document.getElementById('mic-note');
   let editRevision = 0;
-  const voice = YogiVoice.session({win:window, active:() => !document.hidden && !pending, maxLength:field.maxLength,
+  const voice = YogiVoice.session({win:window, active:() => !document.hidden && ready && !pending, maxLength:field.maxLength,
     update({mic:listening,note}) {
       mic.setAttribute('aria-pressed',String(listening));
       mic.setAttribute('aria-label',listening ? '마이크 끄기' : '말로 부탁하기');
@@ -42,7 +49,7 @@
     }
   });
   voice.setSound(false);
-  mic.addEventListener('click', event => { if (event.isTrusted && !pending) voice.toggleMic(true); });
+  mic.addEventListener('click', event => { if (event.isTrusted && ready && !pending) voice.toggleMic(true); });
   document.addEventListener('visibilitychange',() => { if (document.hidden) { editRevision++; voice.stop(); } });
   window.addEventListener('pagehide',() => { editRevision++; voice.stop(); });
 
@@ -60,7 +67,7 @@
       voice.stop();
       attachments.clear();
     }
-    if (area === 'session' && requestId) showHandoffFailure(changes[await failureKey]?.newValue);
+    if (area === 'session' && requestId) showHandoffFailure(changes[failureKey]?.newValue);
   });
 
   function userGoal() {
@@ -70,12 +77,12 @@
     const goal = userGoal();
     const url = goal && YogiDestinations.startURL(goal);
     destination.textContent = url ? '시작할 사이트 · ' + new URL(url).hostname : '';
-    start.disabled = pending || attachments.busy() || !url;
+    start.disabled = !ready || pending || attachments.busy() || !url;
     status.textContent = goal && !url ? unsupported : '';
   }
   async function launch(alreadyGranted = false) {
     const goal = userGoal();
-    if (pending || attachments.busy() || !goal || goal.length > field.maxLength) return;
+    if (!ready || pending || attachments.busy() || !goal || goal.length > field.maxLength) return;
     const url = YogiDestinations.startURL(goal);
     if (!url) { update(); return; }
     const site = new URL(url);
@@ -91,8 +98,8 @@
     status.textContent = site.hostname + ' 접근 권한을 확인하고 있어요…';
     requestId = '';
     try {
-      // Request from the initiating click/keypress; existing grants resolve immediately.
-      const granted = alreadyGranted || await chrome.permissions.request({origins:[site.protocol + '//' + site.hostname + '/*']})
+      // An action popup closes when Chrome prompts. Its worker continues on a tab-bound permission screen.
+      const granted = !!popupSource || alreadyGranted || await chrome.permissions.request({origins:[site.protocol + '//' + site.hostname + '/*']})
         .catch(() => { throw Error('Chrome에서 이 사이트의 접근 권한을 확인하지 못했어요. 다시 시도해 주세요.'); });
       if (!granted) {
         status.textContent = '작업을 시작하려면 이 사이트에 대한 접근을 허용해 주세요.';
@@ -100,14 +107,14 @@
       }
       status.textContent = '작업할 웹페이지를 열고 있어요…';
       if (files.length && session !== accountGeneration) throw Error('로그인한 계정이 바뀌었어요. 보낼 파일을 다시 선택해 주세요.');
-      const reply = await chrome.runtime.sendMessage({type:'startWebGoal', goal, url, ...(files.length ? {attachments:files} : {})})
+      const reply = await chrome.runtime.sendMessage({type:'startWebGoal', ...popupSource, goal, url, ...(files.length ? {attachments:files} : {})})
         .catch(() => { throw Error('요기와 다시 연결하려면 이 탭을 새로고침해 주세요.'); });
       if (!reply?.ok || !reply.value?.opened || !reply.value.requestId) throw Error(reply?.message || '작업할 웹페이지를 열지 못했어요.');
       requestId = reply.value.requestId;
       status.textContent = '작업할 웹페이지를 열었어요.';
       // The destination can reject injection before this page receives its acknowledgement.
-      const key = await failureKey;
-      if (key) showHandoffFailure((await chrome.storage.session.get(key).catch(() => ({})))[key]);
+      showHandoffFailure((await chrome.storage.session.get(failureKey).catch(() => ({})))[failureKey]);
+      if (popupSource && requestId) window.close();
     } catch (error) {
       status.textContent = error?.message || '작업을 시작하지 못했어요. 다시 시도해 주세요.';
     } finally {
@@ -129,5 +136,119 @@
     if (!event.repeat && !start.disabled) void launch();
   });
   field.addEventListener('input', () => { editRevision++; voice.stop(); requestId = ''; update(); });
-  update();
+  closePopup.addEventListener('click', () => window.close());
+  async function openSurface() {
+    let note = '';
+    try {
+      const ownTab = await chrome.tabs.getCurrent();
+      if (Number.isInteger(ownTab?.id)) {
+        failureKey = 'start-failure:' + ownTab.id;
+      } else {
+        // A toolbar popup has no tab of its own. Bind to the tab the user invoked it on.
+        const [tab] = await chrome.tabs.query({active:true, currentWindow:true});
+        if (!Number.isInteger(tab?.id) || !Number.isInteger(tab.windowId)) throw Error('현재 탭을 다시 열어 주세요.');
+        popupSource = {tabId:tab.id, windowId:tab.windowId};
+        failureKey = 'start-failure:' + tab.id;
+        const reply = await chrome.runtime.sendMessage({type:'toolbarOpen', ...popupSource});
+        if (!reply?.ok || typeof reply.value?.inline !== 'boolean') throw Error(reply?.message || '도구 모음에서 요기를 다시 열어 주세요.');
+        if (reply.value.inline) { window.close(); return; }
+        if (typeof reply.value.popupDocumentId !== 'string' || !reply.value.popupDocumentId)
+          throw Error('현재 탭에서 요기를 다시 열어 주세요.');
+        popupSource.popupDocumentId = reply.value.popupDocumentId;
+        if (typeof reply.value.failure === 'string') note = reply.value.failure;
+      }
+      ready = true;
+    } catch (error) {
+      note = error.message || '도구 모음에서 요기를 다시 열어 주세요.';
+    }
+    if (!failureKey || popupSource) {
+      document.documentElement.dataset.toolbar = '';
+      closePopup.hidden = false;
+      document.getElementById('intro').textContent = '작업을 보내면 이 탭에서 목적지 사이트를 열어요.';
+      start.setAttribute('aria-label','이 탭에서 작업 시작');
+      start.title = '이 탭에서 작업 시작 (Enter)';
+    }
+    field.disabled = mic.disabled = !ready;
+    attachments.lock(!ready);
+    starter.hidden = false;
+    update();
+    if (note) status.textContent = note;
+    if (ready) field.focus();
+  }
+  async function openPermission() {
+    const allow = document.getElementById('permission-allow');
+    const cancel = document.getElementById('permission-cancel');
+    const note = document.getElementById('permission-status');
+    const intro = document.getElementById('permission-intro');
+    const quotedGoal = document.getElementById('permission-goal');
+    let grant;
+    document.getElementById('starter').hidden = false;
+    document.getElementById('composer').hidden = true;
+    document.getElementById('site-permission').hidden = false;
+
+    function returnToTab() {
+      if (window.history.length > 1) window.history.back();
+      else window.location.replace('about:blank');
+    }
+    async function send(type) {
+      const reply = await chrome.runtime.sendMessage({type, ...(grant ? {requestId:grant.requestId} : {})});
+      if (!reply?.ok) throw Error(reply?.message || '요기를 다시 열어 주세요.');
+      return reply.value;
+    }
+    cancel.addEventListener('click', async event => {
+      if (!event.isTrusted || cancel.disabled) return;
+      if (grant) {
+        cancel.disabled = allow.disabled = true;
+        try { await send('cancelStartPermission'); }
+        catch (error) {
+          grant = undefined;
+          note.textContent = error.message;
+          allow.hidden = true;
+          cancel.textContent = '돌아가기';
+          cancel.disabled = false;
+          return;
+        }
+      }
+      returnToTab();
+    });
+    allow.addEventListener('click', async event => {
+      if (!event.isTrusted || allow.disabled || !grant) return;
+      allow.disabled = cancel.disabled = true;
+      try {
+        // Chrome needs a fresh user gesture in this tab to show the host-specific permission prompt.
+        if (!await chrome.permissions.request({origins:grant.origins})) {
+          note.textContent = '사이트 접근을 허용하면 이 작업을 이어갈 수 있어요.';
+          allow.disabled = cancel.disabled = false;
+          return;
+        }
+        const result = await send('finishStartPermission');
+        if (!result?.opened) throw Error('작업할 웹페이지를 열지 못했어요.');
+        note.textContent = '작업할 웹페이지를 열고 있어요…';
+      } catch (error) {
+        note.textContent = error.message || '사이트 접근 권한을 다시 확인해 주세요.';
+        allow.disabled = cancel.disabled = false;
+      }
+    });
+
+    cancel.disabled = true;
+    try {
+      const data = await send('getStartPermission');
+      if (!data?.requestId || !data.hostname || !Array.isArray(data.origins) || data.origins.length !== 1)
+        throw Error('이 탭에서 이어갈 작업이 없어요.');
+      grant = data;
+      intro.textContent = data.hostname + '에서 요기가 화면을 읽고 요청한 일을 이어갈 수 있어요.';
+      quotedGoal.textContent = data.goal || '';
+      quotedGoal.hidden = !data.goal;
+      allow.disabled = false;
+      allow.focus();
+    } catch (error) {
+      note.textContent = error.message || '이 탭에서 이어갈 작업이 없어요.';
+      allow.hidden = true;
+      cancel.textContent = '돌아가기';
+    } finally {
+      cancel.disabled = false;
+    }
+  }
+
+  void openSurface();
 })();

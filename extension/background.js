@@ -192,54 +192,35 @@ chrome.runtime.onInstalled?.addListener(({ reason }) => {
   if (reason === 'install') void openSettingsTab().catch(() => {});
 });
 
-const startPageURL = chrome.runtime.getURL('start.html');
-const openingStarts = new Map();
-
-async function showStartPage(source) {
-  if (openingStarts.has(source.windowId)) return openingStarts.get(source.windowId);
-  async function open() {
-    const [existing] = await chrome.runtime.getContexts({
-      contextTypes:['TAB'], documentUrls:[startPageURL], windowIds:[source.windowId]
-    });
-    const current = await chrome.tabs.get(source.id);
-    if (!current.active || current.windowId !== source.windowId || current.url === startPageURL) return;
-    if (existing && await chrome.tabs.update(existing.tabId,{active:true}).catch(() => null)) return;
-    await chrome.tabs.create({windowId:source.windowId, url:startPageURL, active:true});
-  }
-  const pending = open();
-  openingStarts.set(source.windowId, pending);
-  try { await pending; }
-  finally { openingStarts.delete(source.windowId); }
-}
-
-async function toggleTab(tab) {
-  if (!Number.isInteger(tab.id) || !Number.isInteger(tab.windowId)) return;
-  let shown = false;
-  if (!tab.url || /^https?:\/\//i.test(tab.url)) {
-    try {
-      if (await YogiAgentSession.resume(tab.id, true) || await YogiTabs.resume(tab.id, true)) return;
-      const frames = await chrome.scripting.executeScript({target:{tabId:tab.id}, files});
-      const documentId = frames.find(frame => frame.frameId === 0)?.documentId;
-      if (documentId) {
-        await YogiTabs.enroll(tab.id, documentId);
-        const reply = await chrome.tabs.sendMessage(tab.id, {type:'toggle'}, {documentId});
-        shown = reply?.ok === true;
-      }
-    } catch { /* Chrome does not allow page scripts on every tab. */ }
-  }
+// Chrome opens the action popup even on tabs that cannot host a content script.
+// On ordinary web pages the same action toggles the in-page companion.
+async function openFromToolbar(msg, sender) {
+  const tab = await YogiTabs.popupSource(msg, sender);
+  const fallback = {inline:false, popupDocumentId:tab.popupDocumentId};
+  const failure = await YogiTabs.popupFailure(tab.id);
+  if (failure) return {...fallback, failure:failure.message};
+  if (tab.url && !/^https?:\/\//i.test(tab.url)) return fallback;
+  const currentPopupTab = () => YogiTabs.popupSource({...msg, popupDocumentId:tab.popupDocumentId}, sender);
+  await YogiAgentVision.grant(tab, async () => (await currentPopupTab()).url === tab.url);
   try {
-    if (!shown) await showStartPage(tab);
-    await chrome.action.setBadgeText({tabId:tab.id, text:''});
-    await chrome.action.setTitle({tabId:tab.id, title:'요기 열기 · 닫기'});
+    if (await YogiAgentSession.resume(tab.id, true) || await YogiTabs.resume(tab.id, true)) return {inline:true};
+    const frames = await chrome.scripting.executeScript({target:{tabId:tab.id}, files});
+    const documentId = frames.find(frame => frame.frameId === 0)?.documentId;
+    if (!documentId) return fallback;
+    // Injection can finish after the user switches tabs or dismisses the popup.
+    await currentPopupTab();
+    await YogiTabs.enroll(tab.id, documentId);
+    const reply = await chrome.tabs.sendMessage(tab.id, {type:'toggle'}, {documentId});
+    if (reply?.ok !== true) return fallback;
   } catch {
-    await chrome.action.setTitle({tabId:tab.id, title:'요기 시작 화면을 열지 못했어요. 다시 눌러 주세요.'}).catch(() => {});
+    return fallback;
   }
+  await Promise.allSettled([
+    chrome.action.setBadgeText({tabId:tab.id, text:''}),
+    chrome.action.setTitle({tabId:tab.id, title:'요기 열기 · 닫기'}),
+  ]);
+  return {inline:true};
 }
-chrome.action.onClicked.addListener(async tab => {
-  ensureUninstallSurvey();
-  await YogiAgentVision.grant(tab);
-  await toggleTab(tab);
-});
 
 async function broadcast(type, payload) {
   const activeDocuments = await chrome.storage.session.get();
@@ -316,7 +297,12 @@ async function handle(msg, sender) {
   if (content && msg.type === 'voiceCaptureStart') return YogiVoiceCapture.start(sender,msg,()=>modelDocument(sender,msg.observedURL));
   if (content && msg.type === 'voiceCaptureStop') return YogiVoiceCapture.cancel(sender,msg);
   if (content && msg.type === 'openVoicePage') return YogiVoiceBridge.open(await modelDocument(sender,msg.observedURL),msg);
+  if (msg.type === 'toolbarOpen') return openFromToolbar(msg, sender);
   if (msg.type === 'startWebGoal') return YogiTabs.startWebGoal(msg,sender);
+  if (sender.url === chrome.runtime.getURL('start.html') + '#permission' && sender.frameId === 0 &&
+      ['getStartPermission','finishStartPermission','cancelStartPermission'].includes(msg.type)) {
+    return YogiTabs[msg.type](msg, sender);
+  }
   const picker = sender.frameId === 0 && sender.url?.startsWith(chrome.runtime.getURL('tab-picker.html') + '?');
   if (picker && ['routePermissionInfo', 'routePermissionFinish'].includes(msg.type))
     return YogiTabPicker.handle(msg, sender);

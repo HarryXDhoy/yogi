@@ -89,17 +89,17 @@
       Array.isArray(a.items) && a.items.length===b.items.length &&
       a.items.every((item,i)=>item.id===b.items[i].id && item.rect?.length===4 && item.rect.every((n,j)=>n===b.items[i].rect[j]));
   }
-  async function foreground(tabId,windowId,url) {
+  async function foreground(tabId,windowId,url,popupHasFocus) {
     const [tab,win,active]=await Promise.all([chrome.tabs.get(tabId),chrome.windows.get(windowId),chrome.tabs.query({active:true,windowId})]);
     return !!(tab.active && !tab.discarded && !tab.frozen && !tab.pendingUrl && tab.windowId===windowId &&
-      tab.url===url && win.focused && active.length===1 && active[0].id===tabId);
+      tab.url===url && active.length===1 && active[0].id===tabId && (win.focused || await popupHasFocus?.()));
   }
-  async function grant(tab) {
+  async function grant(tab,popupHasFocus) {
     try {
-      if (!Number.isInteger(tab?.id) || !/^https?:\/\//u.test(tab.url) || !await foreground(tab.id,tab.windowId,tab.url)) return false;
+      if (!Number.isInteger(tab?.id) || !/^https?:\/\//u.test(tab.url) || !await foreground(tab.id,tab.windowId,tab.url,popupHasFocus)) return false;
       const [frame]=await chrome.scripting.executeScript({target:{tabId:tab.id,frameIds:[0]},
         func:()=>document.visibilityState==='visible'});
-      if (frame?.frameId!==0 || !frame.result || !frame.documentId || !await foreground(tab.id,tab.windowId,tab.url)) return false;
+      if (frame?.frameId!==0 || !frame.result || !frame.documentId || !await foreground(tab.id,tab.windowId,tab.url,popupHasFocus)) return false;
       await chrome.storage.session.set({[marker(tab.id)]:frame.documentId});return true;
     } catch {return false;}
   }

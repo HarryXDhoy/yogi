@@ -417,48 +417,168 @@ globalThis.YogiTabs = (() => {
       chrome.action.setTitle({tabId, title:pending ? '요기를 눌러 이전 질문 이어가기' : '요기 열기 · 닫기'}),
     ]);
   }
+  const permissionPage = () => chrome.runtime.getURL('start.html') + '#permission';
   async function starterExists(starter, windowId) {
     const contexts = await chrome.runtime.getContexts({contextTypes:['TAB'], tabIds:[starter.tabId],
       documentIds:[starter.documentId], documentUrls:[chrome.runtime.getURL('start.html')], windowIds:[windowId], frameIds:[0]});
     return contexts.length === 1;
   }
+  async function popupSource(msg, sender) {
+    const url = chrome.runtime.getURL('start.html');
+    if (sender.id !== chrome.runtime.id || sender.url !== url || sender.tab ||
+        (sender.frameId != null && sender.frameId !== 0) ||
+        (sender.documentLifecycle && sender.documentLifecycle !== 'active') ||
+        !Number.isInteger(msg.tabId) || msg.tabId < 0 || !Number.isInteger(msg.windowId) || msg.windowId < 0) throw stale();
+    const [contexts, tab, win] = await Promise.all([
+      chrome.runtime.getContexts({contextTypes:['POPUP'], documentUrls:[url], frameIds:[0]}),
+      chrome.tabs.get(msg.tabId), chrome.windows.get(msg.windowId),
+    ]);
+    // Toolbar popups have no sender.tab, and some Chrome versions omit sender.documentId.
+    const context = contexts.length === 1 && contexts[0];
+    // A macOS action popup can temporarily take focus away from its own Chrome window.
+    const parentFocused = win.focused || (await chrome.windows.getLastFocused({windowTypes:['normal','popup']})).id === msg.windowId;
+    if (!context || context.contextType !== 'POPUP' || context.documentUrl !== url || context.frameId !== 0 ||
+        !context.documentId || (sender.documentId && sender.documentId !== context.documentId) ||
+        (msg.popupDocumentId != null && msg.popupDocumentId !== context.documentId) ||
+        (context.windowId >= 0 && context.windowId !== msg.windowId) ||
+        (context.tabId >= 0 && context.tabId !== msg.tabId) ||
+        (typeof context.incognito === 'boolean' && context.incognito !== !!tab.incognito) ||
+        !parentFocused || tab.windowId !== msg.windowId || !tab.active || tab.discarded || tab.frozen) throw stale();
+    return {...tab, popupDocumentId:context.documentId};
+  }
+  async function popupFailure(tabId) {
+    return serial(tabId,async () => {
+      const key = failureKey(tabId), failure = await get(key);
+      if (!failure?.popup) return null;
+      await storage.remove(key);
+      await badge(tabId,false);
+      return failure.expires > Date.now() ? failure : null;
+    });
+  }
   async function startWebGoal(msg, sender) {
-    const {id:tabId,windowId} = sender.tab || {};
-    const starter = {tabId, documentId:sender.documentId};
-    if (sender.id !== chrome.runtime.id || sender.url !== chrome.runtime.getURL('start.html') || sender.frameId !== 0 ||
-        !Number.isInteger(tabId) || !Number.isInteger(windowId) || !starter.documentId ||
+    const popup = !sender.tab;
+    const {id:tabId,windowId} = sender.tab || {id:msg.tabId,windowId:msg.windowId};
+    const starter = {tabId, documentId:popup ? msg.popupDocumentId : sender.documentId, ...(popup ? {popup:true} : {})};
+    if (sender.id !== chrome.runtime.id || sender.url !== chrome.runtime.getURL('start.html') ||
+        (!popup && (sender.frameId !== 0 || msg.popupDocumentId != null || msg.tabId != null || msg.windowId != null)) ||
+        !Number.isInteger(tabId) || !Number.isInteger(windowId) || typeof starter.documentId !== 'string' || !starter.documentId ||
         (sender.documentLifecycle && sender.documentLifecycle !== 'active')) throw stale();
     const url = YogiDestinations.startURL(msg.goal);
     if (!url || url !== msg.url) throw Error('시작할 웹사이트 주소를 확인해 주세요.');
     const attachments = msg.attachments === undefined ? [] : YogiAgentModel.checkedAttachments(msg.attachments);
-    const fileSession = attachments.length ? await YogiAccount.accountKey() : '';
-    if (attachments.length && !fileSession) throw Error('파일을 보내려면 요기 설정에서 로그인해 주세요.');
     if (starting.has(tabId)) throw Error('앞서 요청한 페이지를 열고 있어요.');
     const requireStarter = async () => {
-      if (!(await starterExists(starter,windowId)) || !(await active(tabId,windowId))) throw stale();
+      if (popup) await popupSource(msg,sender);
+      else if (!(await starterExists(starter,windowId)) || !(await active(tabId,windowId))) throw stale();
     };
     starting.add(tabId);
-    let target;
+    let targetId, id;
     try {
       await requireStarter();
-      if (!(await chrome.permissions.contains(hostPermission(url)))) throw Error('이 사이트에서 작업하려면 접근을 허용해 주세요.');
-      target = await chrome.tabs.create({windowId, active:false, openerTabId:tabId, url:'about:blank'});
-      const id = crypto.randomUUID();
-      await storage.set({[pendingKey(target.id)]:{id, starter, question:msg.goal.trim(), expectedURL:url,
-        windowId, ...(fileSession ? {attachments,fileSession} : {}), expires:Date.now()+2*60*1000}});
+      const fileSession = attachments.length ? await YogiAccount.accountKey() : '';
+      if (attachments.length && !fileSession) throw Error('파일을 보내려면 요기 설정에서 로그인해 주세요.');
+      const needsHost = !(await chrome.permissions.contains(hostPermission(url)));
+      if (needsHost && !popup) throw Error('이 사이트에서 작업하려면 접근을 허용해 주세요.');
+      targetId = popup ? tabId : (await chrome.tabs.create({windowId, active:false, openerTabId:tabId, url:'about:blank'})).id;
+      const key = pendingKey(targetId);
+      await serial(targetId,async () => {
+        if ((await get(key))?.expires > Date.now()) throw Error('앞서 요청한 페이지를 열고 있어요.');
+        id = crypto.randomUUID();
+        await storage.set({[key]:{id, starter, question:msg.goal.trim(), expectedURL:url,
+          windowId, ...(fileSession ? {attachments,fileSession} : {}), ...(needsHost ? {needsHost:true} : {}),
+          expires:Date.now()+(needsHost ? 10 : 2)*60*1000}});
+      });
       await requireStarter();
-      await chrome.tabs.update(target.id,{active:true,url});
-      // A cached page can be ready before Chrome dispatches onUpdated.
-      void resume(target.id).catch(() => {});
+      const destination = await chrome.tabs.update(targetId,popup ? {url:needsHost ? permissionPage() : url} : {active:true,url});
+      starting.delete(tabId);
+      // An already-cached destination may be ready before the next onUpdated event.
+      if (!needsHost && (!popup || (destination?.status === 'complete' && !destination.pendingUrl && starterArrival(url,destination.url))))
+        void resume(targetId,true).catch(() => {});
       return {opened:true, requestId:id};
     } catch (error) {
-      if (target) {
-        await storage.remove(pendingKey(target.id));
-        const created = await chrome.tabs.get(target.id).catch(() => null);
-        if (created && !created.active && !created.pendingUrl && (!created.url || created.url === 'about:blank'))
-          await chrome.tabs.remove(target.id).catch(() => {});
+      if (targetId != null) {
+        const key = pendingKey(targetId);
+        await serial(targetId,async () => { if (id && (await get(key))?.id === id) await storage.remove(key); });
+        if (!popup) {
+          const created = await chrome.tabs.get(targetId).catch(() => null);
+          if (created && !created.active && !created.pendingUrl && (!created.url || created.url === 'about:blank'))
+            await chrome.tabs.remove(targetId).catch(() => {});
+        }
       }
       throw error;
+    } finally { starting.delete(tabId); }
+  }
+  async function permissionDocument(sender) {
+    const {id:tabId, windowId} = sender.tab || {};
+    if (sender.id !== chrome.runtime.id || sender.url !== permissionPage() || sender.frameId !== 0 || !sender.documentId ||
+        (sender.documentLifecycle && sender.documentLifecycle !== 'active') ||
+        !Number.isInteger(tabId) || !Number.isInteger(windowId)) throw stale();
+    const contexts = await chrome.runtime.getContexts({contextTypes:['TAB'], tabIds:[tabId], windowIds:[windowId],
+      documentIds:[sender.documentId], frameIds:[0]});
+    const doc = contexts.length === 1 && contexts[0];
+    if (!doc || (doc.documentUrl !== permissionPage() && doc.documentUrl !== chrome.runtime.getURL('start.html')) ||
+        !(await active(tabId,windowId))) throw stale();
+    return tabId;
+  }
+  async function permissionRecord(tabId,sender) {
+    const key = pendingKey(tabId), record = await get(key);
+    if (!record?.needsHost || !record.starter?.popup || record.windowId !== sender.tab.windowId ||
+        record.starter.tabId !== tabId || (record.permissionDocumentId && record.permissionDocumentId !== sender.documentId)) throw stale();
+    if (record.expires <= Date.now()) {
+      await storage.remove(key);
+      throw Error('접근 권한을 기다리는 시간이 지났어요. 요기를 다시 열어 주세요.');
+    }
+    return record;
+  }
+  async function getStartPermission(_msg,sender) {
+    const tabId = await permissionDocument(sender);
+    return serial(tabId,async () => {
+      const record = await permissionRecord(tabId,sender);
+      if (!record.permissionDocumentId) {
+        await storage.set({[pendingKey(tabId)]:{...record, permissionDocumentId:sender.documentId}});
+      }
+      return {requestId:record.id, goal:record.question, hostname:new URL(record.expectedURL).hostname,
+        ...hostPermission(record.expectedURL)};
+    });
+  }
+  async function cancelStartPermission(msg,sender) {
+    const tabId = await permissionDocument(sender);
+    return serial(tabId,async () => {
+      const record = await permissionRecord(tabId,sender);
+      if (record.id !== msg.requestId || record.permissionDocumentId !== sender.documentId) throw stale();
+      await storage.remove(pendingKey(tabId));
+      return {};
+    });
+  }
+  async function finishStartPermission(msg,sender) {
+    const tabId = await permissionDocument(sender);
+    if (starting.has(tabId)) throw stale();
+    starting.add(tabId);
+    try {
+      const result = await serial(tabId,async () => {
+        const key = pendingKey(tabId), record = await permissionRecord(tabId,sender);
+        if (record.id !== msg.requestId || record.permissionDocumentId !== sender.documentId) throw stale();
+        if (record.attachments && record.fileSession !== await YogiAccount.accountKey()) {
+          await storage.remove(key);
+          throw Error('로그인한 계정이 바뀌었어요. 파일을 다시 선택해 주세요.');
+        }
+        if (!(await chrome.permissions.contains(hostPermission(record.expectedURL))))
+          throw Error('이 사이트에서 작업하려면 접근을 허용해 주세요.');
+        const {needsHost,permissionDocumentId,...arrival} = record;
+        await storage.set({[key]:{...arrival,expires:Date.now()+2*60*1000}});
+        try {
+          await permissionDocument(sender);
+          const destination = await chrome.tabs.update(tabId,{url:record.expectedURL});
+          return {id:record.id,ready:destination?.status === 'complete' && !destination.pendingUrl &&
+            starterArrival(record.expectedURL,destination.url)};
+        } catch (error) {
+          await storage.set({[key]:record});
+          throw error;
+        }
+      });
+      starting.delete(tabId);
+      if (result.ready) void resume(tabId,true).catch(() => {});
+      return {opened:true, requestId:result.id};
     } finally { starting.delete(tabId); }
   }
   function starterArrival(expected, actual) {
@@ -471,6 +591,19 @@ globalThis.YogiTabs = (() => {
   }
   async function startFailed(tabId, record, detail) {
     const {starter,windowId} = record;
+    if (starter?.popup) {
+      const source = await chrome.tabs.get(starter.tabId).catch(() => null);
+      if (!source || source.windowId !== windowId) return;
+      await serial(starter.tabId,async () => {
+        await storage.set({[failureKey(starter.tabId)]:{popup:true, requestId:record.id, documentId:starter.documentId,
+          message:detail, expires:Date.now()+2*60*1000}});
+        await Promise.allSettled([
+          chrome.action.setBadgeText({tabId:starter.tabId,text:'!'}),
+          chrome.action.setTitle({tabId:starter.tabId,title:'요기를 열어 작업 상태 확인'}),
+        ]);
+      });
+      return;
+    }
     if (!starter || !(await starterExists(starter,windowId))) return;
     await storage.set({[failureKey(starter.tabId)]:{requestId:record.id,documentId:starter.documentId,message:detail}});
     if (tabId != null && await active(tabId,windowId).catch(() => false)) await chrome.tabs.update(starter.tabId,{active:true});
@@ -478,16 +611,34 @@ globalThis.YogiTabs = (() => {
   async function resumeOnce(tabId) {
     const key = pendingKey(tabId), record = await get(key);
     if (!record) return false;
-    const clear = async () => {
-      if ((await get(key))?.id === record.id) {
-        await storage.remove(key);
-        await badge(tabId, false);
-      }
+    if (record.starter?.popup && starting.has(tabId)) return true;
+    const clear = () => serial(tabId,async () => {
+      const current = await get(key);
+      if (current?.id !== record.id || !!current.needsHost !== !!record.needsHost) return false;
+      await storage.remove(key);
+      await badge(tabId, false);
+      return true;
+    });
+    const fail = async detail => {
+      if (await clear()) await startFailed(tabId,record,detail);
+      return false;
     };
-    const fail = async (detail) => { await clear(); await startFailed(tabId,record,detail); return false; };
     if (record.expires < Date.now()) return fail('페이지를 기다리는 시간이 지났어요. 다시 시도해 주세요.');
     const tab = await chrome.tabs.get(tabId);
     if (tab.windowId !== record.windowId) { await clear(); return false; }
+    if (record.needsHost) {
+      // An explicit grant is accepted only by finishStartPermission in the original extension tab.
+      // Going back, navigating away or reloading cancels the document-bound request.
+      if (tab.status === 'complete' && !tab.pendingUrl) {
+        const docs = await chrome.runtime.getContexts({contextTypes:['TAB'], tabIds:[tabId], frameIds:[0],
+          ...(record.permissionDocumentId ? {documentIds:[record.permissionDocumentId]} : {}), windowIds:[record.windowId]});
+        if (!docs.some(doc => doc.documentUrl === permissionPage() || doc.documentUrl === chrome.runtime.getURL('start.html'))) {
+          await clear();
+          return false;
+        }
+      }
+      return true;
+    }
     if (!tab.active || !(await active(tabId, record.windowId))) return false;
     if (tab.status !== 'complete' || tab.pendingUrl) return true;
     // Activating the provisional tab and loading the requested URL may raise
@@ -795,7 +946,7 @@ globalThis.YogiTabs = (() => {
     void serial(tabId, async () => {
       const record = await get(pendingKey(tabId));
       await storage.remove([memberKey(tabId), ticketKey(tabId), previousKey(tabId), pendingKey(tabId), snapshotKey(tabId),failureKey(tabId)]);
-      if (record?.starter) await startFailed(null, record, '작업할 탭이 닫혔어요. 다시 시작해 주세요.');
+      if (record?.starter && !record.starter.popup) await startFailed(null, record, '작업할 탭이 닫혔어요. 다시 시작해 주세요.');
     }).catch(() => {});
   }
   chrome.tabs.onRemoved.addListener(forget);
@@ -811,5 +962,6 @@ globalThis.YogiTabs = (() => {
       if (doc) await storage.set({ [key]: { ...doc, windowId: info.newWindowId } });
     });
   });
-  return { enroll, options, switchTo, cancel, resume, startWebGoal };
+  return { enroll, options, switchTo, cancel, resume, startWebGoal, popupSource, popupFailure,
+    getStartPermission, finishStartPermission, cancelStartPermission };
 })();
