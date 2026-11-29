@@ -104,8 +104,80 @@ function fixture() {
     await picker.handle({type:'routePermissionFinish',granted:grant},sender);
     return JSON.parse(permissionKey(permission));
   }
-  return {state,source,tabs,grants,sent,popups,moves,injections,chrome,router,ask,options,go,permission,add};
+  return {state,source,tabs,grants,sent,popups,moves,injections,chrome,router,ask,options,go,permission,add,records};
 }
+
+function starterFixture() {
+  const f=fixture(), {chrome,tabs,grants}=f;
+  const source=tabs.get(1);
+  source.url=chrome.runtime.getURL('start.html');
+  chrome.runtime.id='permission-test';
+  chrome.runtime.getContexts=async ({contextTypes,documentUrls,documentIds,tabIds,windowIds,frameIds})=>
+    contextTypes.includes('TAB') && documentUrls.includes(source.url) && documentIds.includes(source.doc) &&
+    tabIds.includes(source.id) && windowIds.includes(source.windowId) && frameIds.includes(0) ? [{}] : [];
+  chrome.tabs.create=async ({windowId,url,active})=>{
+    assert.equal(url,'about:blank');
+    f.add(4,'',url,windowId);
+    Object.assign(tabs.get(4),{active,status:'loading'});
+    return {...tabs.get(4)};
+  };
+  const sender={tab:{id:1,windowId:1},documentId:source.doc,frameId:0,url:source.url,id:chrome.runtime.id};
+  const url='https://example.org/task', goal='새 탭에서 '+url+'에서 도움말을 찾아줘';
+  grants.add(new URL(url).origin);
+  const freshWorker=()=>load('tab-routing.js',{chrome,YogiDestinations:load('destinations.js').YogiDestinations,
+    URL,crypto:webcrypto,TextEncoder,setTimeout,clearTimeout,files:['companion.js']}).YogiTabs;
+  return {...f,sender,msg:{goal,url},freshWorker};
+}
+test('only the visible packaged start document can start its derived, permitted destination',async()=>{
+  const f=starterFixture(), {sender,msg,router}=f;
+  for (const change of [{id:'other'},{url:'https://example.org/'},{url:sender.url+'?again'},{documentId:'old'},
+    {frameId:1},{documentLifecycle:'cached'},{tab:{id:2,windowId:1}}]) {
+    await assert.rejects(router.startWebGoal(msg,{...sender,...change}));
+  }
+  for (const change of [{url:'https://other.example/'},{goal:'x'.repeat(1001)},{goal:'file:///secret 열어줘'}])
+    await assert.rejects(router.startWebGoal({...msg,...change},sender));
+  f.state.focused=2;
+  await assert.rejects(router.startWebGoal(msg,sender));
+  f.state.focused=1;f.grants.clear();
+  await assert.rejects(router.startWebGoal(msg,sender),/접근/);
+  assert.equal(f.tabs.size,3);
+});
+test('startup survives a worker wake and simultaneous arrivals on a pinned destination, once',async()=>{
+  const f=starterFixture(), {msg,sender,router}=f;
+  const [one,two]=await Promise.allSettled([router.startWebGoal(msg,sender),router.startWebGoal(msg,sender)]);
+  assert.equal(one.value.opened,true);
+  assert.equal(two.status,'rejected');
+  const target=f.tabs.get(4);
+  assert.equal(target.url,msg.url);
+  assert.equal(target.active,true);
+  assert.equal(f.records['route-arrival:4'].id,one.value.requestId);
+  await router.resume(4);
+  target.status='complete';target.url+='/';
+  const restarted=f.freshWorker();
+  await Promise.all([restarted.resume(4),restarted.resume(4,true)]);
+  const enters=f.sent.filter(e=>e.msg.type==='routeEnter');
+  assert.equal(enters.length,1);
+  assert.deepEqual([enters[0].id,enters[0].msg.question,enters[0].msg.expectedURL,enters[0].msg.starter],
+    [4,msg.goal,target.url,true]);
+  assert.equal(f.records['route-arrival:4'],undefined);
+  assert.equal(f.records['route-previous:4'],undefined);
+});
+test('a protected or changed destination preserves the goal in the starter without sending it',async()=>{
+  for (const scenario of ['redirect','wrongPath','revoked','viewer']) {
+    const f=starterFixture(), started=await f.router.startWebGoal(f.msg,f.sender);
+    await f.router.resume(4);
+    const target=f.tabs.get(4);target.status='complete';
+    if (scenario==='redirect') {target.url='https://other.test/';f.grants.add('https://other.test');}
+    if (scenario==='wrongPath') target.url='https://example.org/login';
+    if (scenario==='revoked') f.grants.clear();
+    if (scenario==='viewer') f.chrome.scripting.executeScript=async()=>{throw Error('unsupported viewer');};
+    await f.router.resume(4);
+    assert.equal(f.records['route-arrival:4'],undefined);
+    assert.equal(f.records['start-failure:1']?.requestId,started.requestId);
+    assert.ok(f.tabs.get(1).active);
+    assert.ok(!f.sent.some(e=>e.msg.question),scenario);
+  }
+});
 
 test('a named tab request resumes after separate metadata and exact-host grants',async()=>{
   const f=fixture();await f.router.enroll(1,'doc-1');const p=f.ask('회의 일정 탭에서 도움말을 찾아줘');

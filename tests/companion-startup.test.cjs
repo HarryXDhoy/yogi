@@ -63,6 +63,20 @@ test('the worker bundle installs one working companion after repeated injection'
   doc.assertReady();
 });
 
+test('PDF viewers yield to the starter while HTML pages with PDF-looking URLs still get the panel', () => {
+  for (const pdf of ['mime','plugin']) {
+    const doc = page('https://example.test/report');
+    if (pdf === 'mime') doc.context.document.contentType = 'application/pdf';
+    else doc.context.document.body = {firstElementChild:{matches: sel => sel.includes('application/pdf')}};
+    doc.inject();
+    assert.equal(doc.listeners.length, 0);
+  }
+  const doc = page('https://example.test/about.pdf');
+  doc.context.document.contentType = 'text/html';
+  doc.inject();
+  doc.assertReady();
+});
+
 for (const missing of ['typing.js', 'chat-panel.js', 'voice.js']) {
   test('the same document recovers after initial injection without ' + missing, () => {
     const doc = page();
@@ -267,7 +281,7 @@ function taskPanel(mode, run, grant = async () => {}, verify = async () => {}) {
     ask = options.ask;
     return {say:text=>spoken.push(text),setRate:noop,question:noop,stop:noop};
   };
-  context.YogiControlIndicator = {create:() => ({phase:noop,hide:noop,show:kind=>displayed.push(kind)})};
+  context.YogiControlIndicator = {create:() => ({phase:noop,hide:noop,done:noop,show:kind=>displayed.push(kind)})};
   context.YogiAccountUI = {bind:(_node,{onChange}) => ({apply:onChange,check:noop})};
   context.YogiPageAgent = {...context.YogiPageAgent,create:options => { pageOptions = options; return {}; }};
   context.YogiAgentRunner = {...context.YogiAgentRunner,run:run ?? context.YogiAgentRunner.run,documentError:() => null};
@@ -294,6 +308,47 @@ function taskPanel(mode, run, grant = async () => {}, verify = async () => {}) {
   return { send, visibility, calls, displayed, spoken, focuses, cursorMoves, doc, context, prefs,
     ask:q=>ask(q), guide:()=>guide, pointed:()=>pointedElement, pageOptions:()=>pageOptions, root:()=>root };
 }
+
+function startTicket(panel, question) {
+  panel.doc.visibilityState = 'visible';
+  return {starter:true, requestId:'test-start', expectedURL:panel.context.location.href, question};
+}
+
+test('a fresh starter goal runs once on the delivered page even if it requested a new tab', async () => {
+  const goals = [];
+  const panel = taskPanel('auto', async ({goal}) => { goals.push(goal); return {status:'done',message:'완료'}; });
+  const task = startTicket(panel, 'https://example.test/help 새 탭에서 열고 제목을 확인해 줘');
+  for (let attempt=0; attempt<2; attempt++) {
+    assert.equal(panel.send({type:'routeReady', ...task}).ok, true);
+    assert.equal(panel.send({type:'routeEnter', ...task}).ok, true);
+    await turn();
+  }
+  assert.deepEqual(goals, [task.question]);
+  assert.equal(panel.calls.filter(msg => msg.type === 'agentOpen').length, 0);
+  assert.equal(panel.calls.filter(msg => msg.type === 'historyStart').length, 1);
+});
+
+test('starter leaves the original goal in the composer when sign-in is needed', async () => {
+  const panel = taskPanel('auto', async () => assert.fail('unexpected run'));
+  panel.prefs.account = {state:'signed_out'};
+  const task = startTicket(panel, '오늘 할 일을 찾아줘');
+  panel.send({type:'routeReady', ...task});
+  panel.send({type:'routeEnter', ...task});
+  await turn();
+  assert.equal(panel.root().querySelector('.question').value, task.question);
+  assert.equal(panel.calls.some(msg => msg.type === 'agentBegin'), false);
+});
+
+test('a failed HTTP destination cannot accept a starter goal', () => {
+  const panel = taskPanel('auto', async () => assert.fail('unexpected run'));
+  panel.context.YogiAgentRunner.documentError = () => ({code:403,source:'response'});
+  const task = startTicket(panel, '자료를 읽어줘');
+  panel.send({type:'routeReady', ...task});
+  const reply = panel.send({type:'routeEnter', ...task});
+  assert.equal(reply.ok, false);
+  assert.equal(reply.pageError.code, 403);
+  assert.equal(panel.root(), undefined);
+});
 
 function trustedEvent(type, fields = {}) {
   const event = new Event(type, {cancelable:true});

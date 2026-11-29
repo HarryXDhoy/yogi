@@ -1,0 +1,21 @@
+.start { padding-top: clamp(24px, 14vh, 128px); }
+.start h1 { font-size: clamp(28px, 5vw, 36px); }
+#intro, #status, #destination, .mast a { color: var(--muted); }
+#intro { font-size: 16px; margin: 0 0 22px; }
+.mast a { padding: 8px 4px; text-underline-offset: 4px; }
+#start-form { display: grid; gap: 8px; padding: 14px; border: 1px solid var(--line); border-radius: 18px; background: var(--surface); }
+#start-form:focus-within { border-color: var(--muted); }
+#start-form:has(#goal:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
+#goal { box-sizing: border-box; width: 100%; min-height: 62px; max-height: 38vh; resize: vertical; padding: 3px; color: var(--ink); background: transparent; border: 0; font: inherit; }
+#goal::placeholder { color: var(--muted); }
+#goal:focus-visible { outline: none; }
+.tools { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+#destination { font-size: 14px; overflow-wrap: anywhere; }
+#start { display: grid; place-items: center; flex: none; width: 44px; height: 44px; padding: 0; border: 1px solid transparent; border-radius: 50%; background: var(--ink); color: var(--button-ink); }
+#start:disabled { cursor: default; }
+#status { margin: 12px 0 0; }
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+@media (forced-colors: active) {
+  #start-form:focus-within { outline: 2px solid Highlight; }
+  #start { border-color: ButtonText; }
+}

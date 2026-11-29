@@ -3,6 +3,17 @@ const assert = require('node:assert/strict');
 require('../extension/destinations.js');
 const {plan, matches, openOnly} = global.YogiDestinations;
 
+test('standalone starts use explicit web addresses or locally selected public homepages',()=>{
+  const {startURL,searchHome}=YogiDestinations;
+  assert.equal(startURL('naver.com'),'https://naver.com/');
+  assert.equal(startURL('https://example.org/guide에서 설명을 찾아줘'),'https://example.org/guide');
+  assert.equal(startURL('위키백과에서 거미 종류를 찾아줘'),'https://www.wikipedia.org/');
+  assert.equal(startURL('한 달 여행 예산 30만원으로 계획을 세워줘'),searchHome);
+  assert.equal(startURL('메모에 "https://example.org/private" 라고 입력해줘'),searchHome);
+  for (const goal of ['','a'.repeat(1001),'chrome://settings 열어줘','file:///tmp/a','https://password:private@example.org/',
+    'https://chromewebstore.google.com/detail/example','https://chrome.google.com/webstore/category']) assert.equal(startURL(goal),'');
+});
+
 test('site name, grounded URL, task and local writing are distinct', () => {
   assert.equal(plan('위키백과에서 고래를 찾고 싶어').site.url, 'https://www.wikipedia.org/');
   assert.equal(plan('그래프 그릴 도구를 열어줘').direct, false);

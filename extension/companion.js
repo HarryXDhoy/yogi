@@ -1,5 +1,8 @@
 (() => {
   if (!['https:', 'http:'].includes(location.protocol)) return;
+  // Chrome may expose the native PDF viewer as a document containing one plugin.
+  if (globalThis.document?.contentType?.toLowerCase() === 'application/pdf' ||
+      globalThis.document?.body?.firstElementChild?.matches?.('embed[type="application/pdf" i]:only-child')) return;
   const inbox = globalThis.chrome?.runtime?.onMessage;
   // A standby logo has a listener of its own even when the panel never loaded.
   if (!inbox || (globalThis.__yogiPanelListener && inbox.hasListener(globalThis.__yogiPanelListener))) return;
@@ -369,6 +372,7 @@
       </div>
     </section>`;
 
+  let acceptedStart;
   let ui, incoming, updateNotice, olderWorker=false, lastTheme='system';
   function panelHost() {
     const host = document.createElement('div');
@@ -1959,7 +1963,7 @@
       traceAgent(log);
       const explicit = YogiDestinations.explicitURLs(run.goal);
       const allowNewTabs = !mustStay(run.goal);
-      const destination = allowNewTabs && !resume && explicit.length===1 && explicit[0];
+      const destination = allowNewTabs && !resume && !run.startedHere && explicit.length===1 && explicit[0];
       const freshTab = /(?:새|새로운)\s*탭|\bnew tab\b/iu.test(run.goal);
       if (destination && (freshTab || destination!==location.href)) {
         if (approvalMode === 'guide') {
@@ -2053,7 +2057,7 @@
       else { status(''); if (result.status!=='guidance') narrate(result.message); }
       if (result.status!=='handoff') await saveHistory(run,'historyOutcome',{outcome:prefix + result.message});
     }
-    function submit(q, localOnly = false, arrivedId = null, resumed = null) {
+    function submit(q, localOnly = false, arrivedId = null, resumed = null, startedHere = false) {
       if (!resumed && !canUseAI) {
         status(accountControls.limitMessage || $('.planStatus').textContent || '요기 이용 상태를 확인하고 있어요.');
         return false;
@@ -2067,7 +2071,7 @@
       lastQuestion = q;
       $('.historyWarning').hidden=true;
       currentURL=location.href;
-      const run = {id:resumed?.runId || requestUuid(), goal:q, route:YogiAgentRunner.documentRoute(currentURL), controller:new AbortController(),
+      const run = {id:resumed?.runId || requestUuid(), goal:q, startedHere, route:YogiAgentRunner.documentRoute(currentURL), controller:new AbortController(),
         revision:resumed?.expectedModelRevision ?? modelRevision,
         approvalRevision:resumed?.approvalRevision ?? savedApproval?.revision,
         backgroundRequested:resumed ? resumed.backgroundAuthorized===true : automaticMode() && modelRevision>=0,
@@ -2562,8 +2566,10 @@
         arrival = msg.requestId;
         const guard = generation;
         void preferencesReady.then(() => {
-          if (!closed && generation === guard && arrival === msg.requestId && location.href === msg.expectedURL)
-            submit(msg.question, true, msg.requestId);
+          if (closed || generation !== guard || arrival !== msg.requestId || location.href !== msg.expectedURL) return;
+          if (msg.starter) setQuestion(msg.question);
+          const started = submit(msg.question, true, msg.requestId, null, msg.starter === true);
+          if (started && msg.starter) { setQuestion(''); showOptions(false); }
         });
       },
       color: colors.receive,
@@ -2639,15 +2645,26 @@
       return true;
     } else if (msg.type === 'routeReady') {
       const ok = typeof msg.question === 'string' && !!msg.question.trim() && location.href === msg.expectedURL;
-      if (ok) incoming = { id: msg.requestId, question: msg.question, url: msg.expectedURL };
+      if (ok) incoming = { id:msg.requestId, question:msg.question, url:msg.expectedURL, starter:msg.starter === true };
       respond({ ok });
     } else if (msg.type === 'routeEnter') {
+      if (msg.starter && acceptedStart?.id === msg.requestId && acceptedStart.question === msg.question &&
+          acceptedStart.url === location.href && msg.expectedURL === location.href) {
+        if (incoming?.id === msg.requestId) incoming = null;
+        respond({ok:true});
+        return;
+      }
       const ok = incoming?.id === msg.requestId && incoming.question === msg.question &&
-        incoming.url === location.href && msg.expectedURL === location.href && document.visibilityState === 'visible';
+        incoming.starter === (msg.starter === true) && incoming.url === location.href &&
+        msg.expectedURL === location.href && document.visibilityState === 'visible';
       if (ok) {
+        const ticket = incoming;
         incoming = null;
+        const pageError = msg.starter && YogiAgentRunner.documentError();
+        if (pageError) { respond({ok:false,pageError}); return; }
         if (!ui) open(false,undefined,false);
         ui.enter(msg);
+        if (msg.starter) acceptedStart = ticket;
       }
       respond({ ok });
     } else if (msg.type === 'routeAbort') {

@@ -43,7 +43,8 @@ globalThis.YogiDestinations = (() => {
     const matches = [...text.matchAll(/(?:https?:\/\/|\bwww\.)[^\s<>"'“”‘’`]+/giu)];
     const bare = asksToWrite ? [] : [...text.matchAll(bareDomain)].filter(match => {
       const inside = matches.some(m => match.index >= m.index && match.index < m.index + m[0].length);
-      return !inside && opensNext.test(text.slice(match.index + withoutParticle(match[0]).length));
+      return !inside && (opensNext.test(text.slice(match.index + withoutParticle(match[0]).length)) ||
+        /\b(?:open|visit|go to|navigate to)\s*$/iu.test(text.slice(0,match.index)));
     });
     matches.push(...bare);
     matches.sort((a,b) => a.index - b.index);
@@ -149,5 +150,19 @@ globalThis.YogiDestinations = (() => {
       && (/(?:열어|띄워|가|이동해|접속해|방문해)(?:\s*(?:줘|주세요|요))?[.!\s]*$/.test(question)
         || /^(?:please\s+)?(?:open|visit|go to)\s+\S+(?:\s+in a new tab)?[.!]?$/i.test(question));
   }
-  return {webURL,longNumber,explicitURLs,searchHome,tabDestinations,shareableObservation,matches,existing,plan,openOnly};
+  // Choosing the first page is local. An unspecified destination opens a
+  // search homepage without putting any part of the private goal in its URL.
+  function startURL(goal) {
+    if (typeof goal !== 'string' || !goal.trim() || goal.length > 1000) return '';
+    const text = goal.trim();
+    if (/(?:\b(?!https?:)[a-z][a-z\d+.-]*:\/\/|\b(?:file|chrome|javascript|data|about|ftp|blob):|https?:\/\/[^\s/]*@)/iu.test(text)) return '';
+    const explicit = explicitURLs(text)[0];
+    const bare = !explicit && [...text.matchAll(bareDomain)].find(match => match[0] === text);
+    const named = !explicit && plan(text).site;
+    const target = explicit || (bare && webURL('https://' + text)) || (named?.named && named.url) || searchHome;
+    const {hostname, pathname} = new URL(target);
+    return hostname === 'chromewebstore.google.com' || (hostname === 'chrome.google.com' && pathname.startsWith('/webstore'))
+      ? '' : target;
+  }
+  return {webURL,longNumber,explicitURLs,searchHome,tabDestinations,shareableObservation,matches,existing,plan,openOnly,startURL};
 })();

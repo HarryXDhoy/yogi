@@ -180,24 +180,47 @@ chrome.runtime.onInstalled?.addListener(({ reason }) => {
   if (reason === 'install') void openSettingsTab().catch(() => {});
 });
 
+const startPageURL = chrome.runtime.getURL('start.html');
+const openingStarts = new Map();
+
+async function showStartPage(source) {
+  if (openingStarts.has(source.windowId)) return openingStarts.get(source.windowId);
+  async function open() {
+    const [existing] = await chrome.runtime.getContexts({
+      contextTypes:['TAB'], documentUrls:[startPageURL], windowIds:[source.windowId]
+    });
+    const current = await chrome.tabs.get(source.id);
+    if (!current.active || current.windowId !== source.windowId || current.url === startPageURL) return;
+    if (existing && await chrome.tabs.update(existing.tabId,{active:true}).catch(() => null)) return;
+    await chrome.tabs.create({windowId:source.windowId, url:startPageURL, active:true});
+  }
+  const pending = open();
+  openingStarts.set(source.windowId, pending);
+  try { await pending; }
+  finally { openingStarts.delete(source.windowId); }
+}
+
 async function toggleTab(tab) {
-  if (!tab.id) return;
-  let title = '이 화면에서는 요기를 열 수 없어요. 일반 웹페이지에서 눌러 주세요.';
+  if (!Number.isInteger(tab.id) || !Number.isInteger(tab.windowId)) return;
+  let shown = false;
+  if (!tab.url || /^https?:\/\//i.test(tab.url)) {
+    try {
+      if (await YogiAgentSession.resume(tab.id, true) || await YogiTabs.resume(tab.id, true)) return;
+      const frames = await chrome.scripting.executeScript({target:{tabId:tab.id}, files});
+      const documentId = frames.find(frame => frame.frameId === 0)?.documentId;
+      if (documentId) {
+        await YogiTabs.enroll(tab.id, documentId);
+        const reply = await chrome.tabs.sendMessage(tab.id, {type:'toggle'}, {documentId});
+        shown = reply?.ok === true;
+      }
+    } catch { /* Chrome does not allow page scripts on every tab. */ }
+  }
   try {
-    if (tab.url && !/^https?:\/\//i.test(tab.url)) throw Error(title);
-    if (await YogiAgentSession.resume(tab.id, true) || await YogiTabs.resume(tab.id, true)) return;
-    const frames = await chrome.scripting.executeScript({ target: { tabId: tab.id }, files });
-    const documentId = frames.find(frame => frame.frameId === 0)?.documentId;
-    title = '웹페이지에서 요기를 시작하지 못했어요. 확장 관리에서 요기를 새로고침하고 다시 열어 주세요.';
-    await YogiTabs.enroll(tab.id, documentId);
-    await chrome.tabs.sendMessage(tab.id, { type: 'toggle' }, { documentId });
-    await chrome.action.setBadgeText({ tabId: tab.id, text: '' });
-    await chrome.action.setTitle({ tabId: tab.id, title: '요기 열기 · 닫기' });
+    if (!shown) await showStartPage(tab);
+    await chrome.action.setBadgeText({tabId:tab.id, text:''});
+    await chrome.action.setTitle({tabId:tab.id, title:'요기 열기 · 닫기'});
   } catch {
-    await chrome.action.setBadgeText({ tabId: tab.id, text: '×' }).catch(() => {});
-    await chrome.action
-      .setTitle({ tabId: tab.id, title })
-      .catch(() => {});
+    await chrome.action.setTitle({tabId:tab.id, title:'요기 시작 화면을 열지 못했어요. 다시 눌러 주세요.'}).catch(() => {});
   }
 }
 chrome.action.onClicked.addListener(async tab => {
@@ -269,6 +292,7 @@ async function handle(msg, sender) {
   const trusted = sender.url?.split('#')[0] === settingsURL;
   const content =
     !trusted && sender.tab?.id != null && sender.frameId === 0 && /^https?:/.test(sender.url || '');
+  if (msg.type === 'startWebGoal') return YogiTabs.startWebGoal(msg,sender);
   const picker = sender.frameId === 0 && sender.url?.startsWith(chrome.runtime.getURL('tab-picker.html') + '?');
   if (picker && ['routePermissionInfo', 'routePermissionFinish'].includes(msg.type))
     return YogiTabPicker.handle(msg, sender);
