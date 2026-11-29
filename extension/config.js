@@ -19,9 +19,11 @@ globalThis.YeopjariConfig = (() => {
   const restricted = chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' });
   async function read() {
     await restricted;
-    const state = await chrome.storage.local.get(['provider', 'profiles', 'personalModel', 'accountBinding', 'modelRevision', 'color', 'logoCorner', 'approvalMode', 'approvalRevision']);
+    const state = await chrome.storage.local.get(['provider', 'profiles', 'personalModel', 'accountBinding', 'modelRevision', 'color', 'logoCorner', 'approvalMode', 'approvalRevision', 'guideTextSize', 'speechRate']);
     const provider = Object.hasOwn(defaults, state.provider) ? state.provider : 'chatgpt';
     return { provider, personalModel:state.personalModel === true, accountBinding:state.accountBinding, profiles: state.profiles || {}, modelRevision: Number.isSafeInteger(state.modelRevision) ? state.modelRevision : 0,
+      guideTextSize:state.guideTextSize === 22 ? 22 : 18,
+      speechRate:[0.8, 1, 1.15].includes(state.speechRate) ? state.speechRate : 1,
       color: state.color || firstColor, logoCorner:logoCorners.includes(state.logoCorner) ? state.logoCorner : 'bottom-right', ...approval(state) };
   }
   function profile(state, provider = state.provider) {

@@ -101,12 +101,12 @@
     const bubble = el(
       'div',
       layer,
-      "display:none;position:absolute;left:0;top:0;box-sizing:border-box;padding:10px 13px;background:#22232b;color:#fff;border:1px solid rgba(255,255,255,.23);border-radius:12px;box-shadow:0 4px 14px rgba(24,21,35,.18);pointer-events:none;font:600 13px/1.45 system-ui,-apple-system,BlinkMacSystemFont,'Apple SD Gothic Neo','Malgun Gothic',sans-serif;letter-spacing:-.025em;text-align:left;white-space:normal;overflow-wrap:anywhere;word-break:keep-all;",
+      "display:none;position:absolute;left:0;top:0;box-sizing:border-box;padding:10px 13px;background:#22232b;color:#fff;border:1px solid rgba(255,255,255,.23);border-radius:12px;box-shadow:0 4px 14px rgba(24,21,35,.18);pointer-events:none;font:600 var(--yj-guide-size,18px)/1.45 system-ui,-apple-system,BlinkMacSystemFont,'Apple SD Gothic Neo','Malgun Gothic',sans-serif;letter-spacing:-.025em;text-align:left;white-space:normal;overflow-wrap:anywhere;word-break:keep-all;",
     );
     bubble.dataset.yjBubble = '';
     bubble.setAttribute('role', 'status');
     const instruction = el('div', bubble);
-    const reason = el('div', bubble, 'font-weight:400;font-size:12px;color:#d5d4dc;');
+    const reason = el('div', bubble, 'font-weight:400;font-size:calc(var(--yj-guide-size,18px) - 2px);color:#e8e6ef;');
 
     let mode = 'hidden';
     let target, options, start, current, flight, animation;
@@ -247,7 +247,7 @@
         set(bubble, 'display', 'none');
         return;
       }
-      set(bubble, 'maxWidth', Math.min(258, usableWidth - 12) + 'px');
+      set(bubble, 'maxWidth', Math.min(300, usableWidth - 12) + 'px');
       set(bubble, 'display', 'block');
       const w = bubble.offsetWidth,
         h = bubble.offsetHeight,

@@ -403,7 +403,14 @@ async function handle(msg, sender) {
     }
     await YogiMembership.read();
     const state = await configStore.read();
-    return { color: state.color, logoCorner:state.logoCorner, ...publicSelection(state), ...configStore.approval(state) };
+    return { color: state.color, logoCorner:state.logoCorner, guideTextSize:state.guideTextSize, speechRate:state.speechRate, ...publicSelection(state), ...configStore.approval(state) };
+  }
+  if (msg.type === 'setReadingOption') {
+    const valid = (msg.key === 'guideTextSize' && [18, 22].includes(msg.value)) ||
+      (msg.key === 'speechRate' && [0.8, 1, 1.15].includes(msg.value));
+    if (!valid) throw Error('글자 크기나 읽는 속도를 다시 선택해 주세요.');
+    await chrome.storage.local.set({[msg.key]:msg.value});
+    return {};
   }
   if (msg.type === 'setApprovalMode') return saveApproval(msg.approvalMode);
   if (msg.type === 'setLogoCorner' && configStore.logoCorners.includes(msg.corner)) {

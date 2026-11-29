@@ -3,7 +3,7 @@
   if (globalThis.YogiVoice) return;
   const wake = /^(?:헤이[ ,]+)?요\s*기(?:야[\s,，.!?…]*|(?=$|[\s,，.!?…])[\s,，.!?…]*)/iu;
   const errors = {
-    'not-allowed': '마이크 권한이 필요해요. Chrome의 사이트 설정에서 확인한 뒤 음성 호출을 다시 켜 주세요.',
+    'not-allowed': '마이크 권한이 필요해요. Chrome의 사이트 설정에서 확인한 뒤 ‘말로 부탁하기’를 다시 눌러 주세요.',
     'service-not-allowed': '이 환경에서는 Chrome 음성 인식을 사용할 수 없어요.',
     'audio-capture': '마이크를 찾지 못했어요. 입력 장치를 확인해 주세요.',
     network: '음성 인식 연결이 끊겼어요. 연결을 확인한 뒤 다시 켜 주세요.',
@@ -16,7 +16,7 @@
     const canSpeak = !!(synth && win.SpeechSynthesisUtterance);
     let mic = false, sound = false, chosenSound = false, closed = false;
     let rec = null, collecting = false, words = '', timer, restart, shortEnds = 0;
-    let speech = null, queue = [], outputTimer;
+    let speech = null, queue = [], outputTimer, rate = 1, replayOnce = false;
     const ready = () => !closed && active();
     const waiting = () => collecting ? '듣고 있어요. 질문을 말씀해 주세요.' : '“요기야”라고 불러 주세요.';
     function paint(note = '') { update({mic, sound, note, canSpeak}); }
@@ -32,6 +32,7 @@
       try { old?.abort(); } catch { /* Already ended. */ }
     }
     function cancelSpeech() {
+      replayOnce = false;
       clearTimeout(outputTimer);
       queue = [];
       const owned = speech;
@@ -88,7 +89,11 @@
         next.interimResults = true;
         let consumed = 0;
         const since = Date.now();
-        next.onstart = () => { if (rec === next && ready()) paint(waiting()); };
+        next.onstart = () => {
+          if (rec !== next || !ready()) return;
+          paint(waiting());
+          if (collecting && !words) defer(submitWords, 10000);
+        };
         next.onresult = event => {
           if (rec !== next || !ready() || !mic) return;
           shortEnds = 0;
@@ -108,7 +113,7 @@
         };
         next.onerror = event => {
           if (rec !== next || event.error === 'no-speech') return;
-          stop(errors[event.error] || '음성 인식이 중지됐어요. 음성 호출을 다시 켜 주세요.');
+          stop(errors[event.error] || '음성 인식이 중지됐어요. ‘말로 부탁하기’를 다시 눌러 주세요.');
         };
         next.onend = () => {
           if (rec !== next) return;
@@ -116,18 +121,19 @@
           if (!mic || !ready()) return;
           if (Date.now() - since < 600) shortEnds++;
           else shortEnds = 0;
-          if (shortEnds >= 3) { stop('마이크 연결이 끊겼어요. 음성 호출을 다시 켜 주세요.'); return; }
+          if (shortEnds >= 3) { stop('마이크 연결이 끊겼어요. ‘말로 부탁하기’를 다시 눌러 주세요.'); return; }
           restart = setTimeout(listen, 300);
         };
         next.start();
       } catch { stop('마이크를 시작할 수 없어요. Chrome의 마이크 설정을 확인해 주세요.'); }
     }
     function playNext() {
-      if (speech || !ready() || !sound || !queue.length) return;
+      if (speech || !ready() || (!sound && !replayOnce) || !queue.length) return;
       stopRecognition();
       const text = queue.shift();
       const utterance = new win.SpeechSynthesisUtterance(text);
       utterance.lang = 'ko-KR';
+      utterance.rate = rate;
       const korean = synth.getVoices().find(v => /^ko(?:-|$)/i.test(v.lang));
       if (korean) utterance.voice = korean;
       speech = utterance;
@@ -135,6 +141,7 @@
         if (speech !== utterance) return;
         clearTimeout(outputTimer);
         speech = null;
+        replayOnce = false;
         if (failed) {
           sound = false;
           queue = [];
@@ -160,7 +167,7 @@
       queue.push(line);
       playNext();
     }
-    function toggleMic() {
+    function toggleMic(immediate = false) {
       if (mic) { stop(); return; }
       if (!ready()) return;
       if (!Recognition || !win.isSecureContext) {
@@ -168,6 +175,7 @@
         return;
       }
       mic = true;
+      collecting = immediate;
       shortEnds = 0;
       if (!chosenSound) sound = canSpeak;
       paint('이 사이트의 마이크 권한을 확인하고 있어요. Chrome 음성 서비스가 음성을 처리할 수 있어요.');
@@ -181,21 +189,36 @@
       else { cancelSpeech(); listen(); }
       paint(mic ? waiting() : '');
     }
+    function repeat(text) {
+      if (!ready() || !text) return;
+      if (!canSpeak) { paint('이 환경에서는 소리를 재생할 수 없어요.'); return; }
+      clearQuestion();
+      cancelSpeech();
+      replayOnce = true;
+      queue.push(text);
+      playNext();
+    }
+    function waitForWake() {
+      clearQuestion();
+      if (mic) paint(waiting());
+    }
     function question(text) {
       clearQuestion();
       cancelSpeech();
       say(text);
       if (!speech) listen();
     }
+    function setRate(value) { rate = [0.8, 1, 1.15].includes(value) ? value : 1; }
     function close() {
       closed = true;
       stop();
     }
-    return {toggleMic, toggleSound, say, question, stop, close};
+    return {toggleMic, toggleSound, say, repeat, setRate, waitForWake, question, stop, close};
   }
 
   function attach({root, on, ask, maxLength, fold, unfold}) {
     const mic = root.querySelector('.voiceMic');
+    const label = root.querySelector('.micLabel');
     const speaker = root.querySelector('.voiceSound');
     const note = root.querySelector('.voiceNote');
     const foldButton = root.querySelector('.voiceFold');
@@ -206,14 +229,14 @@
         foldButton.hidden = !state.mic;
         mic.setAttribute('aria-pressed', String(state.mic));
         speaker.setAttribute('aria-pressed', String(state.sound));
-        note.textContent = state.note;
-        note.hidden = !state.note;
+        label.textContent = state.mic ? '마이크 끄기' : '말로 부탁하기';
+        note.textContent = state.note || (state.mic ? '“요기야”라고 불러 주세요.' : '마이크 꺼짐');
       },
     });
-    on(mic, 'click', e => { if (e.isTrusted) client.toggleMic(); });
+    on(mic, 'click', e => { if (e.isTrusted) client.toggleMic(true); });
     on(speaker, 'click', e => { if (e.isTrusted) client.toggleSound(); });
     on(foldButton, 'click', e => {
-      if (e.isTrusted && !foldButton.hidden) fold();
+      if (e.isTrusted && !foldButton.hidden) { client.waitForWake(); fold(); }
     });
     on(doc, 'visibilitychange', () => { if (doc.hidden) client.stop(); });
     return client;

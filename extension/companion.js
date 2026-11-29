@@ -181,10 +181,21 @@
       .agentTrace{font-size:11px;color:#655d73;margin-top:6px}.agentTrace summary{cursor:pointer}.agentTrace ol{max-height:100px;overflow:auto;padding-left:20px}.status{white-space:pre-line}
     </style>
     <style>
-      .voiceBar{display:flex;align-items:center;gap:7px;margin:0 0 5px}
-      .voiceBar button{border:1px solid #dcd5e4;background:transparent;border-radius:8px;padding:3px 8px;color:#554963;font-size:11px}
-      .voiceBar button[aria-pressed=true]{background:#ece4fb;border-color:#9074c5;color:#46316d}
-      .voiceNote{margin:4px 0 7px;font-size:11px;color:#584572;overflow-wrap:anywhere}
+      .panel{width:min(360px,calc(100vw - 28px));padding:16px;font-size:18px;line-height:1.5}
+      .panel h2{margin:10px 0 12px;font-size:24px;line-height:1.3;letter-spacing:-.045em}
+      .voiceMic{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;min-height:56px;border:0;border-radius:13px;background:#55358c;color:white;font-size:20px;font-weight:700}
+      .voiceMic:hover{background:#442873}.voiceMic[aria-pressed=true]{background:#304f46}
+      .voiceNote,.planStatus,.planNote{margin:6px 0 12px;font-size:16px;color:#51475f;overflow-wrap:anywhere}
+      .questionLabel{display:block;font-size:16px;font-weight:600}
+      form{margin:4px 0 8px}.question,.status,.result{font-size:var(--yj-guide-size,18px)}.send{width:auto;min-width:58px;height:44px;padding:0 9px;font-size:16px;font-weight:650}.send:disabled{background:#e2dce9;color:#52495e}
+      .tools .icon,.voiceBar button,.choices button,.planButtons button,.approvalToggle,.modelToggle,.swatchToggle{min-width:44px;min-height:44px}
+      .voiceBar{display:flex;flex-wrap:wrap;align-items:center;gap:6px}.voiceBar:has(>button:not([hidden])){margin:6px 0}
+      .voiceBar button,.planButtons button{border:1px solid #c7bed1;background:#faf8fd;border-radius:8px;padding:5px 12px;color:#483457;font-size:16px}
+      .voiceBar button[aria-pressed=true]{background:#ece4fb}.voiceBar .stopTask{border-color:#a65453;color:#752624}
+      .moreOptions{margin-top:6px;border-top:1px solid #e8e3ed}.moreOptions summary{cursor:pointer;padding:10px 0;min-height:44px;font-size:16px}
+      .moreOptions .mode,.moreOptions .approvalToggle,.moreOptions .swatchToggle,.choices button{font-size:15px}
+      .readingOption{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:4px 0;font-size:16px}.readingOption select{min-height:44px;border:1px solid #c7bed1;background:#fff;color:var(--ink);border-radius:8px;padding:4px 8px;font:inherit}
+      .moreOptions summary:focus-visible{outline:2px solid #6246ab;outline-offset:1px}
       .panel{transform-origin:0 0;transition:transform 360ms cubic-bezier(.2,.78,.22,1),border-radius 360ms ease-out,opacity 90ms ease-out,visibility 0s}
       .panel>*{transition:opacity 155ms ease-out 75ms}
       .panel[inert]{transform:var(--fold-transform);border-radius:34%;opacity:0;visibility:hidden;pointer-events:none;
@@ -207,21 +218,32 @@
       }
     </style>
     <section class="panel" id="yj-panel" aria-label="요기 AI 짝꿍">
-      <header><div class="identity"><span class="anchor" aria-hidden="true"></span><div><b>요기</b><button class="modelToggle" type="button" aria-label="모델 선택" aria-controls="yj-model-picker" aria-expanded="false"><small class="mode">모델 선택</small><svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m2 3.5 3 3 3-3"/></svg></button></div></div>
+      <header><div class="identity"><span class="anchor" aria-hidden="true"></span><div><b>요기</b></div></div>
       <div class="tools"><button class="icon minimize" type="button" title="로고로 접기 (Esc)" aria-label="로고로 접기" aria-keyshortcuts="Escape">−</button><button class="icon settings" title="설정" aria-label="설정">${gear}</button><button class="icon close" title="닫기" aria-label="닫기">×</button></div></header>
-      <div class="accountControls" aria-label="요기 이용권"></div>
-      <section class="modelPicker" id="yj-model-picker" aria-label="모델 선택" hidden></section>
-      <form><input class="question" aria-label="짝꿍에게 질문" maxlength="1000" placeholder="이 페이지에서 무엇을 할까요?" autocomplete="off"><button class="send" type="submit" aria-label="질문하기">↑</button></form>
+      <h2>무엇을 하고 싶으세요?</h2>
+      <button class="voiceMic" type="button" aria-pressed="false" aria-describedby="yj-mic-note" title="이 탭에서 음성을 듣습니다. Chrome 음성 서비스가 음성을 처리할 수 있어요.">
+        <svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0m-7 7v4m-4 0h8"/></svg><span class="micLabel">말로 부탁하기</span>
+      </button>
+      <p class="voiceNote" id="yj-mic-note" role="status">마이크 꺼짐</p>
+      <label class="questionLabel" for="yj-question">글로 부탁하기</label>
+      <form><input class="question" id="yj-question" maxlength="1000" placeholder="부탁할 일을 적어 주세요" autocomplete="off"><button class="send" type="submit">보내기</button></form>
       <div class="voiceBar">
-        <button class="voiceMic" type="button" aria-pressed="false" title="이 탭의 마이크로 ‘요기야’ 호출을 들어요. 음성은 Chrome 음성 서비스에서 처리될 수 있어요.">음성 호출</button>
-        <button class="voiceSound" type="button" aria-pressed="false" title="질문과 요기의 안내를 한국어로 읽어요.">소리로 듣기</button>
+        <button class="stopTask" type="button" hidden>멈추기</button>
+        <button class="voiceRepeat" type="button" hidden>다시 듣기</button>
         <button class="voiceFold" type="button" hidden>작게 대기</button>
       </div>
-      <p class="voiceNote" role="status" hidden></p>
+      <div class="accountControls" aria-label="요기 이용권"></div>
+      <details class="moreOptions"><summary>사용 설정</summary>
+        <label class="readingOption">안내 글자 크기<select class="guideTextSize"><option value="18">크게</option><option value="22">더 크게</option></select></label>
+        <label class="readingOption">읽어주는 속도<select class="speechRate"><option value="0.8">천천히</option><option value="1" selected>보통</option><option value="1.15">조금 빠르게</option></select></label>
+        <div class="voiceBar"><button class="voiceSound" type="button" aria-pressed="false">소리로 듣기</button></div>
+        <button class="modelToggle" type="button" aria-label="모델 선택" aria-controls="yj-model-picker" aria-expanded="false"><small class="mode">모델 선택</small><svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m2 3.5 3 3 3-3"/></svg></button>
+        <section class="modelPicker" id="yj-model-picker" aria-label="모델 선택" hidden></section>
       <div class="foot"><button class="approvalToggle" type="button" aria-haspopup="menu" aria-controls="yj-approval-menu" aria-expanded="false" aria-label="승인 방식: 항상 확인" data-ready="false"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m10 2.3 6.3 2.5v4.1c0 3.6-2.7 6.5-6.3 8.6-3.6-2.1-6.3-5-6.3-8.6V4.8z"/><path d="m7 9.5 2 2.1 4-4"/></svg><span class="approvalLabel">항상 확인</span><svg class="chevron" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m2.5 4.5 3.5 3.3 3.5-3.3"/></svg></button><button class="swatchToggle" aria-expanded="false"><span class="dot"></span>커서 색상</button></div>
       <div class="approvalMenu" id="yj-approval-menu" role="menu" aria-label="승인 방식" hidden></div>
       <p class="approvalNotice" role="status" hidden></p>
       <div class="quick" hidden></div>
+      </details>
       <section class="writer" aria-label="대신 입력" hidden>
         <label class="writeLabel" for="yj-draft"></label>
         <textarea id="yj-draft" class="draft" maxlength="6000" rows="4" aria-label="입력할 내용" placeholder="글이나 코드를 입력하세요" spellcheck="false"></textarea>
@@ -434,16 +456,47 @@
     on($('.minimize'), 'click', e => { if (e.isTrusted) fold(true); });
     const voice = globalThis.YogiVoice.attach({root, on, maxLength:question.maxLength, ask:askFromPanel,
       fold:() => fold(true), unfold});
+    const readingEdits = new Set();
+    function displayReadingOption(key, value) {
+      $('.' + key).value = String(value);
+      if (key === 'guideTextSize') host.style.setProperty('--yj-guide-size', value + 'px');
+      else voice.setRate(value);
+    }
+    for (const key of ['guideTextSize', 'speechRate']) {
+      const field = $('.' + key);
+      on(field, 'change', async event => {
+        if (!event.isTrusted) return;
+        readingEdits.add(key);
+        const value = Number(field.value);
+        displayReadingOption(key, value);
+        try { await message('setReadingOption',{key,value}); }
+        catch { if (!closed) status('이 탭에 적용했어요. 다음에 쓸 설정은 저장하지 못했어요.'); }
+      });
+    }
     function askFromPanel(text) {
       if (closed || document.hidden) return;
       question.value = text;
       voice.question(text);
       if (submit(text)) question.value = '';
     }
+    let lastGuide = '';
+    function narrate(text) {
+      lastGuide = text;
+      $('.voiceRepeat').hidden = !text;
+      voice.say(text);
+    }
+    on($('.voiceRepeat'), 'click', e => { if (e.isTrusted && lastGuide) voice.repeat(lastGuide); });
+    on($('.stopTask'), 'click', e => {
+      if (!e.isTrusted || !agent) return;
+      reset();
+      flow = arrival = incoming = null;
+      voice.stop();
+      status('멈췄어요. 다른 부탁을 말씀하거나 적어 주세요.');
+    });
     function status(text) {
       $('.status').textContent = text || '';
       $('.status').hidden = !text;
-      if (text && !text.includes('…')) voice.say(text);
+      if (text && !text.includes('…')) narrate(text);
     }
     function labelMode() {
       modelPicker.label(info, reportedModel);
@@ -616,6 +669,8 @@
     }
     function invalidate() {
       stopAgent();
+      lastGuide = '';
+      $('.voiceRepeat').hidden = true;
       preparedCode = null;
       if (fileURL) URL.revokeObjectURL(fileURL);
       fileURL = null;
@@ -868,7 +923,7 @@
         onArrive: () => {
           if (target?.el !== el) return;
           if (target.stepAlreadyDone?.()) { changed(); return; }
-          voice.say([data.guide, data.reason].filter(Boolean).join(' '));
+          narrate([data.guide, data.reason].filter(Boolean).join(' '));
           const canClick = data.action === 'click' && elements.safeButton(el) && approvalMode !== 'guide';
           once.hidden = !canClick;
           if (canClick && automaticActions() && requestsClick(flow?.first || '')) {
@@ -1589,6 +1644,7 @@
       const run = agent;
       if (!run) return;
       agent = null;
+      $('.stopTask').hidden = true;
       run.controller.abort();
       if (run.observationId) void message('cancel', {id:run.observationId}).catch(() => {});
       if (!keepHandoff) void message('agentDisarm', {runId:run.id}).catch(() => {});
@@ -1637,7 +1693,10 @@
         const el = hit.anchor || hit.element;
         // The viewport has no button edge to point at.
         if (!el || el === document.documentElement || el === document.body) { done(); return; }
-        cursor.guide(el, {text:answer.guide, reason:answer.reason, onArrive:() => done()});
+        cursor.guide(el, {text:answer.guide, reason:answer.reason, onArrive:() => {
+          if (!signal.aborted) narrate([answer.guide, answer.reason].filter(Boolean).join(' '));
+          done();
+        }});
       });
     }
     function agentApproval(hit, answer) {
@@ -1758,7 +1817,7 @@
       status(prefix + result.message + (result.evidence ? '\n화면에서 확인 · ' + result.evidence : ''));
     }
     function submit(q, localOnly = false, arrivedId = null, resumed = null) {
-      if (!resumed && !['trial','pro'].includes(memberState)) { status('위의 요기 이용 상태를 확인해 주세요.'); return false; }
+      if (!resumed && !['trial','pro'].includes(memberState)) { status($('.planStatus').textContent || '요기 이용 상태를 확인하고 있어요.'); return false; }
       if (modelPicker.busy) { status('모델 적용이 끝나면 질문을 보내 주세요.'); return false; }
       q = q.trim();
       if (!q) { question.focus(); return false; }
@@ -1770,13 +1829,14 @@
       currentURL=location.href;
       const run = {id:resumed?.runId || requestUuid(), goal:q, route:YogiAgentRunner.documentRoute(currentURL), controller:new AbortController(), revision:modelRevision};
       agent = run;
+      $('.stopTask').hidden = false;
       void runGoal(run,resumed).catch(err => {
         if (agent === run && !run.controller.signal.aborted) {
           cursor.idle(anchor);
           status('멈춤 · ' + (err.message || '현재 화면에서 진행할 수 없어요.'));
         }
       }).finally(() => {
-        if (agent === run) agent = null;
+        if (agent === run) { agent = null; $('.stopTask').hidden = true; }
       });
       return true;
     }
@@ -2287,7 +2347,7 @@
       fold();
       unfold();
     }
-    question.focus({ preventScroll: true });
+    $('.voiceMic').focus({ preventScroll: true });
     const preferencesReady = (verifiedPreferences ? Promise.resolve(verifiedPreferences) : message('preferences'))
       .then((value) => {
         if (!closed) {
@@ -2299,6 +2359,8 @@
           }
           if (!receiveApproval(value) && !approvalReady && !approvalSaving && !approvalSaveFailed)
             approvalNote('승인 방식을 확인하지 못했어요. 사용할 방식을 다시 선택해 주세요.');
+          if (!readingEdits.has('guideTextSize')) displayReadingOption('guideTextSize',value.guideTextSize === 22 ? 22 : 18);
+          if (!readingEdits.has('speechRate')) displayReadingOption('speechRate',[0.8, 1, 1.15].includes(value.speechRate) ? value.speechRate : 1);
           colors.receive(value.color,true);
           YogiDock.place(root, value.logoCorner);
           accountControls.apply(value);
