@@ -284,7 +284,7 @@
       }
       const checkpoint = nav && {runId,goal,step,expectedURL:nav.url,newTab:nav.newTab,
         ...(move.action === 'press' ? {keyboardKey:move.value} : {}),history:[...log,
-          {action:move.action,target:clip(row.name,110),result:'이동 요청. 도착 화면에서 확인하세요.',key}]};
+          {action:move.action,target:clip(row.name,110),result:'이동 요청. 도착 화면에서 확인하세요.',key}].slice(-32)};
       const followLink = !!follow && move.action === 'click' && nav?.newTab && latest.element.tagName === 'A';
       if (checkpoint && !followLink) await arm(checkpoint);
       let result, handedOff = false;

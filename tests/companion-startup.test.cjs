@@ -105,6 +105,16 @@ test('opening the tab picker as a local file does not initialize the companion',
   assert.notEqual(doc.context.__yeopjariLoaded, true);
 });
 
+test('the companion answers color and logo-corner broadcasts so the worker keeps the document registered', () => {
+  const doc = page();
+  doc.inject();
+  for (const msg of [{ type: 'color', color: '#123456' }, { type: 'logoCorner', corner: 'top-left' }]) {
+    let reply;
+    doc.listeners[0](msg, { id: 'yogi' }, (value) => { reply = value; });
+    assert.equal(reply?.ok, true, msg.type);
+  }
+});
+
 test('old worker injection can probe and open update guidance, without accepting routes or model work',async()=>{
   const doc=page(), roots=[], calls=[];
   doc.context.AbortController=AbortController;

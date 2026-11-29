@@ -93,6 +93,8 @@ globalThis.YeopjariProviders = (() => {
     mac: '요기 폴더에서 ‘도우미 연결.command’를 실행한 뒤 다시 눌러 주세요.',
     linux: '요기 폴더에서 python3 helper/install.py를 실행한 뒤 다시 눌러 주세요.',
   };
+  // Deeper reasoning answers more slowly. Keep in sync with EFFORT_SECONDS in helper/host.py.
+  const effortSeconds = { medium: 120, high: 180, xhigh: 300 };
 
   async function nativeExchange(message, { signal, onAuthorize } = {}) {
     const login = message.type === 'login';
@@ -112,6 +114,7 @@ globalThis.YeopjariProviders = (() => {
       }
       let finished = false;
       let authorizationSent = false;
+      const deep = Object.hasOwn(effortSeconds, message.effort) ? effortSeconds[message.effort] : 0;
       const timer = setTimeout(
         () =>
           finish(
@@ -119,10 +122,13 @@ globalThis.YeopjariProviders = (() => {
               'network',
               login
                 ? '로그인 시간이 지났어요. 다시 연결해 주세요.'
-                : 'Codex 응답 시간이 초과됐어요. 잠시 뒤 다시 시도해 주세요.',
+                : deep
+                  ? 'Codex 응답 시간이 초과됐어요. 생각 깊이를 낮추거나 잠시 뒤 다시 시도해 주세요.'
+                  : 'Codex 응답 시간이 초과됐어요. 잠시 뒤 다시 시도해 주세요.',
             ),
           ),
-        login ? 310_000 : 82_000,
+        // The helper stops its own turn first, so its reason arrives before this fallback.
+        login ? 310_000 : ((deep || 75) + 7) * 1000,
       );
       const abort = () => {
         if (login) {
@@ -178,6 +184,11 @@ globalThis.YeopjariProviders = (() => {
           );
           return;
         }
+        if (message.effort && r.effort !== message.effort) {
+          // An older helper ignores the level and would answer at its automatic level.
+          finish(problem('setup', '생각 깊이 선택을 지원하는 최신 요기 도우미로 업데이트해 주세요. ' + installStep));
+          return;
+        }
         if (login || message.type === 'status') {
           const models = r.models;
           const validRows = Array.isArray(models) && models.length > 0 &&
@@ -218,9 +229,11 @@ globalThis.YeopjariProviders = (() => {
     });
   }
 
-  async function nativeRequest(payload, model, signal, png) {
+  async function nativeRequest(payload, model, signal, png, effort) {
+    // Automatic keeps the message shape that every helper version accepts.
+    const level = typeof effort === 'string' && effort ? { effort } : {};
     if (payload.observationId) {
-      const r = await nativeExchange({type:'agentObserveWithModel',model:model || '',payload,
+      const r = await nativeExchange({type:'agentObserveWithModel',model:model || '',payload,...level,
         ...(png ? {image:'data:image/png;base64,'+png} : {})},{signal});
       if (!r.model || (model && model !== r.model)) throw problem('setup','선택한 모델을 확인해 주세요.');
       if (png && !['used','unsupported'].includes(r.imageStatus)) throw problem('setup','도우미의 이미지 입력 지원 여부를 확인해 주세요.');
@@ -230,7 +243,7 @@ globalThis.YeopjariProviders = (() => {
       ? tabInstructions + '\n\n' + payload.question
       : payload.question;
     const r = await nativeExchange(
-      { type: payload.draft ? 'draftWithModel' : 'guideWithModel', model: model || '', question, candidates: payload.candidates },
+      { type: payload.draft ? 'draftWithModel' : 'guideWithModel', model: model || '', question, candidates: payload.candidates, ...level },
       { signal },
     );
     if (!r.model || (model && model !== r.model))
@@ -382,7 +395,7 @@ globalThis.YeopjariProviders = (() => {
       throw problem('web', '공식 웹앱에 질문을 붙여 넣은 뒤 답변을 가져와 주세요.');
     const png=payload.observationId && canTryImage(config,modelRevision) ? pngData(image) : null;
     if (config.provider === 'chatgpt' && config.mode === 'subscription') {
-      const result=await nativeRequest(payload,config.model,signal,png);
+      const result=await nativeRequest(payload,config.model,signal,png,config.effort);
       if (png && !result.usedImage) rememberTextOnly(config,modelRevision);
       return result;
     }
