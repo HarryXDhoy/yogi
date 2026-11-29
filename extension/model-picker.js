@@ -16,6 +16,7 @@
       .modelPicker .recentModel{color:#655a70}.modelPicker .modelActions{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
       .modelPicker .modelSetup{margin-left:auto}.modelPicker button:disabled{cursor:default;opacity:.55}
       .modelPicker .modelID{font:12px/1.4 ui-monospace,monospace}
+      @media(max-width:360px){.modelPicker .modelFields{grid-template-columns:minmax(0,1fr)}.modelPicker .modelActions button{min-height:34px}}
     </style>
     <div class="modelFields">
       <label>제공자<select class="modelProvider"></select></label>
@@ -176,17 +177,19 @@
     }
     async function save() {
       if (!catalog || busy || apply.disabled) return;
+      const run = generation;
       const choice = {provider:provider.value, mode:method.value, model:modelValue(),
         expectedRevision:catalog.modelRevision, manual:method.value === 'api' && list.value === 'manual'};
       lock(true);
       notice.textContent = '선택한 모델을 적용하고 있어요…';
       try {
         const result = await message('selectModel', choice);
+        if (generation !== run || !isOpen()) return;
         if (!result?.info || !Number.isSafeInteger(result.modelRevision)) throw Error('저장한 모델을 확인하지 못했어요.');
         committed(result);
         close(true);
       } catch (error) {
-        if (isOpen()) {
+        if (generation === run && isOpen()) {
           notice.textContent = error.message || '모델을 저장하지 못했어요. 다시 시도해 주세요.';
           if (catalog.modelRevision < current().revision || error.code === 'stale') {
             catalog = null;

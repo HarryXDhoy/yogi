@@ -8,10 +8,12 @@ globalThis.YogiAccount = (() => {
     login:'Google로 로그인해 주세요.',
     cancelled:'Google 로그인을 취소했어요.',
     stale:'로그인 계정이 바뀌었어요. 다시 시도해 주세요.',
-    expired:'무료 체험이 끝났어요. Pro로 업그레이드하면 다시 이용할 수 있어요.',
+    expired:'이용 기간이 끝났어요. 요기 이용권에서 Pro를 구독하거나 갱신해 주세요.',
     limit:'요기 기본 모델의 사용 한도에 도달했어요. 잠시 뒤 다시 시도해 주세요.',
     duplicate:'이미 처리한 요청이에요. 현재 화면에서 다시 시도해 주세요.',
     already_pro:'이미 Pro를 사용하고 있어요. 계정 상태를 새로고침해 주세요.',
+    price_changed:'구독료가 변경됐어요. 새 월 구독료를 확인한 뒤 다시 눌러 주세요.',
+    store_unavailable:'지금은 Pro 구독 판매를 준비 중이에요.',
     network:'요기 서버에 연결할 수 없어요. 네트워크를 확인하고 다시 시도해 주세요.',
     invalid:'요기 서버의 요청 또는 응답 형식을 확인할 수 없어요.',
     target_mismatch:'답변의 대상이 현재 화면과 일치하지 않아요.',
@@ -164,15 +166,26 @@ globalThis.YogiAccount = (() => {
   }
   async function status({signal} = {}) {
     if (!service) return {state:'setup'};
+    const owner = lifetime;
     try {
       const data = await rpc('status',{},signal);
       if (!['trial','expired','pro'].includes(data?.plan) || typeof data.defaultModel !== 'string' ||
           !Number.isFinite(Date.parse(data.trialEndsAt)) ||
           (data.proUntil != null && !Number.isFinite(Date.parse(data.proUntil)))) throw problem('invalid');
       return {state:data.plan,trialEndsAt:data.trialEndsAt,proEndsAt:data.proUntil ?? null,
-        defaultModel:data.defaultModel};
+        defaultModel:data.defaultModel,
+        monthlyPriceKrw:data.offer?.currency==='KRW' && data.offer.intervalMonths===1 &&
+          Number.isSafeInteger(data.offer.amount) && data.offer.amount>0 && data.offer.amount<=2147483647
+          ? data.offer.amount : null};
     } catch (err) {
       if (err.code === 'login') return {state:'signed_out'};
+      check(owner);
+      signal?.throwIfAborted();
+      if (['setup','network','limit','invalid'].includes(err.code)) {
+        const row = await read();
+        check(owner);
+        if (row) return {state:'unavailable',issue:err.code};
+      }
       throw err;
     }
   }
@@ -230,8 +243,8 @@ globalThis.YogiAccount = (() => {
     }
     return {state:service ? 'signed_out' : 'setup'};
   }
-  async function checkout() {
-    const {url} = await rpc('checkout',{}) || {};
+  async function checkout(expectedPriceKrw) {
+    const {url} = await rpc('checkout',expectedPriceKrw===undefined ? {} : {expectedPriceKrw}) || {};
     let dest;
     try { dest = new URL(url); } catch { throw problem('invalid'); }
     if (dest.protocol !== 'https:' || dest.username || dest.password || dest.port ||

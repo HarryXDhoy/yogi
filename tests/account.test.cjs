@@ -19,6 +19,26 @@ function pending() {
   return {promise,resolve};
 }
 function json(body,status=200) { return Response.json(body,{status}); }
+
+test('Google session exposes only supported monthly KRW offers including a server with no pricing field',async()=>{
+  const a=setup(), w=a.worker;
+  await w.signIn();
+  const base=await (await a.status()).json();
+  assert.equal((await w.status()).monthlyPriceKrw,null);
+  for (const offer of [null,{currency:'USD',amount:4900,intervalMonths:1},
+        {currency:'KRW',amount:'4900',intervalMonths:1},{currency:'KRW',amount:4900,intervalMonths:12}]) {
+    a.status=()=>json({...base,offer});
+    const view=await w.status();
+    assert.equal(view.state,'trial');
+    assert.equal(view.monthlyPriceKrw,null);
+  }
+  a.status=()=>json({...base,offer:{currency:'KRW',amount:4900,intervalMonths:1,extra:'private'}});
+  const view=await w.status();
+  assert.equal(view.monthlyPriceKrw,4900);
+  assert.ok(!JSON.stringify(view).includes('private'));
+  await w.checkout(view.monthlyPriceKrw);
+  assert.deepEqual(a.requests.at(-1).req,{expectedPriceKrw:4900,action:'checkout'});
+});
 function setup({store = {},config = {supabaseUrl:project,publishableKey:key}}={}) {
   const api = {store,requests:[],popups:[],user:randomUUID(),next:1};
   const tokens = () => ({access_token:'access-'+api.next,refresh_token:'refresh-'+api.next++,expires_in:3600,
@@ -122,7 +142,9 @@ test('concurrent status calls share a single expiry refresh; temporary failure p
   assert.ok(a.requests.filter(r=>r.req.action==='status').slice(-3).every(r=>r.token==='Bearer access-2'));
   a.store.yogiCloudSession.expiresAt=Date.now()-1;
   a.oauthRefresh=()=>json({private:'detail'},503);
-  await assert.rejects(w.status(),{code:'network'});assert.equal(await w.userId(),a.user);
+  const unavailable=await w.status();
+  assert.equal(unavailable.state,'unavailable');assert.equal(unavailable.issue,'network');
+  assert.equal(await w.userId(),a.user);
   a.oauthRefresh=()=>json({private:'detail'},400);
   assert.equal((await w.status()).state,'signed_out');assert.equal(await w.accountKey(),'');
 });
@@ -133,7 +155,9 @@ test('401 refreshes once, provider rotation for a different user is rejected, 42
   a.status=()=> ++count === 1 ? json({code:'login'},401) : status();
   assert.equal((await w.status()).state,'trial'); assert.equal(count,2);
   a.status=()=>json({code:'limit',message:'untrusted'},429);
-  await assert.rejects(w.status(), e=>e.code==='limit' && !e.message.includes('untrusted'));
+  const throttled=await w.status();
+  assert.equal(throttled.state,'unavailable');assert.equal(throttled.issue,'limit');
+  assert.ok(!JSON.stringify(throttled).includes('untrusted'));
   assert.ok(await w.accountKey());
   a.user=randomUUID(); a.status=()=>json({code:'login'},401);
   assert.equal((await w.status()).state,'signed_out');
@@ -226,4 +250,16 @@ test('release ZIP is reproducible, carries only runtime assets, and preserves th
     assert.equal(second.status,0,second.stderr);
     assert.deepEqual(readFileSync(archive),bytes);
   } finally {rmSync(tmp,{recursive:true,force:true});}
+});
+
+test('Google login survives hosted service setup failure and a retry can resolve the account without another popup',async()=>{
+  const a=setup(),status=a.status;
+  a.status=()=>json({code:'setup',message:'private operator detail'},503);
+  const view=await a.worker.signIn();
+  assert.equal(view.state,'unavailable');assert.equal(view.issue,'setup');
+  assert.ok(!JSON.stringify(view).includes('private'));
+  assert.equal(await a.worker.userId(),a.user);
+  a.status=status;
+  assert.equal((await a.restart().status()).state,'trial');
+  assert.equal(a.popups.length,1);
 });

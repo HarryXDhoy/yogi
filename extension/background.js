@@ -297,7 +297,7 @@ async function handle(msg, sender) {
     if (msg.type==='accountCheckout') {
       if (!['trial','expired','pro'].includes(access.state)) YogiMembership.check(access);
       if (access.state!=='pro') {
-        const {url}=await YogiAccount.checkout();
+        const {url}=await YogiAccount.checkout(msg.expectedPriceKrw);
         if (access.session!==await YogiAccount.accountKey()) throw modelFailure('stale');
         if (content) await modelDocument(sender);
         await chrome.tabs.create({url,...(Number.isInteger(sender.tab?.windowId) ? {windowId:sender.tab.windowId} : {})});
@@ -316,12 +316,23 @@ async function handle(msg, sender) {
   if (content) {
     if (msg.type === 'openFromLogo') {
       const tab = await chrome.tabs.get(sender.tab.id);
-      if (!tab.active || tab.pendingUrl || tab.url !== sender.url) throw Error('현재 탭에서 요기를 다시 열어 주세요.');
+      // Chrome can omit Tab.url when the user has granted access only to the
+      // current document. Pin injection to the sender's top-level document ID.
+      if (!sender.documentId || !tab.active || tab.pendingUrl ||
+          (tab.url && new URL(tab.url).origin !== new URL(sender.url).origin))
+        throw Object.assign(Error('탭을 앞으로 가져온 뒤 요기를 다시 눌러 주세요.'),{code:'inactive'});
       if (await YogiAgentSession.resume(tab.id, true) || await YeopjariTabs.resume(tab.id, true)) return {};
       const target = {tabId:tab.id, documentIds:[sender.documentId]};
-      await chrome.scripting.executeScript({target, files});
-      await YeopjariTabs.enroll(tab.id, sender.documentId);
-      await chrome.tabs.sendMessage(tab.id, {type:'expandLogo'}, {documentId:sender.documentId});
+      const previous = await chrome.tabs.sendMessage(tab.id,{type:'routeProbe'},{documentId:sender.documentId}).catch(()=>null);
+      if (!previous?.url) {
+        try { await chrome.scripting.executeScript({target, files}); }
+        catch { throw Object.assign(Error('현재 문서에 접근할 수 없어요.'),{code:'permission'}); }
+      }
+      try {
+        await YeopjariTabs.enroll(tab.id, sender.documentId);
+        const opened=await chrome.tabs.sendMessage(tab.id, {type:'expandLogo'}, {documentId:sender.documentId});
+        if (!opened?.ok) throw Error();
+      } catch { throw Object.assign(Error('요기 업데이트를 적용한 뒤 페이지를 새로고침해 주세요.'),{code:'update'}); }
       return {};
     }
     if (['routeOptions','routeSwitch','agentArm','agentOpen','agentFollow'].includes(msg.type))

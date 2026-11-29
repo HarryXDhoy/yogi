@@ -81,6 +81,23 @@ test('a legacy loaded flag without a working listener does not block recovery', 
   doc.assertReady();
 });
 
+test('a standby receiver and a stale loaded flag still allow exactly one panel listener', () => {
+  const doc = page();
+  const inbox = doc.context.chrome.runtime.onMessage;
+  const standby = () => {};
+  inbox.addListener(standby);
+  doc.context.__yeopjariLoaded = true;
+  doc.inject();
+  const panel = doc.context.__yogiPanelListener;
+  assert.ok(inbox.hasListener(standby));
+  assert.ok(inbox.hasListener(panel));
+  doc.inject();
+  assert.equal(doc.context.__yogiPanelListener, panel);
+  let probe;
+  panel({type:'routeProbe'},{id:'yogi'}, value=>{probe=value;});
+  assert.equal(probe.url,'https://example.test/help');
+});
+
 test('opening the tab picker as a local file does not initialize the companion', () => {
   const doc = page('file:///tmp/extension/tab-picker.html');
   doc.inject();

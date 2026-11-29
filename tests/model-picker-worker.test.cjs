@@ -30,7 +30,7 @@ function fixture({plan='pro',personal=true}={}) {
   const account={state:plan,owner:signedIn ? 'user-A' : '',session:signedIn ? 'login-A' : '',
     trialEndsAt:signedIn ? '2099-01-01T00:00:00Z' : null,proEndsAt:plan==='pro' ? '2099-02-01T00:00:00Z' : null,
     defaultModel:signedIn ? 'hosted-model' : ''};
-  const hosted=[],checkoutCalls=[];
+  const hosted=[],checkoutCalls=[],checkoutPrices=[];
   let listener;
   const event = {addListener() {}};
   function area() {
@@ -56,7 +56,7 @@ function fixture({plan='pro',personal=true}={}) {
   const ctx=vm.createContext({chrome,URL,AbortController,TextEncoder,crypto:require('node:crypto').webcrypto,importScripts(){}, indexedDB:keyDatabase(credentials),
     YogiAccount:{
       status:async()=>({...account}),accountKey:async()=>account.session,userId:async()=>account.owner,
-      checkout:async()=>{checkoutCalls.push(account.session);return {url:'https://www.groble.im/pay?ref=opaque'};},
+      checkout:async price=>{checkoutCalls.push(account.session);checkoutPrices.push(price);return {url:'https://www.groble.im/pay?ref=opaque'};},
       signOut:async()=>Object.assign(account,{state:'signed_out',owner:'',session:'',trialEndsAt:null,proEndsAt:null,defaultModel:''}),
       model:async(data,options)=>{hosted.push({data,options});return {reply:{action:'done'},model:'hosted-model',usedImage:!!options.image};},
     },
@@ -85,7 +85,7 @@ function fixture({plan='pro',personal=true}={}) {
     if(r.ok)resolve(structuredClone(r.value));else reject(Object.assign(Error(r.message),{code:r.code}));
   }));
   session.data.doc=31;
-  return {rpc,source,options,local,session,credentials,calls,requests,opens,broadcasts,state,changed,account,hosted,checkoutCalls,
+  return {rpc,source,options,local,session,credentials,calls,requests,opens,broadcasts,state,changed,account,hosted,checkoutCalls,checkoutPrices,
     patch:(provider,patch={},options={})=>rpc({type:'patchProfile',provider,patch,...options},
       {id:'yogi',frameId:0,url:'chrome-extension://yogi/settings.html'}),
     choices:(provider,mode)=>rpc({type:'modelChoices',provider,mode}),
@@ -103,6 +103,19 @@ test('web handoff preserves its saved API model and never looks up metadata',asy
   assert.equal(f.local.data.profiles.claude.model,'claude-1');assert.equal(f.calls.length,1);
   assert.equal((await f.choices('claude','api')).model,'claude-1');
   assert.equal(f.local.data.profiles.claude.mode,'web');
+});
+test('worker projects server pricing independently of model entitlement and forwards the buyer quote to checkout', async()=>{
+  const f=fixture({plan:'trial',personal:false});
+  f.account.monthlyPriceKrw=4900;
+  const first=await f.rpc({type:'accountStatus'});
+  assert.equal(first.account.monthlyPriceKrw,4900);
+  await f.rpc({type:'accountCheckout',expectedPriceKrw:first.account.monthlyPriceKrw});
+  assert.deepEqual(f.checkoutPrices,[4900]);
+  f.account.monthlyPriceKrw=null;
+  const next=await f.rpc({type:'accountStatus'});
+  assert.equal(next.account.monthlyPriceKrw,null);
+  assert.equal(next.account.state,'trial');
+  assert.equal(next.modelRevision,first.modelRevision);
 });
 
 test('subscription choices validate live account and default at commit without a generation',async()=>{

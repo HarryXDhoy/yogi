@@ -36,11 +36,12 @@ function request(event, options = {}) {
   }
   return new Request('https://service.invalid/groble-webhook', {method:'POST', headers, body:options.delivered ?? body});
 }
-async function fixture(result = 'applied') {
+async function fixture(result = 'applied', knowsProduct = () => false) {
   const { createWebhook } = await modulePromise;
   const calls = [];
   const handle = createWebhook({
-    env: () => testSecret, now: () => instant,
+    env: name => ({GROBLE_WEBHOOK_SECRET:testSecret, GROBLE_PRODUCT_ID:'product1'})[name],
+    now: () => instant, knowsProduct,
     apply(args) { calls.push(args); if (result instanceof Error) throw result; return result; },
   });
   return { handle, calls };
@@ -78,12 +79,56 @@ test('one-time sales, unrelated orders and invalid currency or billing cycle can
   const event = payment('payment.completed');
   assert.equal((await handle(request(event))).status,204);
   const absent = payment(); delete absent.data.object.sellerReference;
-  assert.equal((await handle(request(absent))).status,204);
+  assert.equal((await handle(request(absent))).status,400);
   const bad = payment(); bad.data.object.pricing.currency='USD';
   assert.equal((await handle(request(bad))).status,400);
   const other = payment(); other.data.object.subscription.billingCycleMonths=6;
   assert.equal((await handle(request(other))).status,400);
   assert.equal(calls.length,0);
+});
+
+test('filters other store products, accepts a previously sold Yogi product, and surfaces unmatched live orders', async () => {
+  const lookedUp = [];
+  const { handle, calls } = await fixture('applied', product => {
+    lookedUp.push(product);
+    return product === 'old-plan';
+  });
+  const store = payment();
+  store.data.object.content.id = 'other-product';
+  store.data.object.subscription.billingCycleMonths = 12;
+  store.data.object.sellerReference = 'unrelated-store-ref';
+  assert.equal((await handle(request(store))).status,204);
+  assert.equal(calls.length,0);
+  const renewal = payment();
+  renewal.data.object.content.id = 'old-plan';
+  renewal.data.object.subscription.billingReason = 'RENEWAL';
+  assert.equal((await handle(request(renewal))).status,204);
+  assert.equal(calls[0].p_product_id, 'old-plan');
+  assert.deepEqual(lookedUp, ['other-product', 'old-plan']);
+
+  for (const invalid of [null, 'invalid', 123]) {
+    const unmatched = payment();
+    unmatched.data.object.sellerReference = invalid;
+    const response = await handle(request(unmatched));
+    assert.equal(response.status,400);
+    assert.match(await response.text(), /checkout reference/);
+  }
+  const down = await fixture('applied', () => { throw Error('database unavailable'); });
+  assert.equal((await down.handle(request(renewal))).status,503);
+  assert.equal(down.calls.length,0);
+});
+
+test('preserves ordering precision and rejects impossible billing dates', async () => {
+  const { handle, calls } = await fixture();
+  const event = payment();
+  event.occurredAt = '2026-10-16T08:00:00.123854+09:00';
+  event.data.object.subscription.activatedAt = '2026-10-16T08:00:00.123012+09:00';
+  assert.equal((await handle(request(event))).status,204);
+  assert.equal(calls[0].p_occurred_at,'2026-10-15T23:00:00.123854Z');
+  assert.equal(calls[0].p_activated_at,'2026-10-15T23:00:00.123012Z');
+  event.data.object.subscription.nextBillingDate = '2027-02-30';
+  assert.equal((await handle(request(event))).status,400);
+  assert.equal(calls.length,1);
 });
 
 test('a signed dashboard test cannot grant a matching checkout', async () => {
@@ -121,7 +166,7 @@ test('keeps round refunds separate from termination and preserves the paid cance
 });
 
 test('acknowledges only committed results, retries unavailable storage and rejects nonmatching orders', async () => {
-  for (const [result,status] of [['duplicate',204],['ignored',204],['mismatch',400],['invalid-result',503],[new Error('timeout'),503]]) {
+  for (const [result,status] of [['duplicate',204],['ignored',400],['mismatch',400],['conflict',400],['invalid-result',503],[new Error('timeout'),503]]) {
     const {handle} = await fixture(result);
     assert.equal((await handle(request(payment()))).status,status);
   }

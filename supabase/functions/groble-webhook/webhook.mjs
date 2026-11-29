@@ -21,7 +21,12 @@ function stamp(value) {
   if (typeof value !== 'string' || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$/i.test(value)) bad();
   const ms = Date.parse(value);
   if (!Number.isFinite(ms)) bad();
-  return new Date(ms).toISOString();
+  const day = value.slice(0, 10);
+  if (new Date(day + 'T00:00:00Z').toISOString().slice(0, 10) !== day) bad();
+  // PostgreSQL can order events at microsecond precision. Date.toISOString()
+  // alone would collapse distinct activation or occurrence timestamps.
+  const micros = /\.(\d+)/.exec(value)?.[1].slice(3, 6) || '';
+  return new Date(ms).toISOString().replace('Z', micros + 'Z');
 }
 function integer(value, min = 0) {
   if (!Number.isInteger(value) || value < min || value > 2147483647) bad();
@@ -69,17 +74,11 @@ async function verify(headers, body, secret, now) {
 
 // Keep only facts needed to verify and deliver access; no buyer information,
 // survey answers, original raw payload or credentials are sent to the database.
-function eventArgs(event, deliveryKey) {
-  const kind = KINDS.get(event?.type);
-  if (!kind) return null;
-  // Groble dashboard sample deliveries are signed too. Acknowledge the probe
-  // without adding test data to a customer's payment history.
-  if (typeof event.id === 'string' && event.id.startsWith('evt_test_')) return null;
+function eventArgs(event, kind, deliveryKey) {
   const o = event.data?.object;
   if (!o || o.content?.paymentType !== 'SUBSCRIPTION') bad();
   const subscription = o.subscription;
   const ref = o.sellerReference;
-  if (kind !== 'refund' && (typeof ref !== 'string' || !UUID.test(ref))) return null;
   if (!subscription) bad();
   let end = null;
   let amount = null;
@@ -108,7 +107,7 @@ function eventArgs(event, deliveryKey) {
   };
 }
 
-export function createWebhook({ env, apply, now = Date.now }) {
+export function createWebhook({ env, knowsProduct, apply, now = Date.now }) {
   return async (request) => {
     if (request.method !== 'POST') return new Response(null, { status: 405, headers: { Allow: 'POST' } });
     const secret = env('GROBLE_WEBHOOK_SECRET');
@@ -116,15 +115,36 @@ export function createWebhook({ env, apply, now = Date.now }) {
     const body = await readBody(request);
     if (!body) return new Response(null, { status: 413 });
     if (!await verify(request.headers, body, secret, now())) return new Response(null, { status: 401 });
+    let event, kind, product;
+    try {
+      event = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(body));
+      kind = KINDS.get(event?.type);
+      if (!kind || id(event.id).startsWith('evt_test_')) return new Response(null, { status: 204 });
+      product = id(event.data?.object?.content?.id);
+    } catch { return new Response('Invalid event', { status: 400 }); }
+    // A store endpoint can receive the seller's other products, with different
+    // billing cycles and reference formats. Keep accepting former Yogi plans
+    // after the configured sale product changes.
+    try {
+      if (product !== env('GROBLE_PRODUCT_ID') && !await knowsProduct(product)) {
+        return new Response(null, { status: 204 });
+      }
+    } catch { return new Response('Product lookup unavailable', { status: 503 }); }
+    const ref = event.data.object.sellerReference;
+    if (kind !== 'refund' && (typeof ref !== 'string' || !UUID.test(ref))) {
+      // Groble can charge successfully even when it discards an invalid ref.
+      // Surface the unmatched sale in the seller's delivery history.
+      return new Response('Missing or invalid Yogi checkout reference', { status: 400 });
+    }
     let args;
     try {
-      const delivery = id(request.headers.get('x-groble-idempotency-key'));
-      args = eventArgs(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(body)), delivery);
+      args = eventArgs(event, kind, request.headers.get('x-groble-idempotency-key'));
     } catch { return new Response('Invalid event', { status: 400 }); }
-    if (!args) return new Response(null, { status: 204 });
     try {
       const result = await apply(args);
-      if (result === 'mismatch') return new Response('Payment did not match checkout', { status: 400 });
+      if (result === 'mismatch' || result === 'conflict' || (result === 'ignored' && kind !== 'refund')) {
+        return new Response('Billing event did not match Yogi checkout or prior receipt', { status: 400 });
+      }
       if (!['applied', 'duplicate', 'ignored'].includes(result)) throw new Error('uncommitted');
       return new Response(null, { status: 204 });
     } catch { return new Response('Temporarily unavailable', { status: 503 }); }

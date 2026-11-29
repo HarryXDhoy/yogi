@@ -36,7 +36,15 @@ export function createSupabase(env, send = fetch) {
     const res = await api('/auth/v1/user', {headers:{
       apikey:key(env, 'SUPABASE_PUBLISHABLE_KEYS', 'SUPABASE_ANON_KEY'), authorization,
     }});
-    if ([401,403].includes(res.status)) throw problem(401, 'login', '다시 로그인해 주세요.');
+    if ([401,403].includes(res.status)) {
+      // A gateway rejection of this function's API key affects every account.
+      // Don't tell the extension to refresh and discard a valid user session.
+      const detail = await res.json().catch(()=>null);
+      const code = res.headers.get('sb-error-code') || String(detail?.code || '');
+      if (/API_?KEY/i.test(code) || /^(?:invalid api key|no api key found in request)$/i.test(detail?.message || ''))
+        throw problem(503, 'setup', '운영자가 요기 서버의 Supabase 키를 확인해야 해요.');
+      throw problem(401, 'login', '다시 로그인해 주세요.');
+    }
     if (res.status === 429) throw problem(429, 'limit', '잠시 후 다시 로그인해 주세요.');
     if (!res.ok) throw problem(503, 'network', '요기 로그인 상태를 확인하지 못했어요.');
     const user = await res.json();
@@ -52,6 +60,8 @@ export function createSupabase(env, send = fetch) {
     const res = await api('/rest/v1/rpc/' + encodeURIComponent(name), {
       method:'POST', headers, body:JSON.stringify(args),
     });
+    if ([401,403,404].includes(res.status))
+      throw problem(503, 'setup', '운영자가 요기 서버의 권한과 데이터베이스 설정을 확인해야 해요.');
     if (!res.ok) throw problem(503, 'network', '요기 이용 정보를 확인하지 못했어요.');
     return res.json();
   }

@@ -5,6 +5,7 @@ const protocol = globalThis.YogiAgentModel;
 const extensionOrigin = 'chrome-extension://pkdhonmhnimkehmfdklgkgjieaeiiolc';
 const invalid = () => problem(400, 'invalid', '요기에서 현재 화면을 다시 확인해 주세요.');
 const setup = () => problem(503, 'setup', '운영자가 요기 서버의 모델 또는 결제 설정을 확인해야 해요.');
+const missingModel = () => problem(503, 'setup', '운영자가 요기 기본 모델 연결을 설정해야 해요.');
 
 // Enforce byte limits on chunked requests as well as requests with Content-Length.
 async function limitedText(message, limit) {
@@ -42,26 +43,29 @@ function checkedImage(image) {
 }
 
 function checkoutConfig(env) {
-  if (!env('GROBLE_WEBHOOK_SECRET')) throw setup();
-  const amount = Number(env('GROBLE_PRICE_KRW'));
-  const productId = env('GROBLE_PRODUCT_ID');
+  if (!env('GROBLE_WEBHOOK_SECRET')?.trim()) return null;
+  const rawPrice = env('GROBLE_PRICE_KRW')?.trim() || '';
+  const amount = Number(rawPrice);
+  const productId = env('GROBLE_PRODUCT_ID')?.trim();
   let url;
-  try { url = new URL(env('GROBLE_CHECKOUT_URL')); } catch { throw setup(); }
+  try { url = new URL(env('GROBLE_CHECKOUT_URL')); } catch { return null; }
   if (url.protocol !== 'https:' || !/^(?:[a-z0-9-]+\.)*groble\.im$/.test(url.hostname) ||
       url.port || url.username || url.password || url.hash || !productId || productId.length>200 ||
-      !Number.isSafeInteger(amount) || amount<=0 || amount>2147483647) throw setup();
+      !/^[1-9][0-9]*$/.test(rawPrice) || !Number.isSafeInteger(amount) || amount>2147483647) return null;
   return {url,productId,amount};
 }
 
 function modelConfig(env) {
-  const model = env('YOGI_DEFAULT_MODEL'), key = env('YOGI_MODEL_API_KEY');
+  const model = env('YOGI_DEFAULT_MODEL')?.trim(), key = env('YOGI_MODEL_API_KEY')?.trim();
+  const vision = env('YOGI_MODEL_VISION') ?? 'true';
   let url;
-  try { url = new URL(env('YOGI_MODEL_BASE_URL') || 'https://api.openai.com/v1'); } catch { throw setup(); }
-  if (!model || model.length>180 || !key || url.protocol!=='https:' ||
-      url.username || url.password || url.search || url.hash) throw setup();
+  try { url = new URL(env('YOGI_MODEL_BASE_URL') || 'https://api.openai.com/v1'); } catch { return null; }
+  if (!model || model.length>180 || /[\x00-\x1f\x7f]/.test(model) ||
+      !key || !/^[\x21-\x7e]+$/.test(key) || !['true','false'].includes(vision) ||
+      url.protocol!=='https:' || url.username || url.password || url.search || url.hash) return null;
   const basePath = url.pathname.replace(/\/+$/, '');
   url.pathname = basePath.endsWith('/chat/completions') ? basePath : basePath + '/chat/completions';
-  return {model,key,url,vision:env('YOGI_MODEL_VISION')!=='false'};
+  return {model,key,url,vision:vision==='true'};
 }
 
 function matchesKeys(obj, allowed) {
@@ -81,15 +85,24 @@ async function modelStep(send, config, payload, image, signal) {
       {role:'user',content:picture ? [{type:'text',text:content},{type:'image_url',image_url:{url:image}}] : content},
     ],
   };
+  const upstreamSignal = AbortSignal.any([signal,AbortSignal.timeout(60_000)]);
   const res = await send(config.url, {method:'POST', redirect:'error', cache:'no-store',
     headers:{authorization:'Bearer '+config.key,'content-type':'application/json'},
-    body:JSON.stringify(body),signal:AbortSignal.any([signal,AbortSignal.timeout(60_000)])});
+    body:JSON.stringify(body),signal:upstreamSignal});
   if (res.status===429) throw problem(429,'limit','기본 모델의 사용량이 많아요. 잠시 뒤에 다시 시도해 주세요.');
   if ([400,401,403,404].includes(res.status)) throw setup();
   if (!res.ok) throw problem(502,'network','기본 모델에 연결하지 못했어요.');
+  // A dropped body or timed-out stream is a connection failure. Only a
+  // complete but invalid response should trigger the planner's re-observation.
+  let raw;
+  try { raw = await limitedText(res, 192*1024); }
+  catch (error) {
+    if (error.status === 413) throw problem(502,'invalid','기본 모델 응답의 크기가 너무 커요.');
+    throw problem(502,'network','기본 모델 응답을 받는 중 연결이 끊겼어요.');
+  }
   let answer;
   try {
-    const reply = JSON.parse(await limitedText(res, 192*1024));
+    const reply = JSON.parse(raw);
     answer = protocol.parse(reply.choices?.[0]?.message?.content,payload);
   } catch (error) {
     const code = ['target_mismatch','unverified'].includes(error.code) ? error.code : 'invalid';
@@ -119,18 +132,29 @@ export function createHandler(env, send = fetch) {
       switch (body?.action) {
         case 'status': {
           if (!matchesKeys(body,['action'])) throw invalid();
-          // Access to a paid member's own providers is independent of the hosted model.
-          const model = env('YOGI_DEFAULT_MODEL') || '';
-          const access = await db.rpc('yogi_access',{p_user_id:userId});
+          const config = modelConfig(env);
+          // An incomplete deployment must not start a new 14-day clock. Existing
+          // paid members can still select their own provider during a model outage.
+          const access = await db.rpc(config ? 'yogi_access' : 'yogi_existing_access',{p_user_id:userId});
+          if (!config && (!access || access.plan==='trial')) throw missingModel();
           if (!['trial','pro','expired'].includes(access?.plan) ||
               !Number.isFinite(Date.parse(access.trialEndsAt)) ||
               (access.plan==='pro' && !Number.isFinite(Date.parse(access.proUntil))))
             throw problem(503,'network','요기 이용 기간을 확인하지 못했어요.');
-          return json({plan:access.plan,trialEndsAt:access.trialEndsAt,proUntil:access.proUntil ?? null,defaultModel:model});
+          const sale = checkoutConfig(env);
+          const offer = sale ? {amount:sale.amount,currency:'KRW',intervalMonths:1} : null;
+          return json({plan:access.plan,trialEndsAt:access.trialEndsAt,proUntil:access.proUntil ?? null,defaultModel:config?.model || '',offer});
         }
         case 'checkout': {
-          if (!matchesKeys(body,['action'])) throw invalid();
-          const {url,productId,amount} = checkoutConfig(env);
+          if (!matchesKeys(body,['action','expectedPriceKrw'])) throw invalid();
+          const sale = checkoutConfig(env);
+          if (!sale) throw problem(503,'store_unavailable','지금은 Pro 구독 판매를 준비 중이에요.');
+          const {url,productId,amount} = sale;
+          // Older extensions have no price snapshot. New clients send the price
+          // displayed to the buyer. A mismatch cannot create a checkout.
+          if (body.expectedPriceKrw !== undefined && body.expectedPriceKrw !== amount)
+            throw problem(409,'price_changed','구독료가 변경됐어요. 새 월 구독료를 확인한 뒤 다시 눌러 주세요.');
+          if (!modelConfig(env) && !await db.rpc('yogi_existing_access',{p_user_id:userId})) throw missingModel();
           const checkout = await db.rpc('yogi_checkout',{p_user_id:userId,p_product_id:productId,p_amount:amount});
           if (checkout?.error==='already_pro') throw problem(409,'already_pro','이미 요기 Pro를 이용하고 있어요.');
           if (typeof checkout?.ref!=='string' || !/^[a-zA-Z0-9_-]{16,128}$/.test(checkout.ref)) throw setup();
@@ -143,6 +167,7 @@ export function createHandler(env, send = fetch) {
           try { payload = protocol.checked(body.payload); } catch { throw invalid(); }
           const image = checkedImage(body.image);
           const config = modelConfig(env);
+          if (!config) throw missingModel();
           const reservation = await db.rpc('yogi_reserve_step',{p_user_id:userId,p_observation_id:payload.observationId});
           if (reservation?.allowed!==true) {
             if (reservation?.reason==='expired') throw problem(403,'expired','14일 무료 체험이 끝났어요. Pro로 계속 이용할 수 있어요.');

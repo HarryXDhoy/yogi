@@ -226,3 +226,72 @@ test('auto can draft in a verified empty code surface without executing it, whil
   assert.equal(page.canType(row.id,'auto',goal),false);assert.equal(page.canType(row.id,'browser',goal),true);
   assert.equal(page.canReplace(row.id,'browser',goal),false);
 });
+
+test('a non-submitting Close can dismiss an authentication modal; only its observed disappearance is accepted',async()=>{
+  const {node,page}=environment();
+  const dlg=node('div','Sign up to the service',{role:'dialog','aria-label':'Sign up to the service'});
+  node('h2','Sign up to the service',{},dlg);
+  const field=node('input','Email',{type:'email'},dlg);
+  const submit=node('button','Continue',{type:'submit'},dlg);submit.disabled=true;
+  const login=node('button','Log in',{type:'button'},dlg);
+  const close=node('button','×',{type:'button','aria-label':'Close'},dlg);
+  const rows=page.observe('장르별 음악 탐색').candidates;
+  assert.deepEqual([...rows.find(c=>c.name==='Close').actions],['click']);
+  assert.equal(rows.find(c=>c.name==='Continue'),undefined);
+  assert.deepEqual([...rows.find(c=>c.name==='Log in').actions],[]);
+  close.onClick=()=>{dlg.isConnected=close.isConnected=field.isConnected=submit.isConnected=login.isConnected=false;};
+  const answer=await page.execute({id:rows.find(c=>c.name==='Close').id,action:'click'});
+  assert.equal(answer.changed,true);assert.match(answer.evidence.join(),/대화상자가 닫혔어요/);
+  assert.equal(close.events.length,1);assert.equal(submit.events.length+login.events.length,0);
+});
+
+test('modal dismissal cannot submit, approve, cancel a transaction or discard edits; rechecks before clicking',async()=>{
+  const {node,page}=environment();
+  const dlg=node('div','Sign up',{role:'dialog','aria-label':'Sign up'});
+  const close=node('button','Close',{type:'button'},dlg);
+  const id=page.observe('닫기').candidates[0].id;
+  for(const unsafe of ['Are you sure?','Delete account','Confirm payment','Discard unsaved changes','정말 이체할까요?']) {
+    dlg.innerText=unsafe;
+    const result=await page.execute({id,action:'click'});
+    assert.equal(result.ok,false);assert.equal(close.events.length,0);
+    assert.deepEqual([...page.observe('닫기').candidates[0].actions],[]);
+  }
+  dlg.innerText='Sign up';
+  close.attrs.formaction='/submit';
+  assert.deepEqual([...page.observe('닫기').candidates[0].actions],[]);
+  delete close.attrs.formaction;
+  close.form=node('form');close.form.method='post';close.type='submit';close.attrs.type='submit';
+  assert.deepEqual([...page.observe('닫기').candidates[0].actions],[]);
+  close.form=null;close.type='button';close.attrs.type='button';
+  close.attrs['aria-label']='Close';close.innerText='Delete account';
+  assert.deepEqual([...page.observe('닫기').candidates[0].actions],[]);
+  close.innerText='Close';
+  const draft=node('input','Email',{type:'email'},dlg);
+  const open=page.observe('닫기').candidates[0];
+  draft.value='unsubmitted draft';
+  assert.equal((await page.execute({id:open.id,action:'click'})).ok,false);
+  assert.deepEqual([...page.observe('닫기').candidates[0].actions],[]);
+  draft.value='';
+  node('button','',{type:'button','aria-label':'Confirm payment'},dlg);
+  assert.deepEqual([...page.observe('닫기').candidates[0].actions],[]);
+  dlg.attrs.role='alertdialog';
+  assert.deepEqual([...page.observe('닫기').candidates[0].actions],[]);
+});
+
+test('removing only a Close button, changing unrelated text, or replacing the dialog is not dismissal evidence',async()=>{
+  for (const kind of ['button','replacement','hidden']) {
+    const {node,page}=environment(),dlg=node('div','Sign in',{role:'dialog','aria-label':'Sign in'});
+    const close=node('button','닫기',{type:'button'},dlg), output=node('output','시작',{},dlg);
+    const row=page.observe('안내를 닫아줘').candidates[0];
+    close.onClick=()=>{
+      output.innerText='변경됨';
+      close.isConnected=false;
+      if(kind==='replacement'){
+        dlg.isConnected=false;
+        node('div','Sign in',{role:'dialog','aria-label':'Sign in'});
+      }
+      if(kind==='hidden')dlg.visible=false;
+    };
+    assert.equal((await page.execute({id:row.id,action:'click'})).changed,kind==='hidden');
+  }
+});

@@ -180,6 +180,31 @@
     return !!(el.matches('div,span') && (el.hasAttribute('onclick') || controlled(el)) &&
       (el.tabIndex>=0 || getComputedStyle(el).cursor==='pointer'));
   }
+  const dialogs='dialog,[role=dialog],[role=alertdialog],[aria-modal=true]';
+  const closeLabel=/^(?:(?:close|dismiss)(?: (?:the )?(?:dialog|modal|popup|window))?|(?:(?:대화\s*상자|창|팝업|모달)\s*)?닫기)$/iu;
+  const consequentialDialog=/삭제|제거|탈퇴|해지|폐기|결제|구매|송금|이체|카드\s*번호|주문|변경\s*사항|저장하지|확정|정말|\b(?:delete\w*|delet(?:ing|ion)|remove\w*|eras(?:e|ing)|discard\w*|deactivat\w*|unsubscrib\w*|cancel (?:the )?(?:subscription|order)|close (?:your |this )?account|pay(?:ment)?|checkout|purchase|place order|credit card|buy|transfer|refund|withdraw|publish|send now|upload|unsaved|confirm\w*|are you sure)\b/iu;
+  // undefined = ordinary control, null = a close-looking control that cannot safely dismiss this dialog.
+  function dismissal(el,name) {
+    if (!closeLabel.test(name)) return undefined;
+    const dialog=el.closest(dialogs);
+    if (!dialog) return undefined;
+    if (privateElement(el) || privateElement(dialog) || !E.visible(el) || !E.visible(dialog) ||
+        dialog.matches('[role=alertdialog]') || !el.matches('button,div[role=button],span[role=button]') ||
+        el.closest('a[href]') || ['form','href','formaction','formmethod','formtarget','formenctype','command','commandfor','popovertarget'].some(k=>el.hasAttribute(k)) ||
+        el.matches('button') && (el.hasAttribute('type') && el.type!=='button' || (el.form || el.closest('form')) && el.type!=='button'))
+      return null;
+    const captions=[el.getAttribute('aria-label'),el.getAttribute('title'),el.innerText].map(v=>v?.trim()).filter(Boolean);
+    if (captions.some(v=>!closeLabel.test(v) && !/^[×✕✖x]$/iu.test(v))) return null;
+    const headingIds=[dialog.getAttribute('aria-labelledby'),dialog.getAttribute('aria-describedby')].filter(Boolean).join(' ').split(/\s+/u);
+    const labels=headingIds.filter(Boolean).map(id=>dialog.getRootNode().getElementById(id)?.textContent);
+    if (consequentialDialog.test([dialog.getAttribute('aria-label'),dialog.innerText,...labels].join(' ')) ||
+        [...dialog.querySelectorAll('button,[role=button],input[type=submit]')].some(b=>consequentialDialog.test(E.label(b))) ||
+        dialog.querySelector('input[autocomplete^="cc-"],input[autocomplete^="transaction-"]')) return null;
+    // Closing a dialog with an existing draft can lose the user's input. Inspect only whether a field is occupied.
+    const fields=dialog.querySelectorAll('input:not([type]),input[type=text],input[type=email],input[type=password],textarea,[contenteditable=true]');
+    if ([...fields].some(field=>field.isContentEditable ? !!field.textContent?.length : !!field.value?.length)) return null;
+    return dialog;
+  }
   function blocked(el,name) {
     const owner=el.form || el.closest('dialog,[role=dialog],[role=alertdialog],form,fieldset');
     const localTitle=owner?.querySelector('legend,'+headings);
@@ -222,6 +247,8 @@
     return !privateElement(el) && !blocked(el,E.label(el)) && T?.allowed(el);
   }
   function supported(r) {
+    const dialog = !r.scroll ? dismissal(r.element,r.name) : undefined;
+    if (dialog !== undefined) return {actions:dialog ? ['click'] : [],keys:[]};
     const actions = actionsFor(r);
     if (r.scroll || privateElement(r.element) || blocked(r.element,r.name)) return {actions,keys:[]};
     const keys=globalThis.YogiAgentKeys?.keysFor(r.element) || [];
@@ -308,6 +335,7 @@
       const r = rows.get(id);
       if (!r || !current() || !r.element.isConnected || privateElement(r.element)) return null;
       const el = r.element;
+      if (!r.scroll && r.dismissal !== dismissal(el,r.name)) return null;
       if (!r.scroll && (!E.visible(r.anchor) || modelName(el) !== r.name || relatedContext(el) !== r.context || selectionState(el)!==r.initialState)) return null;
       if (r.scroll && el !== document.scrollingElement && !E.visible(el)) return null;
       const nav = !r.scroll && !structuralButton(el) && !blocked(el,r.name) ? navigation(el) : null;
@@ -367,6 +395,7 @@
       for (const r of shown) {
         const id = batch+'_'+candidates.length;
         rows.set(id,r);
+        if (!r.scroll) r.dismissal=dismissal(r.element,r.name);
         r.initialState=selectionState(r.element);
         r.issuedNav = !r.scroll && !structuralButton(r.element) && !blocked(r.element,r.name) ? navigation(r.element) : null;
         const opts = r.element.tagName === 'SELECT' ? options(r.element) : undefined;
@@ -537,7 +566,9 @@
       const r = resolve(id);
       if (!r) return null;
       const token = Object.freeze({});
-      marks.set(token,{batch,url,r,before:read(r)});
+      const dialogRoot=r.dismissal?.getRootNode();
+      const openDialogs=dialogRoot && new Set([...dialogRoot.querySelectorAll(dialogs)].filter(node=>E.visible(node)));
+      marks.set(token,{batch,url,r,before:read(r),dialogRoot,openDialogs});
       return token;
     }
     async function verify(token,{signal} = {}) {
@@ -546,7 +577,18 @@
       const {r,before} = m, el = r.element;
       let previous='';
       for (let i=0;i<13;i++) {
-        if (signal?.aborted || !current() || m.batch!==batch || !el.isConnected || privateElement(el)) return failure('확인할 화면이 바뀌었어요.');
+        if (signal?.aborted || !current() || m.batch!==batch) return failure('확인할 화면이 바뀌었어요.');
+        if (r.dismissal) {
+          // A successful dismissal often removes the button itself. Only the observed dialog disappearing counts.
+          const gone=!r.dismissal.isConnected || r.dismissal.closest('[hidden],[aria-hidden=true]') ||
+            !r.dismissal.checkVisibility({checkOpacity:true,checkVisibilityCSS:true});
+          const changed=Boolean(gone && ![...m.dialogRoot.querySelectorAll(dialogs)].some(node=>!m.openDialogs.has(node) && E.visible(node)));
+          if (changed && previous==='dismissed') return {ok:true,changed:true,evidence:[r.name+' · 대화상자가 닫혔어요.']};
+          previous=changed ? 'dismissed' : '';
+          if (i<12) await delay(75);
+          continue;
+        }
+        if (!el.isConnected || privateElement(el)) return failure('확인할 화면이 바뀌었어요.');
         const now = read(r), facts = [];
         const click=!m.action || m.action==='click' || m.action==='press';
         if (m.action==='press' && now.focus && now.focus!==before.focus) facts.push(r.name+' · 현재 선택 위치 '+now.focus);

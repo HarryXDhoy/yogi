@@ -1,8 +1,8 @@
 (() => {
   if (!['https:', 'http:'].includes(location.protocol)) return;
   const inbox = globalThis.chrome?.runtime?.onMessage;
-  // Older builds could leave this flag set before installing their listener.
-  if (!inbox || (globalThis.__yeopjariLoaded && inbox.hasListeners())) return;
+  // A standby logo has a listener of its own even when the panel never loaded.
+  if (!inbox || (globalThis.__yogiPanelListener && inbox.hasListener(globalThis.__yogiPanelListener))) return;
   const { YeopjariElements: elements, YeopjariTyping: typing, YeopjariScroll: scroll,
     YeopjariCursor, YeopjariControlIndicator, YeopjariModelPicker, YogiDestinations } = globalThis;
   if (!elements || !typing || !scroll || !YeopjariCursor || !YeopjariControlIndicator || !YeopjariModelPicker || !YogiDestinations) return;
@@ -2182,7 +2182,7 @@
           approvalNote('설정을 읽지 못했어요. 이 탭에서는 조작하기 전에 물어봐요.');
       });
   }
-  inbox.addListener((msg, sender, respond) => {
+  const receivePanel = (msg, sender, respond) => {
     if (sender.id !== chrome.runtime.id) return;
     if (msg.type === 'agentResume') {
       if (msg.expectedURL !== location.href || document.hidden || !msg.runId || !msg.goal) {respond({ok:false});return;}
@@ -2233,6 +2233,8 @@
       ui?.model(msg);
       respond({ok:true});
     }
-  });
+  };
+  inbox.addListener(receivePanel);
+  globalThis.__yogiPanelListener = receivePanel;
   globalThis.__yeopjariLoaded = true;
 })();

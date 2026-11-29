@@ -14,6 +14,8 @@ declare
   body text;
 begin
   if has_function_privilege('anon', 'public.yogi_checkout(uuid,text,integer)', 'execute')
+     or has_function_privilege('authenticated', 'public.yogi_existing_access(uuid)', 'execute')
+     or has_function_privilege('anon', 'public.yogi_known_billing_product(text)', 'execute')
      or has_function_privilege('authenticated', 'public.yogi_access(uuid)', 'execute')
      or has_function_privilege('authenticated', 'public.yogi_apply_billing(text,text,text,uuid,text,text,timestamptz,timestamptz,timestamptz,integer)', 'execute')
      or has_function_privilege('anon', 'public.yogi_reserve_step(uuid,uuid)', 'execute')
@@ -21,7 +23,11 @@ begin
     raise exception 'a client role can access private entitlements';
   end if;
   insert into auth.users(id) values (u),(other_user);
+  if public.yogi_existing_access(u) is not null or exists(select 1 from yogi_private.accounts where user_id = u) then
+    raise exception 'reading status started a trial';
+  end if;
   e := public.yogi_access(u);
+  if e <> public.yogi_existing_access(u) then raise exception 'initialized entitlement differs'; end if;
   first_seen := (e->>'trialEndsAt')::timestamptz;
   if e->>'plan' <> 'trial' or first_seen <> now() + interval '336 hours' then raise exception 'wrong trial'; end if;
   e := public.yogi_access(u);
@@ -31,8 +37,18 @@ begin
     raise exception 'expired trial was usable';
   end if;
   ref := (public.yogi_checkout(u,'product-1',9900)->>'ref')::uuid;
+  if not public.yogi_known_billing_product('product-1') or public.yogi_known_billing_product('never-sold') then
+    raise exception 'failed product history lookup';
+  end if;
   if ref is null or (public.yogi_checkout(u,'product-1',9900)->>'ref')::uuid <> ref then
     raise exception 'duplicate pending checkout';
+  end if;
+  update yogi_private.checkouts set created_at = now() - interval '14 days' where user_id = u;
+  if (public.yogi_checkout(u,'product-1',9900)->>'ref')::uuid <> ref then
+    raise exception 'a later visit created another unpaid checkout for the same purchase';
+  end if;
+  if (public.yogi_checkout(u,'product-1',12900)->>'ref')::uuid = ref then
+    raise exception 'a changed price reused a previously issued checkout';
   end if;
   body := public.yogi_apply_billing('wrong','key-wrong','paid',ref,'product-1','charge0',started,started,now()+interval '1 day',1);
   if body <> 'mismatch' then raise exception 'incorrect amount'; end if;
@@ -51,10 +67,15 @@ begin
   if e->>'plan' <> 'pro' or (e->>'proUntil')::timestamptz <> now()+interval '3 days' then raise exception 'period end'; end if;
   if public.yogi_checkout(u,'product-1',9900)->>'error' <> 'already_pro' then raise exception 'duplicate checkout while pro'; end if;
   if public.yogi_access(other_user)->>'plan' <> 'trial' then raise exception 'cross-account access'; end if;
-  body := public.yogi_apply_billing('paid','key-paid','paid',ref,'product-1','charge1',started,started,now()+interval '9 days',9900);
+  body := public.yogi_apply_billing('paid','key-paid','paid',ref,'product-1','charge1',started,started,now()+interval '4 days',9900);
   if body <> 'duplicate' then raise exception 'event idempotency'; end if;
-  body := public.yogi_apply_billing('different','delivery2','paid',ref,'product-1','charge1',now(),started,now()+interval '9 days',9900);
+  body := public.yogi_apply_billing('different','delivery2','paid',ref,'product-1','charge1',started,started,now()+interval '4 days',9900);
   if body <> 'duplicate' then raise exception 'charge idempotency'; end if;
+  body := public.yogi_apply_billing('different','delivery3','paid',ref,'product-1','charge1',started,started,now()+interval '9 days',9900);
+  if body <> 'conflict' then raise exception 'conflicting charge silently accepted'; end if;
+  second_ref := (public.yogi_checkout(other_user,'product-1',9900)->>'ref')::uuid;
+  body := public.yogi_apply_billing('cross-user','key-cross-user','paid',second_ref,'product-1','charge1',started,started,now()+interval '4 days',9900);
+  if body <> 'conflict' or public.yogi_existing_access(other_user)->>'plan' <> 'trial' then raise exception 'payment reused by another account'; end if;
   perform public.yogi_apply_billing('refund','key-refund','refund',null,'product-1','charge1',now(),started,null,1000);
   if public.yogi_access(u)->>'plan' <> 'pro' then raise exception 'round refund ended subscription'; end if;
   perform public.yogi_apply_billing('ended','key-ended','terminated',ref,'product-1','charge1',now(),started,now(),null);
