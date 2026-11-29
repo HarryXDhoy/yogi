@@ -1,7 +1,8 @@
 # 개인정보처리방침 (Privacy Policy)
 
-최종 수정일: 2026-11-29  
-대상 제품: **요기 (Yogi)** Chrome 확장 프로그램 0.13.0과 요기 서버
+2026년 11월 29일 갱신
+
+대상 제품: **요기 (Yogi)** Chrome 확장 프로그램 0.16.1과 요기 서버
 
 요기는 Google 로그인으로 계정을 확인하고, 요기 서버를 거쳐 AI 모델을 호출합니다. 이 문서는 요기가 어떤 정보를 어디로 전송하고, 어디에 저장하며, Chrome 권한을 왜 요청하는지 실제 동작 기준으로 설명합니다.
 
@@ -15,7 +16,7 @@
 - **Google 로그인 계정**: Google 로그인 때 Supabase 인증이 받는 계정 정보(이메일 등)와 요기 계정 ID
 - **이용권**: 무료·Pro 이용 상태와 Pro 이용 기간
 - **결제 기록**: 결제를 시작한 시각·상품 ID·금액과 그때의 포함 사용량, 그로블이 알려 준 결제·환불·해지 사실(주문번호, 상품 ID, 금액, 발생 시각). 그로블이 보낸 원문과 카드 정보는 보관하지 않습니다.
-- **사용량**: 요청마다 작업 ID, 단계 수, 목표 문장의 해시값(SHA-256). 목표 문장 원문은 보관하지 않습니다. 모델을 호출할 때마다 화면 관찰 ID, 시각, 예약·차감한 금액을 기록합니다. 월 무료 요청 수, Pro 이용 예산, 단기 호출 한도를 계산하는 데 씁니다.
+- **사용량**: 요청마다 작업 ID, 단계 수, 목표 문장의 해시값(SHA-256). 목표 문장 원문은 보관하지 않습니다. 모델을 호출할 때마다 화면 관찰 ID, 시각, 예약·차감한 금액을 기록합니다. 월 무료 요청 수와 Pro 이용 예산을 계산하고, 같은 단계의 중복 차감을 방지하는 데 씁니다.
 
 **서버를 거쳐 가지만 보관하지 않는 정보**
 
@@ -36,7 +37,7 @@
 
 ## 2. 제3자 서비스
 
-- **AI 모델 제공자**: 위 질문과 화면 요소 정보는 요기 운영자의 API 키로 모델 제공자에게 전달됩니다. 사용자의 계정 정보는 함께 보내지 않습니다. 전달된 데이터의 처리 기준은 해당 제공자의 정책을 따릅니다.
+- **OpenAI**는 요기 서버가 보낸 질문, 화면 요소와 결과 문구, 최근 작업 맥락 또는 화면 도식을 처리하여 다음 행동을 제안합니다. 페이지와 질문에 사용자가 직접 넣은 개인정보가 포함될 수 있습니다. 요기 로그인 세션은 모델에 전달하지 않습니다.
 - **Google**: 로그인은 Google 계정 화면에서 진행하며, 요기는 비밀번호를 받지 않습니다.
 - **그로블(Groble)**: Pro 결제는 그로블 결제창에서 진행합니다. 카드 등 결제 수단 정보는 그로블이 처리하며 요기는 받지 않습니다. 결제를 계정과 연결하기 위해 결제 링크에 계정별 참조값을 붙입니다.
 - **Supabase**: 계정, 이용권, 결제 기록, 사용량을 보관하는 데이터베이스와 서버 함수를 제공합니다.
@@ -78,11 +79,15 @@
 - Chrome에서 요기 확장을 제거하면 확장에 저장된 모든 설정, 로그인 세션, 대화 기록이 함께 삭제됩니다.
 - 서버에 보관된 계정, 이용권, 결제 기록, 사용량의 삭제는 요기 운영자에게 요청해 주세요.
 
+운영자는 HarryXDhoy입니다. 공개 문의에는 이메일, 결제번호 등 개인정보를 적지 마세요. [운영자 문의](https://github.com/HarryXDhoy/yogi/issues)
+
+요기는 이용자 데이터를 판매하거나 광고 목적으로 제공하지 않습니다. Google API에서 받은 정보는 Chrome 웹 스토어 사용자 데이터 정책의 제한적 사용 요건에 따라 처리합니다. [Chrome 웹 스토어 사용자 데이터 정책](https://developer.chrome.com/docs/webstore/program-policies/policies#protecting_user_privacy)
+
 ---
 
 ## English Summary (for Chrome Web Store Review)
 
-- **Account and hosted model:** Users sign in with Google through Supabase Auth. The Yogi server (a Supabase project) stores the account, plan and subscription periods, normalized billing facts received from the payment provider (Groble), and usage records for quotas and rate limits (task ID, step count, a SHA-256 hash of the goal text, observation ID, time, and the amount charged against the plan). The goal text itself is not stored. No analytics, ad tracking, or telemetry is used.
+- **Account and hosted model:** Users sign in with Google through Supabase Auth. The Yogi server (a Supabase project) stores the account, plan and subscription periods, normalized billing facts received from the payment provider (Groble), and usage records for plan allowances and duplicate request detection (task ID, step count, a SHA-256 hash of the goal text, observation ID, time, and the amount charged against the plan). The goal text itself is not stored. No analytics, ad tracking, or telemetry is used.
 - **Data sent for model requests:** The user's prompt and page element metadata (temporary IDs, labels, roles, short context/status cues, and synthetic numbered layout/glyph schematics, never raw page screenshots or pre-existing form values) are sent to the Yogi server, which forwards them to the operator's AI model provider without storing them in its database.
 - **Local storage:** The sign-in session, preferences, and conversation history (up to the 30 most recent entries per account, never saved in incognito windows) are kept in `chrome.storage.local` (`TRUSTED_CONTEXTS`).
 - **Payments:** Card details are entered on Groble's checkout page and never reach Yogi.

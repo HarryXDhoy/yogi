@@ -63,13 +63,19 @@ async function modelState(expected) {
   if (expected !== undefined && expected !== state.modelRevision) throw modelFailure('stale');
   return state;
 }
-async function modelDocument(sender) {
+async function modelDocument(sender, observedURL=sender.url) {
+  // Chrome may keep MessageSender.url at the document's entry path after pushState.
+  let page;
+  try { page=new URL(observedURL); } catch { throw modelFailure('document_changed'); }
+  if (typeof observedURL!=='string' || observedURL.length>8192 || page.origin!==new URL(sender.url).origin ||
+      page.username || page.password) throw modelFailure('document_changed');
   const id = sender.documentId;
   if (!id || (await chrome.storage.session.get(id))[id] !== sender.tab.id) throw modelFailure('document_changed');
   const tab = await chrome.tabs.get(sender.tab.id).catch(()=>null);
-  if (!tab?.active || tab.pendingUrl || (tab.url && tab.url !== sender.url)) throw modelFailure('document_changed');
+  if (!tab?.active || tab.pendingUrl || (tab.url && tab.url !== page.href)) throw modelFailure('document_changed');
   const probe = await chrome.tabs.sendMessage(tab.id, {type:'routeProbe'}, {documentId:id}).catch(() => null);
-  if (probe?.url !== sender.url) throw modelFailure('document_changed');
+  if (probe?.url !== page.href) throw modelFailure('document_changed');
+  return {...sender,url:page.href};
 }
 async function openSettingsTab(windowId) {
   // First install has no window to target; otherwise stay in the window that asked.
@@ -170,10 +176,7 @@ async function handle(msg, sender) {
   if (!trusted && !content) throw Error('허용되지 않은 화면이에요.');
   if (content && msg.type === 'firstUse') return offerFirstUse(sender);
   if (content && ['panelHistory','panelThread'].includes(msg.type)) {
-    const current = new URL(msg.observedURL);
-    if (current.origin !== new URL(sender.url).origin) throw modelFailure('document_changed');
-    const document = {...sender,url:current.href};
-    await modelDocument(document);
+    const document = await modelDocument(sender,msg.observedURL);
     return YogiHistory.handle(msg, document, false);
   }
   if (['historyList','historyDelete','historyStart','historyReply','historyOutcome'].includes(msg.type)) {
@@ -185,7 +188,7 @@ async function handle(msg, sender) {
   const documentKey = sender.documentId;
   const expectedModel = content ? msg.expectedModelRevision : undefined;
   if (['accountStatus','accountSignIn','accountSignOut','accountCheckout'].includes(msg.type)) {
-    if (content) await modelDocument(sender);
+    if (content) sender=await modelDocument(sender,msg.observedURL);
     if (msg.type==='accountSignOut' && !trusted) throw Error('설정에서 로그아웃해 주세요.');
     if (msg.type==='accountSignIn') await YogiAccount.signIn();
     if (msg.type==='accountSignOut') await YogiAccount.signOut();
@@ -228,7 +231,7 @@ async function handle(msg, sender) {
     if (msg.type === 'routeOptions') return YogiTabs.options(msg, sender);
     if (msg.type === 'routeSwitch') return YogiTabs.switchTo(msg, sender);
     if (msg.type === 'routeCancel') return YogiTabs.cancel(sender, msg.requestId);
-    if (['agentArm','agentDisarm','agentOpen','agentFollow','agentReturn'].includes(msg.type)) return YogiAgentSession.handle(msg,sender);
+    if (['agentArm','agentDisarm','agentOpen','agentFollow','agentReturn','agentNavigationPending'].includes(msg.type)) return YogiAgentSession.handle(msg,sender);
   }
   if (msg.type === 'cancel' && content) {
     const request = inflight.get(documentKey);
@@ -275,16 +278,7 @@ async function handle(msg, sender) {
     const payload = agent ? YogiAgentModel.checked(msg.payload) : guidanceObservation(msg.payload);
     if (typeof msg.taskId!=='string' || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(msg.taskId))
       throw Error('이 작업의 요청 번호를 확인할 수 없어요. 요기를 다시 열어 주세요.');
-    if (msg.observedURL !== undefined) {
-      let live;
-      try { live=new URL(msg.observedURL); } catch { throw modelFailure('document_changed'); }
-      if (typeof msg.observedURL!=='string' || msg.observedURL.length>8192 || live.origin!==new URL(sender.url).origin ||
-          live.username || live.password) throw modelFailure('document_changed');
-      // sender.url can retain its creation path after pushState. modelDocument
-      // independently checks this observation against the enrolled top document and foreground tab.
-      sender={...sender,url:live.href};
-    }
-    await modelDocument(sender);
+    sender=await modelDocument(sender,msg.observedURL);
     const membership=YogiMembership.check(await YogiMembership.read());
     await modelState(expectedModel);
     inflight.get(documentKey)?.controller.abort();

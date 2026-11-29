@@ -7,9 +7,10 @@ globalThis.YogiMembership = (() => {
     signed_out:'Google로 로그인하면 매달 10건까지 무료로 요청할 수 있어요.',
     stale:'계정이나 이용 상태가 바뀌었어요. 현재 화면에서 다시 시도해 주세요.',
   };
+  const transientIssues=['network','limit','auth_busy','service_busy'];
   function fail(code) { throw Object.assign(Error(descriptions[code]),{code}); }
   function publicView(a) {
-    const issue=a.state==='unavailable' && ['setup','network','limit','invalid'].includes(a.issue) ? {issue:a.issue} : {};
+    const issue=a.state==='unavailable' && (transientIssues.includes(a.issue) || ['setup','invalid'].includes(a.issue)) ? {issue:a.issue} : {};
     const usage=a.usage ? {used:a.usage.used,limit:a.usage.limit,unit:a.usage.unit,resetsAt:a.usage.resetsAt} : null;
     const proAllowance=a.proAllowance ? {unit:a.proAllowance.unit,limit:a.proAllowance.limit} : null;
     return {state:a.state, ...issue, usage, proAllowance, proEndsAt:a.proEndsAt || null, defaultModel:a.defaultModel || '',
@@ -25,7 +26,13 @@ globalThis.YogiMembership = (() => {
     if (until && Date.parse(until)<=Date.now()) fail('stale');
   }
   async function load(session,statusOnly) {
-    const account=publicView(await YogiAccount.status());
+    let account=publicView(await YogiAccount.status());
+    // A transient status failure on arrival is not evidence of a different
+    // subscription. Retry this read once before invalidating an in-flight goal.
+    if (!statusOnly && session && account.state==='unavailable' && account.issue==='network') {
+      if (session !== await YogiAccount.accountKey()) fail('stale');
+      account=publicView(await YogiAccount.status());
+    }
     const owner=await YogiAccount.userId();
     // A rejected refresh token is removed by status() during this call.
     if (account.state==='signed_out' && !owner) session='';
@@ -41,7 +48,7 @@ globalThis.YogiMembership = (() => {
       const previous=old.accountBinding || {};
       // A lost connection says nothing about the plan. Report it to the caller, but
       // keep the last verified binding so it cannot cancel work in other tabs.
-      if (account.state==='unavailable' && ['network','limit'].includes(account.issue) && previous.session===session &&
+      if (account.state==='unavailable' && transientIssues.includes(account.issue) && previous.session===session &&
           previous.owner===owner && ['free','pro'].includes(previous.state)) return;
       if (previous.session===session && previous.owner===owner && previous.state===account.state && previous.issue===account.issue &&
           previous.proEndsAt===account.proEndsAt &&

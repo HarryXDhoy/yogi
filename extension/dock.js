@@ -7,6 +7,7 @@
       pointer-events:auto;touch-action:none;user-select:none;box-shadow:0 3px 12px #28203229,0 1px 3px #33293918;color:#8062e8;
       transition:opacity 130ms,transform 180ms cubic-bezier(.2,.72,.2,1),visibility 0s}
     .yogi-logo svg{width:29px;height:29px;pointer-events:none}
+    .yogi-logo[data-mic]::after{content:"";position:absolute;right:1px;bottom:1px;width:9px;height:9px;border-radius:50%;background:#19724e;border:2px solid #fff}
     .yogi-launch-note{position:fixed;bottom:72px;right:18px;width:max-content;max-width:min(280px,85vw);margin:0;padding:9px 12px;
       background:#302938;color:white;border-radius:10px;box-shadow:0 2px 10px #28203229;font:13px/1.5 system-ui,sans-serif;pointer-events:none}
     .yogi-launch-note[hidden]{display:none}

@@ -32,7 +32,7 @@
       if (enable) {
         const granted = await chrome.permissions.request(allSites);
         if (granted) await chrome.storage.local.set({logoGrantedAccess:false});
-        $('tab-access-note').textContent = granted ? '요기가 작업을 위해 여는 새 탭에서 바로 이어갈 수 있어요.' :
+        $('tab-access-note').textContent = granted ? '요기가 작업 중에 이동하는 사이트와 새 탭에서 바로 이어갈 수 있어요.' :
           '처음 방문하는 사이트에서는 Chrome 도구 모음의 요기 아이콘을 눌러 이어가세요.';
       } else {
         if (await chrome.permissions.remove(allSites)) {

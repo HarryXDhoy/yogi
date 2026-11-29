@@ -68,6 +68,31 @@ function environment() {
   return {node,document,context,api:context.YogiPageAgent,page:context.YogiPageAgent.create()};
 }
 
+test('automated recovery can scroll a visible text-only reader in a fixed page',async()=>{
+  const {node,document,context,page}=environment();
+  document.scrollingElement=node('html');
+  document.body=node('body','',{},document.scrollingElement);
+  const pane=node('main','',{'aria-label':'안내서 본문'},document.body);
+  const paragraph=node('p','신청 절차는 문서 아래에 있어요.',{},pane);
+  pane.clientHeight=300;pane.scrollHeight=1200;
+  context.getComputedStyle=el=>({overflowY:el===pane?'auto':'visible'});
+  document.hit=paragraph;
+  const first=page.observe('안내서에서 신청 절차 찾아줘');
+  const row=first.candidates.find(c=>c.role==='scrollbar');
+  assert.equal(row.name,'안내서 본문');
+  assert.match(row.state,/맨 위, 아래로 가능/);
+  assert.equal((await page.execute({id:row.id,action:'scroll',direction:'down'})).changed,true);
+  assert.ok(pane.scrollTop>0);
+  pane.scrollTop=900;
+  const bottom=page.observe().candidates.find(c=>c.role==='scrollbar');
+  assert.match(bottom.state,/위로 가능, 맨 아래/);
+  const dialog=node('aside','',{'aria-modal':'true'},document.body);
+  assert.equal(page.resolve(bottom.id),null);
+  delete dialog.attrs['aria-modal'];
+  pane.attrs['data-private']='';
+  assert.equal(page.observe().candidates.some(c=>c.role==='scrollbar'),false);
+});
+
 test('a real local button requires a changed neighboring output; unrelated changes and replay are rejected',async()=>{
   const {node,page}=environment(),area=node('section'),button=node('button','분류별 보기',{type:'button'},area);
   const output=node('output','항목 2개',{},area);
@@ -85,6 +110,42 @@ test('a real local button requires a changed neighboring output; unrelated chang
   dead.onClick=()=>{unrelated.innerText='다른 영역 완료';};
   const c=page.observe('이전 보기').candidates.find(c=>c.name==='이전 보기');
   assert.equal((await page.execute({id:c.id,action:'click'})).changed,false);
+});
+
+test('only a live, eligible, observed button gets a scripted navigation checkpoint',()=>{
+  const {node,page,api,context}=environment();
+  const button=node('button','다음 페이지',{type:'button'});
+  node('button','결제하기',{type:'button'});
+  const link=node('a','도움말',{href:'https://reading.example/help'});link.href='https://reading.example/help';
+  const frame=page.observe('다음 페이지'), id=frame.candidates.find(c=>c.name==='다음 페이지').id;
+  assert.ok(page.canArmClick(id));assert.ok(api.canArmClick(id));
+  for (const row of frame.candidates.filter(c=>c.id!==id)) assert.equal(api.canArmClick(row.id),false);
+  button.disabled=true;assert.equal(api.canArmClick(id),false);button.disabled=false;
+  page.observe('다음 페이지');assert.equal(api.canArmClick(id),false);
+  const controller=new AbortController(), next=api.create({signal:controller.signal});
+  const latest=next.observe('다음 페이지').candidates.find(c=>c.name==='다음 페이지').id;
+  assert.ok(api.canArmClick(latest));controller.abort();assert.equal(api.canArmClick(latest),false);
+  const url='https://reading.example/articles/2?page=2#contents';
+  assert.equal(context.YogiPageAgent.publicNavigationURL(url),url);
+  for (const value of ['/relative','https://reading.example/checkout','https://reading.example/#/delete','https://reading.example/?code=one',
+    'https://reading.example/#access_token=opaque','https://reading.example/oauth/return','https://user@reading.example/page'])
+    assert.equal(api.publicNavigationURL(value),'');
+});
+
+test('a non-submitting wizard button can continue its same-site route, while form submissions and private steps cannot',()=>{
+  const {node,page}=environment();
+  const form=node('form');
+  const next=node('button','다음 화면',{type:'button'},form);
+  const submit=node('button','응답 제출',{type:'submit'},form);
+  const privateForm=node('form');
+  node('input','',{type:'password'},privateForm);
+  const privateNext=node('button','계속',{type:'button'},privateForm);
+  for (const el of [next,submit,privateNext]) el.form=el.closest('form');
+  const frame=page.observe('다음 화면으로 넘어가 줘');
+  const issued=el=>frame.candidates.find(c=>c.name===el.innerText)?.id;
+  assert.equal(page.canArmClick(issued(next)),true);
+  assert.equal(page.canArmClick(issued(submit)),false);
+  assert.equal(page.canArmClick(issued(privateNext)),false);
 });
 
 test('structural div disclosure, delayed related panel state, stale, aborted and consequential controls',async()=>{
@@ -130,6 +191,52 @@ test('GET search target uses the sole local search field and excludes forms with
   assert.equal(new URL(api.navigationFor(submit).url).searchParams.get('q'),'빛 굴절');
   form.method='post';assert.equal(api.navigationFor(submit),null);form.method='get';
   form.elements.push(node('input','',{name:'csrf',type:'hidden'},form));assert.equal(api.navigationFor(submit),null);
+});
+
+test('semantic GET search issues Enter for an alternate query parameter and an unlabeled submit button',async()=>{
+  const {node,page,api}=environment(),form=node('form','',{role:'search'});
+  const query=node('input','Suche',{type:'text',role:'searchbox',name:'searchTerm'},form);
+  const submit=node('button','',{type:'submit'},form);
+  form.method='get'; form.action='https://reading.example/de/search';
+  query.form=submit.form=form; form.elements=[query,submit];
+  query.value='Museum & Park';
+  let submitted=0; form.requestSubmit=()=>{submitted++;};
+  const {candidates}=page.observe('박물관을 검색해줘');
+  const input=candidates.find(c=>c.name==='Suche');
+  assert.ok(input.keys.includes('Enter'));
+  const nav=page.navigation(input.id,'press','Enter');
+  assert.equal(nav.url,'https://reading.example/de/search?searchTerm=Museum+%26+Park');
+  assert.equal(api.navigationFor(submit).url,nav.url);
+  assert.equal((await page.execute({id:input.id,action:'press',value:'Enter'},{navigation:nav})).navigationPending,true);
+  assert.equal(submitted,1);
+  query.attrs.name='s'; form.action='https://reading.example/';
+  assert.equal(api.searchNavigation(query).url,'https://reading.example/?s=Museum+%26+Park');
+});
+
+test('alternate query parameters require a pure lookup with a single safe field',()=>{
+  const {node,api}=environment(),form=node('form','',{role:'search'});
+  const field=node('input','Find',{type:'search',name:'fullText'},form);
+  const submit=node('button','',{type:'submit'},form);
+  form.action='https://reading.example/lookup'; form.method='get'; field.form=submit.form=form;
+  form.elements=[field,submit]; field.value='timetable';
+  const canSubmit=()=>Boolean(api.searchNavigation(field) || api.navigationFor(submit));
+  assert.ok(canSubmit());
+  for (const name of ['comment','message','action','email','token','address']) {
+    field.attrs.name=name;
+    assert.equal(canSubmit(),false,name);
+  }
+  field.attrs.name='fullText';
+  for (const path of ['/post','/api/messages','/checkout','/delete/search','/']) {
+    form.action='https://reading.example'+path;
+    assert.equal(canSubmit(),false,path);
+  }
+  form.action='https://reading.example/lookup';
+  field.attrs.dirname='extraValue';
+  assert.equal(canSubmit(),false);delete field.attrs.dirname;
+  form.elements.push(node('input','',{type:'hidden',name:'token'},form));
+  assert.equal(canSubmit(),false);form.elements.pop();
+  form.attrs.role='';field.type=field.attrs.type='text';
+  assert.equal(canSubmit(),false);
 });
 
 test('a same-document TOC scrolls to the live matching heading without a click, hash navigation or clipboard action',async()=>{
@@ -461,6 +568,45 @@ test('only live navigable anchors can be deliberately opened in another tab',()=
   assert.ok(!rows.find(c=>c.name==='상품 결제')?.actions.includes('open_tab'));
   source.attrs.href='/another/link';
   assert.equal(page.navigation(row.id,'open_tab'),null);
+});
+
+test('crowded pages keep visible result controls and open menus for goals in another language',()=>{
+  const {node,page}=environment(),nav=node('nav');
+  for (let i=1;i<=70;i++) node('a','Category '+i,{href:'/topics/'+i},nav);
+  const main=node('main'),list=node('ul','',{},main);
+  for (const title of ['Spring workshop','Autumn workshop']) {
+    const item=node('li','',{},list);
+    node('h2',title,{},item);
+    node('a','Read more',{href:'/workshops/'+title.split(' ')[0]},node('div','',{},item));
+  }
+  const menu=node('div','',{role:'menu'},main);
+  node('button','Alphabetical',{type:'button'},menu);
+  const rows=page.observe('가을 행사 일정을 찾아줘').candidates;
+  assert.equal(rows.length,64);
+  assert.ok(rows.some(r=>r.name==='Category 1'));
+  assert.ok(rows.some(r=>r.name==='Alphabetical'));
+  const more=rows.filter(r=>r.name==='Read more');
+  assert.equal(more.length,2);
+  assert.match(more[0].context,/Spring workshop/);
+  assert.match(more[1].context,/Autumn workshop/);
+  assert.ok(page.key(more[0].id)!==page.key(more[1].id));
+  assert.equal(page.observe('Autumn workshop').candidates[0].context.split(' / ')[0],'Autumn workshop');
+});
+
+test('table actions use their own visible row headers without reading fields or private labels',()=>{
+  const {node,page}=environment(),table=node('table');
+  for (const [title,attrs] of [['Morning session',{}],['Evening session',{}],['Hidden client',{'data-private':''}]]) {
+    const tr=node('tr','',{},table);
+    node('th',title,{scope:'row',...attrs},tr);
+    node('input','',{type:'text',value:'unpublished draft'},tr);
+    node('button','Details',{type:'button'},node('td','',{},tr));
+  }
+  const frame=page.observe('Show the evening program');
+  const rows=frame.candidates.filter(r=>r.name==='Details');
+  assert.equal(rows.length,3);
+  assert.match(rows[0].context,/Evening session/);
+  assert.ok(rows.some(r=>r.context.includes('Morning session')));
+  assert.doesNotMatch(JSON.stringify(frame),/Hidden client|unpublished draft/);
 });
 
 test('accordion IDs and year tables are readable while card fields and card numbers stay private',()=>{

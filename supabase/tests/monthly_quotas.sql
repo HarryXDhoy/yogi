@@ -40,7 +40,6 @@ begin
   r := public.yogi_reserve_monthly_step(u,t,gen_random_uuid(),goal,true,false,0);
   if r#>>'{usage,used}'<>'1' or r->>'allowed'<>'true' then raise exception 'continuation overcharged %',r; end if;
   for i in 2..10 loop
-    update yogi_private.model_steps set reserved_at=now()-interval '2 minutes' where user_id=u;
     r := public.yogi_reserve_monthly_step(u,gen_random_uuid(),gen_random_uuid(),goal,true,false,0);
     if (r#>>'{usage,used}')::int<>i or r->>'allowed'<>'true' then raise exception 'free task %: %',i,r; end if;
   end loop;
@@ -178,4 +177,37 @@ begin
   if public.yogi_settle_monthly_step(customer,obs,0)->>'settled'<>'true' then raise exception 'failed to release unused hold'; end if;
 end;
 $counted$;
+do $busy_customer$
+declare
+  customer uuid:=gen_random_uuid(); receipt uuid; ref uuid; task uuid; goal text:=repeat('c',64);
+  activation timestamptz:=now()-interval '1 day';
+  step_cost constant bigint:=5830000; -- 100 completed steps total 583 KRW.
+  r jsonb;
+begin
+  insert into auth.users values(customer);
+  ref:=(public.yogi_monthly_checkout(customer,'busy-plan',9900,0,4500)->>'ref')::uuid;
+  perform public.yogi_apply_billing('busy-sale','busy-sale','paid',ref,'busy-plan','busy-round',
+    activation,activation,now()+interval '29 days',9900);
+  for i in 1..100 loop
+    if (i-1)%25=0 then task:=gen_random_uuid(); end if;
+    receipt:=gen_random_uuid();
+    r:=public.yogi_begin_counted_step(customer,task,receipt,goal,true,true,0,4500,step_cost,1);
+    if r->>'allowed'<>'true' then raise exception 'Pro step % with funds denied: %',i,r; end if;
+    if public.yogi_bound_counted_step(customer,receipt,step_cost)->>'allowed'<>'true' or
+      public.yogi_settle_monthly_step(customer,receipt,step_cost)->>'settled'<>'true' then
+      raise exception 'Pro step % did not settle',i;
+    end if;
+  end loop;
+  r:=public.yogi_monthly_access(customer,0,4500);
+  if r#>>'{usage,limit}'<>'4500' or r#>>'{usage,used}'<>'583' then raise exception 'wrong balance %',r; end if;
+  if public.yogi_begin_counted_step(customer,task,receipt,goal,true,true,0,4500,step_cost,1)->>'reason'<>'duplicate'
+    then raise exception 'replay charged twice'; end if;
+  r:=public.yogi_begin_counted_step(customer,task,gen_random_uuid(),goal,true,true,0,4500,4500000000,1);
+  if r->>'allowed'<>'true' or r->>'reservedMicroKrw'<>'3917000000' then
+    raise exception 'step 101 could not use the remaining 3,917 won: %',r;
+  end if;
+  if public.yogi_begin_counted_step(customer,task,gen_random_uuid(),goal,true,true,0,4500,1,1)->>'reason'<>'monthly_limit'
+    then raise exception 'overlapping reservations exceeded budget'; end if;
+end;
+$busy_customer$;
 rollback;

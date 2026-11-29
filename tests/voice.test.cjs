@@ -6,7 +6,7 @@ const vm = require('node:vm');
 const source = fs.readFileSync(path.join(__dirname, '../extension/voice.js'), 'utf8');
 
 function harness() {
-  const sessions = [], spoken = [], asked = [], states = [], timers = new Map();
+  const sessions = [], spoken = [], asked = [], states = [], wakes=[], timers = new Map();
   let now = 0, id = 0, visible = true;
   const ctx = vm.createContext({
     Date:{now:() => now},
@@ -26,6 +26,7 @@ function harness() {
   };
   const voice = ctx.YogiVoice.session({
     win, active:() => visible, update:state => states.push(state), maxLength:500,
+    onWake:() => wakes.push(now),
     ask(text) { asked.push(text); voice.question(text); },
   });
   function tick(ms) {
@@ -43,7 +44,7 @@ function harness() {
       isFinal:typeof text === 'string', 0:{transcript:typeof text === 'string' ? text : text.interim},
     }))});
   }
-  return {voice, win, sessions, spoken, asked, states, tick, results, hidden() { visible = false; }};
+  return {voice, win, sessions, spoken, asked, states, wakes, tick, results, hidden() { visible = false; }};
 }
 
 test('only an intentional wake at the start opens a question, and a final is consumed once', () => {
@@ -59,7 +60,7 @@ test('only an intentional wake at the start opens a question, and a final is con
   const parts = ['아까 요기야 하고 불렀어', '요기서 쉬자', '요기야, 도움말 어디 있어?'];
   h.results(rec, 2, ...parts);
   h.results(rec, 2, ...parts);
-  h.tick(900);
+  h.tick(1600);
   assert.deepEqual(h.asked, ['도움말 어디 있어?']);
   assert.equal(h.spoken[0].text, h.asked[0]);
   assert.equal(rec.aborted, true);
@@ -76,8 +77,88 @@ test('wake and question may arrive separately; interim text and pauses between c
   h.tick(1400);
   assert.equal(h.asked.length, 0);
   h.results(rec, 2, '요기', '검색창에', '주간 계획 입력해 줘');
-  h.tick(900);
+  h.tick(1600);
   assert.deepEqual(h.asked, ['검색창에 주간 계획 입력해 줘']);
+});
+
+test('spaced and split Korean calls wake once and submit the command without the name', () => {
+  for (const [parts,goal] of [
+    [['요','기야, 오늘 일정 찾아줘'],'오늘 일정 찾아줘'],
+    [['요기','야, 도서관 찾아줘'],'도서관 찾아줘'],
+    [['요 기 야 이번 주 날씨 알려줘'],'이번 주 날씨 알려줘'],
+  ]) {
+    const h=harness();
+    h.voice.toggleMic();
+    h.results(h.sessions[0],0,...parts);
+    h.tick(1600);
+    assert.deepEqual(h.asked,[goal]);
+    assert.equal(h.wakes.length,1);
+  }
+});
+
+test('interim wake is acknowledged immediately and never executes a provisional command', () => {
+  const h=harness();
+  h.voice.toggleMic();
+  const rec=h.sessions[0];
+  h.results(rec,0,{interim:'요기 야 도서관 찾아줘'});
+  h.tick(2500);
+  assert.deepEqual(h.asked,[]);
+  assert.equal(h.wakes.length,1);
+  h.results(rec,0,'요기야 도서관 운영시간 찾아줘');
+  h.tick(1600);
+  assert.deepEqual(h.asked,['도서관 운영시간 찾아줘']);
+  assert.equal(h.wakes.length,1);
+});
+
+test('a wake-word alternative can correct the name but cannot rewrite the goal or wake on unrelated talk', () => {
+  const h=harness();
+  h.voice.toggleMic();
+  const rec=h.sessions[0];
+  assert.equal(rec.maxAlternatives,4);
+  function withAlternative(best,other) {
+    return Object.assign([{transcript:best},{transcript:other}],{isFinal:true});
+  }
+  const ambient=withAlternative('여기서 쉬자','요기야 검색');
+  rec.onresult({resultIndex:0,results:[ambient]});
+  const heard=withAlternative('여기야, 부산역 검색','요기야 서울역 검색');
+  rec.onresult({resultIndex:1,results:[ambient,heard]});
+  h.tick(1600);
+  assert.equal(h.wakes.length,1);
+  assert.deepEqual(h.asked,['부산역 검색']);
+});
+
+test('speech starting before the quiet period elapses holds the command until the next final result', () => {
+  const h=harness();
+  h.voice.toggleMic();
+  const rec=h.sessions[0];
+  h.results(rec,0,'요기야 검색창에');
+  h.tick(1100);
+  rec.onspeechstart();
+  h.tick(1800);
+  assert.deepEqual(h.asked,[]);
+  h.results(rec,1,'요기야 검색창에','주간 계획을 써 줘');
+  h.tick(1600);
+  assert.deepEqual(h.asked,['검색창에 주간 계획을 써 줘']);
+});
+
+test('a network interruption reconnects without losing the wake, but repeated failures stop and remain visible', () => {
+  const h=harness();
+  h.voice.toggleMic();
+  h.results(h.sessions[0],0,'요기야');
+  h.sessions[0].onerror({error:'network'});
+  h.tick(800);
+  h.results(h.sessions[1],0,'미술관 찾아줘');
+  h.tick(1600);
+  assert.deepEqual(h.asked,['미술관 찾아줘']);
+  h.spoken[0].onend();
+  let index=2;
+  for (const delay of [800,1400,2500]) {
+    h.sessions[index++].onerror({error:'network'});
+    h.tick(delay);
+  }
+  assert.equal(h.sessions.length,5);
+  assert.equal(h.states.at(-1).mic,false);
+  assert.match(h.states.at(-1).note,/연결/);
 });
 
 test('narration suspends listening, speaks question then guidance, and ignores its own late echo', () => {
@@ -85,7 +166,7 @@ test('narration suspends listening, speaks question then guidance, and ignores i
   h.voice.toggleMic();
   const rec = h.sessions[0];
   h.results(rec, 0, '요기야, 그래프를 그려 줘');
-  h.tick(900);
+  h.tick(1600);
   h.voice.say('빈 수식칸을 선택하세요.');
   h.results(rec, 1, '요기야, 그래프를 그려 줘', '요기야, 결제해 줘');
   h.spoken[0].onend();
@@ -101,7 +182,7 @@ test('wake expires, 취소 clears the question, and overlong transcripts are nev
   h.voice.toggleMic();
   const rec = h.sessions[0];
   h.results(rec, 0, '요기야');
-  h.tick(11000);
+  h.tick(13000);
   h.results(rec, 1, '요기야', '로그인 버튼을 눌러줘', '요기야', '취소', '슬라이드 만들어줘', '요기야 ' + '가'.repeat(501));
   h.tick(2000);
   assert.equal(h.asked.length, 0);
@@ -185,7 +266,7 @@ test('pressing the primary mic starts the first request directly, then waits for
   const h = harness();
   h.voice.toggleMic(true);
   h.results(h.sessions[0], 0, '이번 일요일에 도서관이 몇 시에 닫는지 찾아줘');
-  h.tick(900);
+  h.tick(1600);
   assert.deepEqual(h.asked, ['이번 일요일에 도서관이 몇 시에 닫는지 찾아줘']);
   h.spoken[0].onend();
   h.results(h.sessions[1], 0, '옆 사람과 대화 중');

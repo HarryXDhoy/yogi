@@ -54,6 +54,7 @@
       (/찾아|찾고|찾을|어디|가리켜|보여\s*줘|\b(?:find|locate|where|show me)\b/iu.test(nav) ||
         (explicit && /버튼|링크|입력칸|button|link|field/iu.test(nav)));
     return {
+      stay,
       direct: !stay && direct,
       search: !stay && search,
       scope,

@@ -75,23 +75,9 @@ PY
 }
 
 build_store_zip() {
-  local tmp out count
-  tmp="$(mktemp -d)"
-  out="$(pwd)/dist/yogi-chrome-web-store.zip"
-  trap 'rm -rf "$tmp"' RETURN
-
-  configured_extension "$tmp"
-  python3 - "$tmp/extension/manifest.json" <<'PY'
-import json, pathlib, sys
-path = pathlib.Path(sys.argv[1])
-manifest = json.loads(path.read_text(encoding='utf-8'))
-manifest.pop('key', None)
-path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
-PY
-
-  count="$(zip_directory "$tmp/extension" "$out")"
-  echo "dist/yogi-chrome-web-store.zip 을 만들었어요 (루트 manifest.json, key 제거): ${count}개 파일"
-  echo "스토어가 새 확장 ID를 부여해요. 공개 전에 요기 서버의 허용 출처(supabase/functions/yogi-api/api.mjs)와 Supabase 리디렉션 주소를 새 ID로 바꿔 주세요." >&2
+  mkdir -p dist
+  python3 scripts/configure_account.py --webstore --zip dist/yogi-chrome-web-store.zip
+  echo "패키지에서 발급된 항목 ID와 로그인 리디렉션을 연결하려면 docs/chrome-web-store.md를 확인하세요."
 }
 
 build_release_zip() {

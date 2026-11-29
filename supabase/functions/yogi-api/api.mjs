@@ -66,9 +66,8 @@ function modelConfig(env, plan) {
   let url;
   try { url = new URL(env('YOGI_MODEL_BASE_URL') || 'https://api.openai.com/v1'); } catch { return null; }
   const official = url.origin==='https://api.openai.com' && ['/v1','/v1/chat/completions'].includes(url.pathname.replace(/\/+$/, ''));
-  const freeModel = env('YOGI_DEFAULT_MODEL')?.trim() ?? (official ? 'gpt-6-luna' : '');
-  const model = plan==='pro' ? env('YOGI_PRO_MODEL')?.trim() ?? (official ? PRO_MODEL : '') : freeModel;
-  if (!model || (plan==='pro' && model===freeModel) || model.length>180 || /[\x00-\x1f\x7f]/.test(model) ||
+  const model = env(plan==='pro' ? 'YOGI_PRO_MODEL' : 'YOGI_DEFAULT_MODEL')?.trim() ?? (official ? PRO_MODEL : '');
+  if (!model || model.length>180 || /[\x00-\x1f\x7f]/.test(model) ||
       !key || !/^[\x21-\x7e]+$/.test(key) || !['true','false'].includes(vision) ||
       url.protocol!=='https:' || url.username || url.password || url.search || url.hash) return null;
   const basePath = url.pathname.replace(/\/+$/, '');
@@ -136,21 +135,87 @@ function monthlyLimit(plan, usage) {
   return Object.assign(problem(429,'monthly_limit',quotaMessages[quotaState]),{quotaState});
 }
 
-async function countedRequest(send,config,payload,image,signal,env,available) {
+function responsesInput(config,payload,image) {
   // These fields are shared verbatim by counting and generation. There is no
   // mutable conversation, remote file, prompt template, tool or URL to resolve.
   // Responses JSON mode checks input messages independently of instructions.
   const content = [{type:'input_text',text:JSON.stringify({...payload,responseFormat:'JSON'})}];
   if (image && config.vision) content.push({type:'input_image',image_url:image,detail:'auto'});
-  const input = {model:config.model,instructions:protocol.instructions,
+  return {model:config.model,instructions:protocol.instructions,
     input:[{role:'user',content}],text:{format:{type:'json_object'}}};
+}
+
+function backoff(res, attempt) {
+  const ms = res.headers.get('retry-after-ms');
+  const after = res.headers.get('retry-after');
+  if (ms && /^\d+(?:\.\d+)?$/.test(ms)) return Number(ms);
+  if (after && /^\d+(?:\.\d+)?$/.test(after)) return Number(after)*1000;
+  const date = after && Date.parse(after);
+  if (Number.isFinite(date)) return Math.max(0,date-Date.now());
+  return 450 * (attempt+1) + Math.floor(Math.random()*180);
+}
+
+function waitForProvider(ms,signal) {
+  signal.throwIfAborted();
+  return new Promise((resolve,reject)=>{
+    const stop=()=>{ clearTimeout(timer); reject(signal.reason); };
+    const timer=setTimeout(()=>{ signal.removeEventListener('abort',stop); resolve(); },ms);
+    signal.addEventListener('abort',stop,{once:true});
+  });
+}
+
+function providerBilling(res,detail) {
+  const codes=[detail?.error?.code,detail?.error?.type];
+  return res.status===402 || codes.some(code=>typeof code==='string' &&
+    /^(?:insufficient_quota|billing_(?:not_active|hard_limit_reached|limit_exceeded)|insufficient_credits?|credit_balance_too_low|credits_exhausted)$/i.test(code));
+}
+
+async function providerRequest(send,url,options,{config,counting=false,billing,useResponses=false}) {
+  const official=config.url.origin==='https://api.openai.com';
+  // Retries share this step's single reservation, body and overall deadline.
+  // A network failure could be a lost generation receipt and must never be replayed.
+  for (let attempt=0; ; attempt++) {
+    if (options.signal.aborted) {
+      await billing?.unused();
+      options.signal.throwIfAborted();
+    }
+    const res=await send(url,options);
+    if (res.ok) return res;
+    let detail;
+    if (res.headers.get('content-type')?.split(';')[0].trim()==='application/json') {
+      try { detail=JSON.parse(await limitedText(res,192*1024)); } catch { /* keep an ambiguous reservation */ }
+    }
+    const rejected=official && [400,401,402,403,404,429].includes(res.status) &&
+      typeof detail?.error?.type==='string' && typeof detail.error.message==='string' &&
+      !['id','choices','output','usage','response'].some(key=>Object.hasOwn(detail,key));
+    const billingIssue=providerBilling(res,detail);
+    const retryableRejection=rejected && [detail.error.code,detail.error.type].some(code=>
+      ['rate_limit_exceeded','rate_limit_error','requests','tokens'].includes(code));
+    if (!billingIssue && res.status===429 && attempt<2 && (counting || retryableRejection)) {
+      const delay=backoff(res,attempt);
+      if (delay<=3000) {
+        try { await waitForProvider(delay,options.signal); }
+        catch (error) { await billing?.unused(); throw error; }
+        continue;
+      }
+    }
+    if (billing && detail?.model===config.model && detail.usage)
+      await billing.usage(providerUsage(detail,useResponses));
+    else if (billing && rejected) await billing.unused();
+    if (billingIssue) throw problem(503,'provider_billing','요기의 모델 공급 계정에서 결제 설정을 확인해야 해요.');
+    if (res.status===429) throw problem(503,'provider_busy','AI 모델 서버가 잠시 혼잡해요. 잠시 후 다시 시도해 주세요.');
+    return res;
+  }
+}
+
+async function countedRequest(send,config,payload,image,signal,env,available) {
+  const input=responsesInput(config,payload,image);
   const minimumOutput = 512;
   if (reserveCost(env,config,1,minimumOutput)>available) throw monthlyLimit();
   const address = new URL('/v1/responses/input_tokens',config.url);
-  const res = await send(address,{method:'POST',redirect:'error',cache:'no-store',
+  const res = await providerRequest(send,address,{method:'POST',redirect:'error',cache:'no-store',
     signal:AbortSignal.any([signal,AbortSignal.timeout(15_000)]),
-    headers:{authorization:'Bearer '+config.key,'content-type':'application/json'},body:JSON.stringify(input)});
-  if (res.status===429) throw problem(429,'limit','요기 모델의 사용량이 많아요. 잠시 뒤에 다시 시도해 주세요.');
+    headers:{authorization:'Bearer '+config.key,'content-type':'application/json'},body:JSON.stringify(input)},{config,counting:true});
   if ([401,403,404].includes(res.status)) throw setup();
   if (!res.ok) throw problem(502,'network','이번 단계의 AI 사용량을 확인하지 못했어요.');
   const receipt = JSON.parse(await limitedText(res,8192));
@@ -165,10 +230,7 @@ async function countedRequest(send,config,payload,image,signal,env,available) {
     if (cost(mid)<=available) lo=mid;
     else hi=mid-1;
   }
-  // Explicit cache mode with no breakpoints prevents 30m/12h write charges.
-  // Counted inputs over the short-context pricing threshold are rejected by reserveCost.
-  return {hold:cost(lo),body:{...input,max_output_tokens:lo,service_tier:'default',
-    prompt_cache_options:{mode:'explicit'},store:false,stream:false}};
+  return {hold:cost(lo),input,maxOutput:lo};
 }
 
 function providerUsage(reply,useResponses) {
@@ -182,7 +244,11 @@ async function modelStep(send, config, payload, image, signal,billing,counted) {
   const official = config.url.origin === 'https://api.openai.com';
   const content = JSON.stringify(payload);
   const picture = image && config.vision;
-  const body = counted?.body ?? {
+  const input = counted?.input ?? (countedSol(config) ? responsesInput(config,payload,image) : null);
+  // Both plans use the same Sol endpoint. Only KRW-based entitlements count
+  // tokens first and lower max_output_tokens to fit the remaining balance.
+  const body = input ? {...input,max_output_tokens:counted?.maxOutput ?? MAX_COMPLETION_TOKENS,
+    service_tier:'default',prompt_cache_options:{mode:'explicit'},store:false,stream:false} : {
     model:config.model, stream:false, response_format:{type:'json_object'},
     ...(official ? {store:false, max_completion_tokens:MAX_COMPLETION_TOKENS} : {max_tokens:MAX_COMPLETION_TOKENS}),
     messages:[
@@ -191,27 +257,10 @@ async function modelStep(send, config, payload, image, signal,billing,counted) {
     ],
   };
   const upstreamSignal = AbortSignal.any([signal,AbortSignal.timeout(60_000)]);
-  if (upstreamSignal.aborted) {
-    await billing?.unused();
-    upstreamSignal.throwIfAborted();
-  }
-  const url = counted ? new URL('/v1/responses',config.url) : config.url;
-  const res = await send(url, {method:'POST', redirect:'error', cache:'no-store',
+  const url = input ? new URL('/v1/responses',config.url) : config.url;
+  const res = await providerRequest(send,url,{method:'POST',redirect:'error',cache:'no-store',
     headers:{authorization:'Bearer '+config.key,'content-type':'application/json'},
-    body:JSON.stringify(body),signal:upstreamSignal});
-  if (!res.ok && billing) {
-    // Settle authenticated usage when the provider reports it on an error.
-    // Only a standard, explicit OpenAI rejection proves that no generation ran.
-    let detail;
-    if (res.headers.get('content-type')?.split(';')[0].trim()==='application/json') {
-      try { detail=JSON.parse(await limitedText(res,192*1024)); } catch { /* keep the reservation */ }
-    }
-    if (detail?.model===config.model && detail.usage) await billing.usage(providerUsage(detail,counted));
-    else if (official && [400,401,403,404,429].includes(res.status) &&
-        detail?.error && typeof detail.error.type==='string' && typeof detail.error.message==='string' &&
-        !Object.hasOwn(detail,'choices') && !Object.hasOwn(detail,'usage')) await billing.unused();
-  }
-  if (res.status===429) throw problem(429,'limit','요기 모델의 사용량이 많아요. 잠시 뒤에 다시 시도해 주세요.');
+    body:JSON.stringify(body),signal:upstreamSignal},{config,billing,useResponses:Boolean(input)});
   if ([400,401,403,404].includes(res.status)) throw setup();
   if (!res.ok) throw problem(502,'network','요기 모델에 연결하지 못했어요.');
   // A dropped body or timed-out stream is a connection failure. Only a
@@ -227,9 +276,9 @@ async function modelStep(send, config, payload, image, signal,billing,counted) {
   catch { throw problem(502,'invalid','모델 응답 형식을 확인할 수 없어요.'); }
   // A billed response can still be invalid for the planner. Keep settlement
   // separate so that a bookkeeping error cannot trigger a new model attempt.
-  if (billing && reply?.model===config.model) await billing.usage(providerUsage(reply,counted));
+  if (billing && reply?.model===config.model) await billing.usage(providerUsage(reply,Boolean(input)));
   try {
-    const output = counted
+    const output = input
       ? reply?.status==='completed' && reply.output.find(item=>item.type==='message' && item.role==='assistant')
         ?.content.filter(part=>part.type==='output_text').map(part=>part.text).join('')
       : reply?.choices?.[0]?.message?.content;
@@ -243,11 +292,14 @@ async function modelStep(send, config, payload, image, signal,billing,counted) {
 
 export function createHandler(env, send = fetch) {
   const db = createSupabase(env,send);
+  const allowedOrigins = new Set([extensionOrigin]);
+  const storeId = env('YOGI_WEBSTORE_EXTENSION_ID')?.trim();
+  if (/^[a-p]{32}$/.test(storeId || '')) allowedOrigins.add('chrome-extension://'+storeId);
   return async function handle(request) {
     const origin = request.headers.get('origin');
     const headers = {'content-type':'application/json; charset=utf-8','cache-control':'no-store',vary:'Origin'};
     const json = (value,status=200) => Response.json(value,{status,headers});
-    if (origin && origin!==extensionOrigin)
+    if (origin && !allowedOrigins.has(origin))
       return json({code:'forbidden',message:'요기 확장에서 이용해 주세요.'},403);
     if (origin) headers['access-control-allow-origin'] = origin;
     if (request.method==='OPTIONS') return new Response(null,{status:204,headers:{...headers,
@@ -318,7 +370,7 @@ export function createHandler(env, send = fetch) {
             if (reservation?.reason==='task_mismatch') throw problem(409,'task_mismatch','새 목표는 새 요청으로 시작해 주세요.');
             if (reservation?.reason==='task_limit') throw problem(429,'task_limit','이 작업의 최대 단계 수에 도달했어요.');
             if (reservation?.reason==='monthly_limit') throw monthlyLimit(reservation.plan,reservation.usage);
-            if (reservation?.reason==='limit') throw problem(429,'limit','잠시 후 다시 이용해 주세요.');
+            if (reservation?.reason==='limit') throw problem(503,'service_busy','요기 서버에서 잠시 요청을 받기 어려워요. 잠시 후 다시 시도해 주세요.');
             throw problem(503,'network','요기 모델 이용 권한을 확인하지 못했어요.');
           }
           const config = reservation.plan==='pro' ? pro : reservation.plan==='free' ? free : null;

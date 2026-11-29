@@ -159,7 +159,7 @@ test('401 refreshes once, provider rotation for a different user is rejected, 42
   assert.equal((await w.status()).state,'free'); assert.equal(count,2);
   a.status=()=>json({code:'limit',message:'untrusted'},429);
   const throttled=await w.status();
-  assert.equal(throttled.state,'unavailable');assert.equal(throttled.issue,'limit');
+  assert.equal(throttled.state,'unavailable');assert.equal(throttled.issue,'service_busy');
   assert.ok(!JSON.stringify(throttled).includes('untrusted'));
   assert.ok(await w.accountKey());
   a.user=randomUUID(); a.status=()=>json({code:'login'},401);
@@ -243,11 +243,8 @@ test('offline readiness checks the installed folder or chosen ZIP without leakin
     const missingPro=check('--zip',archive);
     assert.equal(missingPro.status,1);
     assert.match(missingPro.stdout,/YOGI_PRO_MODEL — 미입력/);
-    writeFileSync(envFile,configured.replace('gpt-6.2-sol','private-trial-model'));
-    const duplicate=check('--zip',archive);
-    assert.equal(duplicate.status,1);
-    assert.match(duplicate.stdout,/Pro에는 무료 플랜과 다른 상위 모델 ID/);
-    assert.ok(!duplicate.stdout.includes('private-trial-model'));
+    writeFileSync(envFile,configured.replace('private-trial-model','gpt-6.2-sol'));
+    assert.equal(check('--zip',archive).status,0);
     writeFileSync(envFile,'YOGI_MODEL_API_KEY="" # 아직 비어 있음\n');
     const partial=check('--zip',archive);
     assert.equal(partial.status,1);
@@ -285,6 +282,18 @@ test('release ZIP is reproducible, carries only runtime assets, and preserves th
     assert.deepEqual(contents.files,files);
     assert.ok(contents.config.includes(key) && contents.config.includes(project));
     assert.deepEqual(contents.manifest.host_permissions,[project+'/*']);
+    const storeArchive=join(tmp,'store.zip');
+    const store=run('--url',project,'--key',key,'--webstore','--zip',storeArchive);
+    assert.equal(store.status,0,store.stderr);
+    const storeCheck=spawnSync('python3',['-c',[
+      'import json, sys, zipfile',
+      'with zipfile.ZipFile(sys.argv[1]) as z, zipfile.ZipFile(sys.argv[2]) as direct:',
+      ' assert sorted(z.namelist()) == sorted(p.removeprefix("extension/") for p in direct.namelist())',
+      ' manifest=json.loads(direct.read("extension/manifest.json")); assert manifest.pop("key")',
+      ' assert json.loads(z.read("manifest.json")) == manifest',
+      ' assert all(z.read(p)==direct.read("extension/"+p) for p in z.namelist() if p!="manifest.json")',
+    ].join('\n'),storeArchive,archive],{encoding:'utf8'});
+    assert.equal(storeCheck.status,0,storeCheck.stderr);
     const bytes=readFileSync(archive);
     assert.equal(run(...opts).status,0);assert.deepEqual(readFileSync(archive),bytes);
     const bad=run('--url',project,'--key','sb_secret_private_123456789','--zip',archive);
@@ -352,5 +361,18 @@ test('quota errors distinguish actual exhaustion from a step that cannot fit the
   ]) {
     a.step=()=>json({code:'monthly_limit',quotaState,message:'private server detail'},429);
     await assert.rejects(a.worker.model(page,{taskId,taskGoal}),{code:'monthly_limit',message});
+  }
+  for (const [status,serverCode,expected] of [
+    [429,'limit','service_busy'],[429,'unknown','service_busy'],[503,'provider_busy','provider_busy'],
+    [503,'provider_billing','provider_billing'],[503,'auth_busy','auth_busy'],[429,'task_limit','task_limit'],
+  ]) {
+    let steps=0;
+    a.step=()=>{ steps++;return json({code:serverCode,message:'private server detail'},status); };
+    await assert.rejects(a.worker.model(page,{taskId,taskGoal}),err=>{
+      assert.equal(err.code,expected);
+      assert.doesNotMatch(err.message,/사용 한도|다 썼어요|private server detail/);
+      return true;
+    });
+    assert.equal(steps,1);
   }
 });
