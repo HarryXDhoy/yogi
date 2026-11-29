@@ -1,13 +1,16 @@
 import '../_shared/agent-model.js';
+import {actualCost, costReady, countedSol, reserveCost, PRO_MODEL, MAX_COMPLETION_TOKENS} from './cost.mjs';
 import {createSupabase, problem} from '../_shared/supabase.mjs';
 
 const protocol = globalThis.YogiAgentModel;
+const monthlyPriceKrw = 9900;
+const monthlyBudgetKrw = 4500;
 const extensionOrigin = 'chrome-extension://pkdhonmhnimkehmfdklgkgjieaeiiolc';
 const invalid = () => problem(400, 'invalid', '요기에서 현재 화면을 다시 확인해 주세요.');
 const setup = () => problem(503, 'setup', '운영자가 요기 서버의 모델 또는 결제 설정을 확인해야 해요.');
 const missingModel = (plan) => problem(503, 'setup', plan==='pro'
   ? '요기 Pro 모델을 준비 중이에요. 잠시 뒤 다시 이용해 주세요.'
-  : '요기 체험 모델을 준비 중이에요. 잠시 뒤 다시 이용해 주세요.');
+  : '요기 무료 모델을 준비 중이에요. 잠시 뒤 다시 이용해 주세요.');
 
 // Enforce byte limits on chunked requests as well as requests with Content-Length.
 async function limitedText(message, limit) {
@@ -53,18 +56,19 @@ function checkoutConfig(env) {
   try { url = new URL(env('GROBLE_CHECKOUT_URL')); } catch { return null; }
   if (url.protocol !== 'https:' || !/^(?:[a-z0-9-]+\.)*groble\.im$/.test(url.hostname) ||
       url.port || url.username || url.password || url.hash || !productId || productId.length>200 ||
-      !/^[1-9][0-9]*$/.test(rawPrice) || !Number.isSafeInteger(amount) || amount>2147483647) return null;
+      !/^[1-9][0-9]*$/.test(rawPrice) || amount!==monthlyPriceKrw) return null;
   return {url,productId,amount};
 }
 
 function modelConfig(env, plan) {
-  const trialModel = env('YOGI_DEFAULT_MODEL')?.trim();
-  const model = plan==='pro' ? env('YOGI_PRO_MODEL')?.trim() : trialModel;
   const key = env('YOGI_MODEL_API_KEY')?.trim();
   const vision = env('YOGI_MODEL_VISION') ?? 'true';
   let url;
   try { url = new URL(env('YOGI_MODEL_BASE_URL') || 'https://api.openai.com/v1'); } catch { return null; }
-  if (!model || (plan==='pro' && model===trialModel) || model.length>180 || /[\x00-\x1f\x7f]/.test(model) ||
+  const official = url.origin==='https://api.openai.com' && ['/v1','/v1/chat/completions'].includes(url.pathname.replace(/\/+$/, ''));
+  const freeModel = env('YOGI_DEFAULT_MODEL')?.trim() ?? (official ? 'gpt-6-luna' : '');
+  const model = plan==='pro' ? env('YOGI_PRO_MODEL')?.trim() ?? (official ? PRO_MODEL : '') : freeModel;
+  if (!model || (plan==='pro' && model===freeModel) || model.length>180 || /[\x00-\x1f\x7f]/.test(model) ||
       !key || !/^[\x21-\x7e]+$/.test(key) || !['true','false'].includes(vision) ||
       url.protocol!=='https:' || url.username || url.password || url.search || url.hash) return null;
   const basePath = url.pathname.replace(/\/+$/, '');
@@ -72,27 +76,127 @@ function modelConfig(env, plan) {
   return {model,key,url,vision:vision==='true'};
 }
 
+function integerSetting(raw) {
+  const value = Number(raw);
+  return /^[1-9]\d*$/.test(raw || '') && Number.isSafeInteger(value) && value <= 2147483647 ? value : 0;
+}
+
+function offeredAllowance(env) {
+  const tasks = env('YOGI_PRO_MONTHLY_TASKS')?.trim(), budget = env('YOGI_PRO_MONTHLY_BUDGET_KRW')?.trim();
+  const amount = integerSetting(env('GROBLE_PRICE_KRW')?.trim());
+  if (tasks && budget) return {tasks:0,krw:0};
+  if (tasks) return {tasks:integerSetting(tasks),krw:0};
+  const won = budget ? integerSetting(budget) : monthlyBudgetKrw;
+  return {tasks:0,krw:won <= amount ? won : 0};
+}
+
+function validUsage(usage, paid) {
+  return Number.isSafeInteger(usage?.used) && usage.used >= 0 && Number.isInteger(usage.limit) &&
+    (paid ? ['tasks','krw'].includes(usage.unit) && usage.limit >= 0 && usage.limit <= 2147483647
+      : usage.unit==='tasks' && usage.limit===10) &&
+    typeof usage.resetsAt === 'string' && Number.isFinite(Date.parse(usage.resetsAt));
+}
+
+function paidOffer(env,model,allowance) {
+  if (!countedSol(model) || allowance.krw!==monthlyBudgetKrw || !costReady(env,model)) return null;
+  if (reserveCost(env,model,1,512)>allowance.krw * 1_000_000) return null;
+  return {unit:'krw',limit:monthlyBudgetKrw};
+}
+
+function requireMonthlyClient(body) {
+  if (body.monthlyQuota !== true || body.includedAI !== true)
+    throw problem(409,'update_required','월간 이용량을 확인하려면 요기를 최신 버전으로 업데이트해 주세요.');
+}
+
+async function goalDigest(goal) {
+  const bytes = new TextEncoder().encode(goal);
+  const digest = await crypto.subtle.digest('SHA-256',bytes);
+  return Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,'0')).join('');
+}
+
 function matchesKeys(obj, allowed) {
   return obj && typeof obj==='object' && !Array.isArray(obj) &&
     Object.keys(obj).every(key=>allowed.includes(key));
 }
 
-async function modelStep(send, config, payload, image, signal) {
+function monthlyBudgetLimit() {
+  return problem(429,'monthly_limit','남은 AI 사용량으로 이번 단계를 진행하기 어려워요. 추가 요금 없이 멈췄어요.');
+}
+
+async function countedRequest(send,config,payload,image,signal,env,available) {
+  // These fields are shared verbatim by counting and generation. There is no
+  // mutable conversation, remote file, prompt template, tool or URL to resolve.
+  const content = [{type:'input_text',text:JSON.stringify(payload)}];
+  if (image && config.vision) content.push({type:'input_image',image_url:image,detail:'auto'});
+  const input = {model:config.model,instructions:protocol.instructions,
+    input:[{role:'user',content}],text:{format:{type:'json_object'}}};
+  const minimumOutput = 512;
+  if (reserveCost(env,config,1,minimumOutput)>available) throw monthlyBudgetLimit();
+  const address = new URL('/v1/responses/input_tokens',config.url);
+  const res = await send(address,{method:'POST',redirect:'error',cache:'no-store',
+    signal:AbortSignal.any([signal,AbortSignal.timeout(15_000)]),
+    headers:{authorization:'Bearer '+config.key,'content-type':'application/json'},body:JSON.stringify(input)});
+  if (res.status===429) throw problem(429,'limit','요기 모델의 사용량이 많아요. 잠시 뒤에 다시 시도해 주세요.');
+  if ([401,403,404].includes(res.status)) throw setup();
+  if (!res.ok) throw problem(502,'network','이번 단계의 AI 사용량을 확인하지 못했어요.');
+  const receipt = JSON.parse(await limitedText(res,8192));
+  if (receipt?.object!=='response.input_tokens' || !Number.isSafeInteger(receipt.input_tokens) || receipt.input_tokens<1)
+    throw problem(502,'network','이번 단계의 AI 사용량을 확인하지 못했어요.');
+  const tokens=receipt.input_tokens;
+  const cost = output => reserveCost(env,config,tokens,output);
+  if (cost(minimumOutput)>available) throw monthlyBudgetLimit();
+  let lo=minimumOutput, hi=MAX_COMPLETION_TOKENS;
+  while (lo<hi) {
+    const mid=Math.ceil((lo+hi)/2);
+    if (cost(mid)<=available) lo=mid;
+    else hi=mid-1;
+  }
+  // Explicit cache mode with no breakpoints prevents 30m/12h write charges.
+  // Counted inputs over the short-context pricing threshold are rejected by reserveCost.
+  return {hold:cost(lo),body:{...input,max_output_tokens:lo,service_tier:'default',
+    prompt_cache_options:{mode:'explicit'},store:false,stream:false}};
+}
+
+function providerUsage(reply,useResponses) {
+  if (!useResponses || !reply?.usage) return reply?.usage;
+  const usage = reply.usage;
+  return {prompt_tokens:usage.input_tokens,prompt_tokens_details:usage.input_tokens_details,
+    completion_tokens:usage.output_tokens,total_tokens:usage.total_tokens};
+}
+
+async function modelStep(send, config, payload, image, signal,billing,counted) {
   const official = config.url.origin === 'https://api.openai.com';
   const content = JSON.stringify(payload);
   const picture = image && config.vision;
-  const body = {
+  const body = counted?.body ?? {
     model:config.model, stream:false, response_format:{type:'json_object'},
-    ...(official ? {store:false, max_completion_tokens:4096} : {max_tokens:4096}),
+    ...(official ? {store:false, max_completion_tokens:MAX_COMPLETION_TOKENS} : {max_tokens:MAX_COMPLETION_TOKENS}),
     messages:[
       {role:'system',content:protocol.instructions},
       {role:'user',content:picture ? [{type:'text',text:content},{type:'image_url',image_url:{url:image}}] : content},
     ],
   };
   const upstreamSignal = AbortSignal.any([signal,AbortSignal.timeout(60_000)]);
-  const res = await send(config.url, {method:'POST', redirect:'error', cache:'no-store',
+  if (upstreamSignal.aborted) {
+    await billing?.unused();
+    upstreamSignal.throwIfAborted();
+  }
+  const url = counted ? new URL('/v1/responses',config.url) : config.url;
+  const res = await send(url, {method:'POST', redirect:'error', cache:'no-store',
     headers:{authorization:'Bearer '+config.key,'content-type':'application/json'},
     body:JSON.stringify(body),signal:upstreamSignal});
+  if (!res.ok && billing) {
+    // Settle authenticated usage when the provider reports it on an error.
+    // Only a standard, explicit OpenAI rejection proves that no generation ran.
+    let detail;
+    if (res.headers.get('content-type')?.split(';')[0].trim()==='application/json') {
+      try { detail=JSON.parse(await limitedText(res,192*1024)); } catch { /* keep the reservation */ }
+    }
+    if (detail?.model===config.model && detail.usage) await billing.usage(providerUsage(detail,counted));
+    else if (official && [400,401,403,404,429].includes(res.status) &&
+        detail?.error && typeof detail.error.type==='string' && typeof detail.error.message==='string' &&
+        !Object.hasOwn(detail,'choices') && !Object.hasOwn(detail,'usage')) await billing.unused();
+  }
   if (res.status===429) throw problem(429,'limit','요기 모델의 사용량이 많아요. 잠시 뒤에 다시 시도해 주세요.');
   if ([400,401,403,404].includes(res.status)) throw setup();
   if (!res.ok) throw problem(502,'network','요기 모델에 연결하지 못했어요.');
@@ -104,10 +208,18 @@ async function modelStep(send, config, payload, image, signal) {
     if (error.status === 413) throw problem(502,'invalid','요기 모델 응답의 크기가 너무 커요.');
     throw problem(502,'network','요기 모델 응답을 받는 중 연결이 끊겼어요.');
   }
-  let answer;
+  let reply, answer;
+  try { reply=JSON.parse(raw); }
+  catch { throw problem(502,'invalid','모델 응답 형식을 확인할 수 없어요.'); }
+  // A billed response can still be invalid for the planner. Keep settlement
+  // separate so that a bookkeeping error cannot trigger a new model attempt.
+  if (billing && reply?.model===config.model) await billing.usage(providerUsage(reply,counted));
   try {
-    const reply = JSON.parse(raw);
-    answer = protocol.parse(reply.choices?.[0]?.message?.content,payload);
+    const output = counted
+      ? reply?.status==='completed' && reply.output.find(item=>item.type==='message' && item.role==='assistant')
+        ?.content.filter(part=>part.type==='output_text').map(part=>part.text).join('')
+      : reply?.choices?.[0]?.message?.content;
+    answer = protocol.parse(output,payload);
   } catch (error) {
     const code = ['target_mismatch','unverified'].includes(error.code) ? error.code : 'invalid';
     throw problem(502,code,'현재 화면에 맞는 모델 응답을 확인하지 못했어요.');
@@ -136,57 +248,98 @@ export function createHandler(env, send = fetch) {
       switch (body?.action) {
         case 'status': {
           if (!matchesKeys(body,['action'])) throw invalid();
-          const trial = modelConfig(env,'trial'), pro = modelConfig(env,'pro');
-          // A status check may start the 14-day clock only when the trial is usable.
-          const access = await db.rpc(trial ? 'yogi_access' : 'yogi_existing_access',{p_user_id:userId});
-          if (!trial && (!access || access.plan==='trial')) throw missingModel('trial');
-          if (!['trial','pro','expired'].includes(access?.plan) ||
-              !Number.isFinite(Date.parse(access.trialEndsAt)) ||
-              (access.plan==='pro' && !Number.isFinite(Date.parse(access.proUntil))))
-            throw problem(503,'network','요기 이용 기간을 확인하지 못했어요.');
-          const sale = pro && checkoutConfig(env);
-          const offer = sale ? {amount:sale.amount,currency:'KRW',intervalMonths:1} : null;
-          const activeModel = access.plan==='pro' ? pro : access.plan==='trial' ? trial : null;
-          return json({plan:access.plan,trialEndsAt:access.trialEndsAt,proUntil:access.proUntil ?? null,
-            defaultModel:activeModel?.model || '',includedAI:true,offer});
+          const limits = offeredAllowance(env);
+          const access = await db.rpc('yogi_monthly_access',{p_user_id:userId,p_pro_limit:limits.tasks,p_pro_budget_krw:limits.krw});
+          const paid = access?.plan==='pro';
+          if ((!paid && access?.plan!=='free') || !validUsage(access.usage,paid) ||
+              (paid && !Number.isFinite(Date.parse(access.proUntil)))) throw problem(503,'network','요기 이용량을 확인하지 못했어요.');
+          const premium = modelConfig(env,'pro');
+          const ready = premium && (access.usage.unit==='tasks' || costReady(env,premium));
+          const model = paid ? (access.usage.limit > 0 && ready && premium) : modelConfig(env,'free');
+          const allowance = paidOffer(env,premium,limits), sale = allowance && checkoutConfig(env);
+          const offer = sale ? {amount:sale.amount,currency:'KRW',intervalMonths:1,allowance} : null;
+          const {used,limit,unit,resetsAt} = access.usage;
+          return json({plan:access.plan,proUntil:paid ? access.proUntil : null,usage:{used,limit,unit,resetsAt},
+            defaultModel:model?.model || '',includedAI:true,monthlyQuota:true,offer});
         }
         case 'checkout': {
-          if (!matchesKeys(body,['action','expectedPriceKrw','includedAI'])) throw invalid();
-          if (body.includedAI!==true)
-            throw problem(409,'update_required','요기 AI가 포함된 구독을 시작하려면 확장 프로그램을 업데이트해 주세요.');
+          if (!matchesKeys(body,['action','expectedPriceKrw','expectedAllowance','includedAI','monthlyQuota'])) throw invalid();
+          requireMonthlyClient(body);
           const sale = checkoutConfig(env);
           if (!sale) throw problem(503,'store_unavailable','지금은 Pro 구독 판매를 준비 중이에요.');
-          if (!modelConfig(env,'pro')) throw missingModel('pro');
+          const limits = offeredAllowance(env), allowance = paidOffer(env,modelConfig(env,'pro'),limits);
+          if (!allowance) throw problem(503,'store_unavailable','지금은 Pro 구독 판매를 준비 중이에요.');
           const {url,productId,amount} = sale;
-          // A stale price displayed to the buyer cannot create a checkout.
-          if (body.expectedPriceKrw !== undefined && body.expectedPriceKrw !== amount)
-            throw problem(409,'price_changed','구독료가 변경됐어요. 새 월 구독료를 확인한 뒤 다시 눌러 주세요.');
-          if (!modelConfig(env,'trial') && !await db.rpc('yogi_existing_access',{p_user_id:userId})) throw missingModel('trial');
-          const checkout = await db.rpc('yogi_checkout',{p_user_id:userId,p_product_id:productId,p_amount:amount});
+          if (body.expectedPriceKrw !== amount || body.expectedAllowance?.unit !== allowance.unit ||
+              body.expectedAllowance?.limit !== allowance.limit)
+            throw problem(409,'price_changed','Pro 구독료와 포함된 이용량을 확인하고 다시 눌러 주세요.');
+          const checkout = await db.rpc('yogi_monthly_checkout',{p_user_id:userId,p_product_id:productId,p_amount:amount,
+            p_pro_limit:limits.tasks,p_pro_budget_krw:limits.krw});
           if (checkout?.error==='already_pro') throw problem(409,'already_pro','이미 요기 Pro를 이용하고 있어요.');
           if (typeof checkout?.ref!=='string' || !/^[a-zA-Z0-9_-]{16,128}$/.test(checkout.ref)) throw setup();
           url.searchParams.set('ref',checkout.ref);
           return json({url:url.href});
         }
         case 'step': {
-          if (!matchesKeys(body,['action','payload','image','includedAI']) ||
-              (Object.hasOwn(body,'includedAI') && body.includedAI!==true)) throw invalid();
+          if (!matchesKeys(body,['action','payload','image','includedAI','monthlyQuota','taskId','taskGoal'])) throw invalid();
+          requireMonthlyClient(body);
           let payload;
           try { payload = protocol.checked(body.payload); } catch { throw invalid(); }
+          if (typeof body.taskId!=='string' || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(body.taskId) ||
+              body.taskGoal!==payload.goal) throw invalid();
           const image = checkedImage(body.image);
-          const trial = modelConfig(env,'trial'), pro = modelConfig(env,'pro');
-          const reservation = await db.rpc('yogi_reserve_hosted_step',{p_user_id:userId,p_observation_id:payload.observationId,
-            p_trial_ready:!!trial,p_pro_ready:!!pro});
+          const limits = offeredAllowance(env), free = modelConfig(env,'free'), pro = modelConfig(env,'pro');
+          // The ledger chooses the purchased unit under the same lock as the
+          // entitlement. A free request cannot grant itself the Pro budget.
+          let hold = pro && costReady(env,pro) ? reserveCost(env,pro) : 0;
+          const useCounter = hold>0 && countedSol(pro);
+          const args={p_user_id:userId,p_task_id:body.taskId,p_observation_id:payload.observationId,
+            p_goal_hash:await goalDigest(payload.goal),p_free_ready:!!free,p_pro_ready:!!pro,
+            p_pro_limit:limits.tasks,p_pro_budget_krw:limits.krw,p_reserve_micro_krw:hold};
+          if (useCounter) args.p_minimum_micro_krw = reserveCost(env,pro,1,512);
+          const reservation = await db.rpc(useCounter ? 'yogi_begin_counted_step' : 'yogi_reserve_monthly_step',args);
           if (reservation?.allowed!==true) {
             if (reservation?.reason==='unconfigured') throw missingModel(reservation.plan);
-            if (reservation?.reason==='expired') throw problem(403,'expired','14일 무료 체험이 끝났어요. Pro로 계속 이용할 수 있어요.');
             if (reservation?.reason==='duplicate') throw problem(409,'duplicate','이미 처리한 화면이에요. 현재 화면에서 다시 요청해 주세요.');
-            if (reservation?.reason==='limit') throw problem(429,'limit','요기 사용 한도에 도달했어요. 잠시 후 다시 이용해 주세요.');
+            if (reservation?.reason==='task_mismatch') throw problem(409,'task_mismatch','새 목표는 새 요청으로 시작해 주세요.');
+            if (reservation?.reason==='task_limit') throw problem(429,'task_limit','이 작업의 최대 단계 수에 도달했어요.');
+            if (reservation?.reason==='monthly_limit') throw reservation.usage?.unit==='krw' ? monthlyBudgetLimit()
+              : problem(429,'monthly_limit','이번 이용 기간의 요청 횟수를 모두 사용했어요.');
+            if (reservation?.reason==='limit') throw problem(429,'limit','잠시 후 다시 이용해 주세요.');
             throw problem(503,'network','요기 모델 이용 권한을 확인하지 못했어요.');
           }
-          const config = reservation.plan==='pro' ? pro : reservation.plan==='trial' ? trial : null;
+          const config = reservation.plan==='pro' ? pro : reservation.plan==='free' ? free : null;
           if (!config) throw setup();
-          return json(await modelStep(send,config,payload,image,request.signal));
+          const paidByCost = reservation.plan==='pro' && reservation.usage?.unit==='krw';
+          if (paidByCost && !hold) throw setup();
+          const settle = async charge => {
+            if (!Number.isSafeInteger(charge) || charge < 0 || charge > hold) return;
+            // A lost ACK or a failed settlement leaves the original hold in place.
+            const args = {p_user_id:userId,p_observation_id:payload.observationId,p_actual_micro_krw:charge};
+            try { await db.rpc('yogi_settle_monthly_step',args); }
+            catch { await db.rpc('yogi_settle_monthly_step',args).catch(()=>{}); }
+          };
+          let counted;
+          if (paidByCost && useCounter) {
+            const available=reservation.reservedMicroKrw;
+            if (!Number.isSafeInteger(available) || available<=0 || available>hold) throw setup();
+            try {
+              counted=await countedRequest(send,config,payload,image,request.signal,env,available);
+              const bounded=await db.rpc('yogi_bound_counted_step',{p_user_id:userId,p_observation_id:payload.observationId,
+                p_bound_micro_krw:counted.hold});
+              if (bounded?.allowed!==true) {
+                if (bounded?.reason==='monthly_limit') throw monthlyBudgetLimit();
+                throw problem(503,'network','이번 단계의 사용량을 확정하지 못했어요. 잠시 뒤 다시 시도해 주세요.');
+              }
+              hold=counted.hold;
+            } catch (error) {
+              // No generation request has been dispatched, even if the DB acknowledgement was lost.
+              await settle(0);
+              throw error;
+            }
+          }
+          const billing = paidByCost ? {unused:()=>settle(0),usage:value=>settle(actualCost(env,config,value))} : null;
+          return json(await modelStep(send,config,payload,image,request.signal,billing,paidByCost ? counted : null));
         }
         default: throw invalid();
       }

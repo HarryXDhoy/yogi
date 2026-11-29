@@ -468,8 +468,8 @@ async function checkChatHistory(context,page,worker) {
   const previous='지난주에 질문한 페이지 제목은?';
   await worker.evaluate(async previous => {
     const owner='isolated-chat-test', old=crypto.randomUUID();
-    const trialEndsAt=new Date(Date.now()+86400000).toISOString();
-    const status=async()=>({state:'trial',trialEndsAt,defaultModel:'chat-test'});
+    const resetsAt=new Date(Date.now()+86400000).toISOString();
+    const status=async()=>({state:'free',usage:{used:0,limit:10,resetsAt},defaultModel:'chat-test'});
     globalThis.chatRequests=[];
     globalThis.YogiAccount={...YogiAccount, userId:async()=>owner, accountKey:async()=>'test-session',status,
       model:async payload=>{

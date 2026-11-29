@@ -30,7 +30,7 @@ async function openSettings() {
     runtime:{sendMessage:async msg=>{
       calls.push(msg.type);
       assert.equal(msg.type,'accountStatus');
-      return {ok:true,value:{account:{...account},modelRevision:row.modelRevision,info:{provider:'yogi'},includedAI:true}};
+      return {ok:true,value:{account:{...account},modelRevision:row.modelRevision,info:{provider:'yogi'},includedAI:true,monthlyQuota:true}};
     }},
   };
   const doc = Object.assign(new EventTarget(), {
@@ -61,9 +61,9 @@ test('settings refresh the included model when the server entitlement changes',a
   const app=await openSettings();
   const [status]=app.nodes.get('account-controls').children;
   app.row.modelRevision++;
-  Object.assign(app.account,{state:'trial',defaultModel:'included-trial-model',monthlyPriceKrw:4900});
+  Object.assign(app.account,{state:'free',defaultModel:'included-free-model',monthlyPriceKrw:4900,proAllowance:{limit:70,unit:'tasks'}});
   await app.change({modelRevision:{newValue:app.row.modelRevision}});
-  assert.match(status.textContent,/무료 체험.*included-trial-model.*월 4,900원/);
+  assert.match(status.textContent,/요기 무료.*included-free-model.*월 4,900원.*70건/);
   assert.doesNotMatch(status.textContent,/included-pro-model/);
   assert.deepEqual(app.calls,['accountStatus','accountStatus']);
 });

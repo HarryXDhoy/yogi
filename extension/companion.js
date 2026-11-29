@@ -215,6 +215,7 @@
       .composerArea .voiceMic,.composerArea .send{display:grid;place-items:center;flex:none;border:0;border-radius:11px;width:37px;min-width:37px;height:38px;min-height:38px;padding:0}
       .composerArea .voiceMic{background:transparent;color:#695879}.voiceMic svg{width:19px;height:19px}.composerArea .voiceMic[aria-pressed=true]{background:#e4f4ee;color:#20614d}
       .voiceNote,.planStatus,.planNote{font-size:14px}.moreOptions summary{font-size:13px;min-height:32px;padding:6px 0;color:#61556d}
+      .planSummary{margin-inline-start:10px;color:#513675;font-size:14px;font-weight:600}
       .voiceBar button{min-height:32px;font-size:13px;padding:4px 8px}.panel .status{margin:7px 0;color:#594969}
       .historyOpen>:not(header):not(.chatWorkspace):not(.firstUse){display:none!important}
       .tourOpen .chatNew,.tourOpen .chatHistory{display:none}
@@ -256,7 +257,7 @@
         <section class="chatLog" role="region" aria-label="현재 대화" tabindex="0" hidden></section>
       </div>
       <p class="historyWarning" role="status" hidden>이 대화를 기기에 저장하지 못했어요.</p>
-      <details class="moreOptions"><summary>사용 설정</summary>
+      <details class="moreOptions"><summary>사용 설정<span class="planSummary" hidden></span></summary>
         <div class="accountControls" aria-label="요기 이용권"></div>
         <label class="readingOption">안내 글자 크기<select class="guideTextSize"><option value="18">크게</option><option value="22">더 크게</option></select></label>
         <label class="readingOption">읽어주는 속도<select class="speechRate"><option value="0.8">천천히</option><option value="1" selected>보통</option><option value="1.15">조금 빠르게</option></select></label>
@@ -421,11 +422,12 @@
       pauseWork(){ if (agent) { reset(); status(''); } },
       resetWork(){ reset(); traceAgent([]); status(''); flow=arrival=incoming=null; question.value=''; }
     });
-    const accountControls=YogiAccountUI.bind($('.accountControls'),{send:message,signal:listeners.signal,
+    const accountControls=YogiAccountUI.bind($('.accountControls'),{send:message,summary:$('.planSummary'),signal:listeners.signal,
       onChange(value) {
         const previousState=memberState, previousRevision=modelRevision, wasReady=canUseAI;
         memberState=value.account.state;
-        canUseAI=['trial','pro'].includes(memberState) && Boolean(value.account.defaultModel);
+        canUseAI=['free','pro'].includes(memberState) && Boolean(value.account.defaultModel) &&
+          value.account.usage?.used < value.account.usage?.limit;
         if (previousState!==memberState || wasReady!==canUseAI) {
           if (!canUseAI) $('.moreOptions').open=true;
           if (memberState==='signed_out') chat.clear();
@@ -1059,7 +1061,8 @@
         correcting ? '현재 화면에서 대상을 다시 확인하고 있어요…' : (task ? tasks.definitions[task].name + '에 넣을 내용을 준비하고 있어요…' : draft ? '입력할 내용을 작성하고 있어요…' : '다음 행동을 고르고 있어요…'),
       );
       try {
-        const result = await message('ask', { payload, observedURL:req.url, expectedModelRevision });
+        const taskId = agent?.goal === q ? agent.id : payload.observationId;
+        const result = await message('ask', {taskId,payload,observedURL:req.url,expectedModelRevision});
         if (closed || req.generation !== generation || req.url !== location.href) return;
         await useAnswer(result.answer, req);
       } catch (e) {
@@ -1637,7 +1640,7 @@
       if (run.context?.length) payload={...payload,history:[...run.context,...payload.history].slice(-12)};
       run.observationId = payload.observationId;
       const observedURL=location.href;
-      const result = await message('agentStep', {payload,viewportMap,layoutMap,observedURL,expectedModelRevision:run.revision});
+      const result = await message('agentStep', {taskId:run.id,payload,viewportMap,layoutMap,observedURL,expectedModelRevision:run.revision});
       run.controller.signal.throwIfAborted();
       if (typeof result.usedImage === 'boolean') host.dataset.yogiObservation = result.usedImage ? 'elements-and-image' : 'elements';
       return result.answer;
@@ -1714,8 +1717,8 @@
       {
         const prefs = await message('preferences');
         signal.throwIfAborted();
-        if (!['trial','pro'].includes(prefs.account?.state) || !prefs.account.defaultModel) throw Error('이용권에 포함된 AI의 준비 상태를 확인해 주세요.');
-        if (prefs.includedAI!==true) throw Error('요기를 다시 로드하고 이 페이지를 새로고침해 주세요.');
+        if (!['free','pro'].includes(prefs.account?.state) || !prefs.account.defaultModel) throw Error('이용권에 포함된 AI의 준비 상태를 확인해 주세요.');
+        if (prefs.includedAI!==true || prefs.monthlyQuota!==true) throw Error('요기를 다시 로드하고 이 페이지를 새로고침해 주세요.');
         receiveModel(prefs,true);
         receiveApproval(prefs);
       }
@@ -1825,7 +1828,11 @@
           if (run.historyStarted) await saveHistory(run,'historyOutcome',{outcome:detail});
         }
       }).finally(() => {
-        if (agent === run) { agent = null; $('.stopTask').hidden = true; }
+        if (agent === run) {
+          agent = null;
+          $('.stopTask').hidden = true;
+          if (!closed) void accountControls.check();
+        }
       });
       return true;
     }

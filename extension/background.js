@@ -52,7 +52,8 @@ function publicSelection(state) {
   const account=YogiMembership.publicView(state.accountBinding || {state:'signed_out'});
   const info={provider:'yogi',mode:'hosted',name:account.state==='pro' ? '요기 Pro' : '요기',
     method:'요기 제공',model:account.defaultModel};
-  return {includedAI:true,info,account,modelRevision:state.modelRevision};
+  return {includedAI:true,monthlyQuota:true,info,account,modelRevision:state.modelRevision,
+    usageRevision:state.accountBinding?.usageRevision || 0};
 }
 async function modelState(expected) {
   await modelWrite;
@@ -125,7 +126,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
   } else if (changes.approvalMode || changes.approvalRevision) {
     void configStore.read().then(state => broadcast('approvalMode', configStore.approval(state))).catch(() => {});
   }
-  if (changes.modelRevision)
+  if (changes.modelRevision || changes.accountBinding)
     void configStore.read().then(state => broadcast('model', publicSelection(state))).catch(() => {});
 });
 // Draft previews and one-step cursor guidance use the same metered server API
@@ -181,9 +182,9 @@ async function handle(msg, sender) {
     if (msg.type==='accountSignOut') await YogiAccount.signOut();
     const access=await YogiMembership.read();
     if (msg.type==='accountCheckout') {
-      if (!['trial','expired','pro'].includes(access.state)) YogiMembership.check(access);
+      YogiMembership.check(access);
       if (access.state!=='pro') {
-        const {url}=await YogiAccount.checkout(msg.expectedPriceKrw);
+        const {url}=await YogiAccount.checkout(msg.expectedPriceKrw,msg.expectedAllowance);
         if (access.session!==await YogiAccount.accountKey()) throw modelFailure('stale');
         if (content) await modelDocument(sender);
         await chrome.tabs.create({url,...(Number.isInteger(sender.tab?.windowId) ? {windowId:sender.tab.windowId} : {})});
@@ -263,6 +264,8 @@ async function handle(msg, sender) {
     if (!content || !Number.isSafeInteger(expectedModel)) throw modelFailure('stale');
     const agent = msg.type === 'agentStep';
     const payload = agent ? YogiAgentModel.checked(msg.payload) : guidanceObservation(msg.payload);
+    if (typeof msg.taskId!=='string' || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(msg.taskId))
+      throw Error('이 작업의 요청 번호를 확인할 수 없어요. 요기를 다시 열어 주세요.');
     if (msg.observedURL !== undefined) {
       let live;
       try { live=new URL(msg.observedURL); } catch { throw modelFailure('document_changed'); }
@@ -278,8 +281,9 @@ async function handle(msg, sender) {
     inflight.get(documentKey)?.controller.abort();
     const current={id:agent ? payload.observationId : payload.candidates[0].id, controller:new AbortController()};
     inflight.set(documentKey,current);
+    let modelRequested=false;
     try {
-      const options={signal:current.controller.signal,plan:membership.state};
+      const options={signal:current.controller.signal,taskId:msg.taskId,taskGoal:payload.goal};
       if (agent && (msg.viewportMap || msg.layoutMap)) {
         if (msg.viewportMap) options.image = await YogiAgentVision.capture(sender,{observationId:payload.observationId,
           candidates:payload.candidates,viewportMap:msg.viewportMap},options.signal);
@@ -293,6 +297,7 @@ async function handle(msg, sender) {
       options.signal.throwIfAborted();
       await modelDocument(sender);
       options.signal.throwIfAborted();
+      modelRequested=true;
       const result=await YogiAccount.model(payload,options);
       await YogiMembership.unchanged(membership);
       if (current.controller.signal.aborted) throw modelFailure('stale');
@@ -301,6 +306,9 @@ async function handle(msg, sender) {
         model:result.model,...(agent ? {usedImage:result.usedImage===true} : {})};
     } finally {
       if (inflight.get(documentKey) === current) inflight.delete(documentKey);
+      // A provider can use part of the allowance even when a step fails. Publish
+      // the server balance for both the companion and settings after either outcome.
+      if (modelRequested) await YogiMembership.refreshAfterStep().catch(() => {});
       if (expectedModel !== undefined) await modelState(expectedModel);
     }
   }

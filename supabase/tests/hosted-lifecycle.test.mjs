@@ -8,7 +8,7 @@ import {createHandler} from '../functions/yogi-api/api.mjs';
 import {createWebhook} from '../functions/groble-webhook/webhook.mjs';
 import {createSupabase} from '../functions/_shared/supabase.mjs';
 
-Deno.test('a trial can start only on a configured service, and only a verified subscriber regains access after expiry', async () => {
+Deno.test('free goals recur monthly and only a verified paid period spends its purchased model budget', async () => {
   const db = await PGlite.create();
   try {
     await db.exec(`
@@ -25,11 +25,11 @@ Deno.test('a trial can start only on a configured service, and only a verified s
     const sessions = new Map([['Bearer first-session', first], ['Bearer second-session', second]]);
     const settings = {
       SUPABASE_URL:'https://project.invalid', SUPABASE_ANON_KEY:'public', SUPABASE_SECRET_KEYS:'{"default":"sb_secret_test"}',
-      YOGI_DEFAULT_MODEL:'trial-model', YOGI_PRO_MODEL:'pro-model', GROBLE_PRICE_KRW:'4900', GROBLE_PRODUCT_ID:'monthly',
+      YOGI_DEFAULT_MODEL:'free-model',GROBLE_PRICE_KRW:'9900', GROBLE_PRODUCT_ID:'monthly',
       GROBLE_CHECKOUT_URL:'https://www.groble.im/checkout/yogi', GROBLE_WEBHOOK_SECRET:crypto.randomUUID(),
     };
     const env = name => settings[name];
-    const rpcs = new Set(['yogi_access','yogi_existing_access','yogi_checkout','yogi_reserve_hosted_step','yogi_apply_billing']);
+    const rpcs = new Set(['yogi_monthly_access','yogi_monthly_checkout','yogi_reserve_monthly_step','yogi_settle_monthly_step','yogi_begin_counted_step','yogi_bound_counted_step','yogi_apply_billing']);
     const modelCalls = [];
     const send = async (address,{headers,body}) => {
       const url = new URL(address);
@@ -49,14 +49,23 @@ Deno.test('a trial can start only on a configured service, and only a verified s
         });
         return Response.json(result.rows[0].value);
       }
-      assert.equal(url.href,'https://api.openai.com/v1/chat/completions');
-      const input = JSON.parse(body);
       assert.equal(headers.authorization, 'Bearer private-model-key');
-      const observation = JSON.parse(input.messages[1].content);
+      const input = JSON.parse(body);
+      if (url.pathname==='/v1/responses/input_tokens') {
+        assert.equal(input.model,'gpt-6.2-sol');
+        return Response.json({object:'response.input_tokens',input_tokens:2000});
+      }
+      assert.equal(url.origin,'https://api.openai.com');
+      const counted=url.pathname==='/v1/responses';
+      if (!counted) assert.equal(url.pathname,'/v1/chat/completions');
+      const observation = JSON.parse(counted ? input.input[0].content[0].text : input.messages[1].content);
       modelCalls.push(input.model);
       const answer = {observationId:observation.observationId, action:'click', targetId:'target', value:'',
         guide:'도움말을 열어요.', reason:'도움말에서 다음 단계를 확인해요.'};
-      return Response.json({choices:[{message:{content:JSON.stringify(answer)}}]});
+      if (counted) return Response.json({model:input.model,status:'completed',
+        usage:{input_tokens:2000,output_tokens:500,total_tokens:2500},output:[{role:'assistant',type:'message',
+          content:[{type:'output_text',text:JSON.stringify(answer)}]}]});
+      return Response.json({model:input.model,choices:[{message:{content:JSON.stringify(answer)}}]});
     };
     const handler = createHandler(env,send), service = createSupabase(env,send);
     const webhook = createWebhook({env,apply:args=>service.rpc('yogi_apply_billing',args)});
@@ -65,59 +74,75 @@ Deno.test('a trial can start only on a configured service, and only a verified s
         candidates:[{id:'target',name:'도움말',role:'button',actions:['click']}]};
       const result = await handler(new Request('https://project.invalid/functions/v1/yogi-api', {
         method:'POST',headers:{authorization:'Bearer '+session},
-        body:JSON.stringify({action,...(action==='status' ? {} : {includedAI:true}),...(action==='step' ? {payload} : {}),...fields}),
+        body:JSON.stringify({action,...(action==='status' ? {} : {includedAI:true,monthlyQuota:true}),
+          ...(action==='checkout' ? {expectedPriceKrw:9900,expectedAllowance:{unit:'krw',limit:4500}} : {}),
+          ...(action==='step' ? {taskId:crypto.randomUUID(),taskGoal:payload.goal,payload} : {}),...fields}),
       }));
       return {status:result.status, data:await result.json()};
     };
     assert.equal((await call('status','unknown')).status,401);
-    for (const action of ['status','step','checkout']) assert.equal((await call(action)).data.code,'setup');
-    assert.equal((await db.query('select * from yogi_private.accounts')).rows.length,0);
+    assert.equal((await call('status')).data.defaultModel,'');
+    assert.equal((await call('step')).data.code,'setup');
+    assert.equal((await call('checkout')).data.code,'store_unavailable');
     settings.YOGI_MODEL_API_KEY = 'private-model-key';
-    const trial=(await call('status')).data;
-    assert.equal(trial.plan,'trial');
-    assert.equal(trial.includedAI,true);
-    assert.equal(trial.defaultModel,'trial-model');
-    assert.deepEqual(trial.offer,{amount:4900,currency:'KRW',intervalMonths:1});
-    assert.equal((await call('status','second-session')).data.plan,'trial');
-    assert.equal((await call('step')).data.answer.targetId,'target');
+    const free=(await call('status')).data;
+    assert.equal(free.plan,'free');
+    assert.equal(free.monthlyQuota,true);
+    assert.equal(free.defaultModel,'free-model');
+    assert.deepEqual(free.offer,{amount:9900,currency:'KRW',intervalMonths:1,allowance:{unit:'krw',limit:4500}});
+    assert.equal((await call('status','second-session')).data.usage.used,0);
+    const taskId = crypto.randomUUID();
+    for (let i=0;i<2;i++)
+      assert.equal((await call('step','first-session',{taskId})).data.answer.targetId,'target');
+    assert.equal((await call('status')).data.usage.used,1);
     assert.equal((await call('step','first-session',{plan:'pro',model:'pro-model'})).status,400);
-    // Simulate elapsed time on both accounts. The rest of this test uses only
-    // the public request handlers for all plan transitions and model decisions.
-    await db.exec("update yogi_private.accounts set trial_ends_at=now()-interval '1 second'");
-    assert.equal((await call('checkout','first-session',{includedAI:undefined,expectedPriceKrw:trial.offer.amount})).data.code,'update_required');
+    // Existing accounts whose original 14-day window expired retain the monthly free plan.
+    await db.exec("update yogi_private.accounts set trial_ends_at=now()-interval '1 day'");
+    assert.equal((await call('status')).data.plan,'free');
+    assert.equal((await call('checkout','first-session',{monthlyQuota:undefined})).data.code,'update_required');
     assert.equal((await db.query('select * from yogi_private.checkouts')).rows.length,0);
     assert.equal((await call('checkout','first-session',{expectedPriceKrw:1})).data.code,'price_changed');
-    const checkout = await call('checkout','first-session',{expectedPriceKrw:trial.offer.amount});
-    assert.equal(checkout.status,200);
+    const checkout = await call('checkout');
+    assert.equal(checkout.status,200,JSON.stringify(checkout));
     const ref = new URL(checkout.data.url).searchParams.get('ref');
-    assert.equal((await call('step')).data.code,'expired');
+    assert.equal((await call('status')).data.plan,'free');
 
     const now = new Date();
     const body = JSON.stringify({id:crypto.randomUUID(),type:'subscription_payment.completed',occurredAt:now.toISOString(),
       data:{object:{content:{id:'monthly',paymentType:'SUBSCRIPTION'}, merchantUid:crypto.randomUUID(), sellerReference:ref,
-        pricing:{currency:'KRW',finalAmount:4900}, subscription:{status:'ACTIVE',billingReason:'INITIAL',billingCycleMonths:1,
+        pricing:{currency:'KRW',finalAmount:9900}, subscription:{status:'ACTIVE',billingReason:'INITIAL',billingCycleMonths:1,
           activatedAt:now.toISOString(),nextBillingDate:new Date(now.getTime()+30*86400_000).toISOString().slice(0,10)}}}});
     const ts = String(Math.floor(now.getTime()/1000)), delivery = crypto.randomUUID();
     const post = sig => webhook(new Request('https://project.invalid/functions/v1/groble-webhook',{method:'POST',body,
       headers:{'x-groble-timestamp':ts,'x-groble-idempotency-key':delivery,'x-groble-signature':sig}}));
     assert.equal((await post('00'.repeat(32))).status,401);
-    assert.equal((await call('status')).data.plan,'expired');
+    assert.equal((await call('status')).data.plan,'free');
     const sig = createHmac('sha256',settings.GROBLE_WEBHOOK_SECRET).update(ts+'.'+body).digest('hex');
     assert.equal((await post(sig)).status,204);
     assert.equal((await post(sig)).status,204);
     const pro = (await call('status')).data;
     assert.equal(pro.plan,'pro');
     assert.equal(pro.includedAI,true);
-    assert.equal(pro.defaultModel,'pro-model');
-    delete settings.YOGI_PRO_MODEL;
+    assert.equal(pro.defaultModel,'gpt-6.2-sol');
+    assert.equal(pro.usage.unit,'krw'); assert.equal(pro.usage.limit,4500); assert.equal(pro.usage.used,0);
+    settings.YOGI_PRO_MODEL='';
     assert.equal((await call('step')).data.code,'setup');
-    assert.equal((await call('checkout','second-session')).data.code,'setup');
-    assert.equal((await db.query('select * from yogi_private.model_steps')).rows.length,1);
-    settings.YOGI_PRO_MODEL='pro-model';
-    delete settings.YOGI_DEFAULT_MODEL;
-    assert.equal((await call('step')).data.answer.targetId,'target');
-    assert.equal((await call('step','second-session')).data.code,'expired');
-    assert.deepEqual(modelCalls,['trial-model','pro-model']);
+    assert.equal((await call('checkout','second-session')).data.code,'store_unavailable');
+    delete settings.YOGI_PRO_MODEL;
+    settings.YOGI_DEFAULT_MODEL='';
+    // A repriced offer cannot shrink the entitlement already bought through Groble.
+    settings.YOGI_PRO_MONTHLY_BUDGET_KRW='2';
+    // Simulate earlier verified use in this same paid period to check the last 30 won.
+    const charge = JSON.parse(body).data.object.merchantUid;
+    await db.query('insert into yogi_private.api_charges values ($1,$2,$3,4470000000,4470000000)',
+      [first,crypto.randomUUID(),'paid/'+charge]);
+    for (let i=0;i<2;i++) assert.equal((await call('step')).data.answer.targetId,'target');
+    const spent=(await call('status')).data;
+    assert.equal(spent.usage.limit,4500); assert.equal(spent.usage.used,4496);
+    assert.equal(spent.offer,null);
+    assert.equal((await call('step')).data.code,'monthly_limit');
+    assert.equal((await call('step','second-session')).data.code,'setup');
+    assert.deepEqual(modelCalls,['free-model','free-model','gpt-6.2-sol','gpt-6.2-sol']);
     assert.equal((await db.query('select * from yogi_private.billing_events')).rows.length,1);
   } finally { await db.close(); }
 });

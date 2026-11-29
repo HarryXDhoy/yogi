@@ -11,7 +11,7 @@ function fixture({plan='pro'}={}) {
   const state = {visible:true};
   const signedIn=!['setup','signed_out'].includes(plan);
   const account={state:plan,owner:signedIn ? 'user-A' : '',session:signedIn ? 'login-A' : '',
-    trialEndsAt:signedIn ? '2099-01-01T00:00:00Z' : null,proEndsAt:plan==='pro' ? '2099-02-01T00:00:00Z' : null,
+    usage:signedIn ? {used:0,limit:plan==='pro' ? 4500 : 10,unit:plan==='pro' ? 'krw' : 'tasks',resetsAt:'2099-01-01T00:00:00Z'} : null,proEndsAt:plan==='pro' ? '2099-02-01T00:00:00Z' : null,
     defaultModel:signedIn ? plan+'-model' : ''};
   const hosted=[],checkoutCalls=[],checkoutPrices=[];
   let listener;
@@ -41,7 +41,7 @@ function fixture({plan='pro'}={}) {
   const ctx=vm.createContext({chrome,URL,AbortController,TextEncoder,crypto:require('node:crypto').webcrypto,importScripts(){},
     YogiAccount:{
       status:async()=>({...account}),accountKey:async()=>account.session,userId:async()=>account.owner,
-      checkout:async price=>{checkoutCalls.push(account.session);checkoutPrices.push(price);return {url:'https://www.groble.im/pay?ref=opaque'};},
+      checkout:async (price,allowance)=>{checkoutCalls.push(account.session);checkoutPrices.push([price,allowance]);return {url:'https://www.groble.im/pay?ref=opaque'};},
       signOut:async()=>Object.assign(account,{state:'signed_out',owner:'',session:'',trialEndsAt:null,proEndsAt:null,defaultModel:''}),
       model:async(data,options)=>{hosted.push({data,options});return state.respond ? state.respond(data,options) : {reply:{action:'done'},model:account.defaultModel,usedImage:!!options.image};},
     },
@@ -59,26 +59,27 @@ function fixture({plan='pro'}={}) {
 }
 
 test('worker projects server pricing independently of model entitlement and forwards the buyer quote to checkout', async()=>{
-  const f=fixture({plan:'trial'});
-  f.account.monthlyPriceKrw=4900;
+  const f=fixture({plan:'free'});
+  f.account.monthlyPriceKrw=9900;
+  f.account.proAllowance={unit:'krw',limit:4500};
   const first=await f.rpc({type:'accountStatus'});
-  assert.equal(first.account.monthlyPriceKrw,4900);
-  await f.rpc({type:'accountCheckout',expectedPriceKrw:first.account.monthlyPriceKrw});
-  assert.deepEqual(f.checkoutPrices,[4900]);
+  assert.equal(first.account.monthlyPriceKrw,9900);
+  await f.rpc({type:'accountCheckout',expectedPriceKrw:first.account.monthlyPriceKrw,expectedAllowance:first.account.proAllowance});
+  assert.deepEqual(f.checkoutPrices,[[9900,{unit:"krw",limit:4500}]]);
   f.account.monthlyPriceKrw=null;
   const next=await f.rpc({type:'accountStatus'});
   assert.equal(next.account.monthlyPriceKrw,null);
-  assert.equal(next.account.state,'trial');
+  assert.equal(next.account.state,'free');
   assert.equal(next.modelRevision,first.modelRevision);
 });
 
 function agentMessage(modelRevision=0) {
-  return {type:'agentStep',expectedModelRevision:modelRevision,payload:{
+  return {type:'agentStep',taskId:require('node:crypto').randomUUID(),expectedModelRevision:modelRevision,payload:{
     observationId:require('node:crypto').randomUUID(),goal:'결과',observation:['결과'],history:[],candidates:[],
   }};
 }
 test('model turns on a changed same-document path use its live observation and still reject mismatched pages and tabs',async()=>{
-  const f=fixture({plan:'trial'});
+  const f=fixture({plan:'free'});
   const view=await f.rpc({type:'preferences'});
   const url=new URL('/genres/',f.source.url).href;
   f.state.tabURL=f.state.probeURL=url;
@@ -94,8 +95,8 @@ test('model turns on a changed same-document path use its live observation and s
 });
 
 
-test('trial and Pro use only the included model, including installs with old personal credentials and crafted messages',async()=>{
-  for (const plan of ['trial','pro']) {
+test('free and Pro use only the included model, including installs with old personal credentials and crafted messages',async()=>{
+  for (const plan of ['free','pro']) {
     const f=fixture({plan});
     const current=await f.rpc({type:'preferences'});
     assert.equal(current.info.provider,'yogi');
@@ -115,7 +116,7 @@ test('trial and Pro use only the included model, including installs with old per
 });
 
 test('one-step cursor guidance and draft previews use the hosted service on both plans',async()=>{
-  for (const plan of ['trial','pro']) {
+  for (const plan of ['free','pro']) {
     const f=fixture({plan});
     const {modelRevision}=await f.rpc({type:'preferences'});
     for (const draft of [false,true]) {
@@ -128,7 +129,7 @@ test('one-step cursor guidance and draft previews use the hosted service on both
         assert(data.candidates[0].actions.includes(action));
         return {reply:{targetId:candidate.id,action,value:draft ? '봄의 기록' : '',guide:'안내',reason:'이유'},model:plan+'-model'};
       };
-      const message={type:'ask',expectedModelRevision:modelRevision,observedURL:f.source.url,
+      const message={type:'ask',taskId:observationId,expectedModelRevision:modelRevision,observedURL:f.source.url,
         payload:{draft,observationId,question:'도와줘',candidates:[candidate]}};
       const {answer,model}=await f.rpc(message);
       assert.equal(model,plan+'-model');
@@ -140,8 +141,8 @@ test('one-step cursor guidance and draft previews use the hosted service on both
   }
 });
 
-test('invalid or expired accounts cannot make hosted requests, even with cached Pro status',async()=>{
-  for (const plan of ['setup','signed_out','expired','unavailable']){
+test('unavailable or signed-out accounts cannot make hosted requests, even with cached Pro status',async()=>{
+  for (const plan of ['setup','signed_out','unavailable']){
     const f=fixture();
     f.account.state=plan;
     if (['setup','signed_out'].includes(plan)) Object.assign(f.account,{owner:'',session:''});
@@ -152,13 +153,13 @@ test('invalid or expired accounts cannot make hosted requests, even with cached 
 });
 
 test('only verified checkout upgrades the model for enrolled tabs and invalidates previous steps',async()=>{
-  const f=fixture({plan:'expired'});
+  const f=fixture({plan:'free'});
   f.session.data['other-doc']=42;
   f.state.visible=false;
   await assert.rejects(f.rpc({type:'accountCheckout'}),{code:'document_changed'});
   f.state.visible=true;
   const pending=await f.rpc({type:'accountCheckout',paid:true,plan:'pro'});
-  assert.equal(pending.account.state,'expired');
+  assert.equal(pending.account.state,'free');
   assert.deepEqual(f.checkoutCalls,['login-A']);
   assert.deepEqual(f.opens,['https://www.groble.im/pay?ref=opaque']);
   Object.assign(f.account,{state:'pro',proEndsAt:'2099-02-01T00:00:00Z',defaultModel:'pro-model'});
@@ -197,4 +198,58 @@ test('only worker-sanitized images accompany observed actions',async()=>{
   assert.equal((await f.rpc(message)).usedImage,true);
   assert.equal(f.hosted[0].options.image,'sanitized-only');
   assert(!JSON.stringify(f.hosted[0].data).includes('untrusted'));
+});
+
+test('settled balances propagate after successful and failed work and never open an overage checkout',async()=>{
+  const f=fixture();
+  const {modelRevision}=await f.rpc({type:'preferences'});
+  f.state.respond=async()=>{
+    f.account.usage.used=120;
+    return {reply:{action:'done'},model:f.account.defaultModel};
+  };
+  await f.rpc(agentMessage(modelRevision));
+  assert.equal(f.local.data.accountBinding.usage.used,120);
+  const usageRevision=f.local.data.accountBinding.usageRevision;
+  f.state.respond=async()=>{
+    f.account.usage.used=4500;
+    throw Object.assign(Error('예산 소진'),{code:'monthly_limit'});
+  };
+  await assert.rejects(f.rpc(agentMessage(modelRevision)),{code:'monthly_limit'});
+  assert.equal(f.local.data.accountBinding.usage.used,4500);
+  assert(f.local.data.accountBinding.usageRevision>usageRevision);
+  assert.equal(f.local.data.modelRevision || 0,modelRevision);
+  assert.deepEqual(f.checkoutCalls,[]);
+  assert.deepEqual(f.opens,[]);
+});
+
+test('a status outage during post-step settlement does not erase the reason a model request stopped',async()=>{
+  const f=fixture();
+  const {modelRevision}=await f.rpc({type:'preferences'});
+  f.state.respond=async()=>{
+    Object.assign(f.account,{state:'unavailable',issue:'network'});
+    throw Object.assign(Error('이용 한도'),{code:'monthly_limit'});
+  };
+  await assert.rejects(f.rpc(agentMessage(modelRevision)),{code:'monthly_limit'});
+  assert.equal((await f.rpc({type:'accountStatus'})).account.state,'unavailable');
+});
+
+test('the same goal keeps its billing ID through observations and quota refresh does not cancel its last accepted job',async()=>{
+  const f=fixture({plan:'free'});
+  f.account.usage.used=9;
+  const before=await f.rpc({type:'accountStatus'});
+  const initial=agentMessage(before.modelRevision);
+  await f.rpc(initial);
+  f.account.usage.used=10;
+  const after=await f.rpc({type:'preferences'});
+  assert.equal(after.account.usage.used,10);
+  assert.equal(after.modelRevision,before.modelRevision);
+  const next=agentMessage(after.modelRevision);
+  next.taskId=initial.taskId;
+  next.taskGoal='forged goal';
+  await f.rpc(next);
+  assert.deepEqual(f.hosted.map(call=>[call.options.taskId,call.options.taskGoal]),[
+    [initial.taskId,initial.payload.goal],[initial.taskId,next.payload.goal]]);
+  assert.notEqual(initial.payload.observationId,next.payload.observationId);
+  await assert.rejects(f.rpc({...next,taskId:''}));
+  assert.equal(f.hosted.length,2);
 });

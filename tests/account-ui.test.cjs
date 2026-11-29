@@ -7,8 +7,8 @@ const vm = require('node:vm');
 const source = readFileSync(join(__dirname, '../extension/account-ui.js'), 'utf8');
 const settled = () => new Promise(resolve => setImmediate(resolve));
 const snapshot = (state, modelRevision) => ({
-  account:{state, trialEndsAt:'2026-12-13T00:00:00Z', defaultModel:state==='pro' ? '유료 모델' : '체험 모델', monthlyPriceKrw:4900},
-  modelRevision, includedAI:true, info:{provider:'yogi'},
+  account:{state, usage:{used:0,unit:'tasks',limit:state==='pro' ? 75 : 10,resetsAt:'2099-12-01T00:00:00Z'},proAllowance:{unit:'tasks',limit:75}, defaultModel:state==='pro' ? '유료 모델' : '기본 모델', monthlyPriceKrw:9900},
+  modelRevision, monthlyQuota:true, includedAI:true, info:{provider:'yogi'},
 });
 
 function controls(reply,{settings=true}={}) {
@@ -30,8 +30,8 @@ function controls(reply,{settings=true}={}) {
     clearTimeout(callback) { timers.delete(callback); },
   });
   vm.runInContext(source, ctx);
-  const box = element(), calls = [], states = [];
-  const binding = ctx.YogiAccountUI.bind(box, {settings,
+  const box = element(), summary=element(), calls = [], states = [];
+  const binding = ctx.YogiAccountUI.bind(box, {settings,summary,
     send:async (action,fields) => { calls.push(action); return reply(action,fields); },
     onChange:view => states.push(view.account.state),
   });
@@ -48,22 +48,22 @@ function controls(reply,{settings=true}={}) {
     el.onClick({isTrusted:true});
     await settled();
   }
-  return {binding, button, click, status, note, win, calls, states, timers};
+  return {binding, button, click, status, summary, note, win, calls, states, timers};
 }
 
-test('Google login starts trial; checkout leaves it locked until a focus refresh returns Pro', async () => {
+test('Google login opens the monthly free tier; checkout leaves it locked until a focus refresh returns Pro', async () => {
   let next = snapshot('signed_out', 0);
   const ui = controls(action => {
-    if (action === 'accountSignIn') next = snapshot('trial', 1);
+    if (action === 'accountSignIn') next = snapshot('free', 1);
     return next;
   });
   await ui.binding.check();
   await ui.click('Google로 로그인');
-  assert.match(ui.status.textContent, /무료 체험.*체험 모델/);
-  assert.match(ui.status.textContent,/월 4,900원/);
+  assert.match(ui.status.textContent, /요기 무료.*기본 모델/);
+  assert.match(ui.status.textContent,/월 9,900원/);
   assert.equal(ui.button('Google로 로그인').hidden, true);
   await ui.click('Pro로 업그레이드');
-  assert.equal(ui.states.at(-1), 'trial');
+  assert.equal(ui.states.at(-1), 'free');
   assert.equal(ui.note.hidden, false);
   assert.match(ui.note.textContent, /자동으로 확인/);
   assert.equal(ui.timers.size, 1);
@@ -75,29 +75,30 @@ test('Google login starts trial; checkout leaves it locked until a focus refresh
   assert.match(ui.status.textContent, /Pro 이용 중.*상위 AI 포함.*유료 모델/);
   assert.equal(ui.button('Pro로 업그레이드').hidden, true);
   assert.equal(ui.note.hidden, true);
-  assert.equal(ui.timers.size, 0);
+  assert.equal(ui.timers.size, 1);
   assert.deepEqual(ui.calls, ['accountStatus','accountSignIn','accountCheckout','accountStatus']);
 });
 
-test('store readiness and the monthly amount can change without interrupting trial or charging a stale quote',async()=>{
-  let current = snapshot('trial',1);
+test('store readiness and the monthly amount can change without interrupting the free plan or charging a stale quote',async()=>{
+  let current = snapshot('free',1);
   const ui=controls((action,fields)=>{
     if(action==='accountCheckout') {
-      assert.equal(fields.expectedPriceKrw,4900);
+      assert.equal(fields.expectedPriceKrw,9900);
+      assert.deepEqual({...fields.expectedAllowance},{unit:'tasks',limit:75});
       throw Object.assign(new Error('새 월 구독료를 확인해 주세요.'),{code:'price_changed'});
     }
     return current;
   },{settings:false});
   await ui.binding.check();
-  current=snapshot('trial',2); current.account.monthlyPriceKrw=7300;
+  current=snapshot('free',2); current.account.monthlyPriceKrw=7300; current.account.proAllowance={unit:'tasks',limit:80};
   await ui.click('Pro로 업그레이드');
-  assert.match(ui.status.textContent,/월 7,300원/);
+  assert.match(ui.status.textContent,/월 7,300원.*80건/);
   assert.match(ui.note.textContent,/새 월 구독료/);
   assert.equal(ui.note.hidden,false);
   assert.deepEqual(ui.calls,['accountStatus','accountCheckout','accountStatus']);
-  current=snapshot('trial',3); delete current.account.monthlyPriceKrw; // Also covers a pre-offer server.
+  current=snapshot('free',3); delete current.account.monthlyPriceKrw; // Also covers a pre-offer server.
   await ui.binding.check();
-  assert.match(ui.status.textContent,/무료 체험.*판매를 준비/);
+  assert.match(ui.status.textContent,/요기 무료.*판매를 준비/);
   assert.equal(ui.button('Pro로 업그레이드').hidden,true);
   assert.equal(ui.button('상태 다시 확인').hidden,false);
 });
@@ -123,7 +124,7 @@ test('retrying a failed status refresh clears its error and restores access cont
   let offline = true;
   const ui = controls(() => {
     if (offline) throw new Error('연결을 확인해 주세요.');
-    return snapshot('expired', 1);
+    return snapshot('free', 1);
   });
   await ui.binding.check();
   assert.equal(ui.note.hidden, false);
@@ -131,9 +132,9 @@ test('retrying a failed status refresh clears its error and restores access cont
   offline = false;
   await ui.click('상태 다시 확인');
   assert.equal(ui.note.hidden, true);
-  assert.equal(ui.button('상태 다시 확인').hidden, false);
+  assert.equal(ui.button('상태 다시 확인').hidden, true);
   assert.equal(ui.button('Pro로 업그레이드').hidden, false);
-  assert.match(ui.status.textContent, /체험이 끝났어요/);
+  assert.match(ui.status.textContent, /요기 무료/);
   assert.deepEqual(ui.calls, ['accountStatus','accountStatus']);
 });
 
@@ -146,7 +147,7 @@ test('unconfigured installs identify the source setup guide and offer no unusabl
     assert.equal(ui.button(label).hidden,true);
 });
 
-test('authenticated service outage supports retry and logout; confirmed expired Pro can renew', async () => {
+test('authenticated service outage supports retry and logout; lapsed Pro can subscribe from the free tier', async () => {
   let view={...snapshot('unavailable',1),account:{state:'unavailable',issue:'setup'}};
   const ui=controls(()=>view);
   await ui.binding.check();
@@ -154,18 +155,18 @@ test('authenticated service outage supports retry and logout; confirmed expired 
   assert.equal(ui.button('Google로 로그인').hidden,true);
   assert.equal(ui.button('로그아웃').hidden,false);
   assert.equal(ui.button('Pro로 업그레이드').hidden,true);
-  view=snapshot('expired',2);
+  view=snapshot('free',2);
   view.account.proEndsAt='2026-01-01T00:00:00Z';
   await ui.click('상태 다시 확인');
-  assert.match(ui.status.textContent,/Pro 이용 기간이 끝/);
-  assert.equal(ui.button('Pro 구독 갱신').hidden,false);
-  await ui.click('Pro 구독 갱신');
-  assert.equal(ui.states.at(-1),'expired');
+  assert.match(ui.status.textContent,/요기 무료.*10건/);
+  assert.equal(ui.button('Pro로 업그레이드').hidden,false);
+  await ui.click('Pro로 업그레이드');
+  assert.equal(ui.states.at(-1),'free');
   assert.match(ui.note.textContent,/결제 후/);
 });
 
 test('a panel left open through the end of its paid period rechecks the server and updates controls',async()=>{
-  const ended=snapshot('expired',3);
+  const ended=snapshot('free',3);
   ended.account.proEndsAt='2026-01-01T00:00:00Z';
   const ui=controls(()=>ended,{settings:false});
   const paid=snapshot('pro',2);
@@ -176,16 +177,16 @@ test('a panel left open through the end of its paid period rechecks the server a
   const [deadline]=ui.timers;
   assert.ok(deadline);
   deadline();await settled();
-  assert.equal(ui.timers.size,0);
-  assert.deepEqual(ui.states,['pro','expired']);
+  assert.equal(ui.timers.size,1);
+  assert.deepEqual(ui.states,['pro','free']);
   assert.doesNotMatch(ui.status.textContent,/유료 모델/);
-  assert.equal(ui.button('Pro 구독 갱신').hidden,false);
+  assert.equal(ui.button('Pro로 업그레이드').hidden,false);
 });
 
 test('a new account UI blocks model access and checkout until the previous worker is reloaded',async()=>{
-  for (const state of ['trial','expired','pro']) {
+  for (const state of ['free','trial','expired','pro']) {
     const view=snapshot(state,1);
-    delete view.includedAI;
+    delete view.monthlyQuota;
     const ui=controls(()=>view);
     await ui.binding.check();
     assert.match(ui.status.textContent,/다시 로드/);
@@ -204,4 +205,58 @@ test('paid entitlement stays visible and refreshable when the included Pro model
   await ui.click('상태 다시 확인');
   assert.match(ui.status.textContent,/상위 AI 포함.*유료 모델/);
   assert.equal(ui.button('상태 다시 확인').hidden,true);
+});
+
+test('same-revision usage updates the balance and reset date for successive monthly allowances',()=>{
+  const ui=controls(()=>{throw Error('unneeded refresh');});
+  const row=snapshot('free',2);
+  row.account.usage.used=9; ui.binding.apply(row);
+  assert.match(ui.status.textContent,/요청 1건 남음 \(월 10건\)/);
+  assert.equal(ui.summary.textContent,'요청 1건 남음');
+  row.account.usage.used=10; ui.binding.apply(row);
+  assert.match(ui.status.textContent,/요청 0건 남음.*추가 요금 없이 멈춰요/);
+  const next=snapshot('free',2);next.account.usage.resetsAt='2100-01-01T00:00:00Z';
+  ui.binding.apply(next);
+  assert.match(ui.status.textContent,/요청 10건 남음.*2100.*갱신/);
+  ui.binding.apply({...next,usageRevision:4});
+  ui.binding.apply({...row,usageRevision:3});
+  assert.equal(ui.summary.textContent,'요청 10건 남음');
+});
+
+test('paid monetary plans display won reserved for work and quote both the budget and the subscription price',async()=>{
+  const free=snapshot('free',1);
+  free.account.proAllowance={unit:'krw',limit:4500};
+  const paid=snapshot('pro',2);
+  paid.account.defaultModel='gpt-6.2-sol';
+  paid.account.usage={unit:'krw',limit:4500,used:1125,resetsAt:'2099-12-01T00:00:00Z'};
+  const ui=controls((action,fields)=>{
+    if(action==='accountCheckout') {
+      assert.equal(fields.expectedPriceKrw,9900);
+      assert.deepEqual({...fields.expectedAllowance},{unit:'krw',limit:4500});
+      return paid;
+    }
+    return free;
+  });
+  await ui.binding.check();
+  assert.match(ui.status.textContent,/월 9,900원 \(AI 예산 4,500원/);
+  await ui.click('Pro로 업그레이드');
+  assert.match(ui.status.textContent,/GPT-6.2 Sol.*AI 사용량 75% 남음 \(3,375원 \/ 4,500원\).*이번 이용 기간.*2099/);
+  assert.equal(ui.summary.textContent,'AI 사용량 75% 남음');
+  paid.account.usage.used=4499; ui.binding.apply(paid);
+  assert.equal(ui.summary.textContent,'AI 사용량 1% 미만 남음');
+  ui.binding.apply(snapshot('signed_out',3));
+  assert.equal(ui.summary.hidden,true);
+  assert.equal(ui.summary.textContent,'');
+});
+
+test('a refunded paid period shows zero available budget while preserving Pro status',()=>{
+  const paid=snapshot('pro',3);
+  paid.account.defaultModel='';
+  paid.account.usage={unit:'krw',used:287,limit:0,resetsAt:'2099-12-01T00:00:00Z'};
+  const ui=controls(()=>paid);
+  ui.binding.apply(paid);
+  assert.match(ui.status.textContent,/Pro 이용 중.*이번 결제 회차에서 사용할 AI 예산이 없어요/);
+  assert.doesNotMatch(ui.status.textContent,/준비하고 있어요/);
+  assert.match(ui.status.textContent,/AI 사용량 0% 남음 \(0원 \/ 0원\)/);
+  assert.equal(ui.button('Pro로 업그레이드').hidden,true);
 });

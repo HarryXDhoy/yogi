@@ -1,12 +1,12 @@
 // Shared account controls for the settings page and the isolated companion panel.
 (() => {
   if (globalThis.YogiAccountUI) return;
-  function bind(box,{send,settings=false,onChange,signal}) {
+  function bind(box,{send,settings=false,onChange,summary,signal}) {
     const text=document.createElement('p'), buttons=document.createElement('div'), note=document.createElement('p');
     text.className='planStatus'; text.setAttribute('role','status'); text.tabIndex=-1;
     buttons.className='planButtons'; note.className='planNote'; note.setAttribute('role','status'); note.hidden=true;
     box.append(text,buttons,note);
-    let view=null, busy=false, pendingUntil=0, timer, checking=null, generation=0, revision=-1, checkedEnd=0;
+    let view=null, busy=false, pendingUntil=0, timer, checking=null, generation=0, revision=-1, usageRevision=0, checkedEnd=0;
     const dateTime = new Intl.DateTimeFormat('ko-KR',{dateStyle:'medium',timeStyle:'short'});
     function button(label,action) {
       const el=document.createElement('button');
@@ -20,48 +20,78 @@
     const logout=button('로그아웃','accountSignOut');
     function draw() {
       const account=view?.account || {}, state=account.state;
-      const cutoff=Date.parse(state==='pro' ? account.proEndsAt : account.trialEndsAt);
-      const until=Number.isFinite(cutoff) ? ' · '+dateTime.format(cutoff)+'까지' : '';
-      const previousPro=Boolean(account.proEndsAt);
+      const cutoff=Date.parse(account.proEndsAt);
+      const until=Number.isFinite(cutoff) && cutoff!==Date.parse(account.usage?.resetsAt) ? ' · '+dateTime.format(cutoff)+'까지' : '';
       const issueText={setup:'운영자의 요기 서버 설정이 필요해요.',network:'서버에 연결할 수 없어요.',
         limit:'잠시 후 다시 확인해 주세요.',invalid:'서버 응답을 확인할 수 없어요.'};
       const labels={
         update_required:'새 이용권을 적용하려면 chrome://extensions에서 요기를 다시 로드한 뒤 이 페이지를 새로고침해 주세요.',
         setup:'이 설치본에는 로그인 설정이 없어요. 서비스 운영자가 제공하는 배포본을 설치해 주세요.',
-        signed_out:'Google로 로그인하면 요기의 기본 AI를 14일 동안 무료로 쓸 수 있어요.',
+        signed_out:'Google로 로그인하면 매달 10건까지 요기에 무료로 요청할 수 있어요.',
         unavailable:'로그인했지만 이용권 상태를 확인하지 못했어요. '+(issueText[account.issue] || ''),
-        trial:'무료 체험'+until,pro:'요기 Pro 이용 중'+until,
-        expired:previousPro ? 'Pro 이용 기간이 끝났어요. 구독을 갱신하면 요기 Pro의 AI를 다시 쓸 수 있어요.' :
-          '무료 체험이 끝났어요. 요기 Pro를 구독하면 상위 AI 모델로 계속 쓸 수 있어요.',
+        free:'요기 무료',pro:'요기 Pro 이용 중'+until,
       };
       let label=labels[state] || '이용 상태를 확인하고 있어요…';
-      const active=state==='trial' || state==='pro';
+      const active=state==='free' || state==='pro';
+      let remaining='';
       if (active) {
-        if (account.defaultModel)
-          label+=(state==='pro' ? ' · 상위 AI 포함' : ' · 기본 AI 포함')+' ('+account.defaultModel+')';
+        if (account.defaultModel) {
+          const name=account.defaultModel==='gpt-6.2-sol' ? 'GPT-6.2 Sol' : account.defaultModel;
+          label+=(state==='pro' ? ' · 상위 AI 포함' : ' · 기본 AI 포함')+' ('+name+')';
+        }
+        else if (state==='pro' && account.usage?.unit==='krw' && account.usage.limit===0)
+          label+=' · 이번 결제 회차에서 사용할 AI 예산이 없어요.';
         else label+=state==='pro' ? ' · 요기에서 Pro AI를 준비하고 있어요.' : ' · 요기에서 기본 AI를 준비하고 있어요.';
       }
-      const canBuy=['trial','expired'].includes(state);
+      if (active && account.usage) {
+        const {used,limit,unit,resetsAt}=account.usage;
+        if (limit>0 || unit==='krw') {
+          const left=Math.max(0,limit-used);
+          if (unit==='krw') {
+            const percent=limit ? Math.floor(100*left/limit) : 0;
+            remaining='AI 사용량 '+(left>0 && percent===0 ? '1% 미만' : percent+'%')+' 남음';
+            label+=' · '+remaining+' ('+left.toLocaleString('ko-KR')+'원 / '+limit.toLocaleString('ko-KR')+'원)';
+          } else {
+            remaining='요청 '+left.toLocaleString('ko-KR')+'건 남음';
+            label+=' · '+remaining+' (월 '+limit.toLocaleString('ko-KR')+'건)';
+          }
+          const end=dateTime.format(Date.parse(resetsAt));
+          label+=state==='free' ? ' · '+end+' 갱신' : ' · 이번 이용 기간 '+end+'까지';
+          if (left===0) label+=' · 남은 이용량이 없어 추가 요금 없이 멈춰요.';
+        }
+      }
+      const canBuy=state==='free';
       const price=account.monthlyPriceKrw;
-      const hasPrice=Number.isSafeInteger(price) && price>0;
-      if (canBuy) label+=hasPrice
-        ? ' · Pro 월 '+price.toLocaleString('ko-KR')+'원 (상위 AI 포함)' : ' · Pro 구독 판매를 준비 중이에요.';
+      const included=account.proAllowance;
+      const hasPrice=Number.isSafeInteger(price) && price>0 && Number.isSafeInteger(included?.limit) && included.limit>0 &&
+        ['tasks','krw'].includes(included.unit);
+      if (canBuy && hasPrice) {
+        const allowance=included.limit.toLocaleString('ko-KR');
+        const detail=included.unit==='krw' ? 'AI 예산 '+allowance+'원' : '요청 '+allowance+'건';
+        label+=' · Pro 월 '+price.toLocaleString('ko-KR')+'원 ('+detail+', 상위 AI 포함)';
+      } else if (canBuy) label+=' · Pro 구독 판매를 준비 중이에요.';
       if (settings && state==='setup') label+=' 소스에서 설치했다면 저장소의 docs/service-setup.md를 확인해 주세요.';
       if (text.textContent!==label) text.textContent=label;
+      if (summary) {
+        if (summary.textContent!==remaining) summary.textContent=remaining;
+        summary.hidden=!remaining;
+      }
       const focused=box.getRootNode?.().activeElement;
       login.hidden=state!=='signed_out'; upgrade.hidden=!canBuy || !hasPrice;
-      upgrade.textContent=state==='expired' && previousPro ? 'Pro 구독 갱신' : 'Pro로 업그레이드';
-      refresh.hidden=['setup','update_required'].includes(state) || (!['expired','unavailable'].includes(state) && !(canBuy && upgrade.hidden) && !(active && !account.defaultModel) && !pendingUntil && note.hidden);
-      logout.hidden=!settings || !['trial','expired','pro','unavailable'].includes(state);
+      refresh.hidden=['setup','update_required'].includes(state) || (state!=='unavailable' && !(canBuy && upgrade.hidden) && !(active && !account.defaultModel) && !pendingUntil && note.hidden);
+      logout.hidden=!settings || !['free','pro','unavailable'].includes(state);
       for (const el of buttons.children) el.disabled=busy;
       if (focused?.hidden && buttons.contains?.(focused)) text.focus({preventScroll:true});
     }
     function apply(next) {
       if (!next?.account || !Number.isSafeInteger(next.modelRevision) || next.modelRevision<revision || signal?.aborted) return;
+      const nextUsage=Number.isSafeInteger(next.usageRevision) ? next.usageRevision : 0;
+      if (next.modelRevision===revision && nextUsage<usageRevision) return;
       revision=next.modelRevision;
+      usageRevision=nextUsage;
       // An open settings page may temporarily talk to the previous extension worker.
-      // Its Pro checkout granted personal connections, so don't offer it in this UI.
-      if (next.includedAI!==true && ['trial','pro','expired'].includes(next.account.state))
+      // Only a worker enforcing the monthly allowance may offer this checkout.
+      if ((next.includedAI!==true || next.monthlyQuota!==true) && ['free','trial','pro','expired'].includes(next.account.state))
         next={...next,account:{state:'update_required'}};
       view=next;
       if (['pro','signed_out','setup','update_required'].includes(next.account.state) || pendingUntil<=Date.now()) pendingUntil=0;
@@ -74,9 +104,10 @@
       clearTimeout(timer);
       if (document.hidden || signal?.aborted) return;
       const account=view?.account, now=Date.now();
-      const rawEnd=account?.state==='pro' ? account.proEndsAt : account?.state==='trial' ? account.trialEndsAt : null;
-      const end=Date.parse(rawEnd);
-      const deadline=Number.isFinite(end) && end!==checkedEnd ? Math.max(0,end-now+100) : Infinity;
+      const deadlines=[account?.usage?.resetsAt, account?.state==='pro' ? account.proEndsAt : null]
+        .map(value=>Date.parse(value)).filter(time=>Number.isFinite(time) && time>checkedEnd);
+      const end=Math.min(...deadlines);
+      const deadline=Math.max(0,end-now+100);
       const polling=pendingUntil>now ? 5000 : Infinity;
       if (deadline===Infinity && polling===Infinity) return;
       timer=setTimeout(()=>{
@@ -95,7 +126,7 @@
       if (busy || signal?.aborted) return;
       busy=true; generation++; note.hidden=true; draw();
       try {
-        const next=await send(type,type==='accountCheckout' ? {expectedPriceKrw:view.account.monthlyPriceKrw} : undefined);
+        const next=await send(type,type==='accountCheckout' ? {expectedPriceKrw:view.account.monthlyPriceKrw,expectedAllowance:view.account.proAllowance} : undefined);
         if (signal?.aborted) return;
         if (type==='accountCheckout' && next.account.state!=='pro') pendingUntil=Date.now()+10*60*1000;
         apply(next);

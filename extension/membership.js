@@ -4,44 +4,52 @@ globalThis.YogiMembership = (() => {
   const descriptions = {
     setup:'요기의 로그인 서버가 아직 설정되지 않았어요.',
     unavailable:'이용권 상태를 확인하지 못했어요. 상태를 다시 확인해 주세요.',
-    signed_out:'Google로 로그인하면 14일 무료 체험을 시작할 수 있어요.',
-    expired:'이용 기간이 끝났어요. 요기 이용권에서 Pro를 구독하거나 갱신해 주세요.',
+    signed_out:'Google로 로그인하면 매달 10건까지 무료로 요청할 수 있어요.',
     stale:'계정이나 이용 상태가 바뀌었어요. 현재 화면에서 다시 시도해 주세요.',
   };
   function fail(code) { throw Object.assign(Error(descriptions[code]),{code}); }
   function publicView(a) {
     const issue=a.state==='unavailable' && ['setup','network','limit','invalid'].includes(a.issue) ? {issue:a.issue} : {};
-    return {state:a.state, ...issue, trialEndsAt:a.trialEndsAt || null, proEndsAt:a.proEndsAt || null, defaultModel:a.defaultModel || '',
+    const usage=a.usage ? {used:a.usage.used,limit:a.usage.limit,unit:a.usage.unit,resetsAt:a.usage.resetsAt} : null;
+    const proAllowance=a.proAllowance ? {unit:a.proAllowance.unit,limit:a.proAllowance.limit} : null;
+    return {state:a.state, ...issue, usage, proAllowance, proEndsAt:a.proEndsAt || null, defaultModel:a.defaultModel || '',
       monthlyPriceKrw:Number.isSafeInteger(a.monthlyPriceKrw) && a.monthlyPriceKrw>0 ? a.monthlyPriceKrw : null};
   }
   function check(view) {
-    if (view.state !== 'trial' && view.state !== 'pro') fail(view.state in descriptions ? view.state : 'signed_out');
+    if (view.state !== 'free' && view.state !== 'pro') fail(view.state in descriptions ? view.state : 'signed_out');
     return view;
   }
   async function unchanged(view) {
     if (view.session !== await YogiAccount.accountKey()) fail('stale');
-    const until=view.state==='trial' ? view.trialEndsAt : view.proEndsAt;
-    if (until && Date.parse(until)<=Date.now()) fail('expired');
+    const until=view.state==='pro' ? view.proEndsAt : null;
+    if (until && Date.parse(until)<=Date.now()) fail('stale');
   }
-  async function load(session) {
+  async function load(session,statusOnly) {
     const account=publicView(await YogiAccount.status());
     const owner=await YogiAccount.userId();
     // A rejected refresh token is removed by status() during this call.
     if (account.state==='signed_out' && !owner) session='';
     if (session !== await YogiAccount.accountKey()) fail('stale');
     const view={...account,owner,session};
-    if ((account.state==='pro' || account.state==='trial' || account.state==='expired' || account.state==='unavailable') && (!owner || !session)) fail('stale');
+    if ((account.state==='pro' || account.state==='free' || account.state==='unavailable') && (!owner || !session)) fail('stale');
+    // An optional balance refresh must not replace a completed step or its
+    // billing error when that separate status call temporarily loses network.
+    if (statusOnly && account.state==='unavailable') return view;
     await serializeModel(async () => {
       if (session !== await YogiAccount.accountKey()) fail('stale');
       const old=await configStore.read();
       const previous=old.accountBinding || {};
       if (previous.session===session && previous.owner===owner && previous.state===account.state && previous.issue===account.issue &&
-          previous.trialEndsAt===account.trialEndsAt && previous.proEndsAt===account.proEndsAt &&
+          previous.proEndsAt===account.proEndsAt &&
           previous.defaultModel===account.defaultModel) {
-        // Store pricing independently: a changed offer does not invalidate a
-        // model decision already being made for this authorized user.
-        if ((previous.monthlyPriceKrw ?? null)!==account.monthlyPriceKrw)
-          await chrome.storage.local.set({accountBinding:view});
+        // Charging or settling usage must keep the same model revision
+        // so all subsequent steps can finish and other tabs see the new balance.
+        if ((previous.monthlyPriceKrw ?? null)!==account.monthlyPriceKrw ||
+            previous.proAllowance?.unit!==account.proAllowance?.unit || previous.proAllowance?.limit!==account.proAllowance?.limit ||
+            previous.usage?.unit!==account.usage?.unit ||
+            previous.usage?.used!==account.usage?.used || previous.usage?.limit!==account.usage?.limit ||
+            previous.usage?.resetsAt!==account.usage?.resetsAt)
+          await chrome.storage.local.set({accountBinding:{...view,usageRevision:(previous.usageRevision || 0)+1}});
         return;
       }
       const update={accountBinding:view,modelRevision:old.modelRevision+1};
@@ -52,13 +60,24 @@ globalThis.YogiMembership = (() => {
     return view;
   }
   let pending;
-  async function read() {
+  async function read(statusOnly=false) {
     const session=await YogiAccount.accountKey();
-    if (pending?.session===session) return pending.promise;
-    const promise=load(session);
-    pending={session,promise};
+    if (pending?.session===session) {
+      const waiting=pending;
+      const view=await waiting.promise;
+      if (!statusOnly && waiting.statusOnly && view.state==='unavailable') return read();
+      return view;
+    }
+    const promise=load(session,statusOnly);
+    pending={session,promise,statusOnly};
     try { return await promise; }
     finally { if (pending?.promise===promise) pending=undefined; }
   }
-  return {read,check,publicView,unchanged};
+  async function refreshAfterStep() {
+    // A status request started before settlement may still show its old balance.
+    const previous=pending?.promise;
+    if (previous) await previous.catch(() => {});
+    return read(true);
+  }
+  return {read,check,publicView,unchanged,refreshAfterStep};
 })();
