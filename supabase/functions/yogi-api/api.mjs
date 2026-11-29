@@ -3,6 +3,7 @@ import {actualCost, costReady, countedSol, reserveCost, PRO_MODEL, MAX_COMPLETIO
 import {createSupabase, problem} from '../_shared/supabase.mjs';
 
 const protocol = globalThis.YogiAgentModel;
+const publicModelName = '요기 AI';
 const monthlyPriceKrw = 9900;
 const monthlyBudgetKrw = 4500;
 const extensionOrigin = 'chrome-extension://pkdhonmhnimkehmfdklgkgjieaeiiolc';
@@ -108,8 +109,8 @@ function requireMonthlyClient(body) {
     throw problem(409,'update_required','월간 이용량을 확인하려면 요기를 최신 버전으로 업데이트해 주세요.');
 }
 
-async function goalDigest(goal) {
-  const bytes = new TextEncoder().encode(goal);
+async function sha256(text) {
+  const bytes = new TextEncoder().encode(text);
   const digest = await crypto.subtle.digest('SHA-256',bytes);
   return Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,'0')).join('');
 }
@@ -199,7 +200,9 @@ async function providerRequest(send,url,options,{config,counting=false,billing,u
       await billing?.unused();
       options.signal.throwIfAborted();
     }
-    const res=await send(url,options);
+    let res;
+    try { res=await send(url,options); }
+    catch { throw problem(503,'network','요기 서버와 연결하지 못했어요. 잠시 후 다시 시도해 주세요.'); }
     if (res.ok) return res;
     let detail;
     if (res.headers.get('content-type')?.split(';')[0].trim()==='application/json') {
@@ -309,7 +312,7 @@ async function modelStep(send, config, payload, image, signal,billing,counted) {
     const code = ['target_mismatch','unverified'].includes(error.code) ? error.code : 'invalid';
     throw problem(502,code,'현재 화면에 맞는 모델 응답을 확인하지 못했어요.');
   }
-  return {answer,model:config.model,usedImage:!!picture};
+  return {answer,model:publicModelName,usedImage:!!picture};
 }
 
 export function createHandler(env, send = fetch) {
@@ -349,8 +352,11 @@ export function createHandler(env, send = fetch) {
           const allowance = paidOffer(env,premium,limits), sale = allowance && checkoutConfig(env);
           const offer = sale ? {amount:sale.amount,currency:'KRW',intervalMonths:1,allowance} : null;
           const {used,limit,unit,resetsAt} = access.usage;
+          // Older clients display defaultModel verbatim. Expose availability and
+          // changes to the configured model without including its name in the UI.
+          const modelRevisionKey = model ? await sha256('yogi-model/'+model.model) : '';
           return json({plan:access.plan,proUntil:paid ? access.proUntil : null,usage:{used,limit,unit,resetsAt},
-            defaultModel:model?.model || '',includedAI:true,monthlyQuota:true,offer});
+            defaultModel:model ? publicModelName : '',modelRevisionKey,includedAI:true,monthlyQuota:true,offer});
         }
         case 'checkout': {
           if (!matchesKeys(body,['action','expectedPriceKrw','expectedAllowance','includedAI','monthlyQuota'])) throw invalid();
@@ -387,7 +393,7 @@ export function createHandler(env, send = fetch) {
           let hold = pro && costReady(env,pro) ? reserveCost(env,pro) : 0;
           const useCounter = hold>0 && countedSol(pro);
           const args={p_user_id:userId,p_task_id:body.taskId,p_observation_id:payload.observationId,
-            p_goal_hash:await goalDigest(payload.goal),p_free_ready:!!free,p_pro_ready:!!pro,
+            p_goal_hash:await sha256(payload.goal),p_free_ready:!!free,p_pro_ready:!!pro,
             p_pro_limit:limits.tasks,p_pro_budget_krw:limits.krw,p_reserve_micro_krw:hold};
           if (useCounter) args.p_minimum_micro_krw = reserveCost(env,pro,1,512);
           const reservation = await db.rpc(useCounter ? 'yogi_begin_counted_step' : 'yogi_reserve_monthly_step',args);

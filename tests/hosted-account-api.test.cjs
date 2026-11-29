@@ -130,7 +130,9 @@ test('status verifies a Google session, uses the server account clock and return
   const {submit,requests,state} = await fixture(true);
   const r = await submit({action:'status'});
   assert.equal(r.status,200);
-  assert.deepEqual(r.value,{plan:'free',proUntil:null,usage:{used:0,limit:10,unit:'tasks',resetsAt:reset},monthlyQuota:true,defaultModel:'configured-model-id',includedAI:true,
+  const {modelRevisionKey,...fields}=r.value;
+  assert.match(modelRevisionKey,/^[a-f0-9]{64}$/);
+  assert.deepEqual(fields,{plan:'free',proUntil:null,usage:{used:0,limit:10,unit:'tasks',resetsAt:reset},monthlyQuota:true,defaultModel:'요기 AI',includedAI:true,
     offer:{amount:9900,currency:'KRW',intervalMonths:1,allowance:{limit:4500,unit:'krw'}}});
   assert.equal(r.headers.get('cache-control'),'no-store');
   assert.equal(requests[0].opts.headers.authorization,'Bearer user-jwt');
@@ -140,6 +142,26 @@ test('status verifies a Google session, uses the server account clock and return
   assert.equal(requests[1].opts.headers.authorization,undefined);
   state.plan='pro';
   assert.equal((await submit({action:'status'})).value.usage.limit,4500);
+});
+
+test('the public revision tracks each plan’s configured model without naming it',async()=>{
+  const {submit,state,settings}=await fixture();
+  for (const [plan,setting] of [['free','YOGI_DEFAULT_MODEL'],['pro','YOGI_PRO_MODEL']]) {
+    state.plan=plan;
+    const status=async()=>(await submit({action:'status'})).value;
+    const before=await status();
+    assert.equal((await status()).modelRevisionKey,before.modelRevisionKey);
+    settings[setting]='internal-deployment-next';
+    const after=await status();
+    assert.equal(after.defaultModel,'요기 AI');
+    assert.match(after.modelRevisionKey,/^[a-f0-9]{64}$/);
+    assert.notEqual(after.modelRevisionKey,before.modelRevisionKey);
+    assert.ok(!JSON.stringify(after).includes(settings[setting]));
+    settings[setting]='';
+    const unavailable=await status();
+    assert.equal(unavailable.defaultModel,'');
+    assert.equal(unavailable.modelRevisionKey,'');
+  }
 });
 
 test('invalid session, non-Google accounts and untrusted page origins cannot start tasks or spend hosted compute',async()=>{
@@ -368,8 +390,8 @@ test('allowance is quoted before checkout, missing configuration blocks sales, a
   assert(!requests.some(r=>r.url.pathname.endsWith('/yogi_monthly_checkout') || r.url.hostname==='api.openai.com'));
   state.plan='pro'; state.purchasedLimit=50; settings.YOGI_PRO_MODEL='pro-model-id';
   const paid=(await submit({action:'status'})).value;
-  assert.equal(paid.usage.limit,50); assert.equal(paid.defaultModel,'pro-model-id');
-  assert.equal((await submit({action:'step',payload:sample})).value.model,'pro-model-id');
+  assert.equal(paid.usage.limit,50); assert.equal(paid.defaultModel,'요기 AI');
+  assert.equal((await submit({action:'step',payload:sample})).value.model,'요기 AI');
 });
 
 test('only the verified plan selects the hosted model, and a paid account can run independently of free configuration',async()=>{
@@ -378,9 +400,10 @@ test('only the verified plan selects the hosted model, and a paid account can ru
     state.plan=plan;
     const expected=plan==='pro' ? settings.YOGI_PRO_MODEL : settings.YOGI_DEFAULT_MODEL;
     if(plan==='pro') delete settings.YOGI_DEFAULT_MODEL;
-    assert.equal((await submit({action:'status'})).value.defaultModel,expected);
+    assert.equal((await submit({action:'status'})).value.defaultModel,'요기 AI');
     const step=await submit({action:'step',payload:{...sample,plan:'pro',model:'arbitrary',apiKey:'personal'}});
-    assert.equal(step.value.model,expected);
+    assert.equal(step.value.model,'요기 AI');
+    assert.ok(!JSON.stringify(step.value).includes(expected));
     const {body,opts}=requests.at(-1);
     assert.equal(body.model,expected);
     assert.equal(opts.headers.authorization,'Bearer test-model-credential');
@@ -399,7 +422,7 @@ test('an unavailable Pro model does not sell upgrades or fall back to a differen
     const {value}=await submit({action:'status'});
     assert.equal(value.plan,plan);
     assert.equal(value.includedAI,true);
-    assert.equal(value.defaultModel,plan==='free' ? settings.YOGI_DEFAULT_MODEL : '');
+    assert.equal(value.defaultModel,plan==='free' ? '요기 AI' : '');
     assert.equal(value.offer,null);
     assert.equal((await submit({action:'checkout'})).status,503);
   }
@@ -415,16 +438,17 @@ test('free and Pro default to Sol while only the paid period reserves a won budg
     state.plan=plan;
     if (plan==='pro') settings.YOGI_DEFAULT_MODEL=settings.YOGI_PRO_MODEL=sol;
     const status=(await submit({action:'status'})).value;
-    assert.equal(status.defaultModel,sol);
+    assert.equal(status.defaultModel,'요기 AI');
     assert.equal(status.usage.unit,plan==='free' ? 'tasks' : 'krw');
     assert.equal(status.usage.limit,plan==='free' ? 10 : 4500);
     assert.equal(status.offer.amount,9900);
     const before=requests.length;
     const step=(await submit({action:'step',payload:sample})).value;
-    assert.equal(step.model,sol);
+    assert.equal(step.model,'요기 AI');
     assert.equal(step.answer.targetId,answer.targetId);
     const paths=requests.slice(before).map(r=>r.url.pathname);
     assert.equal(paths.includes('/v1/responses'),true);
+    assert.ok(requests.slice(before).filter(r=>r.url.hostname==='api.openai.com').every(r=>r.body.model===sol));
     assert.equal(paths.includes('/v1/responses/input_tokens'),plan==='pro');
     assert.equal(paths.some(path=>path.endsWith('/yogi_settle_monthly_step')),plan==='pro');
   }
@@ -455,6 +479,21 @@ test('operator-key and migration failures preserve Google sessions; transient er
   state.modelStatus=200;
   assert.equal((await submit({action:'step',payload:sample})).status,200);
   assert.equal(requests.filter(r=>r.url.hostname==='api.openai.com').length,3);
+});
+
+test('provider rejections and transport exceptions never echo private model identifiers',async()=>{
+  const {submit,state,settings}=await fixture();
+  const detail='Access denied to '+settings.YOGI_DEFAULT_MODEL+' for '+settings.YOGI_MODEL_API_KEY;
+  state.modelResponse=()=>Response.json({error:{message:detail,type:'invalid_request_error'}},{status:403});
+  const rejection=await submit({action:'step',payload:sample});
+  state.modelResponse=()=>{ throw Object.assign(Error(detail),{status:503,code:'provider_exception'}); };
+  const transport=await submit({action:'step',payload:sample});
+  assert.equal(rejection.value.code,'setup');
+  assert.equal(transport.value.code,'network');
+  for (const {value} of [rejection,transport]) {
+    assert.ok(!JSON.stringify(value).includes(settings.YOGI_DEFAULT_MODEL));
+    assert.ok(!JSON.stringify(value).includes(settings.YOGI_MODEL_API_KEY));
+  }
 });
 
 test('a failed model step returns its monthly request, while successes and user stops stay counted',async()=>{

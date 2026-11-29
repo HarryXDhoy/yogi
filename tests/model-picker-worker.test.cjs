@@ -230,11 +230,15 @@ test('free and Pro use only the included model, including installs with old pers
     const f=fixture({plan});
     const current=await f.rpc({type:'preferences'});
     assert.equal(current.info.provider,'yogi');
-    assert.equal(current.info.model,plan+'-model');
+    assert.equal(current.info.model,'요기 AI');
+    assert.equal(current.account.defaultModel,'요기 AI');
+    assert(!JSON.stringify(current).includes(plan+'-model'));
+    assert(!('modelRevisionKey' in current.account));
     const request=agentMessage(current.modelRevision);
     Object.assign(request,{provider:'custom',model:'other',apiKey:'private',plan:'pro'});
     const result=await f.rpc(request);
-    assert.equal(result.model,plan+'-model');
+    assert.equal(result.model,'요기 AI');
+    assert(!JSON.stringify(result).includes(plan+'-model'));
     assert(!JSON.stringify(f.hosted[0].data).includes('private'));
     assert(!JSON.stringify(current).includes('retired.example'));
     for (const type of ['selectModel','patchProfile','modelChoices','hasSecret','webOpen','agentParse','parseWeb','test','useHosted']) {
@@ -243,6 +247,21 @@ test('free and Pro use only the included model, including installs with old pers
     assert.equal(f.hosted.length,1);
     assert.deepEqual(f.opens,[]);
   }
+});
+
+test('a private server revision survives the legacy status upgrade and detects a later route change',async()=>{
+  const f=fixture();
+  const initial=await f.rpc({type:'preferences'});
+  const revision=require('node:crypto').createHash('sha256').update('yogi-model/'+f.account.defaultModel).digest('hex');
+  Object.assign(f.account,{defaultModel:'요기 AI',modelRevisionKey:revision});
+  const compatible=await f.rpc({type:'accountStatus'});
+  assert.equal(compatible.modelRevision,initial.modelRevision);
+  f.account.modelRevisionKey='a'.repeat(64);
+  const changed=await f.rpc({type:'accountStatus'});
+  assert.ok(changed.modelRevision>compatible.modelRevision);
+  assert.equal(changed.account.defaultModel,'요기 AI');
+  assert(!JSON.stringify(changed).includes(f.account.modelRevisionKey));
+  await assert.rejects(f.rpc(agentMessage(compatible.modelRevision)),{code:'stale'});
 });
 
 test('one-step cursor guidance and draft previews use the hosted service on both plans',async()=>{
@@ -262,7 +281,7 @@ test('one-step cursor guidance and draft previews use the hosted service on both
       const message={type:'ask',taskId:observationId,expectedModelRevision:modelRevision,observedURL:f.source.url,
         payload:{draft,observationId,question:'도와줘',candidates:[candidate]}};
       const {answer,model}=await f.rpc(message);
-      assert.equal(model,plan+'-model');
+      assert.equal(model,'요기 AI');
       assert.equal(answer.action,draft ? 'input' : 'click');
       assert.equal(answer.text,draft ? '봄의 기록' : undefined);
       f.state.respond=async()=>({model:plan+'-model',reply:{action:'blocked',targetId:''}});
@@ -295,14 +314,14 @@ test('only verified checkout upgrades the model for enrolled tabs and invalidate
   Object.assign(f.account,{state:'pro',proEndsAt:'2099-02-01T00:00:00Z',defaultModel:'pro-model'});
   const verified=await f.rpc({type:'accountStatus'});
   assert(verified.modelRevision>pending.modelRevision);
-  assert.equal(verified.info.model,'pro-model');
+  assert.equal(verified.info.model,'요기 AI');
   assert(!JSON.stringify(verified).includes('login-A'));
   f.changed[0]({modelRevision:{newValue:verified.modelRevision}},'local');
   await new Promise(resolve=>setImmediate(resolve));
   assert.deepEqual(f.broadcasts.map(b=>b.id).sort(),[31,42]);
   for(const b of f.broadcasts) assert.deepEqual(b.msg.info,verified.info);
   await assert.rejects(f.rpc(agentMessage(pending.modelRevision)),{code:'stale'});
-  assert.equal((await f.rpc(agentMessage(verified.modelRevision))).model,'pro-model');
+  assert.equal((await f.rpc(agentMessage(verified.modelRevision))).model,'요기 AI');
   await f.rpc({type:'accountCheckout'}); assert.equal(f.opens.length,1);
 });
 

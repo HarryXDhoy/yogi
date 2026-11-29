@@ -488,7 +488,7 @@ async function handle(msg, sender) {
       await checkDocument();
       answerReady=true;
       return {answer:agent ? result.reply : guidanceReply(result.reply,payload,msg.payload.draft===true),
-        model:result.model,...(agent ? {usedImage:result.usedImage===true} : {})};
+        model:YogiMembership.serviceName,...(agent ? {usedImage:result.usedImage===true} : {})};
     } catch (error) {
       // Keep the reason a request failed. Only a cancelled one is explained by a changed plan.
       stopped=!current.controller.signal.aborted;

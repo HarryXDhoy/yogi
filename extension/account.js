@@ -226,9 +226,11 @@ globalThis.YogiAccount = (() => {
     try {
       const data = await rpc('status',{},signal);
       if (data?.monthlyQuota!==true || data.includedAI!==true) throw problem('setup');
-      const {plan,usage,defaultModel,offer,proUntil}=data;
+      const {plan,usage,defaultModel,modelRevisionKey,offer,proUntil}=data;
       const unitSupported=unit=>unit==='tasks' || unit==='krw';
       if (!['free','pro'].includes(plan) || typeof defaultModel!=='string' ||
+          (modelRevisionKey!==undefined && (typeof modelRevisionKey!=='string' ||
+            (defaultModel ? !/^[a-f0-9]{64}$/.test(modelRevisionKey) : modelRevisionKey!==''))) ||
           ((plan==='pro' || proUntil!=null) && !Number.isFinite(Date.parse(proUntil))) ||
           !usage || !Number.isSafeInteger(usage.used) || usage.used<0 ||
           !Number.isSafeInteger(usage.limit) || usage.limit<0 ||
@@ -239,6 +241,7 @@ globalThis.YogiAccount = (() => {
         Number.isSafeInteger(offer.amount) && offer.amount>0 && offer.amount<=2147483647 &&
         Number.isSafeInteger(offer.allowance?.limit) && offer.allowance.limit>0 && unitSupported(offer.allowance.unit);
       return {state:plan,proEndsAt:proUntil ?? null,defaultModel,
+        ...(modelRevisionKey!==undefined ? {modelRevisionKey} : {}),
         usage:{used:usage.used,limit:usage.limit,unit:usage.unit,resetsAt:usage.resetsAt},
         monthlyPriceKrw:forSale ? offer.amount : null,
         proAllowance:forSale ? {limit:offer.allowance.limit,unit:offer.allowance.unit} : null};

@@ -1,6 +1,7 @@
 // The stored binding invalidates running work when the account or plan changes. Only the
 // current status returned by the authenticated service authorizes a paid action.
 globalThis.YogiMembership = (() => {
+  const serviceName='요기 AI';
   const descriptions = {
     setup:'요기의 로그인 서버가 아직 설정되지 않았어요.',
     unavailable:'이용권 상태를 확인하지 못했어요. 상태를 다시 확인해 주세요.',
@@ -13,8 +14,15 @@ globalThis.YogiMembership = (() => {
     const issue=a.state==='unavailable' && (transientIssues.includes(a.issue) || ['setup','invalid'].includes(a.issue)) ? {issue:a.issue} : {};
     const usage=a.usage ? {used:a.usage.used,limit:a.usage.limit,unit:a.usage.unit,resetsAt:a.usage.resetsAt} : null;
     const proAllowance=a.proAllowance ? {unit:a.proAllowance.unit,limit:a.proAllowance.limit} : null;
-    return {state:a.state, ...issue, usage, proAllowance, proEndsAt:a.proEndsAt || null, defaultModel:a.defaultModel || '',
+    return {state:a.state, ...issue, usage, proAllowance, proEndsAt:a.proEndsAt || null, defaultModel:a.defaultModel ? serviceName : '',
       monthlyPriceKrw:Number.isSafeInteger(a.monthlyPriceKrw) && a.monthlyPriceKrw>0 ? a.monthlyPriceKrw : null};
+  }
+  async function selectionKey(account) {
+    if (!account.defaultModel) return '';
+    if (account.modelRevisionKey) return account.modelRevisionKey;
+    // Older servers and saved bindings used the actual model ID as the revision.
+    const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('yogi-model/'+account.defaultModel));
+    return Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,'0')).join('');
   }
   function check(view) {
     if (view.state !== 'free' && view.state !== 'pro') fail(view.state in descriptions ? view.state : 'signed_out');
@@ -26,18 +34,18 @@ globalThis.YogiMembership = (() => {
     if (until && Date.parse(until)<=Date.now()) fail('stale');
   }
   async function load(session,statusOnly) {
-    let account=publicView(await YogiAccount.status());
+    let account=await YogiAccount.status();
     // A transient status failure on arrival is not evidence of a different
     // subscription. Retry this read once before invalidating an in-flight goal.
     if (!statusOnly && session && account.state==='unavailable' && account.issue==='network') {
       if (session !== await YogiAccount.accountKey()) fail('stale');
-      account=publicView(await YogiAccount.status());
+      account=await YogiAccount.status();
     }
     const owner=await YogiAccount.userId();
     // A rejected refresh token is removed by status() during this call.
     if (account.state==='signed_out' && !owner) session='';
     if (session !== await YogiAccount.accountKey()) fail('stale');
-    const view={...account,owner,session};
+    const view={...publicView(account),modelRevisionKey:await selectionKey(account),owner,session};
     if ((account.state==='pro' || account.state==='free' || account.state==='unavailable') && (!owner || !session)) fail('stale');
     // An optional balance refresh must not replace a completed step or its
     // billing error when that separate status call temporarily loses network.
@@ -52,10 +60,11 @@ globalThis.YogiMembership = (() => {
           previous.owner===owner && ['free','pro'].includes(previous.state)) return;
       if (previous.session===session && previous.owner===owner && previous.state===account.state && previous.issue===account.issue &&
           previous.proEndsAt===account.proEndsAt &&
-          previous.defaultModel===account.defaultModel) {
+          await selectionKey(previous)===view.modelRevisionKey) {
         // Charging or settling usage must keep the same model revision
         // so all subsequent steps can finish and other tabs see the new balance.
-        if ((previous.monthlyPriceKrw ?? null)!==account.monthlyPriceKrw ||
+        if (previous.defaultModel!==view.defaultModel || previous.modelRevisionKey!==view.modelRevisionKey ||
+            (previous.monthlyPriceKrw ?? null)!==view.monthlyPriceKrw ||
             previous.proAllowance?.unit!==account.proAllowance?.unit || previous.proAllowance?.limit!==account.proAllowance?.limit ||
             previous.usage?.unit!==account.usage?.unit ||
             previous.usage?.used!==account.usage?.used || previous.usage?.limit!==account.usage?.limit ||
@@ -90,5 +99,5 @@ globalThis.YogiMembership = (() => {
     if (previous) await previous.catch(() => {});
     return read(true);
   }
-  return {read,check,publicView,unchanged,refreshAfterStep};
+  return {serviceName,read,check,publicView,unchanged,refreshAfterStep};
 })();
