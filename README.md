@@ -33,7 +33,7 @@ Windows, macOS, Linux에서 데스크톱 **Google Chrome 116 이상**을 사용�
 1. 받은 파일이 ZIP이면 압축을 풀고, 요기 폴더를 계속 보관할 위치에 둡니다.
 2. Chrome 주소창에 `chrome://extensions`를 입력하고 **개발자 모드 → 압축해제된 확장 프로그램을 로드합니다**를 누릅니다.
 3. 요기 폴더 안에서 **`manifest.json`이 들어 있는 `extension` 폴더**를 선택합니다.
-4. 안내받고 싶은 웹페이지를 열고 도구 모음의 퍼즐 메뉴에서 **요기**를 누릅니다. 자주 쓰면 핀으로 고정하세요. 단축키는 Windows·Linux에서 **Alt+Shift+Y**, macOS에서 **⌥⇧Y**입니다.
+4. 처음 설치하면 요기 설정 탭이 자동으로 열립니다. 여기서 **Google로 로그인**할 수 있습니다. 그다음 안내받고 싶은 웹페이지를 열고 도구 모음의 퍼즐 메뉴에서 **요기**를 누르세요. 자주 쓰면 핀으로 고정하세요. 단축키는 Windows·Linux에서 **Alt+Shift+Y**, macOS에서 **⌥⇧Y**이며 `chrome://extensions/shortcuts`에서 변경할 수 있습니다.
 
 같은 폴더의 파일을 업데이트했으면 `chrome://extensions`의 요기 카드에서 **새로고침(↻)**을 누르세요.
 
@@ -81,7 +81,16 @@ HTTPS 페이지에서 요기를 열고 입력칸에 질문을 쓴 뒤 **보내�
 ## 함께 개발하기
 
 - `./run-tests.sh`는 확장의 Node 테스트와 도우미의 Python 테스트를 한 번에 실행합니다(Node.js 18 이상, Python 3.11 이상). 실제 Chrome을 띄우는 `tests/live-chrome.cjs`와 `tests/blind_trials.py`는 포함하지 않습니다.
-- `extension.zip`은 바이너리라서 Git이 두 사람의 변경을 합치지 못합니다. 데모나 배포 직전에 공유할 브랜치에서 한 명만 `./package-extension.sh`로 다시 만드세요. 테스트를 통과하고 `extension/`의 변경이 모두 커밋된 상태에서만 만들어집니다.
+- `./package-extension.sh`는 테스트 통과 후 배포용 ZIP을 만듭니다. 세 ZIP 모두 `manifest.json`이 불러오는 파일만 담습니다.
+  - `./package-extension.sh` — 저장소의 `extension.zip`을 다시 만듭니다. `extension.zip`은 바이너리라서 Git이 두 사람의 변경을 합치지 못합니다. 데모나 배포 직전에 공유할 브랜치에서 한 명만 실행하세요. `extension/`의 변경이 모두 커밋된 상태에서만 만들어집니다.
+  - `./package-extension.sh --store` — Chrome Web Store 업로드용 `dist/yogi-chrome-web-store.zip`을 만듭니다(루트에 `manifest.json` 배치, `"key"` 필드 제거). 스토어가 새 확장 ID를 부여하므로, 공개 전에 요기 서버의 허용 출처와 Supabase 리디렉션 주소를 새 ID로 바꿔야 로그인과 모델 호출이 됩니다. [운영자 설정 안내](docs/service-setup.md)
+  - `./package-extension.sh --release` — 직접 배포용 `dist/yogi-release.zip`을 만듭니다(`extension/`과 문서 포함).
+  - `./package-extension.sh --all` — 위 세 ZIP을 한 번에 만듭니다.
+
+## 개인정보처리방침 및 라이선스
+
+- 개인정보처리방침: [PRIVACY.md](PRIVACY.md)
+- 라이선스: 비공개/독점 라이선스 ([LICENSE](LICENSE), All Rights Reserved)
 
 ## 블라인드 검증
 

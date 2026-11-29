@@ -61,7 +61,7 @@ function environment() {
     innerWidth:800,innerHeight:600,devicePixelRatio:2,clearTimeout:clearImmediate,setTimeout:fn=>setImmediate(fn),
     MutationObserver:class {observe(){}disconnect(){}takeRecords(){return [];}},
     getComputedStyle:()=>({display:'block',visibility:'visible',cursor:'default',backgroundImage:'none',maskImage:'none',filter:'none'}),
-    YeopjariElements:elements,YeopjariTyping:typing,YeopjariScroll:{move:n=>{n.scrollTop+=20;}}});
+    YogiElements:elements,YogiTyping:typing,YogiScroll:{move:n=>{n.scrollTop+=20;}}});
   vm.runInContext(readFileSync(path.join(__dirname,'../extension/agent-keys.js'),'utf8'),context);
   vm.runInContext(readFileSync(path.join(__dirname,'../extension/page-agent.js'),'utf8'), context);
   return {node,document,context,api:context.YogiPageAgent,page:context.YogiPageAgent.create()};
@@ -141,8 +141,8 @@ test('a same-document TOC scrolls to the live matching heading without a click, 
   const submit=node('button','링크 공유하기',{type:'button'});
   const placed=(top)=>({left:0,right:300,top,bottom:top+28,width:300,height:28});
   heading.rect=placed(1607);
-  const visible=context.YeopjariElements.visible;
-  context.YeopjariElements.visible=el=>visible(el) && el.getBoundingClientRect().top<context.innerHeight;
+  const visible=context.YogiElements.visible;
+  context.YogiElements.visible=el=>visible(el) && el.getBoundingClientRect().top<context.innerHeight;
   let calls=0;
   heading.scrollIntoView=options=>{calls++;assert.equal(options.block,'center');heading.rect=placed(240);};
   const observe=()=>page.observe('문서에서 해당 절로 이동해줘');
@@ -168,8 +168,8 @@ test('section jumps reject changed destinations, replaced headings, label mismat
   const first=node('h2',label,{id:'old'}),replacement=node('h2',label,{id:'new'});
   let calls=0;
   first.scrollIntoView=()=>calls++;replacement.scrollIntoView=()=>calls++;
-  const visible=context.YeopjariElements.visible;
-  context.YeopjariElements.visible=el=>el!==first && el!==replacement && visible(el);
+  const visible=context.YogiElements.visible;
+  context.YogiElements.visible=el=>el!==first && el!==replacement && visible(el);
   const row=()=>page.observe('Find the heading').candidates.find(c=>c.name===label);
   let id=row().id;
   link.attrs.href='#new';assert.equal(page.resolve(id),null);

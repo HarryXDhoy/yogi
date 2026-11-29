@@ -124,7 +124,7 @@ globalThis.YogiAgentSession = (() => {
       func:(href, checkLink, opensNew, key, requireAnchor, forceNew) => {
         if (document.visibilityState !== 'visible') return null;
         if (!checkLink) return location.href;
-        for (const el of globalThis.YeopjariElements.controls()) {
+        for (const el of globalThis.YogiElements.controls()) {
           if (requireAnchor && !el.matches('a[href]')) continue;
           if (key ? !el.matches('input') : !el.matches('a[href],button,input[type=submit]')) continue;
           const nav = key ? globalThis.YogiAgentKeys?.navigationFor(el,key) : globalThis.YogiPageAgent.navigationFor(el);
@@ -184,7 +184,7 @@ globalThis.YogiAgentSession = (() => {
     const target = {tabId:tab.id, documentIds:[frame.documentId]};
     await stillAuthorized(record);
     await chrome.scripting.executeScript({target, files});
-    await YeopjariTabs.enroll(tab.id, frame.documentId);
+    await YogiTabs.enroll(tab.id, frame.documentId);
     const live = await chrome.tabs.get(tab.id);
     if (live.windowId!==record.windowId || !await front(live)) { await clear(record); return false; }
     if (live.pendingUrl || (live.url && live.url!==frame.result)) {

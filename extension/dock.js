@@ -96,7 +96,7 @@
   }
   function dismiss() { dismissed = true; remove(); }
   function offer(hex, position) {
-    if (dismissed || document.querySelector('[data-yeopjari]')) return;
+    if (dismissed || document.querySelector('[data-yogi]')) return;
     if (dormant) { color(dormant.logo, hex); place(dormant.logo.getRootNode(), position); return; }
     const host = document.createElement('div');
     host.setAttribute('data-yogi-standby', '');

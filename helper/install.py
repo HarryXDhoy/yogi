@@ -12,7 +12,7 @@ import tempfile
 
 EXTENSION_ID = "pkdhonmhnimkehmfdklgkgjieaeiiolc"
 ORIGIN = f"chrome-extension://{EXTENSION_ID}/"
-NAME = "com.yeopjari.codex"
+NAME = "com.yogi.codex"
 
 
 def write_file(path, content, mode):
@@ -33,14 +33,14 @@ def locations(user_data_dir):
     if sys.platform == "win32":
         if user_data_dir:
             sys.exit("Windows에서는 Chrome 사용자 레지스트리에서 도우미를 찾아요.")
-        app = Path(os.environ.get("LOCALAPPDATA") or home / "AppData/Local") / "Yeopjari"
+        app = Path(os.environ.get("LOCALAPPDATA") or home / "AppData/Local") / "Yogi"
         return app, app / f"{NAME}.json"
     if sys.platform == "darwin":
         support = home / "Library/Application Support"
-        app = support / "Yeopjari"
+        app = support / "Yogi"
         browser = support / "Google/Chrome"
     elif sys.platform.startswith("linux"):
-        app = home / ".local/share/yeopjari"
+        app = home / ".local/share/yogi"
         config = Path(os.environ.get("XDG_CONFIG_HOME") or home / ".config")
         browser = config / "google-chrome"
     else:
@@ -107,7 +107,7 @@ def install():
         package = f"@openai/codex@{version}"
         if sys.platform == "win32":
             print("PowerShell에서 실행하세요.")
-            print(r"npm.cmd install --prefix (Join-Path $env:LOCALAPPDATA 'Yeopjari\runtime')"
+            print(r"npm.cmd install --prefix (Join-Path $env:LOCALAPPDATA 'Yogi\runtime')"
                   f" --include=optional '{package}'")
         else:
             print(shlex.join(["npm", "install", "--prefix", str(app / "runtime"), "--include=optional", package]))

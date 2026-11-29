@@ -6,7 +6,7 @@ function setup(host='editor.test') {
     window:{getSelection:()=>null}});
   vm.runInContext(read('typing'),ctx); // Use the product's actual literal-intent contract.
   const fields=[], insertions=[];
-  const typing=ctx.YeopjariTyping;
+  const typing=ctx.YogiTyping;
   Object.assign(typing,{
     name:el=>el.label, surface:el=>el?.editor || el || null,
     candidates:()=>fields.filter(el=>el.isConnected).map(element=>({element,name:element.label,role:'textbox'})),
@@ -100,7 +100,7 @@ test('the real typing adapter inserts plain source at a captured textarea caret 
     return true;
   };
   const ctx=vm.createContext({URL,document:doc,location:new URL('https://example.test/edit'),Element:CodeArea,
-    YeopjariElements:{visible:()=>true,label:()=> 'Source code editor'},window:{getSelection:()=>null}});
+    YogiElements:{visible:()=>true,label:()=> 'Source code editor'},window:{getSelection:()=>null}});
   vm.runInContext(read('typing'),ctx);vm.runInContext(read('code-task'),ctx);
   const api=ctx.YogiCodeTask, result={title:'Counts',language:'javascript',code:'function count(items) {\n  return items.length;\n}\n'};
   const choice = api.targets().selected, prepared=api.materialize(result,choice);
@@ -154,7 +154,7 @@ function codeMirror(initial) {
   };
   doc.activeElement=new FixtureElement('yogi-panel');
   const ctx=vm.createContext({URL,location:known,document:doc,window:{getSelection:()=>selection},Element:FixtureElement,
-    YeopjariElements:{visible:()=>true,label:()=> '코드 편집기'},setTimeout:callback=>setTimeout(callback,0)});
+    YogiElements:{visible:()=>true,label:()=> '코드 편집기'},setTimeout:callback=>setTimeout(callback,0)});
   for(const name of ['typing','code-task','tasks']) vm.runInContext(read(name),ctx);
   const api=ctx.YogiCodeTask;
   return {ctx,doc,api,editor,field,edits,render,full,

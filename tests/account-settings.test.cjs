@@ -37,7 +37,7 @@ async function openSettings(permissions = {}) {
     body:element(),getElementById:id=>nodes.get(id),querySelector:()=>element(),createElement:element,
   });
   const ctx = vm.createContext({chrome,document:doc,window:new EventTarget(),location:{hash:'#provider=custom&mode=api'},
-    clearTimeout, setTimeout, YeopjariCursor:{create:()=>({idle(){},color(){}})},
+    clearTimeout, setTimeout, YogiCursor:{create:()=>({idle(){},color(){}})},
   });
   for (const file of ['config.js','account-ui.js','settings.js']) await vm.runInContext(source(file),ctx);
   return {calls, nodes, row, account, async change(details) {

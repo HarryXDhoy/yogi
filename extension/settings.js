@@ -1,5 +1,5 @@
 (async () => {
-  const C = YeopjariConfig,
+  const C = YogiConfig,
     $ = (id) => document.getElementById(id);
   const state = await C.read();
   const allSites = {origins:['http://*/*', 'https://*/*']};
@@ -79,7 +79,7 @@
       logoCorner.value = C.logoCorners.includes(changes.logoCorner.newValue) ? changes.logoCorner.newValue : 'bottom-right';
     if (area === 'local' && changes.logoEverywhere) void syncLogo();
   });
-  const preview = YeopjariCursor.create({
+  const preview = YogiCursor.create({
     root: document.body,
     bounds: document.querySelector('.preview'),
   });

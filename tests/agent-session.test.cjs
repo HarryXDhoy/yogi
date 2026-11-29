@@ -55,14 +55,14 @@ function setup() {
     if(target.documentIds && !target.documentIds.includes(t.doc))throw Error('navigated');
     if(files){ctx.loads++;await ctx.injecting?.();return [];}
     const page=vm.createContext({URL, URLSearchParams, args, location:new URL(t.url),
-      YeopjariElements:{visible:el=>el.visible,label:el=>el.innerText,controls:()=>ctx.nodes},document:{
+      YogiElements:{visible:el=>el.visible,label:el=>el.innerText,controls:()=>ctx.nodes},document:{
         visibilityState:t.active ? 'visible' : 'hidden', querySelectorAll:()=>ctx.nodes}});
     vm.runInContext(adapterSource,page);
     vm.runInContext(keySource,page);
     return [{frameId:0,documentId:t.doc,result:vm.runInContext('('+func.toString()+')(...args)',page)}];
   }}};
   function worker() {
-    const scope=vm.createContext({chrome,URL,URLSearchParams,files:['companion.js'],YeopjariTabs:{enroll:async()=>{}}});
+    const scope=vm.createContext({chrome,URL,URLSearchParams,files:['companion.js'],YogiTabs:{enroll:async()=>{}}});
     for(const name of ['destinations.js','agent-session.js']){
       vm.runInContext(readFileSync(join(__dirname,'../extension',name),'utf8'),scope);
     }

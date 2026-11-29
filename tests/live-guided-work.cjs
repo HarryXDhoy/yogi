@@ -12,7 +12,7 @@ function model(worker,request) {
   return worker.evaluate(async ({payload,layout})=>{
     const data=YogiAgentModel.checked(payload);
     const image=await YogiAgentLayout.render(layout,data.candidates);
-    return YeopjariProviders.request({provider:'chatgpt',mode:'subscription'},data,{image});
+    return YogiProviders.request({provider:'chatgpt',mode:'subscription'},data,{image});
   },request);
 }
 
@@ -28,7 +28,7 @@ async function check(context,browserCDP,id,example) {
     const {targetInfos}=await browserCDP.send('Target.getTargets',{filter:[{type:'tab'}]});
     const {targetId}=targetInfos.find(t=>t.url===page.url());
     await browserCDP.send('Extensions.triggerAction',{id,targetId});
-    await page.locator('[data-yeopjari]').waitFor({state:'attached'});
+    await page.locator('[data-yogi]').waitFor({state:'attached'});
     const world=worlds.find(c=>c.name===id || c.origin==='chrome-extension://'+id);
     assert.ok(world,'Installed extension isolated world must be available');
     const contextId=world.id;
@@ -39,7 +39,7 @@ async function check(context,browserCDP,id,example) {
     }
     assert.ok(await evaluate('typeof YogiPageAgent==="object" && typeof YogiAgentRunner==="object"'));
     await browserCDP.send('Extensions.triggerAction',{id,targetId});
-    await page.locator('[data-yeopjari]').waitFor({state:'detached'});
+    await page.locator('[data-yogi]').waitFor({state:'detached'});
     const worker=context.serviceWorkers().find(w=>w.url().startsWith('chrome-extension://'+id+'/'));
     assert.ok(worker,'Installed service worker is required');
     await evaluate('('+begin.toString()+')('+JSON.stringify(example.goal)+','+JSON.stringify(example.mode)+')');
@@ -107,7 +107,7 @@ function begin(goal,mode) {
   const host=document.createElement('div');
   Object.assign(host.style,{position:'fixed',inset:'0',pointerEvents:'none',zIndex:'2147483647'});
   document.documentElement.append(host);
-  const cursor=YeopjariCursor.create({root:host.attachShadow({mode:'closed'})});
+  const cursor=YogiCursor.create({root:host.attachShadow({mode:'closed'})});
   const page=YogiPageAgent.create({host,signal});
   YogiAgentRunner.run({goal,mode,page,signal,current:()=>document.visibilityState==='visible',
     runId:crypto.randomUUID(),update:()=>{},authorize:(_,step)=>new Promise(resolve=>{
@@ -154,7 +154,7 @@ const examples=[
     if(process.platform!=='win32') {
       const data=process.platform==='darwin' ? path.join(os.homedir(),'Library/Application Support/Google/Chrome') :
         path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(),'.config'),'google-chrome');
-      const file=path.join('NativeMessagingHosts','com.yeopjari.codex.json');
+      const file=path.join('NativeMessagingHosts','com.yogi.codex.json');
       fs.mkdirSync(path.dirname(path.join(profile,file)),{recursive:true});
       fs.copyFileSync(path.join(data,file),path.join(profile,file));
     }

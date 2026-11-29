@@ -1,7 +1,7 @@
 importScripts('config.js', 'account-config.js', 'account.js', 'membership.js', 'agent-model.js', 'agent-vision.js', 'agent-layout.js', 'destinations.js', 'tab-routing.js', 'tab-picker.js', 'agent-session.js', 'presence.js');
 importScripts('conversation-history.js');
 
-const configStore = YeopjariConfig;
+const configStore = YogiConfig;
 const files = ['dock.js', 'destinations.js', 'cursor.js', 'control-indicator.js', 'elements.js', 'scroll.js', 'typing.js', 'voice.js',
   'code-task.js', 'graph-task.js', 'slides-task.js', 'tasks.js', 'account-ui.js', 'agent-keys.js', 'page-agent.js', 'agent-runner.js', 'first-use.js', 'chat-panel.js', 'companion.js'];
 const inflight = new Map();
@@ -70,21 +70,27 @@ async function modelDocument(sender) {
   if (probe?.url !== sender.url) throw modelFailure('document_changed');
 }
 async function openSettingsTab(windowId) {
-  const [existing] = await chrome.tabs.query({windowId, url:settingsURL});
+  // First install has no window to target; otherwise stay in the window that asked.
+  const scope = windowId === undefined ? {} : {windowId};
+  const [existing] = await chrome.tabs.query({...scope, url:settingsURL});
   if (existing) return chrome.tabs.update(existing.id, {active:true});
-  return chrome.tabs.create({windowId, url:settingsURL, active:true});
+  return chrome.tabs.create({...scope, url:settingsURL, active:true});
 }
+
+chrome.runtime.onInstalled?.addListener(({ reason }) => {
+  if (reason === 'install') void openSettingsTab().catch(() => {});
+});
 
 async function toggleTab(tab) {
   if (!tab.id) return;
   let title = '이 화면에서는 요기를 열 수 없어요. 일반 웹페이지에서 눌러 주세요.';
   try {
     if (tab.url && !/^https?:\/\//i.test(tab.url)) throw Error(title);
-    if (await YogiAgentSession.resume(tab.id, true) || await YeopjariTabs.resume(tab.id, true)) return;
+    if (await YogiAgentSession.resume(tab.id, true) || await YogiTabs.resume(tab.id, true)) return;
     const frames = await chrome.scripting.executeScript({ target: { tabId: tab.id }, files });
     const documentId = frames.find(frame => frame.frameId === 0)?.documentId;
     title = '웹페이지에서 요기를 시작하지 못했어요. 확장 관리에서 요기를 새로고침하고 다시 열어 주세요.';
-    await YeopjariTabs.enroll(tab.id, documentId);
+    await YogiTabs.enroll(tab.id, documentId);
     await chrome.tabs.sendMessage(tab.id, { type: 'toggle' }, { documentId });
     await chrome.action.setBadgeText({ tabId: tab.id, text: '' });
     await chrome.action.setTitle({ tabId: tab.id, title: '요기 열기 · 닫기' });
@@ -158,7 +164,7 @@ async function handle(msg, sender) {
     !trusted && sender.tab?.id != null && sender.frameId === 0 && /^https?:/.test(sender.url || '');
   const picker = sender.frameId === 0 && sender.url?.startsWith(chrome.runtime.getURL('tab-picker.html') + '?');
   if (picker && ['routePermissionInfo', 'routePermissionFinish'].includes(msg.type))
-    return YeopjariTabPicker.handle(msg, sender);
+    return YogiTabPicker.handle(msg, sender);
   if (!trusted && !content) throw Error('허용되지 않은 화면이에요.');
   if (content && msg.type === 'firstUse') return offerFirstUse(sender);
   if (content && ['panelHistory','panelThread'].includes(msg.type)) {
@@ -201,7 +207,7 @@ async function handle(msg, sender) {
       if (!sender.documentId || !tab.active || tab.pendingUrl ||
           (tab.url && new URL(tab.url).origin !== new URL(sender.url).origin))
         throw Object.assign(Error('탭을 앞으로 가져온 뒤 요기를 다시 눌러 주세요.'),{code:'inactive'});
-      if (await YogiAgentSession.resume(tab.id, true) || await YeopjariTabs.resume(tab.id, true)) return {};
+      if (await YogiAgentSession.resume(tab.id, true) || await YogiTabs.resume(tab.id, true)) return {};
       const target = {tabId:tab.id, documentIds:[sender.documentId]};
       const previous = await chrome.tabs.sendMessage(tab.id,{type:'routeProbe'},{documentId:sender.documentId}).catch(()=>null);
       if (!previous?.url) {
@@ -209,7 +215,7 @@ async function handle(msg, sender) {
         catch { throw Object.assign(Error('현재 문서에 접근할 수 없어요.'),{code:'permission'}); }
       }
       try {
-        await YeopjariTabs.enroll(tab.id, sender.documentId);
+        await YogiTabs.enroll(tab.id, sender.documentId);
         const opened=await chrome.tabs.sendMessage(tab.id, {type:'expandLogo'}, {documentId:sender.documentId});
         if (!opened?.ok) throw Error();
       } catch { throw Object.assign(Error('요기 업데이트를 적용한 뒤 페이지를 새로고침해 주세요.'),{code:'update'}); }
@@ -217,9 +223,9 @@ async function handle(msg, sender) {
     }
     if (['routeOptions','routeSwitch','agentArm','agentOpen','agentFollow','agentReturn'].includes(msg.type))
       YogiMembership.check(await YogiMembership.read());
-    if (msg.type === 'routeOptions') return YeopjariTabs.options(msg, sender);
-    if (msg.type === 'routeSwitch') return YeopjariTabs.switchTo(msg, sender);
-    if (msg.type === 'routeCancel') return YeopjariTabs.cancel(sender, msg.requestId);
+    if (msg.type === 'routeOptions') return YogiTabs.options(msg, sender);
+    if (msg.type === 'routeSwitch') return YogiTabs.switchTo(msg, sender);
+    if (msg.type === 'routeCancel') return YogiTabs.cancel(sender, msg.requestId);
     if (['agentArm','agentDisarm','agentOpen','agentFollow','agentReturn'].includes(msg.type)) return YogiAgentSession.handle(msg,sender);
   }
   if (msg.type === 'cancel' && content) {
@@ -230,7 +236,7 @@ async function handle(msg, sender) {
   if (msg.type === 'closed' && content) {
     inflight.get(documentKey)?.controller.abort();
     await Promise.all([chrome.storage.session.remove(documentKey),
-      YeopjariTabs.cancel(sender, undefined, msg.departedRequestId), !msg.pagehide && YogiAgentSession.closed(sender)]);
+      YogiTabs.cancel(sender, undefined, msg.departedRequestId), !msg.pagehide && YogiAgentSession.closed(sender)]);
     return {};
   }
   if (msg.type === 'preferences') {

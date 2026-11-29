@@ -1,5 +1,5 @@
 // A user gesture on this extension-owned page opens Chrome's permission prompt.
-globalThis.YeopjariTabPicker = (() => {
+globalThis.YogiTabPicker = (() => {
   const prefix = 'route-access:';
   const key = id => prefix + id;
   const page = chrome.runtime.getURL('tab-picker.html');
