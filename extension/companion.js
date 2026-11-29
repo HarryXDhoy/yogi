@@ -1652,7 +1652,6 @@
       catch { if (!closed) $('.historyWarning').hidden=false; }
     }
     async function decideAgent(run, payload, viewportMap, layoutMap) {
-      if (run.context?.length) payload={...payload,history:[...run.context,...payload.history].slice(-12)};
       run.observationId = payload.observationId;
       const observedURL=location.href;
       const result = await message('agentStep', {taskId:run.id,payload,viewportMap,layoutMap,observedURL,expectedModelRevision:run.revision});
@@ -1762,8 +1761,8 @@
       if (!current() || !approvalReady || modelRevision < 0) throw Error('현재 탭의 모델과 승인 방식을 확인해 주세요.');
       showAgentPhase(run,'checking');
       run.historyStarted = true;
-      if (resume) run.context=await chat.resume(run.id);
-      else await saveHistory(run,'historyStart',{question:run.goal,threadId:run.threadId});
+      if (!resume) await saveHistory(run,'historyStart',{question:run.goal,threadId:run.threadId});
+      const conversation = resume || run.threadId !== run.id ? await chat.resume(run.id) : [];
       signal.throwIfAborted();
       const log = resume?.history || [];
       traceAgent(log);
@@ -1788,15 +1787,18 @@
         });
         return;
       }
-      const result = await YogiAgentRunner.run({goal:run.goal,runId:run.id,history:log,step:resume?.step || 0,
+      const result = await YogiAgentRunner.run({goal:run.goal,runId:run.id,history:log,conversation,step:resume?.step || 0,
         page:YogiPageAgent.create({host,signal}), signal,current,mode:approvalMode,guideOnly:approvalMode === 'guide',
         authorize:agentApproval,point:pointAgent,
         expectRoute:nav=>run.route.allow(nav),
         async decide(payload,icons,layout) {
           const answer = await decideAgent(run,payload,icons,layout);
           signal.throwIfAborted();
-          await saveHistory(run,'historyReply',{replyId:payload.observationId,guide:answer.guide,reason:answer.reason,
-            draft:['type','replace'].includes(answer.action) ? answer.value : ''});
+          // A recalled quote becomes conversation history after the runner verifies it.
+          if (answer.action !== 'recall') {
+            await saveHistory(run,'historyReply',{replyId:payload.observationId,guide:answer.guide,reason:answer.reason,action:answer.action,
+              draft:['type','replace'].includes(answer.action) ? answer.value : ''});
+          }
           return answer;
         },
         arm:data => checkpoint('agentArm',data),

@@ -82,6 +82,48 @@ test('Edge function deploys the same candidate validator and model prompt as the
   assert.deepEqual(bytes('supabase/functions/_shared/agent-model.js'),bytes('extension/agent-model.js'));
 });
 
+test('hosted model receives only validated thread fields on both API formats and when counting Pro usage',async()=>{
+  const goal='아까 정한 장소가 어디였지?';
+  const conversation=[{question:'어디에서 만날까?',answer:'도서관 앞',draft:'도서관 앞에서 봐요.'}];
+  const history=Array.from({length:12},(_,i)=>'현재 화면 행동 '+i);
+  const reply={observationId,action:'recall',targetId:'',value:'도서관 앞',guide:'도서관 앞이요.',reason:'앞선 대화에서 정한 장소예요.'};
+  for (const [model,plan] of [['configured-model-id','free'],['gpt-6.2-sol','free'],['gpt-6.2-sol','pro']]) {
+    const {submit,settings,state,requests}=await fixture(true);
+    state.plan=plan;
+    settings.YOGI_DEFAULT_MODEL=settings.YOGI_PRO_MODEL=model;
+    state.modelReply=JSON.stringify(reply);
+    state.generationResponse=()=>Response.json({model,status:'completed',
+      output:[{type:'message',role:'assistant',content:[{type:'output_text',text:state.modelReply}]}],
+      usage:{input_tokens:2000,output_tokens:20}});
+    const payload={...sample,goal,history,conversation:[{...conversation[0],privateBlob:'not-for-model'}]};
+    const result=await submit({action:'step',taskGoal:goal,payload});
+    assert.equal(result.status,200);
+    assert.deepEqual(result.value.answer,reply);
+    const providerCalls=requests.filter(r=>r.url.hostname==='api.openai.com');
+    assert.equal(providerCalls.length,plan==='pro' ? 2 : 1);
+    for (const {body} of providerCalls) {
+      const input=JSON.parse(body.messages?.at(-1).content ?? body.input[0].content[0].text);
+      assert.deepEqual(input.conversation,conversation);
+      assert.deepEqual(input.history,history);
+    }
+  }
+});
+
+test('only clients advertising conversation support receive the recall and memory-miss instructions',async()=>{
+  for (const model of ['configured-model-id','gpt-6.2-sol']) {
+    const {submit,settings,requests}=await fixture(true);
+    settings.YOGI_DEFAULT_MODEL=model;
+    for (const supportsRecall of [false,true]) {
+      const payload=supportsRecall ? {...sample,conversation:[]} : sample;
+      assert.equal((await submit({action:'step',payload})).status,200);
+      const request=requests.filter(r=>r.url.hostname==='api.openai.com').at(-1);
+      const instructions=request.body.instructions ?? request.body.messages[0].content;
+      assert.equal(instructions.includes('action="recall"'),supportsRecall);
+      assert.equal(instructions.includes('현재 대화 기록에서 찾을 수 없어요.'),supportsRecall);
+    }
+  }
+});
+
 test('status verifies a Google session, uses the server account clock and returns public fields only',async()=>{
   const {submit,requests,state} = await fixture(true);
   const r = await submit({action:'status'});

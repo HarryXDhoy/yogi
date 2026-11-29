@@ -163,7 +163,7 @@
     return null;
   }
 
-  async function run({goal, runId, page, signal, history = [], step = 0, decide, authorize, point,
+  async function run({goal, runId, page, signal, history = [], conversation = [], step = 0, decide, authorize, point,
     arm, follow, openDestination, returnDestination, returnTab, reference, tabDestinations = [], allowNewTabs = true, disarm, waitForNavigation, expectRoute, update, control, current, guideOnly = false, mode = 'auto'}) {
     if (guideOnly) mode = 'guide';
     if (!['auto','browser','ask','guide'].includes(mode)) throw Error('승인 방식을 다시 확인해 주세요.');
@@ -259,7 +259,7 @@
           record('다른 방법 찾기','',recoveryMove.guide);
         }
       }
-      const payload = {goal, ...(guideOnly ? {actor:'user'} : {}), observationId:frameId, observation, candidates,
+      const payload = {goal, ...(guideOnly ? {actor:'user'} : {}), observationId:frameId, observation, candidates, conversation,
         history:log.slice(-12).map(h => clip([h.action, h.target, h.result].filter(Boolean).join(' · ')))};
       update({recovering,message:recovering ? (recoveryMove?.guide || '다른 방법을 찾고 있어요…') :
         finalCheck ? '마지막 조작의 결과를 확인하고 있어요…' : step + '단계 · 현재 화면을 읽고 있어요…'});
@@ -280,10 +280,26 @@
         record('재관찰','','이전 화면의 응답을 버렸어요. 현재 화면에서 대상을 다시 찾으세요.');
         continue;
       }
+      if (answer.action === 'recall') {
+        const quote = answer.value;
+        const inThread = typeof quote === 'string' && quote.trim() && quote.length <= 300 &&
+          conversation.some(turn => [turn.question, turn.answer, turn.draft]
+            .some(field => typeof field === 'string' && field.includes(quote)));
+        // An archived quote answers a question about the conversation. It cannot
+        // establish that an in-progress browser operation has succeeded.
+        if (inThread && answer.targetId === '' && arrivalStep === 0 &&
+            log.every(entry => entry.action === '재관찰')) {
+          return {status:'recall',message:'이 대화에서 찾은 내용이에요.\n'+quote,history:log};
+        }
+        stalls++;
+        record('재관찰','','대화 기록의 인용으로 현재 화면의 작업 결과를 확인할 수 없어요.');
+        continue;
+      }
       if (answer.action === 'blocked') {
         const reason = [answer.reason,answer.guide].join(' ');
         lastObstacle=clip(answer.reason || answer.guide || '요청한 결과를 화면에서 확인하지 못했어요.',160);
-        if (requiresUser(reason)) return {status:'blocked',message:lastObstacle,history:log};
+        if (answer.reason === '현재 대화 기록에서 찾을 수 없어요.' || requiresUser(reason))
+          return {status:'blocked',message:lastObstacle,history:log};
         if (blockedReplans < 2) {
           const firstLook=!waitedViews.has(view);
           waitedViews.add(view);

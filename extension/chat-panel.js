@@ -96,38 +96,93 @@
       if (!event.isTrusted) return;
       resetWork(); clear(); void list(); focusInput();
     });
-    function contextFor(previous) {
-      return previous.slice(-2).flatMap(row => [
-        ('지난 질문 (참고): '+row.question).slice(0,290),
-        ('지난 답변 (참고): '+answer(row)).slice(0,290)
-      ]);
+    function excerpt(value, limit) {
+      return typeof value === 'string' ? value.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/gu,' ').trim().slice(0,limit) : '';
+    }
+    function memoryTurn(row) {
+      const replies = row.replies || [];
+      const outcome = excerpt(row.outcome,640).replace(/^완료 · /u,'');
+      const useful = replies.findLast(r => r.action !== 'blocked' && r.guide);
+      const guide = useful?.guide;
+      const prior = replies.findLast(r => r.action !== 'blocked' && r.guide && r.guide !== guide);
+      const stopped = /^(멈춤 · |작업을 중단했어요\.)/u.test(outcome);
+      const parts = stopped ? [guide, outcome, useful?.reason] :
+        [outcome, guide, useful?.reason, prior?.guide];
+      const answer = [...new Set(parts.map(part => excerpt(part,400)).filter(Boolean))].join('\n');
+      const draft = replies.findLast(r => r.draft)?.draft;
+      return {question:excerpt(row.question,500),answer:excerpt(answer,400),draft:excerpt(draft,800)};
+    }
+    function selectTurns(turns, question) {
+      if (turns.length <= 6) return turns;
+      // Keep the original request and the three latest turns. Use the other
+      // slots for earlier references, falling back to recency for generic goals.
+      const fillers = /^(?:아까|전에|이전|지난|방금|그거|그것|그때|다시|정한|했던|내가|우리가|알려줘|말해줘|뭐였지|얼마였지|the|what|did|that|said|earlier|about|please)$/u;
+      const words = question.toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
+      const terms = [...new Set(words.map(word => word.replace(/([가-힣]{2,}?)(?:에서는|으로는|에서|으로|은|는|이|가|을|를|의|에|와|과|도)$/u,'$1'))
+        .filter(word => word.length >= 2 && !fillers.test(word)))];
+      const searchable = turns.map(t => (t.question+'\n'+t.answer+'\n'+t.draft).toLowerCase());
+      const ranked = turns.slice(1,-3).map((turn,index) => ({turn,index:index+1,score:0}));
+      for (const term of terms) {
+        const hits = searchable.filter(s => s.includes(term)).length;
+        if (!hits || hits > turns.length/2) continue;
+        for (const item of ranked) if (searchable[item.index].includes(term)) item.score += 1/hits;
+      }
+      const matches = ranked.sort((a,b) => b.score-a.score || b.index-a.index).slice(0,2);
+      return [turns[0],...matches.sort((a,b)=>a.index-b.index).map(item=>item.turn),...turns.slice(-3)];
+    }
+    function contextFor(previous, question) {
+      const rows = selectTurns(previous.map(memoryTurn).filter(t=>t.question),question);
+      if (!rows.length) return [];
+      const newestDraft = rows.findLast(r=>r.draft);
+      let remaining = 5200 - (newestDraft?.draft.length || 0);
+      const total = rows.reduce((sum,r)=>sum+r.question.length+r.answer.length,0);
+      const cap = total <= remaining ? 900 : Math.floor(remaining / rows.length);
+      const result = rows.map(row => {
+        // Leave room for the answer when both fields of a turn are long.
+        const question = row.question.slice(0,cap-Math.min(row.answer.length,Math.floor(cap*0.45)));
+        const answer = row.answer.slice(0,cap-question.length);
+        remaining -= question.length+answer.length;
+        return {question,answer};
+      });
+      for (let i=rows.length-1; i>=0; i--) {
+        const row = rows[i];
+        if (row===newestDraft) result[i].draft=row.draft;
+        else if (row.draft && remaining) {
+          result[i].draft=row.draft.slice(0,remaining);
+          remaining-=result[i].draft.length;
+        }
+      }
+      return result;
     }
     function begin(id, question) {
-      const context = contextFor(turns);
       generation++; archiveOpen = false; threadId ||= id;
       turns.push({id,question,replies:[],outcome:''});
       if (turns.length>30) turns.shift();
       paint(true);
-      return {threadId,context};
+      return {threadId};
     }
     function change(id, fields) {
       const row = turns.find(r=>r.id===id);
       if (!row) return;
       if (fields.replyId && !(row.replies || []).some(r=>r.id===fields.replyId))
-        row.replies.push({id:fields.replyId,guide:fields.guide,reason:fields.reason,draft:fields.draft});
-      if (fields.outcome) row.outcome = fields.outcome;
+        row.replies.push({id:fields.replyId,guide:fields.guide,reason:fields.reason,draft:fields.draft,action:fields.action});
+      if (fields.outcome && !(row.outcome?.startsWith('완료 · ') && !fields.outcome.startsWith('완료 · '))) row.outcome = fields.outcome;
       if (fields.evidence) row.evidence = fields.evidence;
       paint();
     }
     async function resume(id) {
       const ticket = generation;
       const result = await read('panelThread',{runId:id}).catch(()=>null);
-      if (ticket !== generation || !result?.items?.length) return [];
-      const index = result.items.findIndex(row=>row.id===id);
+      if (ticket !== generation || !result) return [];
+      // Incognito has no durable records; its only available thread lives in this panel.
+      const records = result.privateWindow ? turns : result.items || [];
+      const index = records.findIndex(row=>row.id===id);
       if (index < 0) return [];
-      threadId = result.items[index].threadId || id;
-      turns = result.items; paint(true);
-      return contextFor(turns.slice(0,index));
+      if (!result.privateWindow) {
+        threadId = records[index].threadId || id;
+        turns = records; paint(true);
+      }
+      return contextFor(records.slice(0,index),records[index].question);
     }
     function deleted(id) {
       if (id===threadId) { resetWork(); clear(); }

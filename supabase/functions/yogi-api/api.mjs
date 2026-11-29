@@ -141,7 +141,7 @@ function responsesInput(config,payload,image) {
   // Responses JSON mode checks input messages independently of instructions.
   const content = [{type:'input_text',text:JSON.stringify({...payload,responseFormat:'JSON'})}];
   if (image && config.vision) content.push({type:'input_image',image_url:image,detail:'auto'});
-  return {model:config.model,instructions:protocol.instructions,
+  return {model:config.model,instructions:protocol.instructionsFor(payload),
     input:[{role:'user',content}],text:{format:{type:'json_object'}}};
 }
 
@@ -252,7 +252,7 @@ async function modelStep(send, config, payload, image, signal,billing,counted) {
     model:config.model, stream:false, response_format:{type:'json_object'},
     ...(official ? {store:false, max_completion_tokens:MAX_COMPLETION_TOKENS} : {max_tokens:MAX_COMPLETION_TOKENS}),
     messages:[
-      {role:'system',content:protocol.instructions},
+      {role:'system',content:protocol.instructionsFor(payload)},
       {role:'user',content:picture ? [{type:'text',text:content},{type:'image_url',image_url:{url:image}}] : content},
     ],
   };

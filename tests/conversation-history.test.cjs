@@ -93,3 +93,11 @@ test('removing one thread in settings deletes its follow-ups but keeps a separat
   await h.send('historyOutcome',{runId:followup,outcome:'뒤늦은 답변'});
   assert.deepEqual(Array.from(await h.list(),row=>row.id),[separate]);
 });
+
+test('a source tab stopping after a handoff cannot replace the completed answer from the destination',async()=>{
+  const h=profile(), runId=randomUUID();
+  await h.send('historyStart',{runId,question:'일정을 찾아줘'});
+  await h.send('historyOutcome',{runId,outcome:'완료 · 12월 3일이에요.'});
+  await h.send('historyOutcome',{runId,outcome:'작업을 중단했어요.'});
+  assert.equal((await h.list())[0].outcome,'완료 · 12월 3일이에요.');
+});

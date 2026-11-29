@@ -2,7 +2,7 @@
 
 2026년 11월 29일 갱신
 
-대상 제품: **요기 (Yogi)** Chrome 확장 프로그램 0.16.1과 요기 서버
+대상 제품: **요기 (Yogi)** Chrome 확장 프로그램 0.17.0과 요기 서버
 
 요기는 Google 로그인으로 계정을 확인하고, 요기 서버를 거쳐 AI 모델을 호출합니다. 이 문서는 요기가 어떤 정보를 어디로 전송하고, 어디에 저장하며, Chrome 권한을 왜 요청하는지 실제 동작 기준으로 설명합니다.
 
@@ -25,7 +25,8 @@
 - 사용자가 입력한 질문 또는 목표 문장
 - 현재 화면의 조작 가능한 요소 메타데이터(일회용 ID, 이름, 역할, 허용 동작, 주변 제목/문맥, 선택·체크 상태)
 - 현재 화면에 보이는 글의 발췌(제목, 본문, 가격·목록·표 등). 화면에 보이는 로그인 후 내용도 포함될 수 있습니다. 입력폼, 코드, 대화창, 작성란이 있는 영역은 읽지 않으며 카드·주민·계좌번호, 이메일, 전화번호, 비밀번호 형태의 문구는 걸러냅니다
-- 작업 중 이전 단계의 짧은 요약 기록(같은 대화에서 이어서 물으면 최근 두 질문과 답변 일부 포함)
+- 현재 작업의 최근 조작 최대 12단계 요약
+- 같은 대화에서 이어서 요청할 때, 앞선 질문 최대 6건의 질문·답변과 요기가 제안한 입력 초안 일부(합계 최대 5,200자). 기기에 남은 첫 질문, 최근 질문과 현재 주제에 관련된 질문을 우선합니다. 새 대화는 빈 맥락으로 시작합니다.
 - 이미지 입력을 지원하는 모델에 한해, 번호로 표시한 화면 요소 배치 도식 또는 기기에서 분류한 아이콘 기호 도식(원본 페이지 스크린샷이나 캡처한 픽셀은 전송하지 않음)
 
 **전송하지 않는 정보**
@@ -89,6 +90,7 @@
 
 - **Account and hosted model:** Users sign in with Google through Supabase Auth. The Yogi server (a Supabase project) stores the account, plan and subscription periods, normalized billing facts received from the payment provider (Groble), and usage records for plan allowances and duplicate request detection (task ID, step count, a SHA-256 hash of the goal text, observation ID, time, and the amount charged against the plan). The goal text itself is not stored. No analytics, ad tracking, or telemetry is used.
 - **Data sent for model requests:** The user's prompt and page element metadata (temporary IDs, labels, roles, short context/status cues, and synthetic numbered layout/glyph schematics, never raw page screenshots or pre-existing form values) are sent to the Yogi server, which forwards them to the operator's AI model provider without storing them in its database.
+- Follow-ups can include excerpts of up to six earlier turns from the selected conversation, including questions, responses and model-generated drafts (5,200 characters total). The current task also carries up to 12 recent action summaries. A new conversation starts with empty conversation context.
 - **Local storage:** The sign-in session, preferences, and conversation history (up to the 30 most recent entries per account, never saved in incognito windows) are kept in `chrome.storage.local` (`TRUSTED_CONTEXTS`).
 - **Payments:** Card details are entered on Groble's checkout page and never reach Yogi.
 - **Voice input:** Microphone access is strictly opt-in per session via Chrome's Web Speech API and stops when leaving the tab or closing the panel.

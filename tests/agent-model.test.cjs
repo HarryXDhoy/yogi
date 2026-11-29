@@ -39,6 +39,36 @@ test('slider range and finite step constrain selected numeric strings, and step 
   assert.equal(parse('0.125',{min:'-1',max:'2',step:'any'}).value,'0.125');
   assert.equal(parse('0.3',{min:0,max:1,step:0.1}).value,'0.3');
 });
+test('selected conversation is optional, bounded separately from action history, and only carries text fields',()=>{
+  const {agent}=modules();
+  const turn={question:'방문할 장소는?',answer:'국립중앙박물관',draft:'토요일에 방문하고 싶습니다.'};
+  const history=Array.from({length:12},(_,i)=>'화면 조작 '+i);
+  const older=agent.checked({...sample,history});
+  assert.equal(older.conversation,undefined);
+  const payload=agent.checked({...sample,history,conversation:[{...turn,html:'private'},{question:'미완료 질문',answer:''}]});
+  assert.deepEqual(structuredClone(payload.conversation),[turn,{question:'미완료 질문',answer:''}]);
+  assert.deepEqual(structuredClone(payload.history),history);
+  const full={question:'a'.repeat(500),answer:'b'.repeat(400),draft:'c'.repeat(800)};
+  assert.doesNotThrow(()=>agent.checked({...sample,conversation:[full,full,full,{question:'d'.repeat(100),answer:''}]}));
+  for(const conversation of [null,{},[null],new Array(1),[{answer:'답'}],[{question:'질문'}],
+    [{...turn,question:' '}],[{...turn,question:'a'.repeat(501)}],[{...turn,answer:'b'.repeat(401)}],
+    [{...turn,draft:'c'.repeat(801)}],[{...turn,draft:3}],Array(7).fill(turn),
+    [full,full,full,{question:'d'.repeat(101),answer:''}]])
+    assert.throws(()=>agent.checked({...sample,conversation}),{code:'invalid'});
+});
+test('recall quotes a single selected turn field while web completion still requires current page evidence',()=>{
+  const {agent}=modules();
+  const conversation=[{question:'표 색상은?',answer:'민트로 해줘',draft:'월요일은 쉽니다.'}];
+  const p=agent.checked({...sample,conversation,history:['다른 탭을 열었어요']});
+  const parse=(value,overrides={},page=p)=>agent.parse(JSON.stringify({...selected,action:'recall',targetId:'',value,...overrides}),page);
+  for(const value of ['표 색상','민트','월요일은']) assert.equal(parse(value).action,'recall');
+  for(const value of [' ','현재 확인한 결과','다른 탭을 열었어요','표 색상은?민트로 해줘','민트로 해줘.'])
+    assert.throws(()=>parse(value),{code:'unverified'});
+  assert.throws(()=>parse('민트',{},agent.checked(sample)),{code:'unverified'});
+  assert.throws(()=>parse('민트',{targetId:'field'}),{code:'invalid'});
+  assert.throws(()=>parse('민트',{action:'done'}),{code:'unverified'});
+  assert.throws(()=>parse('민트',{observationId:'previous'}),{code:'target_mismatch'});
+});
 test('Claude, Gemini and compatible servers see the same filtered page as data and expose no tools',async()=>{
   for (const provider of ['claude','gemini','custom']) {
     let body;

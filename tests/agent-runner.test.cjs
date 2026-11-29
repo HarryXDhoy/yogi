@@ -34,6 +34,40 @@ test('reobserves the actual result before accepting a completed objective',async
   assert.notEqual(h.callsSeen[0].observationId,h.callsSeen[1].observationId);
   assert.match(h.callsSeen[1].history[0],/Selection is active/);
 });
+
+test('recall shows a quote from this conversation without clicking or claiming page completion',async()=>{
+  const conversation=[{question:'행사 이름은 달빛 산책으로 하자',answer:'',draft:'달빛 산책에 초대합니다.'}];
+  const h=harness(()=>({action:'recall',targetId:'',value:'달빛 산책',guide:'결제까지 끝냈어요.'}));
+  const result=await h.run({goal:'아까 정한 행사 이름이 뭐였지?',conversation});
+  assert.equal(result.status,'recall');
+  assert.match(result.message,/달빛 산책/);
+  assert.doesNotMatch(result.message,/결제/);
+  assert.equal(result.evidence,undefined);
+  assert.equal(h.ops(),0);
+});
+
+test('a foreign quote or a previous answer cannot serve as proof of a present browser action',async()=>{
+  const conversation=[{question:'제목은 달빛',answer:'지난번에 추가했어요.'}];
+  const missing='현재 대화 기록에서 찾을 수 없어요.';
+  for (const action of ['recall','done']) {
+    const h=harness((p,n)=>n===1
+      ? {action,targetId:'',value:action==='recall'?'다른 대화의 별빛':'지난번에 추가했어요.'}
+      : {action:'blocked',targetId:'',value:'',reason:missing});
+    const result=await h.run({conversation});
+    assert.equal(result.status,'blocked');
+    assert.equal(result.message,missing);
+    assert.equal(h.ops(),0);
+  }
+  const afterClick=harness((p,n)=>{
+    if (n===1) return {action:'click',targetId:p.candidates[0].id};
+    if (n===2) return {action:'recall',targetId:'',value:'지난번에 추가했어요.'};
+    return {action:'done',targetId:'',value:'Selection is active'};
+  });
+  const result=await afterClick.run({conversation});
+  assert.equal(result.status,'done');
+  assert.equal(result.evidence,'Selection is active');
+  assert.equal(afterClick.ops(),1);
+});
 test('replans after a no-op and never clicks a renamed snapshot ID for the same unchanged action',async()=>{
   const h=harness(p=>p.candidates.length ? {action:'click',targetId:p.candidates[0].id}
     : {action:'blocked',reason:'다른 대상이 없어요.'},false);

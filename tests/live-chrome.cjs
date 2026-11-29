@@ -473,7 +473,7 @@ async function checkChatHistory(context,page,worker) {
     globalThis.chatRequests=[];
     globalThis.YogiAccount={...YogiAccount, userId:async()=>owner, accountKey:async()=>'test-session',status,
       model:async payload=>{
-        chatRequests.push({goal:payload.goal,history:payload.history});
+        chatRequests.push({goal:payload.goal,conversation:payload.conversation || []});
         const value=payload.observation.find(line=>line.includes('Example Domain')) || payload.observation[0];
         const reply={observationId:payload.observationId,targetId:'',action:'done',
           guide:'페이지 제목은 Example Domain이에요.',reason:'페이지에 표시된 제목이에요.',value};
@@ -496,13 +496,14 @@ async function checkChatHistory(context,page,worker) {
   await ui.ask('지금 이 페이지의 제목은 뭐야?');
   await waitFor(async()=>(await ui.control('.chatAssistant:last-child'))?.text.includes('Example Domain'),'후속 질문 답변',12000);
   const first=await worker.evaluate(()=>chatRequests[0]);
-  assert.ok(first.history.some(line=>line.includes(previous)));
-  assert.ok(first.history.some(line=>line.includes('이전 제목은 요기')));
+  assert.equal(first.conversation.length,1);
+  assert.equal(first.conversation[0].question,previous);
+  assert.match(first.conversation[0].answer,/이전 제목은 요기/);
   await ui.click('.chatNew');
   assert.equal((await ui.control('.chatLog')).text,'');
   await ui.ask('새로운 대화에서 제목 알려줘');
   await waitFor(async()=>(await ui.control('.chatAssistant:last-child'))?.text.includes('Example Domain'),'새 대화 답변',12000);
-  assert.deepEqual(await worker.evaluate(()=>chatRequests.at(-1).history),[]);
+  assert.deepEqual(await worker.evaluate(()=>chatRequests.at(-1).conversation),[]);
   await page.reload();
   ui=await companion(context,page);
   await waitFor(async()=>(await ui.control('.recentChats .chatRow:nth-child(2) span'))?.text.includes(previous),'페이지 재진입 후 대화 목록',7000);

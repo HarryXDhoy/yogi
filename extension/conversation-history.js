@@ -69,8 +69,10 @@ globalThis.YogiHistory = (() => {
           if (!idPattern.test(msg.replyId) || existing.replies.some(reply => reply.id === msg.replyId) ||
               existing.replies.length >= 32 || typeof msg.guide !== 'string' || typeof msg.reason !== 'string') return {};
           existing.replies.push({id:msg.replyId, guide:msg.guide.slice(0,320), reason:msg.reason.slice(0,320),
-            draft:typeof msg.draft === 'string' ? msg.draft.slice(0,6000) : ''});
+            draft:typeof msg.draft === 'string' ? msg.draft.slice(0,6000) : '',
+            ...(msg.action === 'blocked' ? {action:'blocked'} : {})});
         } else if (msg.type === 'historyOutcome' && typeof msg.outcome === 'string') {
+          if (existing.outcome?.startsWith('완료 · ') && !msg.outcome.startsWith('완료 · ')) return {};
           existing.outcome = msg.outcome.slice(0,640);
         } else return {};
       }
