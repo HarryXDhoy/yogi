@@ -159,7 +159,7 @@ test('401 refreshes once, provider rotation for a different user is rejected, 42
   assert.equal((await w.status()).state,'free'); assert.equal(count,2);
   a.status=()=>json({code:'limit',message:'untrusted'},429);
   const throttled=await w.status();
-  assert.equal(throttled.state,'unavailable');assert.equal(throttled.issue,'limit');
+  assert.equal(throttled.state,'unavailable');assert.equal(throttled.issue,'service_busy');
   assert.ok(!JSON.stringify(throttled).includes('untrusted'));
   assert.ok(await w.accountKey());
   a.user=randomUUID(); a.status=()=>json({code:'login'},401);
@@ -361,5 +361,18 @@ test('quota errors distinguish actual exhaustion from a step that cannot fit the
   ]) {
     a.step=()=>json({code:'monthly_limit',quotaState,message:'private server detail'},429);
     await assert.rejects(a.worker.model(page,{taskId,taskGoal}),{code:'monthly_limit',message});
+  }
+  for (const [status,serverCode,expected] of [
+    [429,'limit','service_busy'],[429,'unknown','service_busy'],[503,'provider_busy','provider_busy'],
+    [503,'provider_billing','provider_billing'],[503,'auth_busy','auth_busy'],[429,'task_limit','task_limit'],
+  ]) {
+    let steps=0;
+    a.step=()=>{ steps++;return json({code:serverCode,message:'private server detail'},status); };
+    await assert.rejects(a.worker.model(page,{taskId,taskGoal}),err=>{
+      assert.equal(err.code,expected);
+      assert.doesNotMatch(err.message,/사용 한도|다 썼어요|private server detail/);
+      return true;
+    });
+    assert.equal(steps,1);
   }
 });

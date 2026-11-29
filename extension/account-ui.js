@@ -30,7 +30,8 @@
       const cutoff=Date.parse(account.proEndsAt);
       const until=Number.isFinite(cutoff) && cutoff!==Date.parse(account.usage?.resetsAt) ? ' · '+dateTime.format(cutoff)+'까지' : '';
       const issueText={setup:'운영자의 요기 서버 설정이 필요해요.',network:'서버에 연결할 수 없어요.',
-        limit:'잠시 후 다시 확인해 주세요.',invalid:'서버 응답을 확인할 수 없어요.'};
+        limit:'잠시 후 다시 확인해 주세요.',service_busy:'요기 서버에 요청이 몰렸어요. 잠시 후 다시 확인해 주세요.',
+        auth_busy:'로그인 확인 요청이 몰렸어요. 잠시 후 다시 확인해 주세요.',invalid:'서버 응답을 확인할 수 없어요.'};
       const labels={
         update_required:'새 이용권을 적용하려면 chrome://extensions에서 요기를 다시 로드한 뒤 이 페이지를 새로고침해 주세요.',
         setup:'이 설치본에는 로그인 설정이 없어요. 서비스 운영자가 제공하는 배포본을 설치해 주세요.',

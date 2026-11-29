@@ -145,15 +145,77 @@ function responsesInput(config,payload,image) {
     input:[{role:'user',content}],text:{format:{type:'json_object'}}};
 }
 
+function backoff(res, attempt) {
+  const ms = res.headers.get('retry-after-ms');
+  const after = res.headers.get('retry-after');
+  if (ms && /^\d+(?:\.\d+)?$/.test(ms)) return Number(ms);
+  if (after && /^\d+(?:\.\d+)?$/.test(after)) return Number(after)*1000;
+  const date = after && Date.parse(after);
+  if (Number.isFinite(date)) return Math.max(0,date-Date.now());
+  return 450 * (attempt+1) + Math.floor(Math.random()*180);
+}
+
+function waitForProvider(ms,signal) {
+  signal.throwIfAborted();
+  return new Promise((resolve,reject)=>{
+    const stop=()=>{ clearTimeout(timer); reject(signal.reason); };
+    const timer=setTimeout(()=>{ signal.removeEventListener('abort',stop); resolve(); },ms);
+    signal.addEventListener('abort',stop,{once:true});
+  });
+}
+
+function providerBilling(res,detail) {
+  const codes=[detail?.error?.code,detail?.error?.type];
+  return res.status===402 || codes.some(code=>typeof code==='string' &&
+    /^(?:insufficient_quota|billing_(?:not_active|hard_limit_reached|limit_exceeded)|insufficient_credits?|credit_balance_too_low|credits_exhausted)$/i.test(code));
+}
+
+async function providerRequest(send,url,options,{config,counting=false,billing,useResponses=false}) {
+  const official=config.url.origin==='https://api.openai.com';
+  // Retries share this step's single reservation, body and overall deadline.
+  // A network failure could be a lost generation receipt and must never be replayed.
+  for (let attempt=0; ; attempt++) {
+    if (options.signal.aborted) {
+      await billing?.unused();
+      options.signal.throwIfAborted();
+    }
+    const res=await send(url,options);
+    if (res.ok) return res;
+    let detail;
+    if (res.headers.get('content-type')?.split(';')[0].trim()==='application/json') {
+      try { detail=JSON.parse(await limitedText(res,192*1024)); } catch { /* keep an ambiguous reservation */ }
+    }
+    const rejected=official && [400,401,402,403,404,429].includes(res.status) &&
+      typeof detail?.error?.type==='string' && typeof detail.error.message==='string' &&
+      !['id','choices','output','usage','response'].some(key=>Object.hasOwn(detail,key));
+    const billingIssue=providerBilling(res,detail);
+    const retryableRejection=rejected && [detail.error.code,detail.error.type].some(code=>
+      ['rate_limit_exceeded','rate_limit_error','requests','tokens'].includes(code));
+    if (!billingIssue && res.status===429 && attempt<2 && (counting || retryableRejection)) {
+      const delay=backoff(res,attempt);
+      if (delay<=3000) {
+        try { await waitForProvider(delay,options.signal); }
+        catch (error) { await billing?.unused(); throw error; }
+        continue;
+      }
+    }
+    if (billing && detail?.model===config.model && detail.usage)
+      await billing.usage(providerUsage(detail,useResponses));
+    else if (billing && rejected) await billing.unused();
+    if (billingIssue) throw problem(503,'provider_billing','요기의 모델 공급 계정에서 결제 설정을 확인해야 해요.');
+    if (res.status===429) throw problem(503,'provider_busy','AI 모델 서버가 잠시 혼잡해요. 잠시 후 다시 시도해 주세요.');
+    return res;
+  }
+}
+
 async function countedRequest(send,config,payload,image,signal,env,available) {
   const input=responsesInput(config,payload,image);
   const minimumOutput = 512;
   if (reserveCost(env,config,1,minimumOutput)>available) throw monthlyLimit();
   const address = new URL('/v1/responses/input_tokens',config.url);
-  const res = await send(address,{method:'POST',redirect:'error',cache:'no-store',
+  const res = await providerRequest(send,address,{method:'POST',redirect:'error',cache:'no-store',
     signal:AbortSignal.any([signal,AbortSignal.timeout(15_000)]),
-    headers:{authorization:'Bearer '+config.key,'content-type':'application/json'},body:JSON.stringify(input)});
-  if (res.status===429) throw problem(429,'limit','요기 모델의 사용량이 많아요. 잠시 뒤에 다시 시도해 주세요.');
+    headers:{authorization:'Bearer '+config.key,'content-type':'application/json'},body:JSON.stringify(input)},{config,counting:true});
   if ([401,403,404].includes(res.status)) throw setup();
   if (!res.ok) throw problem(502,'network','이번 단계의 AI 사용량을 확인하지 못했어요.');
   const receipt = JSON.parse(await limitedText(res,8192));
@@ -195,27 +257,10 @@ async function modelStep(send, config, payload, image, signal,billing,counted) {
     ],
   };
   const upstreamSignal = AbortSignal.any([signal,AbortSignal.timeout(60_000)]);
-  if (upstreamSignal.aborted) {
-    await billing?.unused();
-    upstreamSignal.throwIfAborted();
-  }
   const url = input ? new URL('/v1/responses',config.url) : config.url;
-  const res = await send(url, {method:'POST', redirect:'error', cache:'no-store',
+  const res = await providerRequest(send,url,{method:'POST',redirect:'error',cache:'no-store',
     headers:{authorization:'Bearer '+config.key,'content-type':'application/json'},
-    body:JSON.stringify(body),signal:upstreamSignal});
-  if (!res.ok && billing) {
-    // Settle authenticated usage when the provider reports it on an error.
-    // Only a standard, explicit OpenAI rejection proves that no generation ran.
-    let detail;
-    if (res.headers.get('content-type')?.split(';')[0].trim()==='application/json') {
-      try { detail=JSON.parse(await limitedText(res,192*1024)); } catch { /* keep the reservation */ }
-    }
-    if (detail?.model===config.model && detail.usage) await billing.usage(providerUsage(detail,Boolean(input)));
-    else if (official && [400,401,403,404,429].includes(res.status) &&
-        detail?.error && typeof detail.error.type==='string' && typeof detail.error.message==='string' &&
-        !Object.hasOwn(detail,'choices') && !Object.hasOwn(detail,'usage')) await billing.unused();
-  }
-  if (res.status===429) throw problem(429,'limit','요기 모델의 사용량이 많아요. 잠시 뒤에 다시 시도해 주세요.');
+    body:JSON.stringify(body),signal:upstreamSignal},{config,billing,useResponses:Boolean(input)});
   if ([400,401,403,404].includes(res.status)) throw setup();
   if (!res.ok) throw problem(502,'network','요기 모델에 연결하지 못했어요.');
   // A dropped body or timed-out stream is a connection failure. Only a
@@ -325,7 +370,7 @@ export function createHandler(env, send = fetch) {
             if (reservation?.reason==='task_mismatch') throw problem(409,'task_mismatch','새 목표는 새 요청으로 시작해 주세요.');
             if (reservation?.reason==='task_limit') throw problem(429,'task_limit','이 작업의 최대 단계 수에 도달했어요.');
             if (reservation?.reason==='monthly_limit') throw monthlyLimit(reservation.plan,reservation.usage);
-            if (reservation?.reason==='limit') throw problem(429,'limit','잠시 후 다시 이용해 주세요.');
+            if (reservation?.reason==='limit') throw problem(503,'service_busy','요기 서버에서 잠시 요청을 받기 어려워요. 잠시 후 다시 시도해 주세요.');
             throw problem(503,'network','요기 모델 이용 권한을 확인하지 못했어요.');
           }
           const config = reservation.plan==='pro' ? pro : reservation.plan==='free' ? free : null;

@@ -42,8 +42,16 @@ async function fixture(launch=false) {
       return Response.json({settled:true});
     }
     if (url.pathname.endsWith('/yogi_bound_counted_step')) return Response.json({allowed:state.bound !== false});
+    if (url.pathname==='/v1/responses/input_tokens' && state.countResponse) {
+      const reply = state.countResponse();
+      if (reply) return reply;
+    }
     if (url.pathname==='/v1/responses/input_tokens')
       return Response.json({object:'response.input_tokens',input_tokens:state.inputTokens ?? 2000});
+    if (url.pathname==='/v1/responses' && state.generationResponse) {
+      const reply = state.generationResponse();
+      if (reply) return reply;
+    }
     if (url.pathname==='/v1/responses') return Response.json({model:'gpt-6.2-sol',status:'completed',
       output:[{type:'message',role:'assistant',content:[{type:'output_text',text:JSON.stringify(answer)}]}],
       usage:{input_tokens:state.inputTokens ?? 2000,output_tokens:500}});
@@ -169,7 +177,7 @@ test('published monthly price follows the checkout configuration and a stale quo
 
 test('monthly quotas, task limits, duplicate steps and database errors stop the request before the hosted model call',async()=>{
   const {submit,state,requests} = await fixture();
-  for (const [reason,status] of [['limit',429],['monthly_limit',429],['task_limit',429],['task_mismatch',409],['duplicate',409],['unknown',503]]) {
+  for (const [reason,status] of [['limit',503],['monthly_limit',429],['task_limit',429],['task_mismatch',409],['duplicate',409],['unknown',503]]) {
     state.reservation={allowed:false,reason};
     const r=await submit({action:'step',payload:sample});
     assert.equal(r.status,status);
@@ -386,6 +394,8 @@ test('operator-key and migration failures preserve Google sessions; transient er
   assert.ok(!response.value.message.includes('upstream'));
   state.authStatus=502;
   assert.equal((await submit({action:'status'})).value.code,'network');
+  state.authStatus=429;
+  assert.equal((await submit({action:'status'})).value.code,'auth_busy');
   state.authStatus=200; state.user={id:userId,identities:[{provider:'google'}]}; state.accessStatus=404;
   assert.equal((await submit({action:'status'})).value.code,'setup');
   state.accessStatus=200;
@@ -396,7 +406,7 @@ test('operator-key and migration failures preserve Google sessions; transient er
   assert.equal(response.status,502); assert.equal(response.value.code,'network');
   assert.ok(!response.value.message.includes('private'));
   state.modelResponse=undefined; state.modelStatus=429;
-  assert.equal((await submit({action:'step',payload:sample})).value.code,'limit');
+  assert.equal((await submit({action:'step',payload:sample})).value.code,'provider_busy');
   state.modelStatus=200;
   assert.equal((await submit({action:'step',payload:sample})).status,200);
   assert.equal(requests.filter(r=>r.url.hostname==='api.openai.com').length,3);
@@ -410,6 +420,46 @@ test('chunked body limit is enforced before checkout state or model quota change
     method:'POST',headers:{authorization:'Bearer user-jwt'},body:stream,duplex:'half',
   }));
   assert.equal(result.status,413); assert.ok(requests.every(r=>r.url.pathname==='/auth/v1/user'));
+});
+
+test('a temporary provider rejection retries the same counted step with one reservation and one settlement',async()=>{
+  const {submit,state,requests}=await fixture(true);
+  state.plan='pro';
+  const busy=()=>Response.json({error:{type:'requests',code:'rate_limit_exceeded',message:'slow down'}},
+    {status:429,headers:{'retry-after':'0'}});
+  let counts=0,generations=0;
+  state.countResponse=()=>++counts===1 ? busy() : null;
+  state.generationResponse=()=>++generations===1 ? busy() : null;
+  const r=await submit({action:'step',payload:sample});
+  assert.equal(r.status,200);
+  assert.equal(r.value.answer.targetId,answer.targetId);
+  assert.deepEqual([counts,generations],[2,2]);
+  const at=name=>requests.filter(row=>row.url.pathname.endsWith('/'+name));
+  for (const rpc of ['yogi_begin_counted_step','yogi_bound_counted_step','yogi_settle_monthly_step'])
+    assert.equal(at(rpc).length,1,rpc);
+  assert.deepEqual(at('responses')[0].body,at('responses')[1].body);
+  assert.ok(at('yogi_settle_monthly_step')[0].body.p_actual_micro_krw>0);
+});
+
+test('provider credit, prolonged throttling and ambiguous generation failures do not replay a generation',async()=>{
+  for (const [error,meta,expected,settlements] of [
+    ['insufficient_quota',{},'provider_billing',1],
+    ['rate_limit_exceeded',{},'provider_busy',1],
+    ['rate_limit_exceeded',{id:'resp_partial'},'provider_busy',0],
+  ]) {
+    const {submit,state,requests}=await fixture(true);
+    state.plan='pro';
+    state.generationResponse=()=>Response.json({...meta,error:{code:error,type:'requests',message:'internal detail'}},
+      {status:429,headers:{'retry-after':Object.keys(meta).length?'0':'120'}});
+    const result=await submit({action:'step',payload:sample});
+    assert.equal(result.status,503);
+    assert.equal(result.value.code,expected);
+    assert.doesNotMatch(result.value.message,/internal detail|사용 한도/);
+    assert.equal(requests.filter(r=>r.url.pathname==='/v1/responses').length,1);
+    const settled=requests.filter(r=>r.url.pathname.endsWith('/yogi_settle_monthly_step'));
+    assert.equal(settled.length,settlements);
+    if (settled.length) assert.equal(settled[0].body.p_actual_micro_krw,0);
+  }
 });
 
 test('Sol reserves the counted multimodal input plus affordable output, and never generates after an unaffordable or unverified count',async()=>{
@@ -442,7 +492,7 @@ test('Sol reserves the counted multimodal input plus affordable output, and neve
   const n=requests.filter(r=>r.url.hostname==='api.openai.com').length;
   for (const reason of ['duplicate','monthly_limit','task_limit','limit']) {
     state.reservation={allowed:false,reason,plan:'pro',usage:{unit:'krw'}};
-    assert.equal((await run()).value.code,reason);
+    assert.equal((await run()).value.code,reason==='limit'?'service_busy':reason);
   }
   assert.equal(requests.filter(r=>r.url.hostname==='api.openai.com').length,n);
 });

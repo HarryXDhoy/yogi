@@ -7,9 +7,10 @@ globalThis.YogiMembership = (() => {
     signed_out:'Google로 로그인하면 매달 10건까지 무료로 요청할 수 있어요.',
     stale:'계정이나 이용 상태가 바뀌었어요. 현재 화면에서 다시 시도해 주세요.',
   };
+  const transientIssues=['network','limit','auth_busy','service_busy'];
   function fail(code) { throw Object.assign(Error(descriptions[code]),{code}); }
   function publicView(a) {
-    const issue=a.state==='unavailable' && ['setup','network','limit','invalid'].includes(a.issue) ? {issue:a.issue} : {};
+    const issue=a.state==='unavailable' && (transientIssues.includes(a.issue) || ['setup','invalid'].includes(a.issue)) ? {issue:a.issue} : {};
     const usage=a.usage ? {used:a.usage.used,limit:a.usage.limit,unit:a.usage.unit,resetsAt:a.usage.resetsAt} : null;
     const proAllowance=a.proAllowance ? {unit:a.proAllowance.unit,limit:a.proAllowance.limit} : null;
     return {state:a.state, ...issue, usage, proAllowance, proEndsAt:a.proEndsAt || null, defaultModel:a.defaultModel || '',
@@ -47,7 +48,7 @@ globalThis.YogiMembership = (() => {
       const previous=old.accountBinding || {};
       // A lost connection says nothing about the plan. Report it to the caller, but
       // keep the last verified binding so it cannot cancel work in other tabs.
-      if (account.state==='unavailable' && ['network','limit'].includes(account.issue) && previous.session===session &&
+      if (account.state==='unavailable' && transientIssues.includes(account.issue) && previous.session===session &&
           previous.owner===owner && ['free','pro'].includes(previous.state)) return;
       if (previous.session===session && previous.owner===owner && previous.state===account.state && previous.issue===account.issue &&
           previous.proEndsAt===account.proEndsAt &&

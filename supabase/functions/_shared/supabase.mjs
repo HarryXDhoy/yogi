@@ -45,7 +45,7 @@ export function createSupabase(env, send = fetch) {
         throw problem(503, 'setup', '운영자가 요기 서버의 Supabase 키를 확인해야 해요.');
       throw problem(401, 'login', '다시 로그인해 주세요.');
     }
-    if (res.status === 429) throw problem(429, 'limit', '잠시 후 다시 로그인해 주세요.');
+    if (res.status === 429) throw problem(503, 'auth_busy', '로그인 상태 확인이 지연되고 있어요. 잠시 후 다시 시도해 주세요.');
     if (!res.ok) throw problem(503, 'network', '요기 로그인 상태를 확인하지 못했어요.');
     const user = await res.json();
     if (!userIdPattern.test(user?.id || '') || user.is_anonymous ||

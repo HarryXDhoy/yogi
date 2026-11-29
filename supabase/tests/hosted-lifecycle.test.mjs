@@ -159,8 +159,7 @@ Deno.test('free goals recur monthly and only a verified paid period spends its p
     const denied=await call('step','second-session');
     assert.equal(denied.status,429);
     assert.equal(denied.data.quotaState,'free_exhausted');
-    // Let the separate one-minute rate limit pass for the final task's next step.
-    await db.query("update yogi_private.model_steps set reserved_at=now()-interval '2 minutes' where user_id=$1",[second]);
+    // A continuation is part of the tenth free task even during a burst.
     assert.equal((await call('step','second-session',{taskId:lastFreeTask})).status,200);
     assert.equal((await call('status','second-session')).data.usage.used,10);
     assert.equal(modelCalls.length,15);
