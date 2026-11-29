@@ -278,6 +278,7 @@
         <div class="choices"><button class="cta writeApply" type="button">여기에 입력</button><button class="secondary generate" type="button">AI로 작성</button><button class="link retarget" type="button">위치 변경</button></div>
       </section>
       <p class="status" role="status" hidden></p>
+      <div class="choices"><button class="cta siteAccess" type="button" hidden>이 사이트 접근 허용</button></div>
       <details class="agentTrace" hidden><summary>작업 기록</summary><ol></ol></details>
       <section class="result" aria-label="요기 작업 결과" hidden><b class="resultTitle"></b><ol class="resultItems"></ol><textarea class="resultCode draft" aria-label="생성한 코드" readonly hidden></textarea><a class="download" hidden></a></section>
       <div class="choices motionApproval" hidden><button type="button" class="cta allowMove">이번만 허용</button><button type="button" class="secondary skipMove">취소</button></div>
@@ -384,6 +385,7 @@
     }
     const anchor = $('.anchor'),
       question = $('.question'),
+      siteAccess = $('.siteAccess'),
       once = $('.once');
     let generation = 0,
       target = null,
@@ -530,7 +532,9 @@
       voice.stop();
       status('멈췄어요. 다른 부탁을 말씀하거나 적어 주세요.');
     }
-    on($('.stopTask'), 'click', e => { if (e.isTrusted && agent) stopRequested(); });
+    on($('.stopTask'), 'click', e => {
+      if (e.isTrusted && (agent || delivery && !delivery.terminal)) stopRequested();
+    });
     function status(text) {
       $('.status').textContent = text || '';
       $('.status').hidden = !text;
@@ -574,7 +578,7 @@
         item.setAttribute('aria-checked', String(item.dataset.approvalMode === mode));
     }
     function cancelApprovalWork() {
-      const active = !!(agent || control || flow || pending || target || writing || picking);
+      const active = !!(agent || control || flow || pending || target || writing || picking || delivery && !delivery.terminal);
       reset();
       flow = incoming = arrival = null;
       if (active) status('승인 방식이 바뀌었어요. 계속하려면 질문을 다시 보내 주세요.');
@@ -714,7 +718,7 @@
     function invalidate(handoffRunId) {
       const continuing = !!handoffRunId && (agent?.id===handoffRunId || delivery?.runId===handoffRunId);
       stopAgent(continuing);
-      if (continuing) delivery=null;
+      if (continuing) clearDelivery();
       lastGuide = '';
       $('.voiceRepeat').hidden = true;
       preparedCode = null;
@@ -1629,10 +1633,16 @@
         fail(Error('지금 보이는 버튼이나 입력칸을 찾지 못했어요. 화면을 옮긴 뒤 다시 찾아 주세요.'));
       }
     }
+    function clearDelivery() {
+      delivery=null;
+      siteAccess.hidden=true;
+      siteAccess.disabled=false;
+      if (!agent) $('.stopTask').hidden=true;
+    }
     function stopAgent(keepHandoff = false) {
       if (!keepHandoff && delivery) {
         if (!agent && !delivery.terminal) void message('agentDisarm',{runId:delivery.runId,closeRun:true}).catch(()=>{});
-        delivery=null;
+        clearDelivery();
       }
       const run = agent;
       if (!run) return;
@@ -1726,9 +1736,12 @@
     function deliveryUpdate(msg) {
       if (!delivery || msg.runId!==delivery.runId || msg.step!==delivery.step || location.href!==delivery.sourceURL ||
           msg.sourceURL && msg.sourceURL!==location.href || delivery.terminal) return;
+      const site=msg.site || delivery.site;
       const labels={
         loading:'목적지 탭을 열었어요. 페이지가 로드되면 작업을 전달해요.',
-        permission:'목적지 화면을 읽으려면 새 탭에서 Chrome 도구 모음의 요기 아이콘(▶)을 눌러 주세요.',
+        retrying:'작업할 탭의 화면을 다시 확인하고 있어요.',
+        permission:site ? site+'에서 작업을 이어가려면 사이트 접근을 허용해 주세요. 허용하면 요기가 이어서 진행해요.' :
+          '요기가 연 새 탭에서 Chrome 오른쪽 위 퍼즐 아이콘을 누르고 요기를 선택해 주세요.',
         received:'요기가 목적지 탭에서 같은 작업을 이어가고 있어요. 그 탭에서 진행 상황을 볼 수 있어요.',
         interrupted:'탭이나 작업 상태가 바뀌어 목적지로 작업을 전달하지 못했어요.',
         redirected:'요청한 주소와 다른 페이지가 열려 작업을 멈췄어요. 주소를 확인한 뒤 해당 탭에서 다시 요청해 주세요.',
@@ -1736,13 +1749,33 @@
         failed:'목적지 페이지에 작업을 전달하지 못했어요. 주소와 사이트 접근 권한을 확인해 주세요.',
       };
       if (delivery.state==='permission' && msg.state==='loading') return;
+      if (delivery.state===msg.state && delivery.site===site) return;
       const detail=msg.state==='page-error' && Number.isInteger(msg.error?.code) && msg.error.code>=400 && msg.error.code<=599
         ? YogiAgentRunner.errorMessage(msg.error) : labels[msg.state];
       if (!detail) return;
+      delivery.site=site;
       delivery.state=msg.state;
-      delivery.terminal=!['loading','permission'].includes(msg.state);
+      delivery.terminal=!['loading','retrying','permission'].includes(msg.state);
+      siteAccess.hidden=msg.state!=='permission' || !site;
+      if (!agent) $('.stopTask').hidden=delivery.terminal;
       status(detail);
     }
+    on(siteAccess,'click',async e=>{
+      const request=delivery;
+      if (!e.isTrusted || closed || document.hidden || panel.inert || siteAccess.disabled || siteAccess.hidden ||
+          request?.state!=='permission' || !request.site || request.sourceURL!==location.href) return;
+      siteAccess.disabled=true;
+      try {
+        const {runId,step,sourceURL}=request;
+        await message('agentRequestAccess',{runId,step,sourceURL});
+      } catch (err) {
+        if (closed || delivery!==request || request.state!=='permission' || request.sourceURL!==location.href) return;
+        if (err.code==='access_expired') deliveryUpdate({...request,state:'expired'});
+        else status('사이트 접근 허용 창을 열지 못했어요. 버튼을 눌러 다시 시도해 주세요.');
+      } finally {
+        if (delivery===request) siteAccess.disabled=false;
+      }
+    });
     async function runGoal(run, resume) {
       const signal = run.controller.signal;
       const background = () => backgroundAllowed(run);
@@ -1766,16 +1799,27 @@
       }
       const checkpoint = async (type,data) => {
         run.transferring = true;
-        if (type==='agentOpen' || type==='agentReturn' || data.newTab || type==='agentFollow')
-          delivery={runId:run.id,step:data.step,sourceURL:location.href};
+        const nextDelivery=type==='agentOpen' || type==='agentReturn' || data.newTab || type==='agentFollow'
+          ? {runId:run.id,step:data.step,sourceURL:location.href} : null;
+        if (nextDelivery) {
+          clearDelivery();
+          delivery=nextDelivery;
+        }
         try {
           const result=await message(type,{...data,sourceURL:location.href,approvalRevision:savedApproval?.revision || 0,
             expectedModelRevision:run.revision,requiresRunGrant:run.backgroundAuthorized});
-          if (type!=='agentArm' && !result.opened) { run.transferring=false; delivery=null; }
-          if (delivery && result.opened)
+          if (type!=='agentArm' && !result.opened) {
+            run.transferring=false;
+            if (nextDelivery && delivery===nextDelivery) clearDelivery();
+          }
+          if (nextDelivery && delivery===nextDelivery && !delivery.state && result.opened)
             deliveryUpdate({runId:run.id,step:data.step,...(result.delivery || {state:result.awaitingAccess ? 'permission' : 'loading'})});
           return result;
-        } catch (e) { run.transferring = false; delivery=null; throw e; }
+        } catch (e) {
+          run.transferring=false;
+          if (nextDelivery && delivery===nextDelivery) clearDelivery();
+          throw e;
+        }
       };
       if (!resume && run.backgroundRequested) {
         // Start the grant from the initiating document before any preference or history I/O.
@@ -1934,7 +1978,7 @@
         if (agent === run) {
           indicator.hide();
           agent = null;
-          $('.stopTask').hidden = true;
+          $('.stopTask').hidden = !delivery || delivery.terminal;
           if (!closed) void accountControls.check();
         }
       });
@@ -1945,7 +1989,7 @@
       closed = true;
       const pagehide = departedRequestId?.type === 'pagehide';
       stopAgent(pagehide && (agent?.transferring || (delivery && !delivery.terminal)));
-      if (pagehide) delivery=null;
+      if (pagehide) clearDelivery();
       voice.close();
       incoming = null;
       if (!replacingPanel) void message('closed', {pagehide, departedRequestId: typeof departedRequestId === 'string' ? departedRequestId : undefined }).catch(() => {});

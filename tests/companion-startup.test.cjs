@@ -252,7 +252,7 @@ function taskPanel(mode, run, grant = async () => {}, verify = async () => {}) {
   context.YogiChatPanel.attach = () => ({begin:id=>({threadId:id}),clear:noop,change:noop,refresh:noop,resume:async()=>[]});
   context.YogiVoice.attach = options => {
     ask = options.ask;
-    return {say:text=>spoken.push(text),setRate:noop,question:noop};
+    return {say:text=>spoken.push(text),setRate:noop,question:noop,stop:noop};
   };
   context.YogiControlIndicator = {create:() => ({phase:noop,hide:noop,show:kind=>displayed.push(kind)})};
   context.YogiAccountUI = {bind:(_node,{onChange}) => ({apply:onChange,check:noop})};
@@ -403,4 +403,121 @@ test('replacing a task cancels pending execution and checks the grant just befor
   assert.equal(controls.current(),true);
   finalize({status:'done',message:'두 번째 결과'});
   await turn();
+});
+
+test('only a trusted click on the current permission receipt opens the scoped access window',async()=>{
+  const site='library.test';
+  let request, finishPopup;
+  const panel=taskPanel('auto',async options=>{
+    request={runId:options.runId,goal:options.goal,step:2,expectedURL:'https://'+site+'/manual',history:[]};
+    await options.openDestination(request);
+    return {status:'handoff'};
+  });
+  const runtime=panel.context.chrome.runtime, send=runtime.sendMessage, prompts=[];
+  runtime.sendMessage=async msg=>{
+    if (msg.type==='agentOpen') return {ok:true,value:{opened:true,delivery:{state:'permission',site}}};
+    if (msg.type==='agentRequestAccess') {
+      prompts.push(msg);
+      return new Promise(resolve=>{finishPopup=resolve;});
+    }
+    return send(msg);
+  };
+  panel.send({type:'toggle'});
+  await turn();
+  panel.ask('문서를 찾아줘');
+  await turn();
+  const button=panel.root().querySelector('.siteAccess'), status=panel.root().querySelector('.status');
+  const stop=panel.root().querySelector('.stopTask'), sourceURL=panel.context.location.href;
+  const notice={type:'agentDelivery',runId:request.runId,step:request.step,sourceURL};
+  const click=()=>{const e=new Event('click');Object.defineProperty(e,'isTrusted',{value:true});button.dispatchEvent(e);};
+  assert.equal(button.hidden,false);assert.equal(stop.hidden,false);assert.ok(status.textContent.includes(site));
+  panel.send({...notice,state:'loading'});
+  panel.send({...notice,runId:'another',state:'failed'});
+  panel.send({...notice,step:99,state:'failed'});
+  assert.equal(button.hidden,false);
+  button.dispatchEvent(new Event('click'));
+  panel.context.location.hash='different';
+  click();
+  panel.context.location.hash='';
+  assert.equal(prompts.length,0);
+  click(); click();
+  assert.equal(prompts.length,1);
+  assert.deepEqual({...prompts[0]},{type:'agentRequestAccess',runId:request.runId,step:2,sourceURL});
+  finishPopup({ok:true,value:{opened:true}});
+  await turn();
+  // The user can retry if they close the permission window without granting it.
+  assert.equal(button.disabled,false);
+  click();
+  assert.equal(prompts.length,2);
+  panel.send({...notice,state:'retrying'});
+  assert.equal(button.hidden,true);
+  assert.equal(stop.hidden,false);
+  assert.match(status.textContent,/다시 확인/);
+  panel.send({...notice,state:'received'});
+  finishPopup({ok:false,code:'access_expired'});
+  await turn();
+  panel.send({...notice,state:'permission',site});
+  assert.equal(button.hidden,true);
+  assert.equal(stop.hidden,true);
+  assert.match(status.textContent,/작업을 이어가고/);
+  click();
+  assert.equal(prompts.length,2);
+});
+
+test('expired permission checkpoints remove the grant button and older workers retain a toolbar fallback',async()=>{
+  const panel=taskPanel('auto',async options=>{
+    await options.openDestination({runId:options.runId,goal:options.goal,step:1,expectedURL:'https://maps.test/',history:[]});
+    return {status:'handoff'};
+  });
+  const runtime=panel.context.chrome.runtime, send=runtime.sendMessage;
+  let site='maps.test';
+  runtime.sendMessage=async msg=>{
+    if (msg.type==='agentOpen') return {ok:true,value:{opened:true,delivery:{state:'permission',site}}};
+    if (msg.type==='agentRequestAccess') return {ok:false,code:'access_expired'};
+    return send(msg);
+  };
+  panel.send({type:'toggle'});
+  await turn();
+  panel.ask('지도를 찾아줘');
+  await turn();
+  const button=panel.root().querySelector('.siteAccess'),status=panel.root().querySelector('.status');
+  const click=new Event('click'); Object.defineProperty(click,'isTrusted',{value:true});
+  button.dispatchEvent(click);
+  await turn();
+  assert.equal(button.hidden,true); assert.match(status.textContent,/시간이 지났/);
+  site=undefined;
+  panel.ask('새 문서를 찾아줘');
+  await turn();
+  assert.equal(button.hidden,true);assert.match(status.textContent,/퍼즐 아이콘/);
+});
+
+test('replacing or stopping a task clears only that task’s pending site access',async()=>{
+  const panel=taskPanel('auto',async options=>{
+    await options.openDestination({runId:options.runId,goal:options.goal,step:1,expectedURL:'https://maps.test/',history:[]});
+    return {status:'handoff'};
+  });
+  const runtime=panel.context.chrome.runtime, send=runtime.sendMessage;
+  let finishFirst, secondRun;
+  runtime.sendMessage=async msg=>{
+    if (msg.type!=='agentOpen') return send(msg);
+    if (!finishFirst) return new Promise(resolve=>{finishFirst=resolve;});
+    secondRun=msg.runId;
+    return {ok:true,value:{opened:true,delivery:{state:'permission',site:'maps.test'}}};
+  };
+  panel.send({type:'toggle'});
+  await turn();
+  panel.ask('첫 문서를 찾아줘');
+  await turn();
+  panel.ask('다른 문서를 찾아줘');
+  await turn();
+  finishFirst({ok:false,code:'access_expired'});
+  await turn();
+  const button=panel.root().querySelector('.siteAccess');
+  assert.equal(button.hidden,false);
+  const stop=panel.root().querySelector('.stopTask'),click=new Event('click');
+  Object.defineProperty(click,'isTrusted',{value:true});
+  stop.dispatchEvent(click);
+  assert.equal(button.hidden,true);
+  assert.equal(stop.hidden,true);
+  assert.ok(panel.calls.some(m=>m.type==='agentDisarm' && m.runId===secondRun && m.closeRun));
 });

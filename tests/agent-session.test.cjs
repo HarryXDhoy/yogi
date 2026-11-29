@@ -22,7 +22,8 @@ function setup() {
   const freshURL = () => 'https://' + randomUUID() + '.example/' + randomUUID();
   const sourceURL = freshURL(), destination = freshURL(), startDoc = randomUUID();
   const store = {[startDoc]:1}, grants = new Set([sourceURL]), tabs = new Map(), messages = [], notices = [], badges = [];
-  const ctx = {focus:1, next:10, loads:0, revision:0, model:0, nodes:[element('a',{href:destination,label:'More'})]};
+  const ctx = {focus:1, next:10, loads:0, revision:0, model:0, hostGrants:new Set(),timers:new Map(),
+    nodes:[element('a',{href:destination,label:'More'})]};
   const runGrants = new Map();
   const event = () => ({callbacks:[],addListener(f) {this.callbacks.push(f);}, emit(...args) {this.callbacks.forEach(f=>f(...args));}});
   function tab(id, url, active = false) {
@@ -34,7 +35,8 @@ function setup() {
     get:async k => structuredClone(Array.isArray(k) ? Object.fromEntries(k.filter(key=>key in store).map(key=>[key,store[key]])) : k ? {[k]:store[k]} : store),
     set:async obj => Object.assign(store,structuredClone(obj)),
     remove:async k => { delete store[k]; },
-  }},action:{setTitle:async()=>{},setBadgeText:async obj=>{badges.push(obj);}},
+  }},permissions:{onAdded:event(),contains:async({origins})=>origins.every(origin=>ctx.hostGrants.has(origin))},
+  action:{setTitle:async()=>{},setBadgeText:async obj=>{badges.push(obj);}},
   tabs:{
     onCreated:event(),onUpdated:event(),onActivated:event(),onReplaced:event(),onRemoved:event(),onDetached:event(),
     get:async id=>({...tabs.get(id),...(ctx.hideDestinationURL && id!==1 ? {url:undefined} : {})}),query:async()=>[...tabs.values()].map(t=>({...t})),
@@ -53,7 +55,9 @@ function setup() {
     },
   },windows:{onFocusChanged:event(),get:async id=>({focused:id===ctx.focus})},
   scripting:{executeScript:async ({target, func, args = [], files})=>{
-    const t=tabs.get(target.tabId); if(!grants.has(t.url))throw Error('site access');
+    const t=tabs.get(target.tabId);
+    if (func && target.frameIds && ctx.probeFailure) throw Error(ctx.probeFailure);
+    if (!grants.has(t.url)) throw Error('Cannot access contents of url "'+t.url+'". Extension manifest must request permission to access this host.');
     if(target.documentIds && !target.documentIds.includes(t.doc))throw Error('navigated');
     if(files){ctx.loads++;await ctx.injecting?.();return [];}
     const page=vm.createContext({URL, URLSearchParams, args, location:new URL(t.url),
@@ -68,6 +72,7 @@ function setup() {
   }}};
   function worker() {
     const scope=vm.createContext({chrome,URL,URLSearchParams,files:['companion.js'],YogiTabs:{enroll:async()=>{}},
+      setTimeout:fn=>{ctx.timers.set(fn,fn);return fn;},clearTimeout:id=>ctx.timers.delete(id),
       YogiRunGrants:{
         forSource:async(sender,id,goal)=>{
           const r=runGrants.get(id);
@@ -154,6 +159,92 @@ test('site access waits for the destination toolbar and the address is checked a
     assert.equal(await api.resume(10,true),!changed);
     assert.equal(f.messages.length,Number(!changed));assert.equal(f.badges.at(-1).text,'');
   }
+});
+
+test('transient injection failure on a completed destination retries without another Chrome tab event',async()=>{
+  for(const fail of ['Frame was removed.', 'No top frame yet.', 'Cannot access contents of the page.']) {
+    const f=setup(), api=f.scope.YogiAgentSession;
+    f.authorize();
+    await api.handle(f.msg,f.sender);
+    const target=f.tabs.get(10);target.status='complete';f.grants.add(target.url);
+    f.ctx.hostGrants.add(new URL(target.url).origin+'/*');
+    f.ctx.probeFailure=fail;
+    await api.resume(target.id);
+    await api.resume(target.id);
+    assert.equal(f.ctx.timers.size,1);assert.equal(f.badges.length,0);
+    delete f.ctx.probeFailure;
+    for (const cb of [...f.ctx.timers.keys()]) { f.ctx.timers.delete(cb);cb(); }
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(f.messages.length,1);assert.equal(f.messages[0].msg.runId,f.msg.runId);
+    assert.deepEqual(f.notices.map(n=>n.msg.state),['received']);
+  }
+});
+
+test('repeated injection failures without a host denial stop after bounded retries and show no permission badge',async()=>{
+  const f=setup(), api=f.scope.YogiAgentSession;
+  await api.handle(f.msg,f.sender);
+  const target=f.tabs.get(10);target.status='complete';
+  f.ctx.probeFailure='No such document';
+  await api.resume(target.id);
+  let attempts=0;
+  while(f.ctx.timers.size && attempts<10) {
+    const cb=f.ctx.timers.keys().next().value;
+    f.ctx.timers.delete(cb);cb();await new Promise(resolve=>setImmediate(resolve));attempts++;
+  }
+  assert.equal(attempts,3);assert.equal(f.messages.length,0);assert.equal(f.badges.length,0);
+  assert.deepEqual(f.notices.map(n=>n.msg.state),['failed']);
+});
+
+test('only the waiting automatic source can request its exact site; a matching later grant resumes once',async()=>{
+  const f=setup(),api=f.scope.YogiAgentSession;
+  f.authorize();await api.handle(f.msg,f.sender);
+  const target=f.tabs.get(10);target.status='complete';
+  await api.resume(10);
+  const permission={origins:[new URL(target.url).origin+'/*']};
+  assert.equal(f.notices.at(-1).msg.site,new URL(target.url).hostname);
+  assert.deepEqual(structuredClone(await api.pendingAccess(f.sender,f.msg.runId,f.msg.step)),permission);
+  for (const args of [[{...f.sender,documentId:randomUUID()},f.msg.runId,f.msg.step],[f.sender,randomUUID(),f.msg.step],
+      [f.sender,f.msg.runId,f.msg.step+1],[{...f.sender,frameId:3},f.msg.runId,f.msg.step]]) {
+    await assert.rejects(api.pendingAccess(...args));
+  }
+  target.url+='/different';
+  await assert.rejects(api.pendingAccess(f.sender,f.msg.runId,f.msg.step));
+  target.url=f.destination;
+  await api.retryAccess({origins:['https://unrelated.example/*']});assert.equal(f.messages.length,0);
+  f.ctx.hostGrants.add(permission.origins[0]);f.grants.add(target.url);
+  f.chrome.permissions.onAdded.emit(permission);
+  await api.retryAccess(permission);
+  assert.equal(f.messages.length,1);assert.equal(f.messages[0].msg.runId,f.msg.runId);
+  assert.deepEqual(f.notices.map(n=>n.msg.state),['permission','received']);
+  await assert.rejects(api.pendingAccess(f.sender,f.msg.runId,f.msg.step));
+});
+
+test('activeTab can deliver a task without persistent host permission; protected error pages never ask for a grant',async()=>{
+  const f=setup(),api=f.scope.YogiAgentSession;
+  await api.handle(f.msg,f.sender);
+  const target=f.tabs.get(10);target.status='complete';f.grants.add(target.url);
+  assert.equal(await api.resume(10,true),true);
+  assert.equal(f.messages.length,1);assert.equal(f.badges.length,0);
+  const g=setup(),worker=g.scope.YogiAgentSession;
+  await worker.handle(g.msg,g.sender);g.tabs.get(10).status='complete';
+  g.ctx.probeFailure='Cannot access a chrome-error:// page';
+  assert.equal(await worker.resume(10),false);assert.equal(g.ctx.timers.size,0);assert.equal(g.badges.length,0);
+  assert.deepEqual(g.notices.map(n=>n.msg.state),['failed']);
+});
+
+test('when Chrome has granted the site, a still-mounting frame returns to loading and recovers after restart',async()=>{
+  const f=setup(),api=f.scope.YogiAgentSession;
+  f.authorize();await api.handle(f.msg,f.sender);
+  const target=f.tabs.get(10);target.status='complete';
+  await api.resume(target.id);
+  const origins=[new URL(target.url).origin+'/*'];
+  f.ctx.hostGrants.add(origins[0]);f.grants.add(target.url);f.ctx.probeFailure='Frame removed';
+  await api.retryAccess({origins});
+  assert.equal(f.badges.at(-1).text,'');
+  assert.deepEqual(f.notices.map(n=>n.msg.state),['permission','retrying']);
+  f.ctx.timers.clear();delete f.ctx.probeFailure;
+  f.worker();await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(f.notices.map(n=>n.msg.state),['permission','retrying','received']);
 });
 
 test('only the clicked link or a literal user destination can arm navigation; old document IDs fail', async()=>{
@@ -656,11 +747,13 @@ test('inaccessible URLs and provisional locations never produce a confirmed redi
   const f=setup(),api=f.scope.YogiAgentSession;
   const final='https://unrelated.example/private';
   f.ctx.hideDestinationURL=true;
+  f.ctx.probeFailure='Cannot access contents of the page. Extension manifest must request permission to access this host.';
   f.ctx.afterNavigation=t=>{t.url=final;t.status='complete';};
   const opened=await api.handle(f.msg,f.sender);
   assert.equal(opened.delivery.state,'permission');assert.equal(opened.awaitingAccess,true);
   assert.equal(f.messages.length,0);
   f.ctx.hideDestinationURL=false;
+  delete f.ctx.probeFailure;
   const tab=f.tabs.get(10);tab.pendingUrl=final;tab.status='loading';
   await api.resume(tab.id);
   assert.deepEqual(f.notices.map(n=>n.msg.state),['permission']);
@@ -668,6 +761,33 @@ test('inaccessible URLs and provisional locations never produce a confirmed redi
   await api.resume(tab.id);
   assert.deepEqual(f.notices.map(n=>n.msg.state),['permission','redirected']);
   assert.equal(f.ctx.loads,0);assert.equal(f.messages.length,0);
+});
+
+test('an inaccessible wrong host or internal target cannot prompt access to the requested origin',async()=>{
+  for (const target of ['https://elsewhere.example/private','chrome://settings/']) {
+    const f=setup(), api=f.scope.YogiAgentSession;
+    f.ctx.hideDestinationURL=true;
+    f.ctx.afterNavigation=t=>{t.url=target;t.status='complete';};
+    const result=await api.handle(f.msg,f.sender);
+    assert.equal(result.delivery.state,'failed');
+    assert.equal(result.awaitingAccess,false);assert.equal(f.badges.length,0);
+  }
+});
+
+test('a provisional blank target can load later and retry checkpoints recover on worker restart',async()=>{
+  const f=setup(), api=f.scope.YogiAgentSession;
+  await api.handle(f.msg,f.sender);
+  const target=f.tabs.get(10);Object.assign(target,{url:'about:blank',status:'complete'});
+  for(let i=0;i<5;i++) assert.equal(await api.resume(10),true);
+  assert.equal(f.badges.length,0);assert.equal(f.ctx.timers.size,0);
+  target.url=f.destination;f.grants.add(target.url);
+  f.ctx.probeFailure='No document found.';
+  await api.resume(10);
+  assert.equal(f.ctx.timers.size,1);
+  // Simulate termination of the previous worker, including its short retry timer.
+  f.ctx.timers.clear();delete f.ctx.probeFailure;
+  f.worker();await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(f.messages.length,1);assert.equal(f.messages[0].msg.runId,f.msg.runId);
 });
 
 test('an Enter search with hidden defaults continues on its own site only',async()=>{

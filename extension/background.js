@@ -1,5 +1,6 @@
 importScripts('config.js', 'account-config.js', 'account.js', 'membership.js', 'agent-model.js', 'agent-vision.js', 'agent-layout.js', 'destinations.js', 'tab-routing.js', 'tab-picker.js', 'agent-session.js', 'presence.js');
 importScripts('conversation-history.js');
+importScripts('handoff-permission.js');
 
 const configStore = YogiConfig;
 const files = ['dock.js', 'destinations.js', 'cursor.js', 'control-indicator.js', 'elements.js', 'scroll.js', 'typing.js', 'voice.js',
@@ -260,9 +261,15 @@ async function handle(msg, sender) {
   const picker = sender.frameId === 0 && sender.url?.startsWith(chrome.runtime.getURL('tab-picker.html') + '?');
   if (picker && ['routePermissionInfo', 'routePermissionFinish'].includes(msg.type))
     return YogiTabPicker.handle(msg, sender);
+  if (sender.frameId===0 && sender.url?.startsWith(chrome.runtime.getURL('handoff-access.html')+'?') &&
+      ['agentAccessInfo','agentAccessFinish'].includes(msg.type)) return YogiHandoffPermission.handle(msg,sender);
   if (!trusted && !content) throw Error('허용되지 않은 화면이에요.');
   if (content && msg.type === 'firstUse') return offerFirstUse(sender);
   if (content && msg.type === 'agentBegin') return YogiRunGrants.begin(msg,sender);
+  if (content && msg.type === 'agentRequestAccess') {
+    const source = await modelDocument(sender,msg.sourceURL);
+    return YogiHandoffPermission.open(msg,source);
+  }
   if (content && msg.type === 'agentVerify') {
     await modelDocument(sender,msg.observedURL,true);
     const grant=await YogiRunGrants.forSource(sender,msg.runId,msg.goal);

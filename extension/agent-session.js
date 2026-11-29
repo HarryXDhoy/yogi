@@ -43,6 +43,8 @@ globalThis.YogiAgentSession = (() => {
   }
   const lifetime = 2 * 60 * 1000;
   const clickStartWindow = 5000;
+  const retryDelays = [180,550,1400];
+  const retryTimers = new Map();
   const stale = () => Error('작업을 시작한 탭이나 문서가 바뀌었어요. 현재 탭에서 다시 요청해 주세요.');
   const validId = id => typeof id === 'string' && /^[a-zA-Z0-9_-]{1,96}$/.test(id);
   let writes = Promise.resolve();
@@ -142,7 +144,9 @@ globalThis.YogiAgentSession = (() => {
     ]);
   }
   async function report(record,state,error) {
-    record.delivery={state,...(error ? {error} : {})};
+    record.delivery={state,...(error ? {error} : {}),
+      ...(state==='permission' && record.grant && record.accessOrigin && record.targetTab!==record.sourceTab
+        ? {site:new URL(record.accessOrigin).hostname} : {})};
     if (record.targetTab===record.sourceTab || record.targetTab===null) return;
     // A background source tab can receive messages. Pin by document as well as run so
     // a reused tab or later question never inherits status from a previous handoff.
@@ -150,6 +154,8 @@ globalThis.YogiAgentSession = (() => {
       sourceURL:record.sourceURL,step:record.step,...record.delivery},{documentId:record.sourceDocument}).catch(()=>{});
   }
   async function clear(record,reason='interrupted') {
+    const timer=retryTimers.get(record.runId);
+    if (timer!==undefined) { clearTimeout(timer); retryTimers.delete(record.runId); }
     await persist(record,true);
     if (record.badged) await badge(record.targetTab, false);
     if (reason) await report(record,reason);
@@ -187,6 +193,63 @@ globalThis.YogiAgentSession = (() => {
       func:()=>location.href}).catch(()=>[]);
     return frame?.documentId===original.documentId && frame.result===original.url ? tab : null;
   }
+  function hostPermission(url) {
+    const {protocol,hostname}=new URL(url);
+    return {origins:[protocol+'//'+hostname+'/*']};
+  }
+  async function retryRecord(record) {
+    if (retryTimers.has(record.runId)) return true;
+    const attempt=record.retryCount || 0;
+    if (attempt>=retryDelays.length) { await clear(record,'failed'); return false; }
+    if (record.badged) {
+      record.badged=false;
+      delete record.accessOrigin;
+      await badge(record.targetTab,false);
+      await report(record,'retrying');
+    }
+    record.retryCount=attempt+1;
+    await persist(record);
+    const timer=setTimeout(()=>{
+      retryTimers.delete(record.runId);
+      void resume(record.targetTab,false,0,record).catch(()=>{});
+    },retryDelays[attempt]);
+    retryTimers.set(record.runId,timer);
+    return true;
+  }
+  async function injectionFailure(tab,record,error,invoked) {
+    const latest=await chrome.tabs.get(tab.id);
+    if (latest.pendingUrl || latest.status==='loading') return true;
+    const text=String(error?.message || '');
+    if (/chrome-error:\/\/|extensions gallery cannot be scripted|cannot access (?:a )?chrome(?:-extension)?:\/\//iu.test(text)) {
+      await clear(record,'failed'); return false;
+    }
+    // tabs.get may hide the URL without site permission. Chrome's own denial can
+    // still identify a canonical host; never follow a host supplied by page code.
+    const deniedURL=/cannot access contents of url ["']([^"']+)["']/iu.exec(text)?.[1];
+    const destination=latest.url || deniedURL || record.expectedURL;
+    if (destination==='about:blank' && tab.id!==record.sourceTab) return true;
+    if (!matchesDestination(record,destination)) {
+      // Only browser tab metadata or a live frame confirms the final route.
+      await clear(record,latest.url && webURL(latest.url) ? 'redirected' : 'failed'); return false;
+    }
+    if (deniedURL && latest.url && deniedURL!==latest.url) return retryRecord(record);
+    const denied=/cannot access contents of (?:the )?(?:url|page)|manifest must request permission|missing host permission|site access/iu.test(text);
+    // Always try scripting before permissions.contains: activeTab can grant
+    // access to this one tab even when there is no persistent origin permission.
+    if (denied && !record.clickTargetId && !await chrome.permissions.contains(hostPermission(destination))) {
+      if (invoked) { await clear(record,'failed'); return false; }
+      await stillAuthorized(record);
+      const origin=new URL(destination).origin;
+      if (!record.badged || record.accessOrigin!==origin) {
+        record.badged=true; record.accessOrigin=origin;
+        await report(record,'permission');
+        await persist(record);
+        await badge(tab.id,true);
+      }
+      return true;
+    }
+    return retryRecord(record);
+  }
   async function resumeRecord(tab, record, invoked = false, retry = true) {
     if (record.expires <= Date.now()) { await clear(record,'expired'); return false; }
     if (record.targetTab !== tab.id || record.windowId!==tab.windowId) return false;
@@ -204,27 +267,19 @@ globalThis.YogiAgentSession = (() => {
       [frame] = await chrome.scripting.executeScript({target:{tabId:tab.id, frameIds:[0]},
         func:background => background || document.visibilityState === 'visible' ? location.href : null,args:[!!record.grant]});
     } catch (error) {
-      const latest=await chrome.tabs.get(tab.id);
-      if (latest.pendingUrl || latest.status==='loading') return true;
-      if (record.clickTargetId || /chrome-error:\/\//i.test(error.message || '')) { await clear(record,'failed'); return false; }
-      if (!record.badged) {
-        record.badged = true;
-        await persist(record);
-        await badge(tab.id, true);
-        await report(record,'permission');
-      }
-      return true;
+      return injectionFailure(tab,record,error,invoked);
     }
     // Without the tabs permission, the first observable final URL may come from
     // this granted top frame. A missing or hidden frame is never redirect evidence.
     if (frame?.result === 'about:blank' && tab.id !== record.sourceTab) return true;
+    if (!frame?.documentId) return retryRecord(record);
     if (frame?.documentId && webURL(frame.result) && !matchesDestination(record,frame.result)) {
       await clear(record,'redirected'); return false;
     }
     // A late complete event for the old document can arrive between arming and the click.
     if (!invoked && frame?.documentId===record.sourceDocument && frame.result===record.sourceURL) return false;
     // An SPA has the same document and its live runner verifies the URL change.
-    if (!frame?.documentId || !matchesDestination(record,frame.result) ||
+    if (!matchesDestination(record,frame.result) ||
         frame.documentId===record.sourceDocument || record.returnDocument && frame.documentId!==record.returnDocument) {
       await clear(record); return false;
     }
@@ -243,9 +298,11 @@ globalThis.YogiAgentSession = (() => {
     } catch (error) {
       // A client redirect can replace the frame between its probe and injection.
       // No task has been delivered; reacquire the current top frame once.
-      if (!retry || record.targetTab!==record.sourceTab || !/frame|document|navigat/iu.test(error.message || '')) throw error;
-      await stillAuthorized(record);
-      return resumeRecord(await chrome.tabs.get(tab.id),record,invoked,false);
+      if (retry && /frame|document|navigat/iu.test(error.message || '')) {
+        await stillAuthorized(record);
+        return resumeRecord(await chrome.tabs.get(tab.id),record,invoked,false);
+      }
+      return injectionFailure(tab,record,error,invoked);
     }
     await YogiTabs.enroll(tab.id, frame.documentId);
     const live = await chrome.tabs.get(tab.id);
@@ -334,13 +391,15 @@ globalThis.YogiAgentSession = (() => {
     }
     return true;
   }
-  async function resume(tabId, invoked = false, loadingAt = 0) {
+  async function resume(tabId, invoked = false, loadingAt = 0, expected) {
     return serial(async () => {
       const tab = await chrome.tabs.get(tabId);
       const pending = await records(tab.windowId);
       const record = pending.find(r=>r.targetTab===tabId) ||
         pending.find(r=>r.beforeClick && r.sourceTab===tab.openerTabId && !r.beforeClick.includes(tabId));
       if (!record) return false;
+      if (expected && (record.runId!==expected.runId || record.step!==expected.step || record.expectedURL!==expected.expectedURL ||
+          record.sourceDocument!==expected.sourceDocument || record.targetTab!==expected.targetTab)) return false;
       if (!sameSettings(record,await revisions())) { await clear(record); return false; }
       try { return await watch(record, async () => {
         if (record.targetTab === tab.id) {
@@ -474,6 +533,29 @@ globalThis.YogiAgentSession = (() => {
       return disarm(sender,runId);
     });
   }
+  async function pendingAccess(sender,runId,step) {
+    return serial(async()=>{
+      const r=(await records(sender.tab.windowId)).find(record=>record.runId===runId && record.step===step);
+      if (!r?.grant || !r.badged || !r.accessOrigin || r.expires<=Date.now() || sender.frameId!==0 ||
+          r.sourceDocument!==sender.documentId || r.sourceTab!==sender.tab.id || r.targetTab===r.sourceTab ||
+          new URL(sender.url).origin!==new URL(r.sourceURL).origin) throw stale();
+      const target=await chrome.tabs.get(r.targetTab).catch(()=>null);
+      if (!target || !await usableTab(target,r) || target.status!=='complete' || target.pendingUrl ||
+          target.url && (!matchesDestination(r,target.url) || new URL(target.url).origin!==r.accessOrigin)) throw stale();
+      if (!await originalTab({tabId:r.sourceTab,documentId:r.sourceDocument,url:r.sourceURL},r.windowId)) throw stale();
+      await stillAuthorized(r);
+      return hostPermission(r.accessOrigin);
+    });
+  }
+  async function retryAccess(permission) {
+    if (!permission?.origins?.length) return;
+    // A site can be granted while the failed probe is still persisting its checkpoint.
+    const waiting=await serial(async()=>navigationRecords(await storage.get(null)).filter(r=>r.badged && r.targetTab!=null));
+    for (const r of waiting) {
+      if (await chrome.permissions.contains(hostPermission(r.accessOrigin || r.expectedURL)))
+        await resume(r.targetTab,false,0,r).catch(()=>{});
+    }
+  }
   function handle(msg,sender) {
     if (msg.type === 'agentDisarm') return cancel(sender,msg.runId,msg.closeRun===true);
     if (msg.type === 'agentNavigationPending') return serial(async () => {
@@ -542,6 +624,7 @@ globalThis.YogiAgentSession = (() => {
     }).catch(() => {});
   });
   chrome.windows.onRemoved?.addListener(windowId=>lastActivation.delete(windowId));
+  chrome.permissions?.onAdded?.addListener(permission=>{ void retryAccess(permission).catch(()=>{}); });
   chrome.storage.onChanged.addListener((changes,area) => {
     if (area !== 'local' || !(changes.approvalMode || changes.approvalRevision || changes.modelRevision || changes.provider || changes.profiles)) return;
     // An older settings writer may change a value without incrementing a revision.
@@ -559,7 +642,12 @@ globalThis.YogiAgentSession = (() => {
   chrome.tabs.onRemoved.addListener(expireOnTab);
   chrome.tabs.onDetached.addListener(expireOnTab);
   chrome.tabs.onReplaced.addListener((_added,removed) => expireOnTab(removed));
-  return {handle, resume, finished:(sender,runId)=>serial(async()=>{
+  // Short retry timers live in this worker; a newly woken worker can recover
+  // their persisted checkpoints without replaying any acknowledged delivery.
+  void storage.get(null).then(state=>Promise.allSettled(navigationRecords(state)
+    .filter(r=>r.retryCount && !r.badged && r.targetTab!=null)
+    .map(r=>resume(r.targetTab,false,0,r)))).catch(()=>{});
+  return {handle, resume, pendingAccess, retryAccess, finished:(sender,runId)=>serial(async()=>{
     const back=await returnTicket(sender,runId);
     if (back) await storage.remove(back.key);
   }),closed:sender => cancel(sender,undefined,true)};
