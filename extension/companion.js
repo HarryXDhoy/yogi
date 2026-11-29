@@ -1,8 +1,8 @@
 (() => {
   if (!['https:', 'http:'].includes(location.protocol)) return;
   const inbox = globalThis.chrome?.runtime?.onMessage;
-  // Older builds could leave this flag set before installing their listener.
-  if (!inbox || (globalThis.__yeopjariLoaded && inbox.hasListeners())) return;
+  // A standby logo has a listener of its own even when the panel never loaded.
+  if (!inbox || (globalThis.__yogiPanelListener && inbox.hasListener(globalThis.__yogiPanelListener))) return;
   const { YeopjariElements: elements, YeopjariTyping: typing, YeopjariScroll: scroll,
     YeopjariCursor, YeopjariControlIndicator, YeopjariModelPicker, YogiDestinations } = globalThis;
   if (!elements || !typing || !scroll || !YeopjariCursor || !YeopjariControlIndicator || !YeopjariModelPicker || !YogiDestinations) return;
@@ -10,7 +10,15 @@
   const {YogiTasks: tasks, YogiCodeTask: codeTask, YeopjariGraphTask: graphTask, YogiSlidesTask: slidesTask} = globalThis;
   if (!tasks || !codeTask || !graphTask || !slidesTask) return;
   async function message(type, data = {}) {
-    const r = await chrome.runtime.sendMessage({ type, ...data });
+    let r;
+    try {
+      r = await chrome.runtime.sendMessage({ type, ...data });
+    } catch (error) {
+      if (!/extension context invalidated/i.test(error?.message) && globalThis.chrome?.runtime?.id) throw error;
+      if (ui) ui.contextInvalidated();
+      else updateNotice?.pageReload();
+      throw Object.assign(Error('이 페이지를 새로고침하고 요기를 다시 열어 주세요.'), {code:'context_invalidated'});
+    }
     if (!r?.ok) throw Object.assign(Error(r?.message || '요기를 다시 열어 주세요.'), { code: r?.code });
     return r.value;
   }
@@ -160,6 +168,7 @@
       .approvalMenu{display:grid;gap:2px;margin:6px 0 2px;padding:4px;border:1px solid #dbd3e4;border-radius:12px;background:#fff;box-shadow:0 3px 10px #32283e12}
       .approvalMenu button{position:relative;display:grid;gap:1px;width:100%;padding:7px 26px 7px 8px;border:0;border-radius:8px;background:none;color:#342c40;text-align:left;line-height:1.4;word-break:keep-all;overflow-wrap:anywhere}
       .approvalMenu button strong{font-size:12px}.approvalMenu button small{font-size:11px;color:#645b6c}.approvalMenu button:hover,.approvalMenu button:focus-visible{background:#f5f1f8}.approvalMenu button[aria-checked=true]{background:#f2edf7}.approvalMenu button[aria-checked=true]::after{content:'';position:absolute;right:10px;top:50%;width:10px;height:6px;border:solid #684a88;border-width:0 0 2px 2px;transform:translateY(-65%) rotate(-45deg)}.approvalNotice{margin:5px 1px;color:#694830;font-size:11px}
+      .accountControls{margin-top:6px}.planStatus,.planNote{margin:3px 0;color:#584e65;font-size:12px}.planButtons{display:flex;gap:8px;flex-wrap:wrap}.planButtons button{padding:3px 6px;border:0;border-radius:5px;background:#f0eaf8;color:#513675;font-size:12px;font-weight:600}.planButtons button[hidden]{display:none}.modelToggle:disabled{cursor:default}.modelToggle:disabled svg{display:none}
       .status{margin:9px 1px 5px;color:#51475f;line-height:1.55;font-size:12px;overflow-wrap:anywhere}.choices{gap:7px;flex-wrap:wrap}.cta,.secondary{border:1px solid #d9cde6;background:#f3edf9;color:#49345f;border-radius:8px;padding:5px 9px;font-size:12px;font-weight:600}.cta:disabled{opacity:.55;cursor:default}
       .quick{margin-top:8px;gap:7px}.quick button{height:22px;width:22px;border-radius:50%;border:1px solid #a59bad;box-shadow:inset 0 0 0 2px white}.quick button[aria-pressed=true]{outline:2px solid #50415f}
       .web{margin:8px 0;display:grid;gap:6px}.web textarea{width:100%;min-height:44px;resize:vertical;border:1px solid #dacfdf;border-radius:8px;padding:7px;background:white}.pasteActions{gap:8px}
@@ -172,10 +181,21 @@
       .agentTrace{font-size:11px;color:#655d73;margin-top:6px}.agentTrace summary{cursor:pointer}.agentTrace ol{max-height:100px;overflow:auto;padding-left:20px}.status{white-space:pre-line}
     </style>
     <style>
-      .voiceBar{display:flex;align-items:center;gap:7px;margin:0 0 5px}
-      .voiceBar button{border:1px solid #dcd5e4;background:transparent;border-radius:8px;padding:3px 8px;color:#554963;font-size:11px}
-      .voiceBar button[aria-pressed=true]{background:#ece4fb;border-color:#9074c5;color:#46316d}
-      .voiceNote{margin:4px 0 7px;font-size:11px;color:#584572;overflow-wrap:anywhere}
+      .panel{width:min(360px,calc(100vw - 28px));padding:16px;font-size:18px;line-height:1.5}
+      .panel h2{margin:10px 0 12px;font-size:24px;line-height:1.3;letter-spacing:-.045em}
+      .voiceMic{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;min-height:56px;border:0;border-radius:13px;background:#55358c;color:white;font-size:20px;font-weight:700}
+      .voiceMic:hover{background:#442873}.voiceMic[aria-pressed=true]{background:#304f46}
+      .voiceNote,.planStatus,.planNote{margin:6px 0 12px;font-size:16px;color:#51475f;overflow-wrap:anywhere}
+      .questionLabel{display:block;font-size:16px;font-weight:600}
+      form{margin:4px 0 8px}.question,.status,.result{font-size:var(--yj-guide-size,18px)}.send{width:auto;min-width:58px;height:44px;padding:0 9px;font-size:16px;font-weight:650}.send:disabled{background:#e2dce9;color:#52495e}
+      .tools .icon,.voiceBar button,.choices button,.planButtons button,.approvalToggle,.modelToggle,.swatchToggle{min-width:44px;min-height:44px}
+      .voiceBar{display:flex;flex-wrap:wrap;align-items:center;gap:6px}.voiceBar:has(>button:not([hidden])){margin:6px 0}
+      .voiceBar button,.planButtons button{border:1px solid #c7bed1;background:#faf8fd;border-radius:8px;padding:5px 12px;color:#483457;font-size:16px}
+      .voiceBar button[aria-pressed=true]{background:#ece4fb}.voiceBar .stopTask{border-color:#a65453;color:#752624}
+      .moreOptions{margin-top:6px;border-top:1px solid #e8e3ed}.moreOptions summary{cursor:pointer;padding:10px 0;min-height:44px;font-size:16px}
+      .moreOptions .mode,.moreOptions .approvalToggle,.moreOptions .swatchToggle,.choices button{font-size:15px}
+      .readingOption{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:4px 0;font-size:16px}.readingOption select{min-height:44px;border:1px solid #c7bed1;background:#fff;color:var(--ink);border-radius:8px;padding:4px 8px;font:inherit}
+      .moreOptions summary:focus-visible{outline:2px solid #6246ab;outline-offset:1px}
       .panel{transform-origin:0 0;transition:transform 360ms cubic-bezier(.2,.78,.22,1),border-radius 360ms ease-out,opacity 90ms ease-out,visibility 0s}
       .panel>*{transition:opacity 155ms ease-out 75ms}
       .panel[inert]{transform:var(--fold-transform);border-radius:34%;opacity:0;visibility:hidden;pointer-events:none;
@@ -198,20 +218,32 @@
       }
     </style>
     <section class="panel" id="yj-panel" aria-label="요기 AI 짝꿍">
-      <header><div class="identity"><span class="anchor" aria-hidden="true"></span><div><b>요기</b><button class="modelToggle" type="button" aria-label="모델 선택" aria-controls="yj-model-picker" aria-expanded="false"><small class="mode">모델 선택</small><svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m2 3.5 3 3 3-3"/></svg></button></div></div>
+      <header><div class="identity"><span class="anchor" aria-hidden="true"></span><div><b>요기</b></div></div>
       <div class="tools"><button class="icon minimize" type="button" title="로고로 접기 (Esc)" aria-label="로고로 접기" aria-keyshortcuts="Escape">−</button><button class="icon settings" title="설정" aria-label="설정">${gear}</button><button class="icon close" title="닫기" aria-label="닫기">×</button></div></header>
-      <section class="modelPicker" id="yj-model-picker" aria-label="모델 선택" hidden></section>
-      <form><input class="question" aria-label="짝꿍에게 질문" maxlength="1000" placeholder="이 페이지에서 무엇을 할까요?" autocomplete="off"><button class="send" type="submit" aria-label="질문하기">↑</button></form>
+      <h2>무엇을 하고 싶으세요?</h2>
+      <button class="voiceMic" type="button" aria-pressed="false" aria-describedby="yj-mic-note" title="이 탭에서 음성을 듣습니다. Chrome 음성 서비스가 음성을 처리할 수 있어요.">
+        <svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0m-7 7v4m-4 0h8"/></svg><span class="micLabel">말로 부탁하기</span>
+      </button>
+      <p class="voiceNote" id="yj-mic-note" role="status">마이크 꺼짐</p>
+      <label class="questionLabel" for="yj-question">글로 부탁하기</label>
+      <form><input class="question" id="yj-question" maxlength="1000" placeholder="부탁할 일을 적어 주세요" autocomplete="off"><button class="send" type="submit">보내기</button></form>
       <div class="voiceBar">
-        <button class="voiceMic" type="button" aria-pressed="false" title="이 탭의 마이크로 ‘요기야’ 호출을 들어요. 음성은 Chrome 음성 서비스에서 처리될 수 있어요.">음성 호출</button>
-        <button class="voiceSound" type="button" aria-pressed="false" title="질문과 요기의 안내를 한국어로 읽어요.">소리로 듣기</button>
+        <button class="stopTask" type="button" hidden>멈추기</button>
+        <button class="voiceRepeat" type="button" hidden>다시 듣기</button>
         <button class="voiceFold" type="button" hidden>작게 대기</button>
       </div>
-      <p class="voiceNote" role="status" hidden></p>
+      <div class="accountControls" aria-label="요기 이용권"></div>
+      <details class="moreOptions"><summary>사용 설정</summary>
+        <label class="readingOption">안내 글자 크기<select class="guideTextSize"><option value="18">크게</option><option value="22">더 크게</option></select></label>
+        <label class="readingOption">읽어주는 속도<select class="speechRate"><option value="0.8">천천히</option><option value="1" selected>보통</option><option value="1.15">조금 빠르게</option></select></label>
+        <div class="voiceBar"><button class="voiceSound" type="button" aria-pressed="false">소리로 듣기</button></div>
+        <button class="modelToggle" type="button" aria-label="모델 선택" aria-controls="yj-model-picker" aria-expanded="false"><small class="mode">모델 선택</small><svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m2 3.5 3 3 3-3"/></svg></button>
+        <section class="modelPicker" id="yj-model-picker" aria-label="모델 선택" hidden></section>
       <div class="foot"><button class="approvalToggle" type="button" aria-haspopup="menu" aria-controls="yj-approval-menu" aria-expanded="false" aria-label="승인 방식: 항상 확인" data-ready="false"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m10 2.3 6.3 2.5v4.1c0 3.6-2.7 6.5-6.3 8.6-3.6-2.1-6.3-5-6.3-8.6V4.8z"/><path d="m7 9.5 2 2.1 4-4"/></svg><span class="approvalLabel">항상 확인</span><svg class="chevron" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m2.5 4.5 3.5 3.3 3.5-3.3"/></svg></button><button class="swatchToggle" aria-expanded="false"><span class="dot"></span>커서 색상</button></div>
       <div class="approvalMenu" id="yj-approval-menu" role="menu" aria-label="승인 방식" hidden></div>
       <p class="approvalNotice" role="status" hidden></p>
       <div class="quick" hidden></div>
+      </details>
       <section class="writer" aria-label="대신 입력" hidden>
         <label class="writeLabel" for="yj-draft"></label>
         <textarea id="yj-draft" class="draft" maxlength="6000" rows="4" aria-label="입력할 내용" placeholder="글이나 코드를 입력하세요" spellcheck="false"></textarea>
@@ -227,14 +259,75 @@
       <div class="web" hidden><div class="pasteActions"><button class="cta handoff"></button></div><textarea class="answer" aria-label="공식 웹앱 답변" placeholder="웹앱에서 받은 JSON 답변을 붙여 넣으세요"></textarea><button class="secondary apply">답변으로 안내받기</button></div>
     </section>`;
 
-  let ui, incoming;
-  function open(fromLogo = false) {
-    YogiDock.dismiss();
+  let ui, incoming, updateNotice, olderWorker=false;
+  function panelHost() {
     const host = document.createElement('div');
     host.setAttribute('data-yeopjari', '');
     host.dataset.yogiVersion = chrome.runtime.getManifest().version;
     host.style.cssText =
       'all:initial!important;position:fixed!important;inset:0!important;pointer-events:none!important;z-index:2147483647!important';
+    return host;
+  }
+  function showUpdateNotice(pageOnly=false) {
+    if (updateNotice) return;
+    YogiDock.dismiss();
+    const host=panelHost(), root=host.attachShadow({mode:'closed'});
+    root.innerHTML=`<style>
+      section{position:fixed;right:14px;bottom:14px;width:min(320px,calc(100vw - 28px));box-sizing:border-box;padding:16px;pointer-events:auto;background:#fffdff;color:#302837;border:1px solid #d7cfdf;border-radius:16px;box-shadow:0 4px 24px #30243724;font:14px/1.5 system-ui,sans-serif}
+      p{margin:7px 0 12px}button{font:inherit;color:inherit;background:#f4eff9;border:1px solid #d7cade;border-radius:7px;padding:5px 10px;cursor:pointer}button:focus-visible{outline:2px solid #6246ab}
+      </style><section role="dialog" aria-labelledby="yj-update-title"><strong id="yj-update-title">요기를 새로고침해 주세요</strong>
+      <p>Chrome 확장 프로그램 관리(chrome://extensions)에서 요기의 새로고침 ↻을 누르세요. 그다음 이 웹페이지를 새로고침하고 요기를 다시 열어 주세요.</p>
+      <button type="button" class="retry">다시 확인</button> <button type="button" class="close">닫기</button>
+      <span role="status"></span></section>`;
+    const retry=root.querySelector('.retry'), dismiss=root.querySelector('.close'), status=root.querySelector('[role=status]');
+    const events=new AbortController(), previous=document.activeElement;
+    function hide() {
+      events.abort();
+      host.remove();
+      updateNotice=null;
+    }
+    function close() {
+      hide();
+      previous?.focus?.({preventScroll:true});
+      void message('closed').catch(()=>{});
+    }
+    function pageReload() {
+      root.querySelector('strong').textContent='이 페이지를 새로고침해 주세요';
+      root.querySelector('p').textContent='확장이 업데이트되어 이 탭의 요기 연결이 끊겼어요. 작성 중인 내용을 저장한 뒤 이 페이지를 새로고침하고 요기를 다시 열어 주세요.';
+      retry.hidden=true;
+      status.textContent='';
+    }
+    const notice={close,pageReload};
+    if (pageOnly) pageReload();
+    updateNotice=notice;
+    retry.addEventListener('click',async event=>{
+      if (!event.isTrusted || retry.disabled || retry.hidden) return;
+      retry.disabled=true;
+      try {
+        const prefs=await message('preferences');
+        if (notice!==updateNotice) return;
+        if (globalThis.YogiAccountUI && prefs?.account?.state) {
+          olderWorker=false;
+          hide();
+          open(false,prefs);
+          return;
+        }
+        olderWorker=true;
+        status.textContent='아직 이전 버전이 열려 있어요.';
+      } catch { if (notice===updateNotice && !retry.hidden) status.textContent='현재 페이지를 새로고침한 뒤 요기를 열어 주세요.'; }
+      finally { retry.disabled=false; }
+    },{signal:events.signal});
+    dismiss.addEventListener('click',event=>{if(event.isTrusted)close();},{signal:events.signal});
+    window.addEventListener('keydown',event=>{
+      if(event.isTrusted && event.key==='Escape'){event.preventDefault();event.stopPropagation();close();}
+    },{capture:true,signal:events.signal});
+    window.addEventListener('pagehide',hide,{once:true,signal:events.signal});
+    document.documentElement.append(host);
+    dismiss.focus({preventScroll:true});
+  }
+  function open(fromLogo = false, verifiedPreferences) {
+    YogiDock.dismiss();
+    const host = panelHost();
     const root = host.attachShadow({ mode: 'closed' });
     root.innerHTML = markup;
     document.documentElement.append(host);
@@ -262,6 +355,7 @@
     let info = { provider: '', name: '', mode: '', method: '', model: '' },
       lastQuestion = '',
       closed = false;
+    let memberState = 'loading';
     let modelRevision = -1, reportedModel = '', needsModelRefresh = false;
     let approvalMode = 'ask';
     let approvalReady = false;
@@ -275,7 +369,7 @@
     let scrollController = null, lastPageElement = activeField;
     const indicator = YeopjariControlIndicator.create(root);
     let control = null;
-    let flow = null, routing = null, arrival = null, agent = null;
+    let flow = null, routing = null, arrival = null, agent = null, delivery = null;
     let motionDecision = null;
     let mismatchRetried = false, manual = null;
     let retryCount = 0,
@@ -301,11 +395,21 @@
         $('.swatchToggle').setAttribute('aria-expanded', 'false');
       },
       saving(busy) {
-        $('.send').disabled = busy;
+        $('.send').disabled = busy || !['trial','pro'].includes(memberState);
         if (busy && !closed) clearModelWork();
       },
       committed: receiveModel,
     });
+    const accountControls=YogiAccountUI.bind($('.accountControls'),{send:message,signal:listeners.signal,
+      onChange(value) {
+        memberState=value.account.state;
+        $('.modelToggle').disabled=memberState!=='pro';
+        if(memberState!=='pro') modelPicker.close();
+        $('.send').disabled=modelPicker.busy || !['trial','pro'].includes(memberState);
+        receiveModel(value);
+      }});
+    $('.modelToggle').disabled=true;
+    $('.send').disabled=true;
     const panel = $('.panel');
     let previousFocus = null;
     const logo = YogiDock.button(root, () => unfold(true));
@@ -352,16 +456,47 @@
     on($('.minimize'), 'click', e => { if (e.isTrusted) fold(true); });
     const voice = globalThis.YogiVoice.attach({root, on, maxLength:question.maxLength, ask:askFromPanel,
       fold:() => fold(true), unfold});
+    const readingEdits = new Set();
+    function displayReadingOption(key, value) {
+      $('.' + key).value = String(value);
+      if (key === 'guideTextSize') host.style.setProperty('--yj-guide-size', value + 'px');
+      else voice.setRate(value);
+    }
+    for (const key of ['guideTextSize', 'speechRate']) {
+      const field = $('.' + key);
+      on(field, 'change', async event => {
+        if (!event.isTrusted) return;
+        readingEdits.add(key);
+        const value = Number(field.value);
+        displayReadingOption(key, value);
+        try { await message('setReadingOption',{key,value}); }
+        catch { if (!closed) status('이 탭에 적용했어요. 다음에 쓸 설정은 저장하지 못했어요.'); }
+      });
+    }
     function askFromPanel(text) {
       if (closed || document.hidden) return;
       question.value = text;
       voice.question(text);
       if (submit(text)) question.value = '';
     }
+    let lastGuide = '';
+    function narrate(text) {
+      lastGuide = text;
+      $('.voiceRepeat').hidden = !text;
+      voice.say(text);
+    }
+    on($('.voiceRepeat'), 'click', e => { if (e.isTrusted && lastGuide) voice.repeat(lastGuide); });
+    on($('.stopTask'), 'click', e => {
+      if (!e.isTrusted || !agent) return;
+      reset();
+      flow = arrival = incoming = null;
+      voice.stop();
+      status('멈췄어요. 다른 부탁을 말씀하거나 적어 주세요.');
+    });
     function status(text) {
       $('.status').textContent = text || '';
       $('.status').hidden = !text;
-      if (text && !text.includes('…')) voice.say(text);
+      if (text && !text.includes('…')) narrate(text);
     }
     function labelMode() {
       modelPicker.label(info, reportedModel);
@@ -478,6 +613,13 @@
       for (const b of $('.quick').children)
         b.setAttribute('aria-pressed', String(b.dataset.hex === color.toUpperCase()));
     }
+    const colors=YeopjariCursor.colorSelection({
+      render(color) { if (!closed) setColor(color); },
+      save:color=>message('setColor',{color}),
+      onError() {
+        if (!closed) status('커서 색상을 저장하지 못했어요. 원하는 색을 다시 선택해 주세요.');
+      },
+    });
     function clearVerify() {
       stopWatchingClick?.();
       stopWatchingClick = null;
@@ -527,6 +669,8 @@
     }
     function invalidate() {
       stopAgent();
+      lastGuide = '';
+      $('.voiceRepeat').hidden = true;
       preparedCode = null;
       if (fileURL) URL.revokeObjectURL(fileURL);
       fileURL = null;
@@ -779,7 +923,7 @@
         onArrive: () => {
           if (target?.el !== el) return;
           if (target.stepAlreadyDone?.()) { changed(); return; }
-          voice.say([data.guide, data.reason].filter(Boolean).join(' '));
+          narrate([data.guide, data.reason].filter(Boolean).join(' '));
           const canClick = data.action === 'click' && elements.safeButton(el) && approvalMode !== 'guide';
           once.hidden = !canClick;
           if (canClick && automaticActions() && requestsClick(flow?.first || '')) {
@@ -1493,9 +1637,14 @@
       }
     }
     function stopAgent(keepHandoff = false) {
+      if (!keepHandoff && delivery) {
+        if (!agent && !delivery.terminal) void message('agentDisarm',{runId:delivery.runId}).catch(()=>{});
+        delivery=null;
+      }
       const run = agent;
       if (!run) return;
       agent = null;
+      $('.stopTask').hidden = true;
       run.controller.abort();
       if (run.observationId) void message('cancel', {id:run.observationId}).catch(() => {});
       if (!keepHandoff) void message('agentDisarm', {runId:run.id}).catch(() => {});
@@ -1516,7 +1665,8 @@
     }
     async function decideAgent(run, payload, viewportMap, layoutMap) {
       run.observationId = payload.observationId;
-      const result = await message('agentStep', {payload,viewportMap,layoutMap,expectedModelRevision:run.revision});
+      const observedURL=location.href;
+      const result = await message('agentStep', {payload,viewportMap,layoutMap,observedURL,expectedModelRevision:run.revision});
       run.controller.signal.throwIfAborted();
       if (result.model) { reportedModel = result.model; labelMode(); }
       if (typeof result.usedImage === 'boolean') host.dataset.yogiObservation = result.usedImage ? 'elements-and-image' : 'elements';
@@ -1526,7 +1676,7 @@
       status('웹앱의 답변을 붙여 넣으면 이 단계부터 이어가요.');
       return new Promise((resolve,reject) => {
         run.webReject = reject;
-        awaiting = {...result, req:{agent:run,payload,expectedModelRevision:run.revision}, resolve};
+        awaiting = {...result, req:{agent:run,payload,observedURL,expectedModelRevision:run.revision}, resolve};
       });
     }
     function pointAgent(hit, answer, signal) {
@@ -1543,7 +1693,10 @@
         const el = hit.anchor || hit.element;
         // The viewport has no button edge to point at.
         if (!el || el === document.documentElement || el === document.body) { done(); return; }
-        cursor.guide(el, {text:answer.guide, reason:answer.reason, onArrive:() => done()});
+        cursor.guide(el, {text:answer.guide, reason:answer.reason, onArrive:() => {
+          if (!signal.aborted) narrate([answer.guide, answer.reason].filter(Boolean).join(' '));
+          done();
+        }});
       });
     }
     function agentApproval(hit, answer) {
@@ -1559,19 +1712,46 @@
         };
       });
     }
+    function deliveryUpdate(msg) {
+      if (!delivery || msg.runId!==delivery.runId || msg.step!==delivery.step || location.href!==delivery.sourceURL ||
+          msg.sourceURL && msg.sourceURL!==location.href || delivery.terminal) return;
+      const labels={
+        loading:'목적지 탭을 열었어요. 페이지가 로드되면 작업을 전달해요.',
+        permission:'목적지 화면을 읽으려면 새 탭에서 Chrome 도구 모음의 요기 아이콘(▶)을 눌러 주세요.',
+        received:'목적지 탭의 요기가 요청을 받았어요. 진행 상황은 그 탭에서 확인할 수 있어요.',
+        interrupted:'탭이나 작업 상태가 바뀌어 목적지로 작업을 전달하지 못했어요.',
+        redirected:'요청한 주소와 다른 페이지가 열려 작업을 멈췄어요. 주소를 확인한 뒤 해당 탭에서 다시 요청해 주세요.',
+        expired:'새 탭에서 작업을 이어갈 시간이 지났어요. 목적지에서 다시 요청해 주세요.',
+        failed:'목적지 페이지에 작업을 전달하지 못했어요. 주소와 사이트 접근 권한을 확인해 주세요.',
+      };
+      if (delivery.state==='permission' && msg.state==='loading') return;
+      const detail=msg.state==='page-error' && Number.isInteger(msg.error?.code) && msg.error.code>=400 && msg.error.code<=599
+        ? YogiAgentRunner.errorMessage(msg.error) : labels[msg.state];
+      if (!detail) return;
+      delivery.state=msg.state;
+      delivery.terminal=!['loading','permission'].includes(msg.state);
+      status(detail);
+    }
     async function runGoal(run, resume) {
       const signal = run.controller.signal;
-      const current = () => !closed && agent === run && !document.hidden && run.revision === modelRevision;
+      const current = () => !closed && agent===run && !document.hidden && run.revision===modelRevision && run.route.accepts(location.href);
       const checkpoint = async (type,data) => {
         run.transferring = true;
-        try { return await message(type,{...data,approvalRevision:savedApproval?.revision || 0,expectedModelRevision:run.revision}); }
-        catch (e) { run.transferring = false; throw e; }
+        if (type==='agentOpen' || data.newTab || type==='agentFollow')
+          delivery={runId:run.id,step:data.step,sourceURL:location.href};
+        try {
+          const result=await message(type,{...data,sourceURL:location.href,approvalRevision:savedApproval?.revision || 0,expectedModelRevision:run.revision});
+          if (delivery && result.opened)
+            deliveryUpdate({runId:run.id,step:data.step,...(result.delivery || {state:result.awaitingAccess ? 'permission' : 'loading'})});
+          return result;
+        } catch (e) { run.transferring = false; delivery=null; throw e; }
       };
       await preferencesReady;
       signal.throwIfAborted();
-      if (needsModelRefresh || modelRevision < 0) {
+      {
         const prefs = await message('preferences');
         signal.throwIfAborted();
+        if (!['trial','pro'].includes(prefs.account?.state)) throw Error('계정의 이용 상태를 확인해 주세요.');
         receiveModel(prefs,true);
         receiveApproval(prefs);
       }
@@ -1586,9 +1766,8 @@
         if (approvalMode === 'guide') { status('요청한 주소를 열어 주세요. ' + destination); return; }
         if (!await agentApproval({}, {action:'click',guide:'요청한 주소를 열어요. ' + destination})) return;
         signal.throwIfAborted();
-        status('요청한 사이트에서 같은 목표를 이어가요…');
-        const opened = await checkpoint('agentOpen',{runId:run.id,goal:run.goal,history:log,step:0,expectedURL:destination});
-        if (opened?.awaitingAccess) status('목적지 탭에서 요기 아이콘을 누르면 이 요청을 이어가요.');
+        status('요청한 주소를 새 탭에서 열고 있어요…');
+        await checkpoint('agentOpen',{runId:run.id,goal:run.goal,history:log,step:0,expectedURL:destination});
         return;
       }
       const result = await YogiAgentRunner.run({goal:run.goal,runId:run.id,history:log,step:resume?.step || 0,
@@ -1601,25 +1780,31 @@
           do {
             signal.throwIfAborted();
             if (document.hidden) return 'handoff';
-            if (!nav.newTab && location.href === nav.url) return 'same-document';
+            if (!nav.newTab && location.href===nav.url && run.route.accepts(location.href)) {
+              currentURL=location.href;
+              return 'same-document';
+            }
+            if (!run.route.accepts(location.href)) throw Error('요기가 누른 링크와 다른 화면으로 이동해 작업을 멈췄어요.');
             await new Promise(resolve => setTimeout(resolve, 80));
           } while (performance.now() < end);
           return 'stayed';
         },
         async disarm(runId) {
+          run.route.disarm();
           run.transferring = false;
           await message('agentDisarm',{runId});
         },
-        async control(action, execute) {
+        async control(action, execute, nav) {
           const op = beginControl(({type:'type',replace:'type',press:'key',scroll:'scroll'})[action] || 'click');
           try {
             if (!await prepareControl(op)) throw Error('조작이 중지됐어요.');
             signal.throwIfAborted();
-            run.acting = true;
+            if (!current()) throw Error('조작하기 전에 화면이 바뀌었어요.');
+            run.route.allow(nav);
             const outcome = await execute();
             finishControl(op,outcome.ok && outcome.changed);
             return outcome;
-          } finally { run.acting = false; finishControl(op,false); }
+          } finally { finishControl(op,false); }
         },
         update(update) {
           if (update.history) traceAgent(update.history);
@@ -1627,10 +1812,12 @@
         }});
       signal.throwIfAborted();
       if (result.status !== 'guidance') cursor.idle(anchor);
+      if (result.status==='handoff' && delivery?.state) return;
       const prefix = result.status === 'done' ? '완료 · ' : result.status === 'blocked' ? '멈춤 · ' : '';
       status(prefix + result.message + (result.evidence ? '\n화면에서 확인 · ' + result.evidence : ''));
     }
     function submit(q, localOnly = false, arrivedId = null, resumed = null) {
+      if (!resumed && !['trial','pro'].includes(memberState)) { status($('.planStatus').textContent || '요기 이용 상태를 확인하고 있어요.'); return false; }
       if (modelPicker.busy) { status('모델 적용이 끝나면 질문을 보내 주세요.'); return false; }
       q = q.trim();
       if (!q) { question.focus(); return false; }
@@ -1639,19 +1826,21 @@
       incoming = null;
       arrival = arrivedId;
       lastQuestion = q;
-      const run = {id:resumed?.runId || requestUuid(), goal:q, controller:new AbortController(), revision:modelRevision};
+      currentURL=location.href;
+      const run = {id:resumed?.runId || requestUuid(), goal:q, route:YogiAgentRunner.documentRoute(currentURL), controller:new AbortController(), revision:modelRevision};
       agent = run;
+      $('.stopTask').hidden = false;
       void runGoal(run,resumed).catch(err => {
         if (agent === run && !run.controller.signal.aborted) {
           cursor.idle(anchor);
           status('멈춤 · ' + (err.message || '현재 화면에서 진행할 수 없어요.'));
         }
       }).finally(() => {
-        if (agent === run) agent = null;
+        if (agent === run) { agent = null; $('.stopTask').hidden = true; }
       });
       return true;
     }
-    function close(departedRequestId) {
+    function close(departedRequestId, replacingPanel=false) {
       if (closed) return;
       closed = true;
       const pagehide = departedRequestId?.type === 'pagehide';
@@ -1659,7 +1848,7 @@
       voice.close();
       modelPicker.close();
       incoming = null;
-      void message('closed', {pagehide, departedRequestId: typeof departedRequestId === 'string' ? departedRequestId : undefined }).catch(() => {});
+      if (!replacingPanel) void message('closed', {pagehide, departedRequestId: typeof departedRequestId === 'string' ? departedRequestId : undefined }).catch(() => {});
       listeners.abort();
       reset();
       cancelAnimationFrame(routeFrame);
@@ -1669,8 +1858,8 @@
       ui = null;
     }
     function route() {
-      if (location.href !== currentURL && agent && (agent.acting || agent.transferring)) currentURL = location.href;
-      if (location.href !== currentURL && typing.sameCellLocation(writing?.el || applying?.el || pickCell, currentURL)) {
+      if (location.href!==currentURL && !document.hidden && agent?.route.accepts(location.href)) currentURL=location.href;
+      if (location.href !== currentURL && !agent && typing.sameCellLocation(writing?.el || applying?.el || pickCell, currentURL)) {
         currentURL = location.href;
       }
       if (location.href !== currentURL) {
@@ -1761,7 +1950,7 @@
       (e) => {
         if (!e.isTrusted || e.key !== 'Escape' || e.isComposing || e.keyCode === 229) return;
         const transferring = routing && (!routing.tabs || routing.switching || routing.choice);
-        const running = agent || control || scrollController || motionDecision || transferring;
+        const running = agent || control || scrollController || motionDecision || transferring || delivery && !delivery.terminal;
         if (panel.inert && !running) return;
         e.preventDefault();
         e.stopImmediatePropagation();
@@ -1975,10 +2164,7 @@
       b.setAttribute('aria-label', name);
       b.style.backgroundColor = hex;
       on(b, 'click', (e) => {
-        if (e.isTrusted) {
-          setColor(hex);
-          void message('setColor', { color: hex }).catch(fail);
-        }
+        if (e.isTrusted) void colors.select(hex);
       });
       $('.quick').append(b);
     }
@@ -2024,7 +2210,7 @@
       const pasted = $('.answer').value;
       if (transfer.req.agent) {
         try {
-          const r = await message('agentParse',{provider:transfer.provider, expectedModelRevision:transfer.req.expectedModelRevision,
+          const r = await message('agentParse',{provider:transfer.provider, observedURL:transfer.req.observedURL, expectedModelRevision:transfer.req.expectedModelRevision,
             payload:transfer.req.payload,answer:pasted});
           if (awaiting !== transfer || agent !== transfer.req.agent) return;
           awaiting = null;
@@ -2095,7 +2281,18 @@
     on(once, 'click', e => { if (e.isTrusted) void clickTarget(); });
     ui = {
       close,
-      resumeAgent(msg) { unfold(); return submit(msg.goal,true,msg.runId,msg); },
+      contextInvalidated() {
+        if (closed) return;
+        close(undefined,true);
+        showUpdateNotice(true);
+      },
+      resumeAgent(msg) {
+        unfold();
+        const pageError=YogiAgentRunner.documentError();
+        if (pageError) { status(YogiAgentRunner.errorMessage(pageError));return {ok:false,pageError}; }
+        return {ok:submit(msg.goal,true,msg.runId,msg)};
+      },
+      deliveryUpdate,
       toggle() { if (panel.inert) unfold(true); else close(); },
       expand() { unfold(true); },
       permissionResult(msg) {
@@ -2138,10 +2335,10 @@
             submit(msg.question, true, msg.requestId);
         });
       },
-      color: setColor,
+      color: colors.receive,
       corner: value => YogiDock.place(root, value),
       approval: receiveApproval,
-      model: receiveModel,
+      model: value => accountControls.apply(value),
     };
     routeFrame = requestAnimationFrame(route);
     labelMode();
@@ -2150,30 +2347,53 @@
       fold();
       unfold();
     }
-    question.focus({ preventScroll: true });
-    const preferencesReady = message('preferences')
+    $('.voiceMic').focus({ preventScroll: true });
+    const preferencesReady = (verifiedPreferences ? Promise.resolve(verifiedPreferences) : message('preferences'))
       .then((value) => {
         if (!closed) {
+          if (!value?.account?.state) {
+            olderWorker=true;
+            close(undefined,true);
+            showUpdateNotice();
+            return;
+          }
           if (!receiveApproval(value) && !approvalReady && !approvalSaving && !approvalSaveFailed)
             approvalNote('승인 방식을 확인하지 못했어요. 사용할 방식을 다시 선택해 주세요.');
-          setColor(value.color);
+          if (!readingEdits.has('guideTextSize')) displayReadingOption('guideTextSize',value.guideTextSize === 22 ? 22 : 18);
+          if (!readingEdits.has('speechRate')) displayReadingOption('speechRate',[0.8, 1, 1.15].includes(value.speechRate) ? value.speechRate : 1);
+          colors.receive(value.color,true);
           YogiDock.place(root, value.logoCorner);
-          receiveModel(value);
+          accountControls.apply(value);
         }
       })
       .catch(() => {
+        if (!closed) void accountControls.check();
         if (!closed && !approvalReady && !approvalSaving && !approvalSaveFailed)
           approvalNote('설정을 읽지 못했어요. 이 탭에서는 조작하기 전에 물어봐요.');
       });
   }
-  inbox.addListener((msg, sender, respond) => {
+  const receivePanel = (msg, sender, respond) => {
     if (sender.id !== chrome.runtime.id) return;
+    if (msg.type === 'routeProbe') {
+      respond({url:location.href,title:document.title});
+      return;
+    }
+    // An old worker may inject the updated companion with its previous scripts list.
+    if (!globalThis.YogiAccountUI) olderWorker=true;
+    if (olderWorker || updateNotice) {
+      if (msg.type === 'toggle' && updateNotice) updateNotice.close();
+      else if (msg.type === 'toggle' || msg.type === 'expandLogo') showUpdateNotice();
+      else { respond({ok:false}); return; }
+      respond({ok:true});
+      return;
+    }
     if (msg.type === 'agentResume') {
       if (msg.expectedURL !== location.href || document.hidden || !msg.runId || !msg.goal) {respond({ok:false});return;}
       if (!ui) open();
-      respond({ok:ui.resumeAgent(msg)});
-    } else if (msg.type === 'routeProbe') {
-      respond({ url: location.href, title: document.title });
+      respond(ui.resumeAgent(msg));
+    } else if (msg.type==='agentDelivery') {
+      ui?.deliveryUpdate(msg);
+      respond({ok:true});
     } else if (msg.type === 'routeControlStart') {
       if (!ui || location.href !== msg.expectedURL) { respond({ok:false}); return; }
       ui.beforeNavigating(msg.requestId).then(ok => respond({ok}), () => respond({ok:false}));
@@ -2217,6 +2437,8 @@
       ui?.model(msg);
       respond({ok:true});
     }
-  });
+  };
+  inbox.addListener(receivePanel);
+  globalThis.__yogiPanelListener = receivePanel;
   globalThis.__yeopjariLoaded = true;
 })();

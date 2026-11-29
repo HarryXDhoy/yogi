@@ -16,7 +16,7 @@ function environment() {
       const nots=[...s.matchAll(/:not\(([^)]+)\)/gu)];
       if (nots.some(m=>matches(el,m[1]))) return false;
       s=s.replace(/:not\([^)]+\)/gu,'');
-      const tag=/^[a-z]+/iu.exec(s)?.[0];
+      const tag=/^[a-z][a-z0-9-]*/iu.exec(s)?.[0];
       if (tag && tag!==el.localName) return false;
       const attrs=[...s.matchAll(/\[([\w-]+)(\^?=)?["']?([^\]"']*)["']?\]/gu)];
       return (tag || attrs.length) && attrs.every(([,k,op,v])=>
@@ -131,6 +131,59 @@ test('GET search target uses the sole local search field and excludes forms with
   form.elements.push(node('input','',{name:'csrf',type:'hidden'},form));assert.equal(api.navigationFor(submit),null);
 });
 
+test('a same-document TOC scrolls to the live matching heading without a click, hash navigation or clipboard action',async()=>{
+  const {node,page,api,context}=environment();
+  const label='판매 시작하고 링크 공유하기', nav=node('nav');
+  const toc=node('a',label,{href:'#share'},nav);
+  const mobile=node('a',label,{href:'#share'},nav);mobile.visible=false;
+  const heading=node('h2',label+' #',{id:'share'});
+  const permalink=node('a','#',{href:'#share','aria-label':'이 절의 링크 복사'},heading);
+  const submit=node('button','링크 공유하기',{type:'button'});
+  const placed=(top)=>({left:0,right:300,top,bottom:top+28,width:300,height:28});
+  heading.rect=placed(1607);
+  const visible=context.YeopjariElements.visible;
+  context.YeopjariElements.visible=el=>visible(el) && el.getBoundingClientRect().top<context.innerHeight;
+  let calls=0;
+  heading.scrollIntoView=options=>{calls++;assert.equal(options.block,'center');heading.rect=placed(240);};
+  const observe=()=>page.observe('문서에서 해당 절로 이동해줘');
+  const frame=observe();
+  const jumps=frame.candidates.filter(row=>row.name===label);
+  assert.equal(jumps.length,1);
+  const row=jumps[0];assert.deepEqual([...row.actions],['click']);
+  assert.match(row.state,/제목으로 스크롤/);assert.ok(!frame.evidence.some(line=>line.includes('제목으로 스크롤')));
+  assert.deepEqual([...frame.candidates.find(c=>c.name==='이 절의 링크 복사').actions],[]);
+  assert.deepEqual([...frame.candidates.find(c=>c.name===submit.innerText).actions],[]);
+  assert.equal(page.navigation(row.id,'click'),null);assert.equal(api.navigationFor(toc),null);
+  assert.equal((await page.execute({id:row.id,action:'click'},{navigation:{url:toc.href}})).ok,false);
+  const result=await page.execute({id:row.id,action:'click'});
+  assert.equal(result.ok,true);assert.equal(result.changed,true);assert.ok(!result.navigationPending);
+  assert.match(result.evidence.join(),/해당 제목이 화면에 표시/);
+  assert.equal(context.location.hash,'');assert.equal(calls,1);
+  assert.deepEqual(toc.events,[]);assert.deepEqual(permalink.events,[]);assert.deepEqual(submit.events,[]);
+});
+
+test('section jumps reject changed destinations, replaced headings, label mismatch and unverified scrolls',async()=>{
+  const {node,page,context}=environment();
+  const label='Delete account', link=node('a',label,{href:'#old'},node('nav'));
+  const first=node('h2',label,{id:'old'}),replacement=node('h2',label,{id:'new'});
+  let calls=0;
+  first.scrollIntoView=()=>calls++;replacement.scrollIntoView=()=>calls++;
+  const visible=context.YeopjariElements.visible;
+  context.YeopjariElements.visible=el=>el!==first && el!==replacement && visible(el);
+  const row=()=>page.observe('Find the heading').candidates.find(c=>c.name===label);
+  let id=row().id;
+  link.attrs.href='#new';assert.equal(page.resolve(id),null);
+  link.attrs.href='/elsewhere#old';assert.deepEqual([...row().actions],[]);
+  link.attrs.href='#old';id=row().id;
+  first.attrs.id='replaced';replacement.attrs.id='old';
+  assert.equal((await page.execute({id,action:'click'})).ok,false);assert.equal(calls,0);
+  replacement.innerText='Something else';assert.deepEqual([...row().actions],[]);
+  replacement.innerText=label;
+  const result=await page.execute({id:row().id,action:'click'});
+  assert.equal(calls,1);assert.equal(result.ok,false);assert.equal(result.changed,false);
+  assert.deepEqual(link.events,[]);
+});
+
 test('select accepts only a unique enabled option and verifies the live selected value',async()=>{
   const {node,page}=environment(),select=node('select','글꼴');
   select.options=['고딕','명조','숨김','중복','중복'].map((name,i)=>{
@@ -163,6 +216,58 @@ test('existing contents, private fields and generated text removed after verific
   assert.equal(result.ok,true);assert.doesNotMatch(result.evidence.join(' '),/기존 문장|점검/);
   frame=page.observe('검색창에 써줘');assert.match(frame.evidence.join(' '),/입력 확인 점검/);
   input.value='다른 내용';assert.doesNotMatch(JSON.stringify(page.observe('확인')),/점검|다른 내용|기존 문장/);
+});
+
+test('document evidence reads the rendered portion of long nested list paragraphs across languages',()=>{
+  const {node,page,document}=environment();
+  const article=node('article'), list=node('ol','',{},article), item=node('li','',{},list);
+  const paragraph=node('p','',{},item), emphasis=node('em','',{},paragraph);
+  const placed=[];
+  function addText(parent,rows) {
+    const data=rows.map(([,value])=>value).join('');
+    const text={data,length:data.length,nodeType:3,parentElement:parent};
+    (parent.childNodes ||= []).push(text);
+    let offset=0;
+    for (const [top,value,covered] of rows) {
+      placed.push({text,top,start:offset,end:offset+value.length,covered});offset+=value.length;
+    }
+    parent.innerText=data;parent.textContent=data;
+    return text;
+  }
+  document.createRange=()=>{
+    let text,start,end;
+    const rects=()=>placed.filter(l=>l.text===text && l.start<end && l.end>start).map(l=>{
+      const left=10+Math.max(0,start-l.start)*2;
+      const width=(Math.min(end,l.end)-Math.max(start,l.start))*2;
+      return {left,right:left+width,width,top:l.top,bottom:l.top+16,height:16};
+    });
+    return {setStart(t,i){text=t;start=i;},setEnd(t,i){assert.equal(t,text);end=i;},getClientRects:rects,
+      getBoundingClientRect(){
+        const rs=rects(),left=Math.min(...rs.map(r=>r.left)),right=Math.max(...rs.map(r=>r.right));
+        const top=Math.min(...rs.map(r=>r.top)),bottom=Math.max(...rs.map(r=>r.bottom));
+        return {left,right,width:right-left,top,bottom,height:bottom-top};
+      }};
+  };
+  document.elementFromPoint=(_,y)=>placed.find(l=>!l.covered && y>=l.top && y<l.top+16)?.text.parentElement;
+  const middle='Reports completed during the active term can still be distributed after the term ends. ';
+  addText(paragraph,[[-45,'Offscreen preamble. '.repeat(12)],[80,middle],[110,'Editor-only overlay text. ',true],[800,'Offscreen appendix. '.repeat(10)]]);
+  emphasis.nodeType=1;paragraph.childNodes.push(emphasis);
+  addText(emphasis,[[140,'No subsequent fee applies to those completed reports.']]);
+  addText(node('li','',{},list),[[180,'Create a separate grant for future reports.']]);
+  const protectedParents=[node('form'),node('div','',{'role':'log'}),node('section','',{'data-private':''}),node('nav')];
+  for(const parent of protectedParents) {
+    const p=node('p','',{},node('article','',{},parent));
+    addText(p,[[200,'Confidential fixture material.']]);
+  }
+  const messages=node('main'), message=node('p','',{},messages);
+  addText(message,[[240,'Confidential conversation material.']]);
+  node('textarea','',{},messages);
+  const facts=[...page.observe('구독이 끝난 뒤에도 예전에 만든 자료를 쓸 수 있을까요?').evidence];
+  assert.ok(facts.some(line=>line.includes(middle.trim())),JSON.stringify(facts));
+  assert.match(facts.join(' '),/No subsequent fee/);
+  assert.match(facts.join(' '),/separate grant/);
+  assert.doesNotMatch(facts.join(' '),/Offscreen|overlay|Confidential/);
+  assert.ok(facts.every(s=>s.length<=300));assert.equal(new Set(facts).size,facts.length);
 });
 
 test('whole-field replace preserves prior user content in auto and supports natural requests in browser mode',async()=>{
@@ -225,4 +330,73 @@ test('auto can draft in a verified empty code surface without executing it, whil
   row=page.observe(goal).candidates[0];
   assert.equal(page.canType(row.id,'auto',goal),false);assert.equal(page.canType(row.id,'browser',goal),true);
   assert.equal(page.canReplace(row.id,'browser',goal),false);
+});
+
+test('a non-submitting Close can dismiss an authentication modal; only its observed disappearance is accepted',async()=>{
+  const {node,page}=environment();
+  const dlg=node('div','Sign up to the service',{role:'dialog','aria-label':'Sign up to the service'});
+  node('h2','Sign up to the service',{},dlg);
+  const field=node('input','Email',{type:'email'},dlg);
+  const submit=node('button','Continue',{type:'submit'},dlg);submit.disabled=true;
+  const login=node('button','Log in',{type:'button'},dlg);
+  const close=node('button','×',{type:'button','aria-label':'Close'},dlg);
+  const rows=page.observe('장르별 음악 탐색').candidates;
+  assert.deepEqual([...rows.find(c=>c.name==='Close').actions],['click']);
+  assert.equal(rows.find(c=>c.name==='Continue'),undefined);
+  assert.deepEqual([...rows.find(c=>c.name==='Log in').actions],[]);
+  close.onClick=()=>{dlg.isConnected=close.isConnected=field.isConnected=submit.isConnected=login.isConnected=false;};
+  const answer=await page.execute({id:rows.find(c=>c.name==='Close').id,action:'click'});
+  assert.equal(answer.changed,true);assert.match(answer.evidence.join(),/대화상자가 닫혔어요/);
+  assert.equal(close.events.length,1);assert.equal(submit.events.length+login.events.length,0);
+});
+
+test('modal dismissal cannot submit, approve, cancel a transaction or discard edits; rechecks before clicking',async()=>{
+  const {node,page}=environment();
+  const dlg=node('div','Sign up',{role:'dialog','aria-label':'Sign up'});
+  const close=node('button','Close',{type:'button'},dlg);
+  const id=page.observe('닫기').candidates[0].id;
+  for(const unsafe of ['Are you sure?','Delete account','Confirm payment','Discard unsaved changes','정말 이체할까요?']) {
+    dlg.innerText=unsafe;
+    const result=await page.execute({id,action:'click'});
+    assert.equal(result.ok,false);assert.equal(close.events.length,0);
+    assert.deepEqual([...page.observe('닫기').candidates[0].actions],[]);
+  }
+  dlg.innerText='Sign up';
+  close.attrs.formaction='/submit';
+  assert.deepEqual([...page.observe('닫기').candidates[0].actions],[]);
+  delete close.attrs.formaction;
+  close.form=node('form');close.form.method='post';close.type='submit';close.attrs.type='submit';
+  assert.deepEqual([...page.observe('닫기').candidates[0].actions],[]);
+  close.form=null;close.type='button';close.attrs.type='button';
+  close.attrs['aria-label']='Close';close.innerText='Delete account';
+  assert.deepEqual([...page.observe('닫기').candidates[0].actions],[]);
+  close.innerText='Close';
+  const draft=node('input','Email',{type:'email'},dlg);
+  const open=page.observe('닫기').candidates[0];
+  draft.value='unsubmitted draft';
+  assert.equal((await page.execute({id:open.id,action:'click'})).ok,false);
+  assert.deepEqual([...page.observe('닫기').candidates[0].actions],[]);
+  draft.value='';
+  node('button','',{type:'button','aria-label':'Confirm payment'},dlg);
+  assert.deepEqual([...page.observe('닫기').candidates[0].actions],[]);
+  dlg.attrs.role='alertdialog';
+  assert.deepEqual([...page.observe('닫기').candidates[0].actions],[]);
+});
+
+test('removing only a Close button, changing unrelated text, or replacing the dialog is not dismissal evidence',async()=>{
+  for (const kind of ['button','replacement','hidden']) {
+    const {node,page}=environment(),dlg=node('div','Sign in',{role:'dialog','aria-label':'Sign in'});
+    const close=node('button','닫기',{type:'button'},dlg), output=node('output','시작',{},dlg);
+    const row=page.observe('안내를 닫아줘').candidates[0];
+    close.onClick=()=>{
+      output.innerText='변경됨';
+      close.isConnected=false;
+      if(kind==='replacement'){
+        dlg.isConnected=false;
+        node('div','Sign in',{role:'dialog','aria-label':'Sign in'});
+      }
+      if(kind==='hidden')dlg.visible=false;
+    };
+    assert.equal((await page.execute({id:row.id,action:'click'})).changed,kind==='hidden');
+  }
 });

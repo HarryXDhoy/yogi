@@ -7,6 +7,11 @@
       pointer-events:auto;touch-action:none;user-select:none;box-shadow:0 3px 12px #28203229,0 1px 3px #33293918;color:#8062e8;
       transition:opacity 130ms,transform 180ms cubic-bezier(.2,.72,.2,1),visibility 0s}
     .yogi-logo svg{width:29px;height:29px;pointer-events:none}
+    .yogi-launch-note{position:fixed;bottom:72px;right:18px;width:max-content;max-width:min(280px,85vw);margin:0;padding:9px 12px;
+      background:#302938;color:white;border-radius:10px;box-shadow:0 2px 10px #28203229;font:13px/1.5 system-ui,sans-serif;pointer-events:none}
+    .yogi-launch-note[hidden]{display:none}
+    :host([data-yogi-corner^="top-"]) .yogi-launch-note{top:72px;bottom:auto}
+    :host([data-yogi-corner$="-left"]) .yogi-launch-note{left:18px;right:auto}
     .yogi-logo:hover{background:#f7f4fc;transform:translateY(-2px)}
     .yogi-logo:active{transform:scale(.95)}
     .yogi-logo:focus-visible{outline:2px solid #7155bd;outline-offset:3px}
@@ -97,15 +102,36 @@
     host.setAttribute('data-yogi-standby', '');
     host.style.cssText = 'all:initial!important;position:fixed!important;inset:0!important;pointer-events:none!important;z-index:2147483647!important';
     const root = host.attachShadow({mode:'closed'});
+    const activationHelp = {
+      inactive:'이 탭을 먼저 선택한 뒤 요기 로고를 다시 눌러 주세요.',
+      permission:'Chrome 도구 모음의 요기 아이콘을 눌러 이 페이지에서 사용할 권한을 주세요.',
+      update:'Chrome 확장 관리에서 요기를 새로고침한 뒤 이 페이지를 다시 열어 주세요.',
+    };
+    const note = document.createElement('p');
+    note.className = 'yogi-launch-note';
+    note.id = 'yogi-launch-note';
+    note.setAttribute('role','status');
+    note.hidden = true;
     const logo = button(root, async () => {
       logo.disabled = true;
+      note.textContent = '요기를 열고 있어요…';
+      note.hidden = false;
       try {
         const reply = await chrome.runtime.sendMessage({type:'openFromLogo'});
-        if (!reply?.ok) throw Error();
-      } catch {
-        logo.title = '요기를 다시 열려면 확장 아이콘을 눌러 주세요.';
+        if (!reply?.ok) {
+          // Older workers returned a Korean message without a code.
+          const legacy = reply?.message === '현재 탭에서 요기를 다시 열어 주세요.' ? 'inactive' :
+            reply?.message === '탭이나 질문이 바뀌었어요. 현재 화면에서 다시 질문해 주세요.' ? 'update' : '';
+          throw Object.assign(Error(),{code:reply?.code || legacy});
+        }
+        note.hidden = true;
+      } catch (error) {
+        note.textContent = activationHelp[error.code] || 'Chrome 도구 모음에서 요기 아이콘을 눌러 이 탭을 열어 주세요.';
+        logo.title = note.textContent;
       } finally { logo.disabled = false; }
     });
+    logo.setAttribute('aria-describedby',note.id);
+    root.append(note);
     color(logo, hex);
     place(root, position);
     const events = new AbortController();

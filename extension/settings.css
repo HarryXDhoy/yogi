@@ -79,7 +79,7 @@ button:disabled {
 }
 .providers {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 7px;
 }
 .providers button {
@@ -296,3 +296,17 @@ input#hex {
 .logo-option { display:flex; align-items:center; gap:8px; cursor:pointer; }
 .logo-option input { width:16px; height:16px; margin:0; accent-color:#7153a6; }
 #logo-note { margin:5px 0 0; color:#625a6d; font-size:12px; }
+
+#account-controls .planStatus { font-size: 16px; margin: 4px 0 10px; }
+.planButtons { display: flex; flex-wrap: wrap; gap: 8px; }
+.planButtons button { padding: 9px 13px; border: 1px solid #d4c7df; border-radius: 8px; color: #483256; background: white; }
+.planButtons button:first-child, .planButtons button:nth-child(2) { background: #584071; color: white; }
+.planNote { color: #594968; }
+.planStatus, .planNote, #selected-connection { overflow-wrap: anywhere; }
+#account-controls { margin-bottom: 22px; }
+@media (max-width: 380px) {
+  main { padding-inline: 14px; }
+  #methods { flex-wrap: wrap; }
+  .planButtons button, .providers button { min-height: 40px; }
+  .providers button { padding-inline: 9px 22px; }
+}

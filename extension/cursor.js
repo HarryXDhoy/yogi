@@ -1,6 +1,6 @@
 /* One companion, in viewport coordinates. Load in the content isolated world or options page. */
 (() => {
-  const version = '0.1.1';
+  const version = '0.1.2';
   if (globalThis.YeopjariCursor?.version === version) return;
   const ns = 'http://www.w3.org/2000/svg';
   const defaultColor = '#8062E8';
@@ -101,12 +101,12 @@
     const bubble = el(
       'div',
       layer,
-      "display:none;position:absolute;left:0;top:0;box-sizing:border-box;padding:10px 13px;background:#22232b;color:#fff;border:1px solid rgba(255,255,255,.23);border-radius:12px;box-shadow:0 4px 14px rgba(24,21,35,.18);pointer-events:none;font:600 13px/1.45 system-ui,-apple-system,BlinkMacSystemFont,'Apple SD Gothic Neo','Malgun Gothic',sans-serif;letter-spacing:-.025em;text-align:left;white-space:normal;overflow-wrap:anywhere;word-break:keep-all;",
+      "display:none;position:absolute;left:0;top:0;box-sizing:border-box;padding:10px 13px;background:#22232b;color:#fff;border:1px solid rgba(255,255,255,.23);border-radius:12px;box-shadow:0 4px 14px rgba(24,21,35,.18);pointer-events:none;font:600 var(--yj-guide-size,18px)/1.45 system-ui,-apple-system,BlinkMacSystemFont,'Apple SD Gothic Neo','Malgun Gothic',sans-serif;letter-spacing:-.025em;text-align:left;white-space:normal;overflow-wrap:anywhere;word-break:keep-all;",
     );
     bubble.dataset.yjBubble = '';
     bubble.setAttribute('role', 'status');
     const instruction = el('div', bubble);
-    const reason = el('div', bubble, 'font-weight:400;font-size:12px;color:#d5d4dc;');
+    const reason = el('div', bubble, 'font-weight:400;font-size:calc(var(--yj-guide-size,18px) - 2px);color:#e8e6ef;');
 
     let mode = 'hidden';
     let target, options, start, current, flight, animation;
@@ -247,7 +247,7 @@
         set(bubble, 'display', 'none');
         return;
       }
-      set(bubble, 'maxWidth', Math.min(258, usableWidth - 12) + 'px');
+      set(bubble, 'maxWidth', Math.min(300, usableWidth - 12) + 'px');
       set(bubble, 'display', 'block');
       const w = bubble.offsetWidth,
         h = bubble.offsetHeight,
@@ -443,5 +443,38 @@
       isArrived: () => mode === 'guide' && arrived && layer.style.visibility === 'visible',
     };
   }
-  globalThis.YeopjariCursor = Object.freeze({ create, version });
+  // Show locally selected colors as soon as storage acknowledges them. A later
+  // selection waits for the previous write so rapid taps keep their order.
+  function colorSelection({ render, save, onError }) {
+    let confirmed = '', wanted = '', saving = false, updates = 0;
+    function receive(hex, initial = false) {
+      if (!/^#[a-f\d]{6}$/i.test(hex) || (initial && confirmed)) return;
+      confirmed = hex.toUpperCase();
+      if (!initial) updates++;
+      if (!saving) render(confirmed);
+    }
+    async function select(hex) {
+      if (!/^#[a-f\d]{6}$/i.test(hex)) return;
+      wanted = hex.toUpperCase();
+      if (saving) return;
+      saving = true;
+      try {
+        while (wanted) {
+          const color = wanted, before = updates;
+          wanted = '';
+          try {
+            await save(color);
+            if (before === updates) confirmed = color;
+          } catch (error) {
+            if (!wanted) onError(error);
+          }
+        }
+      } finally {
+        saving = false;
+        if (confirmed) render(confirmed);
+      }
+    }
+    return { receive, select };
+  }
+  globalThis.YeopjariCursor = Object.freeze({ create, version, colorSelection });
 })();

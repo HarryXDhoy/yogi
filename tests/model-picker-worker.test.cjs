@@ -4,11 +4,33 @@ const path = require('node:path');
 const fs = require('node:fs');
 const vm = require('node:vm');
 
-function fixture() {
+// The worker uses the real account-to-profile binding and IndexedDB key selection.
+// Only the remote account service and the browser's underlying storage are stubbed.
+function keyDatabase(entries) {
+  return {open() {
+    const req={result:{close(){},transaction(){
+      const tx={objectStore:()=>({
+        get:key=>complete(entries.get(key)),
+        put:(value,key)=>{entries.set(key,value);return complete(key);},
+        delete:key=>{entries.delete(key);return complete();},
+      })};
+      function complete(result){queueMicrotask(()=>tx.oncomplete());return {result};}
+      return tx;
+    }}};
+    queueMicrotask(()=>req.onsuccess());return req;
+  }};
+}
+
+function fixture({plan='pro',personal=true}={}) {
   const source = {id:'yogi', frameId:0, documentId:'doc', url:'https://page.test/home',tab:{id:31}};
   const options = {id:'yogi',frameId:0,url:'chrome-extension://yogi/settings.html#provider=claude&mode=api'};
   const calls = [], requests = [], opens = [], broadcasts = [], credentials = new Map();
   const state = {response:{models:[{id:'id-1',name:'Model one'}],defaultModel:'id-1'},visible:true};
+  const signedIn=!['setup','signed_out'].includes(plan);
+  const account={state:plan,owner:signedIn ? 'user-A' : '',session:signedIn ? 'login-A' : '',
+    trialEndsAt:signedIn ? '2099-01-01T00:00:00Z' : null,proEndsAt:plan==='pro' ? '2099-02-01T00:00:00Z' : null,
+    defaultModel:signedIn ? 'hosted-model' : ''};
+  const hosted=[],checkoutCalls=[],checkoutPrices=[];
   let listener;
   const event = {addListener() {}};
   function area() {
@@ -21,15 +43,23 @@ function fixture() {
     };
   }
   const local = area(),session=area(), changed=[];
+  local.data.accountBinding=structuredClone(account);
+  local.data.personalModel=personal;
   const chrome={action:{onClicked:event},storage:{local,session,onChanged:{addListener:cb=>changed.push(cb)}},
     runtime:{id:'yogi',getURL:name=>'chrome-extension://yogi/'+name,onMessage:{addListener:cb=>{listener=cb;}}},
-    tabs:{get:async()=>({id:31, url:source.url, active:state.visible}),
+    tabs:{get:async()=>({id:31, url:state.tabURL || source.url, active:state.visible}),
       create:async tab=>opens.push(tab.url),sendMessage:async(id,msg,target)=>{
       if(msg.type==='routeProbe') return {url:state.probeURL || source.url};
-      broadcasts.push({id,msg,target});
+      broadcasts.push(structuredClone({id,msg,target}));
     }},
   };
-  const ctx=vm.createContext({chrome,URL,AbortController,TextEncoder,crypto:require('node:crypto').webcrypto,importScripts(){},
+  const ctx=vm.createContext({chrome,URL,AbortController,TextEncoder,crypto:require('node:crypto').webcrypto,importScripts(){}, indexedDB:keyDatabase(credentials),
+    YogiAccount:{
+      status:async()=>({...account}),accountKey:async()=>account.session,userId:async()=>account.owner,
+      checkout:async price=>{checkoutCalls.push(account.session);checkoutPrices.push(price);return {url:'https://www.groble.im/pay?ref=opaque'};},
+      signOut:async()=>Object.assign(account,{state:'signed_out',owner:'',session:'',trialEndsAt:null,proEndsAt:null,defaultModel:''}),
+      model:async(data,options)=>{hosted.push({data,options});return {reply:{action:'done'},model:'hosted-model',usedImage:!!options.image};},
+    },
     YogiAgentVision:{capture:(...args)=>state.capture(...args)},YeopjariProviders:{
     canTryImage:()=>state.allowImage !== false,
     test:async config => {calls.push({...config});return typeof state.response==='function' ? state.response(config) : state.response;},
@@ -44,18 +74,18 @@ function fixture() {
   const run = name=>vm.runInContext(fs.readFileSync(path.join(__dirname,'../extension',name),'utf8'),ctx,{filename:name});
   run('config.js');
   run('agent-model.js');
+  const storedSecret=ctx.YeopjariConfig.secret;
   ctx.YeopjariConfig.secret=async(p,value)=>{
     if (value === undefined && state.beforeSecretRead) await state.beforeSecretRead(p);
-    const k=p.provider+':'+(p.provider==='custom' ? p.baseUrl : '');
-    if(value!==undefined)credentials.set(k,value);
-    return credentials.get(k)||'';
+    return storedSecret(p,value);
   };
+  run('membership.js');
   run('background.js');
   const rpc=(msg,sender=source)=>new Promise((resolve,reject)=>listener(msg,sender,r=>{
     if(r.ok)resolve(structuredClone(r.value));else reject(Object.assign(Error(r.message),{code:r.code}));
   }));
   session.data.doc=31;
-  return {rpc,source,options,local,session,credentials,calls,requests,opens,broadcasts,state,changed,
+  return {rpc,source,options,local,session,credentials,calls,requests,opens,broadcasts,state,changed,account,hosted,checkoutCalls,checkoutPrices,
     patch:(provider,patch={},options={})=>rpc({type:'patchProfile',provider,patch,...options},
       {id:'yogi',frameId:0,url:'chrome-extension://yogi/settings.html'}),
     choices:(provider,mode)=>rpc({type:'modelChoices',provider,mode}),
@@ -73,6 +103,19 @@ test('web handoff preserves its saved API model and never looks up metadata',asy
   assert.equal(f.local.data.profiles.claude.model,'claude-1');assert.equal(f.calls.length,1);
   assert.equal((await f.choices('claude','api')).model,'claude-1');
   assert.equal(f.local.data.profiles.claude.mode,'web');
+});
+test('worker projects server pricing independently of model entitlement and forwards the buyer quote to checkout', async()=>{
+  const f=fixture({plan:'trial',personal:false});
+  f.account.monthlyPriceKrw=4900;
+  const first=await f.rpc({type:'accountStatus'});
+  assert.equal(first.account.monthlyPriceKrw,4900);
+  await f.rpc({type:'accountCheckout',expectedPriceKrw:first.account.monthlyPriceKrw});
+  assert.deepEqual(f.checkoutPrices,[4900]);
+  f.account.monthlyPriceKrw=null;
+  const next=await f.rpc({type:'accountStatus'});
+  assert.equal(next.account.monthlyPriceKrw,null);
+  assert.equal(next.account.state,'trial');
+  assert.equal(next.modelRevision,first.modelRevision);
 });
 
 test('subscription choices validate live account and default at commit without a generation',async()=>{
@@ -155,10 +198,10 @@ test('model changes broadcast public state and require the current registered do
   await new Promise(resolve=>setImmediate(resolve));
   assert.deepEqual(f.broadcasts.at(-1).msg.info.provider,'gemini');
   assert.equal(f.broadcasts.at(-1).msg.modelRevision,result.modelRevision);
-  f.state.visible=false;await assert.rejects(f.choices('claude'),{code:'stale'});
+  f.state.visible=false;await assert.rejects(f.choices('claude'),{code:'document_changed'});
   f.state.visible=true;f.state.probeURL='https://page.test/elsewhere';
-  await assert.rejects(f.select('claude','web',''),{code:'stale'});
-  delete f.session.data.doc;await assert.rejects(f.choices('chatgpt'),{code:'stale'});
+  await assert.rejects(f.select('claude','web',''),{code:'document_changed'});
+  delete f.session.data.doc;await assert.rejects(f.choices('chatgpt'),{code:'document_changed'});
 });
 
 const payload = {question:'어디를 누를까요?',candidates:[{id:'12345678901234567890_0',role:'button',name:'도움말'}]};
@@ -247,4 +290,119 @@ test('only an automatic agent step captures; the worker sends sanitized output a
   assert.equal((await f.rpc({...msg,expectedModelRevision:modelRevision})).provider,'claude');
   assert.equal(captures,1);
   assert(!JSON.stringify(f.session.data).includes('raw-'));assert(!JSON.stringify(f.session.data).includes('sanitized-only'));
+});
+
+function agentMessage(modelRevision=0) {
+  return {type:'agentStep',expectedModelRevision:modelRevision,payload:{
+    observationId:require('node:crypto').randomUUID(),goal:'결과',observation:['결과'],history:[],candidates:[],
+  }};
+}
+test('trial can execute an observed action only on the hosted service; personal operations cannot bill another model',async()=>{
+  const f=fixture({plan:'trial',personal:true});
+  f.local.data.provider='custom'; f.local.data.profiles={custom:{baseUrl:'https://old.test/v1',model:'forged'}};
+  const view=await f.rpc({type:'preferences'});
+  assert.equal(view.account.state,'trial'); assert.equal(view.info.provider,'yogi');
+  for(const [msg,sender] of [[{type:'ask',payload},f.source],[{type:'agentParse'},f.source],[{type:'webOpen',provider:'claude'},f.source],
+    [{type:'modelChoices',provider:'gemini'},f.source],[{type:'test',provider:'custom'},f.options],
+    [{type:'patchProfile',provider:'gemini',patch:{model:'override'}},f.options],[{type:'selectModel',provider:'claude'},f.source]]) {
+    await assert.rejects(f.rpc(msg,sender),{code:'pro_required'});
+  }
+  const msg=agentMessage(view.modelRevision);
+  Object.assign(msg,{provider:'custom',apiKey:'not-an-authorization',image:'fake'});
+  const result=await f.rpc(msg);
+  assert.equal(result.model,'hosted-model'); assert.equal(f.hosted.length,1);
+  assert(!JSON.stringify(f.hosted[0].data).includes('not-an-authorization'));
+  assert.equal(f.calls.length+f.requests.length+f.opens.length,0);
+});
+test('expired, unconfigured and unauthenticated users cannot route or run a task, even with a previously cached Pro binding',async()=>{
+  for (const state of ['setup','signed_out','expired']){
+    const f=fixture();
+    f.account.state=state;
+    if (state!=='expired') {f.account.owner='';f.account.session='';}
+    assert.equal(f.local.data.accountBinding.state,'pro');
+    for(const msg of [agentMessage(),{type:'selectModel',provider:'custom',mode:'api',model:'x'},{type:'agentArm'},
+      {type:'agentFollow'},{type:'routeSwitch'}]) await assert.rejects(f.rpc(msg),{code:state});
+    assert.equal(f.hosted.length+f.requests.length+f.calls.length+f.opens.length,0);
+  }
+});
+test('checkout needs a live document; verified entitlement unlocks models on refresh in all enrolled tabs',async()=>{
+  const f=fixture({plan:'expired',personal:false});
+  f.session.data['other-doc']=42;
+  f.state.visible=false;
+  await assert.rejects(f.rpc({type:'accountCheckout'}),{code:'document_changed'});
+  assert.deepEqual(f.opens,[]);
+  f.state.visible=true;
+  const pending=await f.rpc({type:'accountCheckout',paid:true,plan:'pro'});
+  assert.equal(pending.account.state,'expired');
+  assert.deepEqual(f.checkoutCalls,['login-A']);
+  assert.deepEqual(f.opens,['https://www.groble.im/pay?ref=opaque']);
+  await assert.rejects(f.choices('custom'),{code:'expired'});
+  Object.assign(f.account,{state:'pro',proEndsAt:'2099-02-01T00:00:00Z'});
+  const verified=await f.rpc({type:'accountStatus'});
+  assert(verified.modelRevision>pending.modelRevision);
+  assert.equal(verified.account.state,'pro');
+  assert.equal(verified.info.provider,'yogi');
+  assert(!JSON.stringify(verified).includes('login-A'));assert(!JSON.stringify(verified).includes('user-A'));
+  f.changed[0]({modelRevision:{newValue:verified.modelRevision}},'local');
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(f.broadcasts.map(b=>b.id).sort(),[31,42]);
+  for(const b of f.broadcasts) {
+    assert.deepEqual(b.msg.account,verified.account);
+    assert.deepEqual(b.msg.info,verified.info);
+    assert(!Object.hasOwn(b.msg.account,'session'));assert(!Object.hasOwn(b.msg.account,'owner'));
+  }
+  const models=await f.choices('custom');
+  assert.equal(models.models[0].id,'id-1');
+  await f.rpc({type:'accountCheckout'}); assert.equal(f.opens.length,1);
+});
+test('a paid member can select a personal model, return to hosted and restore the previous profile on demand',async()=>{
+  const f=fixture({plan:'pro',personal:false});
+  const first=await f.rpc({type:'accountStatus'}); assert.equal(first.info.provider,'yogi');
+  await f.rpc(agentMessage(first.modelRevision)); assert.equal(f.hosted.length,1);
+  const personal=await f.select('gemini','api','gemini-example',{manual:true});
+  f.state.ask=async config=>({reply:{action:'done'},model:config.model,usedImage:false});
+  const result=await f.rpc(agentMessage(personal.modelRevision));
+  assert.equal(result.model,'gemini-example'); assert.equal(f.requests[0].config.provider,'gemini');
+  const back=await f.rpc({type:'useHosted'});
+  assert.equal(back.info.provider,'yogi'); assert(back.modelRevision>personal.modelRevision);
+  assert.equal(f.local.data.profiles.gemini.model,'gemini-example');
+  await f.rpc(agentMessage(back.modelRevision)); assert.equal(f.hosted.length,2);
+});
+test('account changes isolate the actual credential store and reject inference arriving from the old session',async()=>{
+  const f=fixture();
+  const baseUrl='https://private.example/v1';
+  const selection=await f.patch('custom',{baseUrl,model:'private-model'},
+    {secret:'secret-for-A',secretBaseUrl:baseUrl,activate:true});
+  assert.equal((await f.rpc({type:'hasSecret',provider:'custom'},f.options)).hasSecret,true);
+  let release, sent;
+  const active=new Promise(r=>{sent=r;});
+  f.state.ask=()=>new Promise(r=>{sent();release=()=>r({model:'private-model',reply:{action:'done'}});});
+  const inference=f.rpc(agentMessage(selection.modelRevision));await active;
+  Object.assign(f.account,{owner:'user-B',session:'login-B'});
+  const next=await f.rpc({type:'accountStatus'});
+  assert.equal(f.requests[0].options.signal.aborted,true);
+  release();await assert.rejects(inference,{code:'stale'});
+  assert.equal(next.info.provider,'yogi');assert.deepEqual(f.local.data.profiles,{});
+  assert.equal((await f.rpc({type:'hasSecret',provider:'custom',baseUrl},f.options)).hasSecret,false);
+  await f.patch('custom',{baseUrl,model:'second-model'},{secret:'secret-for-B',secretBaseUrl:baseUrl,activate:true});
+  Object.assign(f.account,{owner:'user-A',session:'new-login-A'});
+  const restored=await f.rpc({type:'accountStatus'});assert.equal(restored.info.model,'private-model');
+  await f.choices('custom'); assert.equal(f.calls.at(-1).apiKey,'secret-for-A');
+  assert(!JSON.stringify(restored).includes(baseUrl));
+});
+
+test('model turns on a changed same-document path use its live observation and still reject mismatched pages and tabs',async()=>{
+  const f=fixture({plan:'trial'});
+  const view=await f.rpc({type:'preferences'});
+  const url=new URL('/genres/',f.source.url).href;
+  f.state.tabURL=f.state.probeURL=url;
+  const request={...agentMessage(view.modelRevision),observedURL:url};
+  await f.rpc(request);
+  assert.equal(f.hosted.length,1);
+  for(const target of [f.source.url,'https://outside.example/genres/']){
+    await assert.rejects(f.rpc({...request,observedURL:target}),{code:'document_changed'});
+  }
+  f.state.visible=false;
+  await assert.rejects(f.rpc(request),{code:'document_changed'});
+  assert.equal(f.hosted.length,1);
 });

@@ -4,7 +4,10 @@
   const E = globalThis.YeopjariElements, T = globalThis.YeopjariTyping;
   const headings = 'h1,h2,h3,h4,h5,h6,[role=heading]';
   const outputs = 'output,[role=status],[role=alert],[aria-live=polite],[aria-live=assertive],caption,figcaption';
-  const readings = 'article p,main p,[role=main] p,table tr,[role=row]';
+  const readings = 'p,li,[role=listitem],tr,[role=row]';
+  const documentArea = 'article,main,[role=main],[role=document]';
+  const nonReading = 'form,fieldset,input,textarea,select,button,[contenteditable]:not([contenteditable=false]),[role=textbox],pre,code,nav,[role=navigation],footer,[role=menu],[role=listbox],[role=dialog],[role=alertdialog],[role=application],[role=feed],[role=log],.cm-editor,.CodeMirror,.monaco-editor,[data-message-author-role],[data-message-id],[data-chat-message],[data-testid^="conversation-turn"],[aria-label*="chat" i],[aria-label*="대화"],[aria-label*="conversation" i]';
+  const composer = 'textarea,[contenteditable]:not([contenteditable=false]),[role=textbox],[role=log],[data-message-author-role],[data-chat-message]';
   const regions = 'dialog,[role=dialog],[role=alertdialog],[role=menu],[role=listbox],[role=tabpanel],section,article,main,nav,aside,[role=region],[role=toolbar]';
   const privateArea = '[inert],[aria-hidden=true],[hidden],[data-private],[data-sensitive],[data-1p-ignore],.xterm,.terminal-wrapper,[data-terminal],[role=log]';
   const sensitive = /password|passcode|one.time.code|webauthn|cc-|credit.?card|card.?number|social.?security|api.?key|access.?token|private.?key|비밀번호|인증\s*(?:코드|번호)|신용\s*카드|주민\s*등록|보안\s*코드|계좌\s*번호|시크릿/iu;
@@ -35,6 +38,68 @@
   function headingName(el) {
     if (!el || !E.visible(el) || privateElement(el)) return '';
     return clean(el.getAttribute('aria-label')) || visibleText(el);
+  }
+  // A paragraph can span several screens. Only send text whose own painted
+  // lines are on screen, including when the user's language differs from the page.
+  function visiblePassages(block, budget) {
+    if (!document.createRange || block.closest(nonReading) || privateElement(block) || !E.visible(block)) return [];
+    const fragments=[], range=document.createRange(), root=block.getRootNode();
+    const inViewport=r=>r.width>0 && r.height>0 && r.left>=0 && r.top>=0 && r.right<=innerWidth && r.bottom<=innerHeight;
+    function collect(text,start,end) {
+      if (end<=start || budget.ranges<=0) return;
+      budget.ranges--;
+      range.setStart(text,start); range.setEnd(text,end);
+      const box=range.getBoundingClientRect();
+      if (box.bottom<=0 || box.top>=innerHeight || box.right<=0 || box.left>=innerWidth || !box.width || !box.height) {
+        fragments.push(null); return;
+      }
+      if (end-start<=240 && inViewport(box)) {
+        const lines=[...range.getClientRects()].filter(r=>r.width>0 && r.height>0);
+        const hits=lines.flatMap(r=>[0.05,0.5,0.95].map(f=>
+          inViewport(r) && root.elementFromPoint(r.left+r.width*f,r.top+r.height/2)===text.parentElement));
+        if (!hits.some(Boolean)) { fragments.push(null); return; }
+        if (hits.every(Boolean)) { fragments.push(text.data.slice(start,end)); return; }
+      }
+      // Stop at whole words near a clipped/covered edge. Long unbroken CJK
+      // text can still be divided without including the hidden prefix.
+      if (end-start<2) { fragments.push(null); return; }
+      let middle=start+Math.floor((end-start)/2);
+      const breakAt=text.data.slice(middle,Math.min(end-1,middle+20)).search(/\s/u);
+      if (breakAt>=0) middle+=breakAt+1;
+      collect(text,start,middle);
+      collect(text,middle,end);
+    }
+    function visit(parent) {
+      for (const child of parent.childNodes || []) {
+        if (!budget.ranges || fragments.length>256) break;
+        if (child.nodeType===3) {
+          if (!child.data.trim()) { fragments.push(' '); continue; }
+          if (secretText.test(child.data) || sensitive.test(child.data)) { fragments.push(null); continue; }
+          collect(child,0,child.length);
+        } else if (child.nodeType===1) {
+          if (child.matches(readings+','+nonReading) || privateElement(child) || !child.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}))
+            fragments.push(null);
+          else visit(child);
+        }
+      }
+    }
+    visit(block);
+    const result=[];
+    for (const part of fragments.map(v=>v===null?'\n':v.replace(/\s+/gu,' ')).join('').split('\n')) {
+      let line=part.replace(/[\x00-\x1f\x7f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/gu,' ').replace(/\s+/gu,' ').trim();
+      if (secretText.test(line) || sensitive.test(line)) continue;
+      while (line && result.length<8) {
+        let end=Math.min(line.length,240);
+        if (end<line.length) {
+          const boundary=line.lastIndexOf(' ',end);
+          if (boundary>100) end=boundary;
+        }
+        const snippet=line.slice(0,end).trim();
+        if (snippet.length>=8) result.push(snippet);
+        line=line.slice(end).trim();
+      }
+    }
+    return result;
   }
   function relatedContext(el) {
     const parts = [];
@@ -136,6 +201,34 @@
       el.ownerDocument?.querySelector('base[target]')?.getAttribute('target') ?? '';
     return ['', '_self', '_blank'].includes(raw.toLowerCase()) ? raw.toLowerCase() : null;
   }
+  // A heading link describes a reading destination. Never activate the anchor
+  // or change the hash: sites can attach unrelated actions to either event.
+  const copySection = /(?:링크|주소)\s*(?:를\s*)?복사|\bcopy\b.*\b(?:link|url|permalink)\b/iu;
+  function sectionHeading(el,name) {
+    if (!el.isConnected || !el.matches('a[href]') || !name || el.closest(headings+',form,fieldset,dialog,[role=dialog],[role=alertdialog],[aria-modal=true]') ||
+        el.hasAttribute('download') || el.relList?.contains('payment') || !['','_self'].includes(navTarget(el)) ||
+        el.matches('[aria-disabled=true]') || el.hasAttribute('role') && el.getAttribute('role')!=='link' ||
+        copySection.test([name,el.getAttribute('aria-label'),el.getAttribute('title')].join(' '))) return null;
+    let id;
+    try {
+      const target=new URL(el.href), currentURL=new URL(location.href);
+      if (!target.hash || target.hash.includes(':~:')) return null;
+      id=decodeURIComponent(target.hash.slice(1)); target.hash=''; currentURL.hash='';
+      if (target.href!==currentURL.href) return null;
+    } catch { return null; }
+    const heading=el.getRootNode().getElementById(id);
+    if (!heading?.isConnected || !heading.matches(headings) || privateElement(heading) ||
+        heading.isContentEditable || !heading.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})) return null;
+    // A trailing permalink icon or copy button belongs to the heading, but is
+    // not part of its title. The source must itself carry the matching caption.
+    let title=heading.innerText.trim();
+    for (const control of [...heading.querySelectorAll('a[href],button,[role=button]')].reverse()) {
+      const caption=control.innerText.trim();
+      if (caption && title.endsWith(caption)) title=title.slice(0,-caption.length).trim();
+    }
+    const normalize=text=>text.replace(/\s+/gu,' ').trim();
+    return normalize(title)===name && normalize(el.innerText)===name ? heading : null;
+  }
   function navigation(el) {
     if (el.matches('a[href]')) {
       const u = publicURL(el.href,information.test(E.label(el))), target = navTarget(el);
@@ -180,7 +273,33 @@
     return !!(el.matches('div,span') && (el.hasAttribute('onclick') || controlled(el)) &&
       (el.tabIndex>=0 || getComputedStyle(el).cursor==='pointer'));
   }
+  const dialogs='dialog,[role=dialog],[role=alertdialog],[aria-modal=true]';
+  const closeLabel=/^(?:(?:close|dismiss)(?: (?:the )?(?:dialog|modal|popup|window))?|(?:(?:대화\s*상자|창|팝업|모달)\s*)?닫기)$/iu;
+  const consequentialDialog=/삭제|제거|탈퇴|해지|폐기|결제|구매|송금|이체|카드\s*번호|주문|변경\s*사항|저장하지|확정|정말|\b(?:delete\w*|delet(?:ing|ion)|remove\w*|eras(?:e|ing)|discard\w*|deactivat\w*|unsubscrib\w*|cancel (?:the )?(?:subscription|order)|close (?:your |this )?account|pay(?:ment)?|checkout|purchase|place order|credit card|buy|transfer|refund|withdraw|publish|send now|upload|unsaved|confirm\w*|are you sure)\b/iu;
+  // undefined = ordinary control, null = a close-looking control that cannot safely dismiss this dialog.
+  function dismissal(el,name) {
+    if (!closeLabel.test(name)) return undefined;
+    const dialog=el.closest(dialogs);
+    if (!dialog) return undefined;
+    if (privateElement(el) || privateElement(dialog) || !E.visible(el) || !E.visible(dialog) ||
+        dialog.matches('[role=alertdialog]') || !el.matches('button,div[role=button],span[role=button]') ||
+        el.closest('a[href]') || ['form','href','formaction','formmethod','formtarget','formenctype','command','commandfor','popovertarget'].some(k=>el.hasAttribute(k)) ||
+        el.matches('button') && (el.hasAttribute('type') && el.type!=='button' || (el.form || el.closest('form')) && el.type!=='button'))
+      return null;
+    const captions=[el.getAttribute('aria-label'),el.getAttribute('title'),el.innerText].map(v=>v?.trim()).filter(Boolean);
+    if (captions.some(v=>!closeLabel.test(v) && !/^[×✕✖x]$/iu.test(v))) return null;
+    const headingIds=[dialog.getAttribute('aria-labelledby'),dialog.getAttribute('aria-describedby')].filter(Boolean).join(' ').split(/\s+/u);
+    const labels=headingIds.filter(Boolean).map(id=>dialog.getRootNode().getElementById(id)?.textContent);
+    if (consequentialDialog.test([dialog.getAttribute('aria-label'),dialog.innerText,...labels].join(' ')) ||
+        [...dialog.querySelectorAll('button,[role=button],input[type=submit]')].some(b=>consequentialDialog.test(E.label(b))) ||
+        dialog.querySelector('input[autocomplete^="cc-"],input[autocomplete^="transaction-"]')) return null;
+    // Closing a dialog with an existing draft can lose the user's input. Inspect only whether a field is occupied.
+    const fields=dialog.querySelectorAll('input:not([type]),input[type=text],input[type=email],input[type=password],textarea,[contenteditable=true]');
+    if ([...fields].some(field=>field.isContentEditable ? !!field.textContent?.length : !!field.value?.length)) return null;
+    return dialog;
+  }
   function blocked(el,name) {
+    if (el.matches('a[href]') && copySection.test([name,el.getAttribute('title'),el.getAttribute('aria-label')].join(' '))) return true;
     const owner=el.form || el.closest('dialog,[role=dialog],[role=alertdialog],form,fieldset');
     const localTitle=owner?.querySelector('legend,'+headings);
     if (dangerous.test([owner?.getAttribute('aria-label'),localTitle && visibleText(localTitle)].join(' ')) ||
@@ -193,7 +312,7 @@
   }
   function navigationFor(el) {
     if (!el?.isConnected || !E.visible(el) || privateElement(el) || blocked(el,E.label(el))) return null;
-    return structuralButton(el) ? null : navigation(el);
+    return structuralButton(el) || sectionHeading(el,E.label(el)) ? null : navigation(el);
   }
   function actionsFor(row) {
     const {element:el,name,editor} = row;
@@ -222,6 +341,9 @@
     return !privateElement(el) && !blocked(el,E.label(el)) && T?.allowed(el);
   }
   function supported(r) {
+    if (r.section) return {actions:['click'],keys:[]};
+    const dialog = !r.scroll ? dismissal(r.element,r.name) : undefined;
+    if (dialog !== undefined) return {actions:dialog ? ['click'] : [],keys:[]};
     const actions = actionsFor(r);
     if (r.scroll || privateElement(r.element) || blocked(r.element,r.name)) return {actions,keys:[]};
     const keys=globalThis.YogiAgentKeys?.keysFor(r.element) || [];
@@ -308,9 +430,11 @@
       const r = rows.get(id);
       if (!r || !current() || !r.element.isConnected || privateElement(r.element)) return null;
       const el = r.element;
+      if (!r.scroll && r.dismissal !== dismissal(el,r.name)) return null;
       if (!r.scroll && (!E.visible(r.anchor) || modelName(el) !== r.name || relatedContext(el) !== r.context || selectionState(el)!==r.initialState)) return null;
       if (r.scroll && el !== document.scrollingElement && !E.visible(el)) return null;
-      const nav = !r.scroll && !structuralButton(el) && !blocked(el,r.name) ? navigation(el) : null;
+      if (!r.scroll && sectionHeading(el,r.name)!==r.section) return null;
+      const nav = !r.scroll && !r.section && !structuralButton(el) && !blocked(el,r.name) ? navigation(el) : null;
       if (r.issuedNav?.url!==nav?.url || r.issuedNav?.newTab!==nav?.newTab) return null;
       return {...r, existing:!r.scroll && textSize(el)>0, navigation:nav};
     }
@@ -367,8 +491,12 @@
       for (const r of shown) {
         const id = batch+'_'+candidates.length;
         rows.set(id,r);
+        if (!r.scroll) {
+          r.dismissal=dismissal(r.element,r.name);
+          r.section=sectionHeading(r.element,r.name);
+        }
         r.initialState=selectionState(r.element);
-        r.issuedNav = !r.scroll && !structuralButton(r.element) && !blocked(r.element,r.name) ? navigation(r.element) : null;
+        r.issuedNav = !r.scroll && !r.section && !structuralButton(r.element) && !blocked(r.element,r.name) ? navigation(r.element) : null;
         const opts = r.element.tagName === 'SELECT' ? options(r.element) : undefined;
         const range = rangeOf(r.element);
         const state = r.scroll ? scrollState(r.element) : stateText(r.element);
@@ -376,36 +504,51 @@
         const {actions,keys} = supported(r);
         if (keys.length) r.keyNavigation=Object.fromEntries(keys.map(key=>[key,globalThis.YogiAgentKeys.navigationFor(r.element,key)]));
         const focused=keys.length && focusedChoice(r.element);
-        const details = [state,selected && '선택 '+selected,range && '현재 값 '+r.element.value,focused && '현재 선택 위치 '+focused,r.editor && '코드 편집기',
+        const details = [state,r.section && '목차 · 이 문서의 해당 제목으로 스크롤',selected && '선택 '+selected,range && '현재 값 '+r.element.value,focused && '현재 선택 위치 '+focused,r.editor && '코드 편집기',
           actions.includes('type') && (textSize(r.element)>0 ? '내용 있음' : '비어 있음')].filter(Boolean).join(', ');
         candidates.push({id,name:r.name,role:r.role,context:r.context,state:details,actions,...(keys.length?{keys}:{}),...(opts?{options:opts}:{}),...(range?{range}:{})});
         const written = writes.get(r.element);
         if (written && writtenContent(r.element)===written.after && written.after.includes(written.value))
           evidence.unshift(r.name+' · 입력 확인 '+clean(written.value).slice(0,65));
-        if (details && !r.scroll && evidence.length<14) evidence.push(r.name+' · '+details);
+        if (details && !r.scroll && !r.section && evidence.length<14) evidence.push(r.name+' · '+details);
         if (actions.includes('type')) lastObserved.set(r.element,{batch, mark:T.capture(r.element)});
       }
-      const structure = [], content=[];
+      const structure = [], content=[], passages=[], safeAreas=new Map(), budget={ranges:600};
       for (const tree of E.roots(host)) {
+        for (const node of tree.querySelectorAll(readings)) {
+          if (passages.length>=8 || !budget.ranges) break;
+          const area=node.closest('main,[role=main]') || node.closest(documentArea);
+          const table=node.matches('tr,[role=row]');
+          if (!area && !table || node.closest(privateArea+','+nonReading)) continue;
+          // Editable documents and conversation threads frequently use ordinary
+          // article/list/paragraph markup for private text alongside a composer.
+          if (area && !safeAreas.has(area)) safeAreas.set(area,!area.querySelector(composer));
+          if (area && !safeAreas.get(area)) continue;
+          for (const text of visiblePassages(node,budget)) {
+            if (!area && !terms.some(t=>text.toLowerCase().includes(t))) continue;
+            if (!passages.includes(text)) passages.push(text);
+            if (passages.length>=8) break;
+          }
+        }
         if (content.length<8) {
-          for (const node of tree.querySelectorAll(outputs+','+readings)) {
-            if (!E.visible(node)) continue;
+          for (const node of tree.querySelectorAll(outputs)) {
+            if (!E.visible(node) || node.closest(nonReading)) continue;
             const text=visibleText(node);
             if (!text || content.includes(text)) continue;
-            if (!node.matches(outputs) && !terms.some(t=>text.toLowerCase().includes(t.replace(/[을를은는이가의]$/u,'')))) continue;
             content.push(text);
             if (content.length>=8) break;
           }
         }
         for (const node of tree.querySelectorAll(headings+',dialog[open],[role=dialog],[role=menu]')) {
           if (structure.length>=12) break;
+          if (node.matches(headings) && node.closest(nonReading)) continue;
           const label = node.matches(headings) ? headingName(node) : E.visible(node) && !privateElement(node) &&
             (clean(node.getAttribute('aria-label')) || headingName(node.querySelector(headings)));
           if (label && !structure.includes(label)) structure.push(label);
         }
         if (structure.length>=12) break;
       }
-      const result={candidates,evidence:[...new Set([...evidence.filter(s=>s.includes(' · 입력 확인 ')),...content,...structure,...evidence])].slice(0,24)};
+      const result={candidates,evidence:[...new Set([...evidence.filter(s=>s.includes(' · 입력 확인 ')),...passages,...content,...structure,...evidence])].slice(0,24)};
       if (typeof innerWidth==='number' && typeof innerHeight==='number' && innerWidth>0 && innerHeight>0) {
         const items=[];
         for (const c of candidates) {
@@ -526,6 +669,10 @@
       return output;
     }
     function read(r) {
+      if (r.section) {
+        const rect=r.section.getBoundingClientRect();
+        return {top:rect.top,left:rect.left,visible:E.visible(r.section)};
+      }
       const el = r.element, area = controlled(el);
       const visible=area?.matches('details') ? area.open : area?.checkVisibility({checkOpacity:true,checkVisibilityCSS:true});
       return {flags:stateText(el),area,visible,
@@ -537,7 +684,9 @@
       const r = resolve(id);
       if (!r) return null;
       const token = Object.freeze({});
-      marks.set(token,{batch,url,r,before:read(r)});
+      const dialogRoot=r.dismissal?.getRootNode();
+      const openDialogs=dialogRoot && new Set([...dialogRoot.querySelectorAll(dialogs)].filter(node=>E.visible(node)));
+      marks.set(token,{batch,url,r,before:read(r),dialogRoot,openDialogs});
       return token;
     }
     async function verify(token,{signal} = {}) {
@@ -546,7 +695,27 @@
       const {r,before} = m, el = r.element;
       let previous='';
       for (let i=0;i<13;i++) {
-        if (signal?.aborted || !current() || m.batch!==batch || !el.isConnected || privateElement(el)) return failure('확인할 화면이 바뀌었어요.');
+        if (signal?.aborted || !current() || m.batch!==batch) return failure('확인할 화면이 바뀌었어요.');
+        if (r.section) {
+          if (sectionHeading(el,r.name)!==r.section) return failure('목차에 연결된 제목이 바뀌었어요.');
+          const now=read(r);
+          const shown=now.visible && (!before.visible || Math.abs(now.top-before.top)>1 || Math.abs(now.left-before.left)>1);
+          if (shown && previous==='visible') return {ok:true,changed:true,evidence:[r.name+' · 해당 제목이 화면에 표시됐어요.']};
+          previous=shown ? 'visible' : '';
+          if (i<12) await delay(75);
+          continue;
+        }
+        if (r.dismissal) {
+          // A successful dismissal often removes the button itself. Only the observed dialog disappearing counts.
+          const gone=!r.dismissal.isConnected || r.dismissal.closest('[hidden],[aria-hidden=true]') ||
+            !r.dismissal.checkVisibility({checkOpacity:true,checkVisibilityCSS:true});
+          const changed=Boolean(gone && ![...m.dialogRoot.querySelectorAll(dialogs)].some(node=>!m.openDialogs.has(node) && E.visible(node)));
+          if (changed && previous==='dismissed') return {ok:true,changed:true,evidence:[r.name+' · 대화상자가 닫혔어요.']};
+          previous=changed ? 'dismissed' : '';
+          if (i<12) await delay(75);
+          continue;
+        }
+        if (!el.isConnected || privateElement(el)) return failure('확인할 화면이 바뀌었어요.');
         const now = read(r), facts = [];
         const click=!m.action || m.action==='click' || m.action==='press';
         if (m.action==='press' && now.focus && now.focus!==before.focus) facts.push(r.name+' · 현재 선택 위치 '+now.focus);
@@ -590,7 +759,9 @@
         if (action==='click') {
           if (r.navigation && (opts.navigation?.url!==r.navigation.url || opts.navigation?.newTab!==r.navigation.newTab)) return failure('탐색할 실제 링크를 먼저 확인해 주세요.');
           if (opts.navigation && !r.navigation) return failure('탐색할 링크가 바뀌었어요.');
-          remember(); el.click();
+          remember();
+          if (r.section) r.section.scrollIntoView({behavior:'instant',block:'center',inline:'nearest'});
+          else el.click();
           if (r.navigation) return {ok:true,changed:false,evidence:[],navigationPending:true};
         } else if (action==='press') {
           const keys=globalThis.YogiAgentKeys;

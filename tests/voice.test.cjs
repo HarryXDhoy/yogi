@@ -145,7 +145,7 @@ test('an explicit enable and fold allow wake to reopen the panel, and hiding the
   vm.runInContext(source, ctx);
   const classes = new Set();
   const doc = {defaultView:h.win, hidden:false};
-  const nodes = Object.fromEntries(['voiceMic','voiceSound','voiceNote','voiceFold','voiceReopen','panel'].map(key => [key, {
+  const nodes = Object.fromEntries(['voiceMic','micLabel','voiceSound','voiceNote','voiceFold','voiceReopen','panel'].map(key => [key, {
     setAttribute(name, value) { this[name] = value; }, focus() {},
     classList: {add:k => classes.add(k), remove:k => classes.delete(k)},
   }]));
@@ -179,4 +179,37 @@ test('a normal recognition timeout rearms only until the user switches the micro
   h.sessions[1].onend();
   h.tick(1000);
   assert.equal(h.sessions.length, 2);
+});
+
+test('pressing the primary mic starts the first request directly, then waits for the next wake word', () => {
+  const h = harness();
+  h.voice.toggleMic(true);
+  h.results(h.sessions[0], 0, '이번 일요일에 도서관이 몇 시에 닫는지 찾아줘');
+  h.tick(900);
+  assert.deepEqual(h.asked, ['이번 일요일에 도서관이 몇 시에 닫는지 찾아줘']);
+  h.spoken[0].onend();
+  h.results(h.sessions[1], 0, '옆 사람과 대화 중');
+  h.tick(1200);
+  assert.equal(h.asked.length, 1);
+});
+
+test('repeating the last guidance speaks it without opening the microphone', () => {
+  const h = harness();
+  h.voice.repeat('자료실 이용 시간을 확인하세요.');
+  assert.equal(h.spoken[0].text, '자료실 이용 시간을 확인하세요.');
+  assert.equal(h.sessions.length, 0);
+  h.spoken[0].onend();
+  h.voice.say('다음 자동 안내');
+  assert.equal(h.spoken.length, 1);
+});
+
+test('selected narration speed applies to replay and defaults safely for stale settings', () => {
+  const h = harness();
+  h.voice.setRate(0.8);
+  h.voice.repeat('천천히 읽어 주세요.');
+  assert.equal(h.spoken[0].rate, 0.8);
+  h.spoken[0].onend();
+  h.voice.setRate(NaN);
+  h.voice.repeat('다시요.');
+  assert.equal(h.spoken[1].rate, 1);
 });
