@@ -19,7 +19,7 @@ https://pkdhonmhnimkehmfdklgkgjieaeiiolc.chromiumapp.org/supabase
 
 ## 2. 구독 상품과 무료·Pro 모델 준비
 
-1. 그로블 **내 스토어 → 상품 관리 → 상품 등록하기 → 결제창 생성**에서 요기 Pro를 **서비스형 · 1개월 정기결제 · 월 9,900원**으로 등록하세요. 무료 플랜은 요기 계정에 자동 적용되고, Pro 구독을 선택한 고객은 그로블에서 첫 회차부터 9,900원을 결제합니다. 판매자 인증, 그로블 판매자 Pro 이상, 상품 검수가 필요합니다. 상품이 **판매중**이 되면 상품 관리의 **구매자용 결제 링크**를 복사하세요. 임시저장이나 판매예정 상태에서는 주문을 받을 수 없습니다. [그로블 결제창 안내](https://www.groble.im/help/guides/payment-window) · [정기결제 안내](https://www.groble.im/help/guides/payment-types)
+1. 그로블 **내 스토어 → 상품 관리**에서 **요기 Pro** 상품 하나를 관리합니다. 운영 스토어의 상품 ID는 `UiUmxn`이며 **서비스형 · 1개월 정기결제 · 월 9,900원(부가세 포함)**입니다. 새 스토어에서 시작한다면 **상품 등록하기 → 결제창 생성**에서 이를 등록하고 판매중 상태를 확인한 뒤 구매자용 결제 링크를 복사하세요. 무료 플랜은 요기 계정에 자동 적용됩니다. [그로블 결제창 안내](https://www.groble.im/help/guides/payment-window) · [정기결제 안내](https://www.groble.im/help/guides/payment-types)
 2. 같은 상품의 인코딩된 상품 ID를 확인하세요. 이 값은 그로블 웹훅의 `data.object.content.id`에 해당합니다. 판매자 상품 정보에서 식별자를 확인하기 어려우면 그로블 지원에 해당 구매 링크의 상품 ID를 요청하세요. 계정에 연결한 그로블 MCP의 상품 조회로도 상품 정보를 볼 수 있습니다. 요기는 구매 링크에 계정별 `ref`를 붙여 결제를 연결합니다. 구매자를 요기 설정의 **업그레이드** 버튼으로 안내하세요. [웹훅 이벤트 필드](https://www.groble.im/help/guides/webhook-events)
 3. 무료 플랜에는 운영 모델을 연결하고 Pro에는 공식 GPT-6.2 Sol을 연결하세요. 두 모델에 접근할 수 있는 운영용 API 키 한 개와 서로 다른 모델 ID 두 개를 준비하세요. 공식 OpenAI의 Pro 모델에는 Responses API와 입력 토큰 계산 권한이 필요합니다.
 4. 저장소 루트에서 `supabase/.env.example`을 `supabase/functions/.env`로 복사한 뒤 아래 값들을 입력하세요. 실제 값이 들어간 파일은 Git에서 제외됩니다.
@@ -41,6 +41,8 @@ https://pkdhonmhnimkehmfdklgkgjieaeiiolc.chromiumapp.org/supabase
 | `GROBLE_WEBHOOK_SECRET` | 아래 3단계에서 그로블이 발급하는 서명 키 |
 
 ### 원화 예산 계산
+
+일반과세자가 국내에 과세 서비스를 판매하는 경우 고객이 결제한 9,900원은 공급가액 9,000원과 매출 부가세 900원으로 나뉩니다. 마진 계산은 공급가액에서 시작합니다. 그로블 정산 명세의 플랫폼·결제 수수료 및 수수료에 붙는 부가세를 구분하고, 실제 모델·운영 비용을 반영하세요. 실제 부가세 납부액은 공제 가능한 매입세액과 판매자의 과세유형에 따라 달라집니다. [국세청 부가가치세 안내](https://www.nts.go.kr/nts/cm/cntnts/cntntsView.do?cntntsId=7693&mi=2271) · [그로블 정산 안내](https://www.groble.im/help/guides/payment-settlement-refund)
 
 신규 판매가는 월 9,900원(부가세 포함)이며, 실제 결제가 확인된 회차에 4,500원의 AI 이용 예산을 제공합니다. 모델 호출의 청구 기준은 서버에서 관리합니다. 출시 단가는 1달러당 1,400원 가정으로, GPT-6.2 Sol의 Standard 요금 100만 토큰당 입력 2,800원, 캐시 읽기 140원, 출력 14,000원입니다. 공급자 가격이나 환율이 변하면 단가 설정을 검토하세요. [공식 모델 요금](https://developers.openai.com/api/docs/models/gpt-6.2-sol)
 

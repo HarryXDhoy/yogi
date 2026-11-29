@@ -140,9 +140,29 @@ Deno.test('free goals recur monthly and only a verified paid period spends its p
     const spent=(await call('status')).data;
     assert.equal(spent.usage.limit,4500); assert.equal(spent.usage.used,4496);
     assert.equal(spent.offer,null);
-    assert.equal((await call('step')).data.code,'monthly_limit');
+    assert.equal((await call('step')).data.quotaState,'insufficient_budget');
+    // The positive balance above and zero spendable won have different user messages.
+    await db.query('insert into yogi_private.api_charges values ($1,$2,$3,4800000,4800000)',
+      [first,crypto.randomUUID(),'paid/'+charge]);
+    assert.equal((await call('status')).data.usage.used,4500);
+    assert.equal((await call('step')).data.quotaState,'pro_budget_exhausted');
     assert.equal((await call('step','second-session')).data.code,'setup');
     assert.deepEqual(modelCalls,['free-model','free-model','gpt-6.2-sol','gpt-6.2-sol']);
     assert.equal((await db.query('select * from yogi_private.billing_events')).rows.length,1);
+    settings.YOGI_DEFAULT_MODEL='free-model';
+    const lastFreeTask=crypto.randomUUID();
+    for (let i=1;i<=10;i++) {
+      const start=await call('step','second-session',i===10 ? {taskId:lastFreeTask} : {});
+      assert.equal(start.status,200);
+    }
+    assert.equal((await call('status','second-session')).data.usage.used,10);
+    const denied=await call('step','second-session');
+    assert.equal(denied.status,429);
+    assert.equal(denied.data.quotaState,'free_exhausted');
+    // Let the separate one-minute rate limit pass for the final task's next step.
+    await db.query("update yogi_private.model_steps set reserved_at=now()-interval '2 minutes' where user_id=$1",[second]);
+    assert.equal((await call('step','second-session',{taskId:lastFreeTask})).status,200);
+    assert.equal((await call('status','second-session')).data.usage.used,10);
+    assert.equal(modelCalls.length,15);
   } finally { await db.close(); }
 });

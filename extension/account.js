@@ -8,7 +8,7 @@ globalThis.YogiAccount = (() => {
     login:'Google로 로그인해 주세요.',
     cancelled:'Google 로그인을 취소했어요.',
     stale:'로그인 계정이 바뀌었어요. 다시 시도해 주세요.',
-    monthly_limit:'남은 이용량으로 이 요청을 계속할 수 없어 멈췄어요. 추가 요금은 없어요. 사용 설정에서 남은 이용량과 이용 기간을 확인해 주세요.',
+    monthly_limit:'남은 사용량이 이번 단계를 진행하기에 부족해요. 추가 요금 없이 멈췄어요.',
     task_limit:'이 작업의 최대 단계 수에 도달했어요. 남은 일을 새 요청으로 맡겨 주세요.',
     task_mismatch:'기존 작업의 목표가 바뀌었어요. 새로운 요청으로 시작해 주세요.',
     limit:'요기 AI의 사용 한도에 도달했어요. 잠시 뒤 다시 시도해 주세요.',
@@ -23,6 +23,13 @@ globalThis.YogiAccount = (() => {
     unverified:'현재 화면에서 결과를 확인하지 못했어요.',
   });
   const problem = code => Object.assign(new Error(errors[code]), {code});
+  const quotaMessages = Object.freeze({
+    free_exhausted:'이번 달 무료 요청 10건을 다 썼어요.',
+    pro_budget_exhausted:'이번 회차의 Pro AI 예산을 다 썼어요.',
+    pro_tasks_exhausted:'이번 회차의 Pro 요청을 다 썼어요.',
+    no_allowance:'이번 회차에 쓸 수 있는 Pro 사용량이 없어요.',
+    insufficient_budget:errors.monthly_limit,
+  });
   const config = globalThis.YogiAccountConfig || {};
   let lifetime = new AbortController();
   let writes = Promise.resolve(), refreshJob = null, signInJob = null;
@@ -137,6 +144,8 @@ globalThis.YogiAccount = (() => {
   }
   function apiError(response, data) {
     const code = data?.code;
+    if (code==='monthly_limit' && typeof data.quotaState==='string' && Object.hasOwn(quotaMessages,data.quotaState))
+      return Object.assign(new Error(quotaMessages[data.quotaState]),{code});
     if (typeof code === 'string' && Object.hasOwn(errors,code)) return problem(code);
     if (response.status === 401) return problem('login');
     if (response.status === 429) return problem('limit');

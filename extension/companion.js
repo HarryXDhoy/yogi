@@ -1819,7 +1819,10 @@
       if (result.status!=='handoff') await saveHistory(run,'historyOutcome',{outcome:prefix + result.message});
     }
     function submit(q, localOnly = false, arrivedId = null, resumed = null) {
-      if (!resumed && !canUseAI) { status($('.planStatus').textContent || '요기 이용 상태를 확인하고 있어요.'); return false; }
+      if (!resumed && !canUseAI) {
+        status(accountControls.limitMessage || $('.planStatus').textContent || '요기 이용 상태를 확인하고 있어요.');
+        return false;
+      }
       q = q.trim();
       if (!q) { question.focus(); return false; }
       reset(resumed?.runId);
@@ -1838,7 +1841,8 @@
       void runGoal(run,resumed).catch(async err => {
         if (agent === run && !run.controller.signal.aborted) {
           cursor.idle(anchor);
-          const detail='멈춤 · ' + (err.message || '현재 화면에서 진행할 수 없어요.');
+          const exhausted=err.code==='monthly_limit' && accountControls.limitMessage;
+          const detail='멈춤 · ' + (exhausted || err.message || '현재 화면에서 진행할 수 없어요.');
           status(detail);
           if (run.historyStarted) await saveHistory(run,'historyOutcome',{outcome:detail});
         }

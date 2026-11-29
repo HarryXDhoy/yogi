@@ -337,3 +337,20 @@ test('monthly accounts reject older and malformed access and send only the curre
   a.step=()=>json({code:'monthly_limit'},429);
   await assert.rejects(a.worker.model(page,{taskId,taskGoal}),{code:'monthly_limit'});
 });
+
+test('quota errors distinguish actual exhaustion from a step that cannot fit the remaining allowance',async()=>{
+  const a=setup(), taskId=randomUUID(), taskGoal='확인';
+  await a.worker.signIn();
+  const page={observationId:randomUUID(),goal:taskGoal,observation:[],history:[],candidates:[]};
+  for (const [quotaState,message] of [
+    ['free_exhausted',/무료 요청 10건을 다 썼어요/],
+    ['pro_budget_exhausted',/Pro AI 예산을 다 썼어요/],
+    ['pro_tasks_exhausted',/Pro 요청을 다 썼어요/],
+    ['no_allowance',/Pro 사용량이 없어요/],
+    ['insufficient_budget',/이번 단계를 진행하기에 부족/],
+    ['unknown',/이번 단계를 진행하기에 부족/],
+  ]) {
+    a.step=()=>json({code:'monthly_limit',quotaState,message:'private server detail'},429);
+    await assert.rejects(a.worker.model(page,{taskId,taskGoal}),{code:'monthly_limit',message});
+  }
+});
