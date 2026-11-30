@@ -26,6 +26,8 @@
 
 요기 설치·사용에 관한 문의를 남길 때에는 화면에서 개인정보를 가려 주세요. [개인정보 처리방침](PRIVACY.md) · [요기 사용 문의](https://github.com/HarryXDhoy/yogi/issues)
 
+사용 중 불편했던 점이나 필요한 기능은 **요기 설정 → 개선 의견 보내기**에서 알려주세요. [개선 의견 보내기](https://docs.google.com/forms/d/e/1FAIpQLSdTcnEsnuaJgMEsd0hAHzB4U4ypmnk_UF6rVmKR1Osv_QBWyA/viewform)
+
 요기를 이미 삭제하셨다면 삭제 이유와 개선 의견을 여기에서 남길 수 있습니다. [요기 삭제 설문 열기](https://docs.google.com/forms/d/e/1FAIpQLSe7oJUaZhT3rH0RNQ01X8_Q776CA8P889arVkCNYdBq4UZE9Q/viewform)
 
 ### 대화 기록과 모델이 보는 맥락
