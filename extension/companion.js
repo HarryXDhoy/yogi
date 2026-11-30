@@ -557,7 +557,8 @@
       const model = freeExhaustion && accountControls.freeExhaustion;
       if (!model) { quotaDialog?.hide(); return false; }
       if (closed || panel.inert || document.hidden || agent || control || delivery && !delivery.terminal) return false;
-      if (!requested && (!quotaPanelOpened || preserveGuidance || (shownQuotaKey === model.key && !quotaDialog?.open))) return false;
+      if (!requested && (!quotaPanelOpened || preserveGuidance || pending || writing || picking ||
+          subjectPicker?.picking || dictation?.listening() || (shownQuotaKey === model.key && !quotaDialog?.open))) return false;
       if (!globalThis.YogiQuotaDialog) return false;
       quotaDialog ??= YogiQuotaDialog.mount(root, {
         signal:listeners.signal, returnFocus:() => question,

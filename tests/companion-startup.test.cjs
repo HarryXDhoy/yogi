@@ -516,6 +516,24 @@ test('newly verified Pro, signed-out or unavailable status removes a visible fre
   }
 });
 
+test('concurrent free quota denial keeps the submitted draft; a provider error with usage left never shows an upgrade',async()=>{
+  for (const code of ['monthly_limit','service_busy']) {
+    const panel=quotaPanel(9,async()=>{
+      if (code==='monthly_limit') panel.prefs.account.usage.used=10;
+      throw Object.assign(Error('아직 요청을 보낼 수 없어요.'),{code});
+    });
+    panel.send({type:'toggle'}); await turn();
+    panel.ask('검색 결과를 정리해줘'); await turn();
+    if (code==='monthly_limit') {
+      assert.equal(panel.root().querySelector('.question').value,'검색 결과를 정리해줘');
+      assert.equal(panel.dialog().open,true);
+    } else {
+      assert.equal(panel.dialog(),undefined);
+      assert.match(panel.root().querySelector('.status').textContent,/요청을 보낼 수 없어요/);
+    }
+  }
+});
+
 test('multiline composer sends once on Enter and preserves Korean composition and Shift+Enter', async () => {
   const panel = taskPanel('auto', async () => ({status:'done',message:'완료'}));
   panel.send({type:'toggle'});
