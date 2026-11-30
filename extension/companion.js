@@ -508,8 +508,8 @@
       lastQuestion = '',
       closed = false;
     let memberState = 'loading', canUseAI = false;
-    let attachments;
-    const syncSend = () => { $('.send').disabled = !canUseAI || !!attachments?.busy(); };
+    let attachments, freeExhaustion = null;
+    const syncSend = () => { $('.send').disabled = (!canUseAI && !freeExhaustion) || !!attachments?.busy(); };
     attachments = YogiAttachments.bind({button:$('.attachFile'),input:$('.fileInput'),
       list:$('.yogi-file-list'),note:$('.yogi-file-note'),onChange:syncSend});
     const subjectPicker=globalThis.YogiSubjectSelection?.attach({root,host,on,signal:listeners.signal,
@@ -550,13 +550,33 @@
       pauseWork(){ if (agent) { reset(); status(''); } },
       resetWork(){ dictation?.clear(); clearModelWork(); attachments.clear(); subjectPicker?.clear(); traceAgent([]); setQuestion(''); }
     });
+    const panel = $('.panel');
+    let quotaDialog = null, shownQuotaKey = null, quotaPanelOpened = userOpened;
+    let preserveGuidance = false;
+    function showFreeExhaustion(requested = false) {
+      const model = freeExhaustion && accountControls.freeExhaustion;
+      if (!model) { quotaDialog?.hide(); return false; }
+      if (closed || panel.inert || document.hidden || agent || control || delivery && !delivery.terminal) return false;
+      if (!requested && (!quotaPanelOpened || preserveGuidance || (shownQuotaKey === model.key && !quotaDialog?.open))) return false;
+      if (!globalThis.YogiQuotaDialog) return false;
+      quotaDialog ??= YogiQuotaDialog.mount(root, {
+        signal:listeners.signal, returnFocus:() => question,
+        onUpgrade:(_event, displayedModel) => accountControls.checkoutExhausted(displayedModel),
+      });
+      leaveFirstUse();
+      quotaDialog.show(model);
+      shownQuotaKey = model.key;
+      return true;
+    }
     const accountControls=YogiAccountUI.bind($('.accountControls'),{
       send:(type,fields)=>message(type,{...fields,observedURL:location.href}),summary:$('.planSummary'),signal:listeners.signal,
       onChange(value) {
         const previousState=memberState, previousRevision=modelRevision, wasReady=canUseAI;
         memberState=value.account.state;
+        freeExhaustion=accountControls.freeExhaustion || null;
         canUseAI=['free','pro'].includes(memberState) && Boolean(value.account.defaultModel) &&
           value.account.usage?.used < value.account.usage?.limit;
+        if (canUseAI) shownQuotaKey = null;
         if (previousState!==memberState || wasReady!==canUseAI) {
           if (memberState==='signed_out') { dictation?.clear(); chat.clear(); }
         }
@@ -564,9 +584,9 @@
         syncSend();
         receiveModel(value);
         if (previousState!==memberState || previousRevision!==modelRevision) chat.refresh();
+        showFreeExhaustion();
       }});
     $('.send').disabled=true;
-    const panel = $('.panel');
     let firstUse = null;
     function leaveFirstUse() {
       firstUse?.finish(false);
@@ -586,6 +606,7 @@
     }
     function fold(focusLogo = false) {
       if (panel.inert || closed) return;
+      quotaDialog?.hide();
       voice.waitForWake();
       voiceTicket = null;
       previousFocus = panel.contains(root.activeElement) ? root.activeElement : question;
@@ -598,7 +619,11 @@
       if (focusLogo) logo.focus({preventScroll:true});
     }
     function unfold(refocus = false) {
-      if (!panel.inert) return;
+      if (refocus) quotaPanelOpened = true;
+      if (!panel.inert) {
+        if (refocus) showFreeExhaustion();
+        return;
+      }
       // An answer or a window resize may have changed the panel while it was hidden.
       if (getComputedStyle(panel).visibility === 'hidden') {
         panel.classList.add('initialFold');
@@ -614,6 +639,7 @@
         const field = previousFocus?.isConnected && previousFocus.checkVisibility() ? previousFocus : question;
         field.focus({preventScroll:true});
       }
+      showFreeExhaustion();
     }
     on($('.minimize'), 'click', e => { if (e.isTrusted) fold(true); });
     const microphone = YogiVoice.sharedMicrophone({send:message,newId:requestUuid,url:()=>location.href,
@@ -984,6 +1010,7 @@
       $('.retry').hidden = true;
     }
     function reset(handoffRunId) {
+      preserveGuidance = false;
       dictation?.stop();
       invalidate(handoffRunId);
       cursor.idle(anchor);
@@ -2100,6 +2127,7 @@
       if (destination && (freshTab || destination!==location.href)) {
         if (approvalMode === 'guide') {
           const guide='요청한 주소를 열어 주세요. ' + destination;
+          preserveGuidance=true;
           status(guide); await saveHistory(run,'historyOutcome',{outcome:guide}); return;
         }
         if (!await agentApproval({}, {action:'click',guide:'요청한 주소를 열어요. ' + destination})) {
@@ -2195,6 +2223,7 @@
       indicator.hide();
       $('.taskPlan').hidden = true;
       if (result.status !== 'guidance') cursor.idle(anchor);
+      preserveGuidance = result.status==='guidance' || result.status==='handoff';
       if (result.status==='handoff' && delivery?.state) return;
       const prefix = result.status === 'done' ? '완료 · ' : result.status === 'blocked' ? '멈춤 · ' : '';
       if (result.evidence) chat.change(run.id,{evidence:result.evidence});
@@ -2205,11 +2234,13 @@
     }
     function submit(q, localOnly = false, arrivedId = null, resumed = null, startedHere = false, files = [], subject = null) {
       if (!resumed && !canUseAI) {
-        status(accountControls.limitMessage || $('.planStatus').textContent || '요기 이용 상태를 확인하고 있어요.');
+        if (!showFreeExhaustion(true) && !agent)
+          status(accountControls.limitMessage || $('.planStatus').textContent || '요기 이용 상태를 확인하고 있어요.');
         return false;
       }
       q = q.trim();
       if (!q) { question.focus(); return false; }
+      quotaDialog?.hide();
       subjectPicker?.rememberGuidance(null);
       reset(resumed?.runId);
       flow = null;
@@ -2238,6 +2269,12 @@
         if (agent === run && !run.controller.signal.aborted) {
           indicator.hide();
           cursor.idle(anchor);
+          // Another tab may have reserved the last request after this composer was ready.
+          if (err.code==='monthly_limit' && memberState==='free' && !resumed &&
+              !question.value && !attachments.busy() && !attachments.files().length) {
+            setQuestion(q);
+            if (files.length) attachments.replace(files);
+          }
           const exhausted=err.code==='monthly_limit' && accountControls.limitMessage;
           const detail='멈춤 · ' + (exhausted || err.message || '현재 화면에서 진행할 수 없어요.');
           status(detail);
@@ -2251,7 +2288,10 @@
           indicator.hide();
           agent = null;
           $('.stopTask').hidden = !delivery || delivery.terminal;
-          if (!closed) void accountControls.check();
+          if (!closed) {
+            showFreeExhaustion();
+            void accountControls.check();
+          }
         }
       });
       return true;
@@ -2259,6 +2299,7 @@
     function close(departedRequestId, replacingPanel=false) {
       if (closed) return;
       closed = true;
+      quotaDialog?.destroy();
       dictation?.clear();
       const pagehide = departedRequestId?.type === 'pagehide';
       stopAgent(pagehide && (agent?.transferring || (delivery && !delivery.terminal)));
@@ -2388,7 +2429,7 @@
       } else if (backgroundAllowed(agent)) {
         if (control?.run === agent) indicator.show(control.kind);
         else showAgentPhase(agent,'checking');
-      }
+      } else showFreeExhaustion();
     });
     if (window.navigation) on(window.navigation,'navigate',e=>{
       // A browser Back/Forward gesture can change an SPA without a click in the page.
@@ -2413,6 +2454,7 @@
       'keydown',
       (e) => {
         if (!e.isTrusted || e.key !== 'Escape' || e.isComposing || e.keyCode === 229) return;
+        if (quotaDialog?.open) return;
         if (subjectPicker?.picking) { e.preventDefault(); e.stopImmediatePropagation(); subjectPicker.cancel(true); return; }
         const transferring = routing && (!routing.tabs || routing.switching || routing.choice);
         const running = agent || control || scrollController || motionDecision || transferring || delivery && !delivery.terminal;
@@ -2551,7 +2593,7 @@
     on(question, 'input', e => {
       if (e.isTrusted) voiceTicket = null;
       resizeQuestion();
-      if (e.isTrusted && (flow || agent) && question.value.trim() !== lastQuestion) {
+      if (e.isTrusted && !freeExhaustion && (flow || agent) && question.value.trim() !== lastQuestion) {
         if (flow && writing && !control) { flow.interrupted = true; return; }
         reset();
         flow = null;
@@ -2644,7 +2686,7 @@
       expectsVoice, receiveVoice, captureEvent:microphone.receive,
       cancelVoice(id) { if (voiceTicket?.requestId === id) voiceTicket = null; },
       showFirstUse() {
-        if (!userOpened || !globalThis.YogiFirstUse || !host.isConnected || panel.inert ||
+        if (!userOpened || quotaDialog?.open || !globalThis.YogiFirstUse || !host.isConnected || panel.inert ||
             document.hidden || agent || arrival || question.value || attachments.busy() || attachments.files().length ||
             root.activeElement !== question) return false;
         firstUse=YogiFirstUse.show({panel,question,closeMenus:closeApprovalMenu});
@@ -2663,7 +2705,13 @@
         return {ok:submit(msg.goal,true,msg.runId,msg)};
       },
       deliveryUpdate,
-      clearChat(){ dictation?.clear(); chat.clear(); clearModelWork(); attachments.clear(); subjectPicker?.clear(); traceAgent([]); setQuestion(''); chat.refresh(); },
+      clearChat(){
+        quotaDialog?.hide();
+        freeExhaustion=null;
+        syncSend();
+        dictation?.clear(); chat.clear(); clearModelWork(); attachments.clear(); subjectPicker?.clear(); traceAgent([]); setQuestion(''); chat.refresh();
+        void accountControls.check();
+      },
       deletedChat:chat.deleted,
       toggle() { if (panel.inert) unfold(true); else close(); },
       expand() { unfold(true); },

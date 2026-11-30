@@ -78,6 +78,32 @@ test('worker projects server pricing independently of model entitlement and forw
   assert.equal(next.modelRevision,first.modelRevision);
 });
 
+test('checkout from an exhausted dialog rechecks the account and quota period before opening Groble',async()=>{
+  for (const changed of ['none','account','period','available','pro']) {
+    const f=fixture({plan:'free'});
+    Object.assign(f.account,{monthlyPriceKrw:4900,proAllowance:{unit:'krw',limit:2200}});
+    f.account.usage.used=10;
+    const before=await f.rpc({type:'accountStatus'});
+    const msg={type:'accountCheckout',expectedModelRevision:before.modelRevision,
+      expectedFreeResetAt:before.account.usage.resetsAt,expectedPriceKrw:4900,expectedAllowance:before.account.proAllowance};
+    if (changed==='account') Object.assign(f.account,{owner:'user-B',session:'login-B'});
+    if (changed==='period') f.account.usage.resetsAt='2099-02-01T00:00:00Z';
+    if (changed==='available') f.account.usage.used=9;
+    if (changed==='pro') Object.assign(f.account,{state:'pro',proEndsAt:'2099-02-01T00:00:00Z'});
+    const after=await f.rpc(msg);
+    assert.equal(after.account.state,f.account.state);
+    assert.equal(after.account.usage.used,f.account.usage.used);
+    if (changed==='none') {
+      assert.deepEqual(f.checkoutPrices,[[4900,{unit:'krw',limit:2200}]]);
+      assert.equal(f.opens.length,1);
+    } else {
+      assert.equal(after.checkoutOpened,false,changed);
+      assert.equal(f.checkoutCalls.length,0,changed);
+      assert.equal(f.opens.length,0,changed);
+    }
+  }
+});
+
 function agentMessage(modelRevision=0) {
   return {type:'agentStep',taskId:require('node:crypto').randomUUID(),expectedModelRevision:modelRevision,payload:{
     observationId:require('node:crypto').randomUUID(),goal:'결과',observation:['결과'],history:[],candidates:[],

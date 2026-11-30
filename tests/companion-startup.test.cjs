@@ -404,6 +404,118 @@ function trustedEvent(type, fields = {}) {
   return event;
 }
 
+// Exercise the real account renderer and dialog alongside the normal panel receiver.
+// The DOM shim supplies the native <dialog> open/close behavior used by Chrome.
+function quotaPanel(used, run) {
+  const panel=taskPanel('auto',run), {context,doc,prefs}=panel;
+  delete context.YogiAccountUI;
+  vm.runInContext(read('account-ui.js'),context);
+  vm.runInContext(read('quota-dialog.js'),context);
+  const create=doc.createElement;
+  doc.createElement=tag=>{
+    const node=create(tag);
+    node.isConnected=true;
+    if (tag==='dialog') {
+      node.open=false;
+      node.showModal=()=>{node.open=true;};
+      node.close=()=>{node.open=false;};
+    }
+    return node;
+  };
+  context.setTimeout=(...args)=>setTimeout(...args).unref();
+  prefs.account={state:'free',defaultModel:'요기 AI',monthlyPriceKrw:4900,proAllowance:{unit:'krw',limit:2200},
+    usage:{unit:'tasks',used,limit:10,resetsAt:new Date(Date.now()+86400000).toISOString()}};
+  const runtime=context.chrome.runtime, send=runtime.sendMessage;
+  runtime.sendMessage=msg=>msg.type==='accountStatus' ? Promise.resolve({ok:true,value:prefs}) : send(msg);
+  const update=(account,revision=prefs.modelRevision)=>{
+    prefs.account=account;
+    prefs.modelRevision=revision;
+    prefs.usageRevision=(prefs.usageRevision || 0)+1;
+    panel.send({type:'model',...prefs});
+  };
+  return {...panel,update,dialog:()=>panel.root()?.children.find(node=>node.className==='yj-quota')};
+}
+
+test('an exhausted foreground panel opens once, preserves blocked drafts and restores normal use after renewal',async()=>{
+  const panel=quotaPanel(10,async()=>({status:'done',message:'갱신 후 완료'}));
+  panel.send({type:'toggle'});
+  await turn();
+  const dialog=panel.dialog(), field=panel.root().querySelector('.question');
+  assert.equal(dialog.open,true);
+  // The global panel Escape shortcut must leave the native dialog cancel event in charge.
+  assert.equal(panel.context.window.dispatchEvent(trustedEvent('keydown',{key:'Escape'})),true);
+  assert.ok(!panel.root().querySelector('.panel').inert);
+  dialog.dispatchEvent(new Event('cancel',{cancelable:true}));
+  assert.equal(dialog.open,false);
+  panel.update(panel.prefs.account);
+  assert.equal(dialog.open,false);
+  field.value='문서에서 제목을 찾아줘';
+  field.dispatchEvent(trustedEvent('keydown',{key:'Enter'}));
+  assert.equal(dialog.open,true);
+  assert.equal(field.value,'문서에서 제목을 찾아줘');
+  assert.ok(!panel.calls.some(msg=>msg.type==='agentBegin'));
+  const account=panel.prefs.account;
+  panel.update({...account,usage:{...account.usage,used:0,resetsAt:new Date(Date.now()+32*86400000).toISOString()}});
+  assert.equal(dialog.open,false);
+  field.dispatchEvent(trustedEvent('keydown',{key:'Enter'}));
+  await turn();
+  assert.ok(panel.calls.some(msg=>msg.type==='historyOutcome' && msg.outcome.includes('갱신 후 완료')));
+});
+
+test('reservation of the last request waits for the task result, and preserves a live cursor instruction',async()=>{
+  for (const status of ['done','guidance']) {
+    let finish,work;
+    const panel=quotaPanel(9,options=>{work=options;return new Promise(resolve=>{finish=resolve;});});
+    panel.send({type:'toggle'}); await turn();
+    panel.ask('문서를 찾아줘'); await turn();
+    const account=panel.prefs.account;
+    panel.update({...account,usage:{...account.usage,used:10}});
+    assert.equal(panel.dialog(),undefined);
+    assert.equal(work.signal.aborted,false);
+    finish({status,message:'찾은 문서'}); await turn();
+    assert.ok(panel.calls.some(msg=>msg.type==='historyOutcome' && msg.outcome.includes('찾은 문서')));
+    if (status==='guidance') {
+      assert.equal(panel.dialog(),undefined);
+      panel.ask('다른 문서를 찾아줘');
+    }
+    assert.equal(panel.dialog().open,true);
+  }
+});
+
+test('a free task handed off at zero can finish in the background without a modal or another charge',async()=>{
+  let work,finish;
+  const panel=quotaPanel(10,options=>{work=options;return new Promise(resolve=>{finish=resolve;});});
+  panel.visibility(true);
+  const resume={type:'agentResume',runId:'last-free-task',goal:'결과를 확인해줘',expectedURL:panel.context.location.href,
+    expectedModelRevision:6,approvalRevision:4,step:2,backgroundAuthorized:true};
+  assert.equal(panel.send(resume).ok,true);
+  await turn();
+  assert.equal(work.step,2);
+  assert.equal(work.signal.aborted,false);
+  assert.equal(panel.dialog(),undefined);
+  finish({status:'done',message:'마지막 작업 결과'}); await turn();
+  panel.visibility(false); await turn();
+  assert.equal(panel.dialog(),undefined);
+  assert.ok(!panel.calls.some(msg=>msg.type==='agentBegin'));
+  assert.ok(panel.calls.some(msg=>msg.type==='historyOutcome' && msg.runId===resume.runId));
+  panel.send({type:'expandLogo'});
+  assert.equal(panel.dialog().open,true);
+});
+
+test('newly verified Pro, signed-out or unavailable status removes a visible free upgrade dialog',async()=>{
+  for (const state of ['pro','signed_out','unavailable']) {
+    const panel=quotaPanel(10,async()=>assert.fail('unexpected run'));
+    panel.send({type:'toggle'}); await turn();
+    const dialog=panel.dialog(), account=panel.prefs.account;
+    assert.equal(dialog.open,true);
+    panel.update({...account,state,defaultModel:state==='pro' ? account.defaultModel : '',
+      usage:state==='pro' ? {unit:'krw',used:2200,limit:2200,resetsAt:account.usage.resetsAt} : null},7);
+    assert.equal(dialog.open,false);
+    panel.ask('새 작업');
+    assert.equal(dialog.open,false);
+  }
+});
+
 test('multiline composer sends once on Enter and preserves Korean composition and Shift+Enter', async () => {
   const panel = taskPanel('auto', async () => ({status:'done',message:'완료'}));
   panel.send({type:'toggle'});

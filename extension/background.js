@@ -16,7 +16,7 @@ importScripts('voice-bridge.js','voice-capture.js');
 
 const configStore = YogiConfig;
 const files = ['attachments.js', 'theme.js', 'dock.js', 'destinations.js', 'cursor.js', 'control-indicator.js', 'elements.js', 'scroll.js', 'typing.js', 'narration.js', 'voice.js', 'dictation.js', 'subject-selection.js',
-  'code-task.js', 'graph-task.js', 'slides-task.js', 'tasks.js', 'account-ui.js', 'agent-keys.js', 'page-agent.js', 'agent-model.js', 'agent-runner.js', 'first-use.js', 'chat-panel.js', 'followups.js', 'companion.js'];
+  'code-task.js', 'graph-task.js', 'slides-task.js', 'tasks.js', 'account-ui.js', 'quota-dialog.js', 'agent-keys.js', 'page-agent.js', 'agent-model.js', 'agent-runner.js', 'first-use.js', 'chat-panel.js', 'followups.js', 'companion.js'];
 const inflight = new Map();
 const settingsURL = chrome.runtime.getURL('settings.html');
 let firstUseWrite = Promise.resolve();
@@ -347,6 +347,13 @@ async function handle(msg, sender) {
     if (msg.type==='accountSignOut') await YogiAccount.signOut();
     const access=await YogiMembership.read();
     if (msg.type==='accountCheckout') {
+      if (msg.expectedFreeResetAt!==undefined) {
+        const selection=publicSelection(await modelState(),access), {account}=selection, usage=account.usage;
+        // A dialog may outlive its sign-in or the allowance that triggered it.
+        if (selection.modelRevision!==msg.expectedModelRevision || account.state!=='free' || usage?.unit!=='tasks' ||
+            usage.used<usage.limit || usage.resetsAt!==msg.expectedFreeResetAt || !(Date.parse(usage.resetsAt)>Date.now()))
+          return {...selection,checkoutOpened:false};
+      }
       YogiMembership.check(access);
       if (access.state!=='pro') {
         const {url}=await YogiAccount.checkout(msg.expectedPriceKrw,msg.expectedAllowance);

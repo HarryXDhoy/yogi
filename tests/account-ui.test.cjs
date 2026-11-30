@@ -311,3 +311,114 @@ test('a refunded paid period shows zero available budget while preserving Pro st
   assert.equal(ui.meter.value,0);
   assert.equal(ui.button('Pro로 업그레이드').hidden,true);
 });
+
+function exhausted(revision=1) {
+  const row=snapshot('free',revision);
+  row.account.usage.used=row.account.usage.limit;
+  row.account.monthlyPriceKrw=4900;
+  row.account.proAllowance={unit:'krw',limit:2200};
+  return row;
+}
+
+test('a current verified free quota exposes its reset and the offered subscription terms',()=>{
+  const {binding}=controls(()=>{});
+  const row=exhausted();
+  binding.apply(snapshot('free',1)); assert.equal(binding.freeExhaustion,null);
+  binding.apply({...row,usageRevision:1});
+  const model=binding.freeExhaustion;
+  assert.equal(model.limit,10);
+  assert.equal(model.resetsAt,row.account.usage.resetsAt);
+  assert.equal(model.monthlyPriceKrw,4900);
+  assert.deepEqual({...model.proAllowance},{unit:'krw',limit:2200});
+  model.proAllowance.limit=9999;
+  assert.equal(binding.freeExhaustion.proAllowance.limit,2200);
+  binding.apply(snapshot('free',1)); // Delayed previous balance.
+  assert.equal(binding.freeExhaustion.key,model.key);
+  const missing=exhausted(1); delete missing.account.monthlyPriceKrw;
+  binding.apply({...missing,usageRevision:2});
+  assert.equal(binding.freeExhaustion.key,model.key);
+  assert.equal(binding.freeExhaustion.monthlyPriceKrw,null);
+  assert.equal(binding.freeExhaustion.proAllowance,null);
+  for (const state of ['pro','unavailable','signed_out','setup']) {
+    binding.apply({...row,modelRevision:2,account:{...row.account,state}});
+    assert.equal(binding.freeExhaustion,null);
+  }
+  binding.apply({...row,modelRevision:3,monthlyQuota:false}); assert.equal(binding.freeExhaustion,null);
+  const expired=exhausted(4); expired.account.usage.resetsAt='2000-01-01T00:00:00Z';
+  binding.apply(expired); assert.equal(binding.freeExhaustion,null);
+  const renewed=snapshot('free',4); renewed.account.usage.resetsAt='2100-01-01T00:00:00Z';
+  binding.apply(renewed); assert.equal(binding.freeExhaustion,null);
+});
+
+test('the exhausted dialog opens one checkout for exactly the displayed offer and refreshes after payment',async()=>{
+  const row=exhausted();
+  let finishCheckout;
+  const ui=controls((action,fields)=>{
+    if (action==='accountStatus') return snapshot('pro',2);
+    assert.equal(action,'accountCheckout');
+    assert.equal(fields.expectedPriceKrw,4900);
+    assert.equal(fields.expectedModelRevision,1);
+    assert.equal(fields.expectedFreeResetAt,row.account.usage.resetsAt);
+    assert.deepEqual({...fields.expectedAllowance},{unit:'krw',limit:2200});
+    return new Promise(resolve=>{finishCheckout=resolve;});
+  });
+  ui.binding.apply(row);
+  const model=ui.binding.freeExhaustion, first=ui.binding.checkoutExhausted(model);
+  assert.equal((await ui.binding.checkoutExhausted(model)).ok,false);
+  assert.deepEqual(ui.calls,['accountCheckout']);
+  finishCheckout(row);
+  assert.equal((await first).ok,true);
+  assert.match(ui.note.textContent,/자동으로 확인/);
+  ui.win.dispatchEvent(new Event('focus')); await settled();
+  assert.equal(ui.binding.freeExhaustion,null);
+  assert.equal(ui.states.at(-1),'pro');
+});
+
+test('an obsolete account, period, price or allowance cannot authorize a dialog checkout',async()=>{
+  const ui=controls(()=>{throw Error('unexpected checkout');});
+  for (const change of [
+    row=>{row.modelRevision++;},
+    row=>{row.account.usage.resetsAt='2100-01-01T00:00:00Z';},
+    row=>{row.account.usage.used=0;},
+    row=>{row.account.monthlyPriceKrw=9900;},
+    row=>{row.account.proAllowance.limit=1;},
+    row=>{row.account.proAllowance.unit='tasks';},
+    row=>{row.account.proAllowance=null;},
+    row=>{row.account.state='pro';},
+  ]) {
+    const first=exhausted(20+ui.states.length);
+    ui.binding.apply(first);
+    const displayed=ui.binding.freeExhaustion;
+    const next=exhausted(first.modelRevision); change(next);
+    ui.binding.apply(next);
+    const reply=await ui.binding.checkoutExhausted(displayed);
+    assert.equal(reply.ok,false); assert.ok(reply.message);
+  }
+  assert.deepEqual(ui.calls,[]);
+});
+
+test('a server quote change refreshes the dialog terms and returns an actionable error',async()=>{
+  const next=exhausted(); next.account.monthlyPriceKrw=6200;
+  const ui=controls(action=>{
+    if (action==='accountStatus') return {...next,usageRevision:1};
+    throw Object.assign(Error('구독 조건이 변경됐어요.'),{code:'price_changed'});
+  });
+  ui.binding.apply(exhausted());
+  const result=await ui.binding.checkoutExhausted(ui.binding.freeExhaustion);
+  assert.equal(result.ok,false);
+  assert.equal(result.message,'구독 조건이 변경됐어요.');
+  assert.equal(ui.binding.freeExhaustion.monthlyPriceKrw,6200);
+  assert.deepEqual(ui.calls,['accountCheckout','accountStatus']);
+});
+
+test('an account switch discovered by checkout updates the prompt without waiting for a purchase',async()=>{
+  const other={...exhausted(2),checkoutOpened:false};
+  const ui=controls(()=>other);
+  ui.binding.apply(exhausted(1));
+  const old=ui.binding.freeExhaustion;
+  const result=await ui.binding.checkoutExhausted(old);
+  assert.equal(result.ok,false);
+  assert.notEqual(ui.binding.freeExhaustion.key,old.key);
+  assert.equal(ui.note.hidden,true);
+  assert.deepEqual(ui.calls,['accountCheckout']);
+});

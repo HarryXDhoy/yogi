@@ -25,6 +25,21 @@
     const upgrade=button('Pro로 업그레이드','accountCheckout');
     const refresh=button('상태 다시 확인','accountStatus');
     const logout=button('로그아웃','accountSignOut');
+    function hasOffer(account) {
+      return Number.isSafeInteger(account.monthlyPriceKrw) && account.monthlyPriceKrw>0 &&
+        Number.isSafeInteger(account.proAllowance?.limit) && account.proAllowance.limit>0 &&
+        ['tasks','krw'].includes(account.proAllowance.unit);
+    }
+    function freeExhaustion() {
+      const account=view?.account, usage=account?.usage;
+      if (account?.state!=='free' || usage?.unit!=='tasks' || usage.limit!==10 ||
+          !Number.isSafeInteger(usage.used) || usage.used<usage.limit ||
+          !(Date.parse(usage.resetsAt)>Date.now())) return null;
+      const forSale=hasOffer(account);
+      return {key:revision+'@'+usage.resetsAt,limit:usage.limit,resetsAt:usage.resetsAt,
+        monthlyPriceKrw:forSale ? account.monthlyPriceKrw : null,
+        proAllowance:forSale ? {...account.proAllowance} : null};
+    }
     function draw() {
       const account=view?.account || {}, state=account.state;
       const cutoff=Date.parse(account.proEndsAt);
@@ -84,8 +99,7 @@
       const canBuy=state==='free';
       const price=account.monthlyPriceKrw;
       const included=account.proAllowance;
-      const hasPrice=Number.isSafeInteger(price) && price>0 && Number.isSafeInteger(included?.limit) && included.limit>0 &&
-        ['tasks','krw'].includes(included.unit);
+      const hasPrice=hasOffer(account);
       if (canBuy && hasPrice) {
         const allowance=included.limit.toLocaleString('ko-KR');
         const detail=included.unit==='krw' ? 'AI 예산 '+allowance+'원' : '요청 '+allowance+'건';
@@ -104,6 +118,7 @@
       if (!next?.account || !Number.isSafeInteger(next.modelRevision) || next.modelRevision<revision || signal?.aborted) return;
       const nextUsage=Number.isSafeInteger(next.usageRevision) ? next.usageRevision : 0;
       if (next.modelRevision===revision && nextUsage<usageRevision) return;
+      if (next.modelRevision!==revision) pendingUntil=0;
       revision=next.modelRevision;
       usageRevision=nextUsage;
       // An open settings page may temporarily talk to the previous extension worker.
@@ -116,7 +131,10 @@
       if (pendingUntil) note.textContent='결제 후 이 화면으로 돌아오면 자동으로 확인해요.';
       draw(); onChange?.(next); schedule();
     }
-    function error(err) {note.textContent=err.message || '이용 상태를 확인할 수 없어요.'; note.hidden=false;draw();}
+    function error(err) {
+      note.textContent=err?.message || '이용 상태를 확인할 수 없어요.'; note.hidden=false;draw();
+      return {ok:false,message:note.textContent};
+    }
     function schedule() {
       clearTimeout(timer);
       if (document.hidden || signal?.aborted) return;
@@ -139,21 +157,38 @@
         .catch(err=>{if(token===generation) error(err);}).finally(()=>{checking=null;schedule();});
       return checking;
     }
-    async function act(type) {
-      if (busy || signal?.aborted) return;
+    async function act(type,displayed) {
+      if (busy || signal?.aborted) return {ok:false,message:'이용 상태를 확인하고 있어요.'};
+      const isCheckout=type==='accountCheckout';
+      const fields=isCheckout ? {expectedPriceKrw:view?.account.monthlyPriceKrw,expectedAllowance:view?.account.proAllowance} : undefined;
+      if (displayed) {
+        const offer=freeExhaustion();
+        if (!offer || displayed.key!==offer.key)
+          return {ok:false,message:'이용 상태가 바뀌었어요. 현재 남은 사용량을 확인해 주세요.'};
+        if (!offer.proAllowance) return {ok:false,message:'지금은 Pro 구독 판매를 준비 중이에요.'};
+        if (displayed.monthlyPriceKrw!==offer.monthlyPriceKrw || displayed.proAllowance?.unit!==offer.proAllowance.unit ||
+            displayed.proAllowance?.limit!==offer.proAllowance.limit)
+          return {ok:false,message:'구독 조건이 바뀌었어요. 새 조건을 확인한 뒤 다시 눌러 주세요.'};
+        fields.expectedModelRevision=revision;
+        fields.expectedFreeResetAt=offer.resetsAt;
+      }
       busy=true; generation++; note.hidden=true; draw();
       try {
-        const next=await send(type,type==='accountCheckout' ? {expectedPriceKrw:view.account.monthlyPriceKrw,expectedAllowance:view.account.proAllowance} : undefined);
-        if (signal?.aborted) return;
-        if (type==='accountCheckout' && next.account.state!=='pro') pendingUntil=Date.now()+10*60*1000;
+        const next=await send(type,fields);
+        if (signal?.aborted) return {ok:false};
+        if (isCheckout && next.checkoutOpened!==false && next.modelRevision>=revision && next.account.state==='free')
+          pendingUntil=Date.now()+10*60*1000;
         apply(next);
+        if (displayed && (next.checkoutOpened===false || freeExhaustion()?.key!==displayed.key))
+          return {ok:false,message:'이용 상태가 바뀌었어요. 현재 남은 사용량을 확인해 주세요.'};
+        return {ok:true};
       } catch(err) {
-        if (signal?.aborted) return;
-        if (type==='accountCheckout' && ['price_changed','store_unavailable'].includes(err.code)) {
+        if (signal?.aborted) return {ok:false};
+        if (isCheckout && ['price_changed','store_unavailable','already_pro','stale','login','signed_out'].includes(err.code)) {
           try { apply(await send('accountStatus')); }
-          catch (refreshError) { if (!signal?.aborted) error(refreshError); return; }
+          catch (refreshError) { return signal?.aborted ? {ok:false} : error(refreshError); }
         }
-        if (!signal?.aborted) error(err);
+        return signal?.aborted ? {ok:false} : error(err);
       }
       finally {busy=false;draw();schedule();}
     }
@@ -162,7 +197,11 @@
     document.addEventListener('visibilitychange',returned,{signal});
     signal?.addEventListener('abort',()=>clearTimeout(timer),{once:true});
     draw();
-    return {apply,check,get limitMessage() { return limitMessage; }};
+    return {apply,check,get limitMessage() { return limitMessage; },get freeExhaustion() { return freeExhaustion(); },
+      checkoutExhausted(displayed) {
+        if (!displayed) return Promise.resolve({ok:false,message:'이용 상태를 다시 확인해 주세요.'});
+        return act('accountCheckout',displayed);
+      }};
   }
   globalThis.YogiAccountUI=Object.freeze({bind});
 })();
