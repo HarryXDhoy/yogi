@@ -1,0 +1,120 @@
+name: Deploy website to Vercel
+
+# Only trusted pushes in this repository can deploy production. External fork
+# pull requests never receive deployment credentials. Native Git previews remain on.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vercel-production
+  cancel-in-progress: false
+
+jobs:
+  test:
+    if: github.repository == 'HarryXDhoy/yogi' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Run offline checks without deployment secrets
+        run: ./run-tests.sh
+
+  deploy:
+    needs: test
+    if: github.repository == 'HarryXDhoy/yogi' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+      VERCEL_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26'
+      - name: Verify the deployment destination
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          test -n "$VERCEL_TOKEN" || { echo 'VERCEL_TOKEN is missing'; exit 1; }
+          test "$VERCEL_ORG_ID" = 'team_N9btItkOBsbs3vNjKbgk9vTz' || { echo 'Unexpected Vercel team'; exit 1; }
+          test "$VERCEL_PROJECT_ID" = 'prj_esbKgps4ubHyA5Ci2Q74TAgmRoSq' || { echo 'Unexpected Vercel project'; exit 1; }
+      - name: Install pinned Vercel CLI
+        run: npm install --global vercel@68.0.0
+      - name: Pull production project settings
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: vercel pull --yes --environment=production --token="$VERCEL_TOKEN"
+      - name: Verify the linked project and website root
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          p = json.loads(Path('.vercel/project.json').read_text())
+          assert p['orgId'] == 'team_N9btItkOBsbs3vNjKbgk9vTz', 'Wrong team'
+          assert p['projectId'] == 'prj_esbKgps4ubHyA5Ci2Q74TAgmRoSq', 'Wrong project'
+          assert p['settings']['rootDirectory'] == 'landing', 'Wrong website root'
+          PY
+      - name: Build production website once
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: vercel build --prod --token="$VERCEL_TOKEN"
+      - name: Verify only public website files are uploaded
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          root = Path('.vercel/output/static')
+          assert (root / 'index.html').read_bytes() == Path('landing/index.html').read_bytes(), 'Unexpected website output'
+          for p in root.rglob('*'):
+              assert not p.is_symlink(), 'Symlink in website output'
+              if p.is_file():
+                  rel = p.relative_to(root)
+                  assert not any(x.startswith('.') for x in rel.parts), 'Hidden file in website output'
+                  assert p.suffix.lower() not in {'.pem', '.key', '.p12', '.pfx'}, 'Private-key file in website output'
+                  assert (Path('landing') / rel).is_file(), 'Unexpected generated website file'
+          PY
+      - name: Deploy the verified production build
+        id: deployment
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          vercel deploy --prebuilt --prod --yes --json --token="$VERCEL_TOKEN" \
+            --meta githubCommitSha="$GITHUB_SHA" \
+            --meta githubCommitRef="$GITHUB_REF_NAME" \
+            --meta githubCommitOrg=HarryXDhoy \
+            --meta githubCommitRepo=yogi > "$RUNNER_TEMP/vercel-deployment.txt"
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          from urllib.parse import urlsplit
+          output = json.loads(Path(os.environ['RUNNER_TEMP'], 'vercel-deployment.txt').read_text())
+          deployment = output['deployment']
+          assert output['status'] == 'ok' and deployment['readyState'] == 'READY', 'Deployment not ready'
+          assert deployment['environment'] == 'production', 'Wrong deployment environment'
+          url = deployment['url']
+          u = urlsplit(url)
+          assert u.scheme == 'https' and u.hostname and u.hostname.endswith('.vercel.app') and not u.username and not u.password
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as f:
+              f.write('## Production website deployment\n\n')
+              f.write(f'- Commit: `{os.environ["GITHUB_SHA"]}`\n')
+              f.write(f'- Deployment: {url}\n')
+              f.write('- Project: `yogi`; root: `landing`; branch: `main`\n')
+              f.write('- Chrome extension and Supabase deployment are separate.\n')
+          PY
