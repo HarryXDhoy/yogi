@@ -114,6 +114,18 @@
     code { padding: .08em .3em; border: 1px solid var(--line); border-radius: 4px; background: #f6f4ee; font-size: .9em; }
     footer { border-top: 1px solid var(--line); }
     .foot { min-height: 86px; flex-wrap: wrap; padding-block: 14px; }
+    @media (prefers-reduced-motion: no-preference) {
+      html { scroll-behavior: smooth; }
+      .uses > :nth-child(2), .steps > :nth-child(2) { --reveal-delay: 65ms; }
+      .steps > :nth-child(3) { --reveal-delay: 130ms; }
+      .reveal-in {
+        animation: reveal-in 440ms cubic-bezier(.2, .65, .3, 1) var(--reveal-delay, 0ms) backwards;
+      }
+      @keyframes reveal-in {
+        from { opacity: .35; transform: translateY(14px); }
+        to { opacity: 1; transform: translateY(0); }
+      }
+    }
     @media (max-width: 760px) {
       .nav { min-height: 58px; }
       .hero, .section-header, .install { grid-template-columns: 1fr; }
@@ -196,15 +208,15 @@
       </figure>
     </div>
     <section class="section wrap" aria-labelledby="control-heading">
-      <div class="section-header"><h2 id="control-heading">직접 해보고,<br>필요할 땐 맡기세요.</h2><p>입력창 아래의 <b>조작 방식</b>에서 언제든 바꿀 수 있어요. 요기가 움직이는 중에도 <b>멈추기</b>를 누를 수 있어요.</p></div>
+      <div class="section-header" data-reveal><h2 id="control-heading">직접 해보고,<br>필요할 땐 맡기세요.</h2><p>입력창 아래의 <b>조작 방식</b>에서 언제든 바꿀 수 있어요. 요기가 움직이는 중에도 <b>멈추기</b>를 누를 수 있어요.</p></div>
       <div class="uses">
-        <div><h3>누를 곳이 궁금할 때</h3><p>“신청서 작성은 어디서 시작해?” 하고 물어보세요. <b>안내만</b>을 고르면 요기가 현재 페이지의 버튼을 가리키고, 클릭은 내가 해요.</p></div>
-        <div><h3>단계를 대신 밟아줄 때</h3><p><b>안전한 조작 자동</b>으로 바꾸고 “이 사이트에서 이용 시간을 찾아줘”라고 맡겨 보세요. 요기가 검색하고 화면을 확인해요. 결제·전송·삭제는 직접 해요.</p></div>
+        <div data-reveal><h3>누를 곳이 궁금할 때</h3><p>“신청서 작성은 어디서 시작해?” 하고 물어보세요. <b>안내만</b>을 고르면 요기가 현재 페이지의 버튼을 가리키고, 클릭은 내가 해요.</p></div>
+        <div data-reveal><h3>단계를 대신 밟아줄 때</h3><p><b>안전한 조작 자동</b>으로 바꾸고 “이 사이트에서 이용 시간을 찾아줘”라고 맡겨 보세요. 요기가 검색하고 화면을 확인해요. 결제·전송·삭제는 직접 해요.</p></div>
       </div>
     </section>
     <section class="section wrap" id="plans" aria-labelledby="plans-heading">
-      <div class="section-header"><h2 id="plans-heading">얼마나 자주<br>맡기고 싶으세요?</h2><p>Google 계정으로 시작하세요. 무료와 Pro 모두 AI 이용료가 포함돼요.</p></div>
-      <div class="plans">
+      <div class="section-header" data-reveal><h2 id="plans-heading">얼마나 자주<br>맡기고 싶으세요?</h2><p>Google 계정으로 시작하세요. 무료와 Pro 모두 AI 이용료가 포함돼요.</p></div>
+      <div class="plans" data-reveal>
         <article class="plan">
           <h3>무료</h3><p class="price">월 10건</p><p class="terms">0원 · 매월 1일 한국 시간 갱신</p>
           <ul><li>검색창 찾기, 검색어 입력, 결과 확인까지 한 가지 목표로 맡기면 요청 한 건이에요.</li><li>요기 패널에서 남은 요청 수를 볼 수 있어요.</li></ul>
@@ -216,15 +228,15 @@
       </div>
     </section>
     <section class="section install wrap" id="install" aria-labelledby="install-heading">
-      <div>
+      <div data-reveal>
         <h2 id="install-heading">Chrome에서 시작하기</h2>
         <p>컴퓨터에서 ZIP을 받아 아래 순서대로 설치하세요.</p>
         <a class="button" href="https://github.com/HarryXDhoy/yogi/raw/refs/heads/main/extension.zip">요기 ZIP 내려받기 <span aria-hidden="true">↓</span></a>
       </div>
       <ol class="steps">
-        <li>내려받은 <b>extension.zip</b>의 압축을 풀어요.</li>
-        <li>Chrome 주소창에 <code>chrome://extensions</code>를 입력해요. <b>개발자 모드</b>를 켜고 <b>압축해제된 확장 프로그램을 로드합니다</b>를 눌러요.</li>
-        <li><code>manifest.json</code>이 들어 있는 <b>extension</b> 폴더를 골라요. 설정에서 Google로 로그인한 뒤, 원하는 웹사이트에서 Chrome의 퍼즐 메뉴를 열고 <b>요기</b>를 눌러요.</li>
+        <li data-reveal>내려받은 <b>extension.zip</b>의 압축을 풀어요.</li>
+        <li data-reveal>Chrome 주소창에 <code>chrome://extensions</code>를 입력해요. <b>개발자 모드</b>를 켜고 <b>압축해제된 확장 프로그램을 로드합니다</b>를 눌러요.</li>
+        <li data-reveal><code>manifest.json</code>이 들어 있는 <b>extension</b> 폴더를 골라요. 설정에서 Google로 로그인한 뒤, 원하는 웹사이트에서 Chrome의 퍼즐 메뉴를 열고 <b>요기</b>를 눌러요.</li>
       </ol>
     </section>
   </main>
@@ -252,6 +264,20 @@
       describeResult();
     });
     question.addEventListener('toggle', describeResult);
+
+    if ('IntersectionObserver' in window) {
+      const revealObserver = new IntersectionObserver(entries => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          entry.target.classList.add('reveal-in');
+          revealObserver.unobserve(entry.target);
+        }
+      }, { threshold: 0.08 });
+
+      for (const sectionPart of document.querySelectorAll('[data-reveal]')) {
+        revealObserver.observe(sectionPart);
+      }
+    }
   </script>
 </body>
 </html>
