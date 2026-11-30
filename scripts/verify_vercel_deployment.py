@@ -4,8 +4,10 @@ import json
 import os
 from pathlib import Path
 import re
-import subprocess
 import sys
+import urllib.error
+import urllib.parse
+import urllib.request
 
 PROJECT = 'prj_esbKgps4ubHyA5Ci2Q74TAgmRoSq'
 TEAM = 'team_N9btItkOBsbs3vNjKbgk9vTz'
@@ -72,14 +74,22 @@ def main():
     token = os.environ.get('VERCEL_TOKEN')
     if not token:
         raise ValueError('Missing deployment credential')
-    # This is a fixed Vercel API route, not an HTTP request to a receipt-supplied host.
-    result = subprocess.run(
-        ['vercel', 'api', '/v13/deployments/' + locator, '--scope', TEAM, '--token', token],
-        capture_output=True, text=True, timeout=60,
-    )
-    if result.returncode:
-        raise ValueError('Vercel API deployment verification failed')
-    verified = verify_deployment(json.loads(result.stdout), os.environ['GITHUB_SHA'])
+    # Fixed Vercel API host; do not follow redirects with a bearer credential.
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *args, **kwargs):
+            return None
+
+    endpoint = ('https://api.vercel.com/v13/deployments/'
+                + urllib.parse.quote(locator, safe='') + '?teamId=' + TEAM)
+    request = urllib.request.Request(endpoint, headers={'Authorization': 'Bearer ' + token})
+    try:
+        with urllib.request.build_opener(NoRedirect).open(request, timeout=60) as response:
+            body = response.read(2 * 1024 * 1024 + 1)
+        if len(body) > 2 * 1024 * 1024:
+            raise ValueError('Vercel API response exceeds size limit')
+    except urllib.error.HTTPError as error:
+        raise ValueError('Vercel API returned HTTP ' + str(error.code)) from None
+    verified = verify_deployment(json.loads(body), os.environ['GITHUB_SHA'])
     with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as summary:
         summary.write('## Verified production website deployment\n\n')
         summary.write(f'- Commit: `{verified["commit"]}`\n')
@@ -92,7 +102,8 @@ def main():
 if __name__ == '__main__':
     try:
         main()
-    except (ValueError, KeyError, OSError, subprocess.TimeoutExpired) as error:
-        # Do not print raw receipts, API bodies, command arguments, or credentials.
-        print('Deployment verification failed: ' + type(error).__name__, file=sys.stderr)
+    except (ValueError, KeyError, OSError) as error:
+        # Messages here are fixed validation reasons or HTTP status codes; no API bodies.
+        reason = str(error) if isinstance(error, ValueError) and not isinstance(error, json.JSONDecodeError) else type(error).__name__
+        print('Deployment verification failed: ' + reason, file=sys.stderr)
         sys.exit(1)

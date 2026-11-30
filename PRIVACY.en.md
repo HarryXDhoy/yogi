@@ -1,6 +1,14 @@
 # Yogi privacy policy
 
-Updated November 30, 2026. Applies to Yogi 0.28.1 for Chrome and the Yogi service. [한국어](PRIVACY.md)
+Updated November 30, 2026. Applies to Yogi 0.28.1 for Chrome, the Yogi service and its public landing website. [한국어](PRIVACY.md)
+
+## Public website analytics
+
+The public landing website uses Vercel Web Analytics for aggregate visitors, page views, referrers and device/browser statistics. Website visits send analytics requests to Vercel. The analytics loader is not included in the Chrome extension or injected into sites where Yogi performs tasks.
+
+Yogi does not add account IDs, email addresses, conversations or form contents to analytics events. It removes query strings and URL fragments from the visited page URL before sending it. User/group identification and custom events are not enabled. The loader respects an explicitly enabled Do Not Track or Global Privacy Control preference.
+
+Vercel processing and retention information: https://vercel.com/docs/analytics/privacy-policy
 
 ## Account, billing and usage
 
