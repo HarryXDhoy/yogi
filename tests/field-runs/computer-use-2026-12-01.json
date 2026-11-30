@@ -495,5 +495,33 @@
       "existingFailure": "semantic tokens and tutorial styles are identical in the shadow UI and pages"
     },
     "pythonHelper": "passed"
+  },
+  "releaseVerification": {
+    "version": "0.29.2",
+    "codeCommit": "4501130e9b131ec48a550b9010d332caa6760d07",
+    "zipCommit": "8bc8539cb13eee4f086e88b374a787f049952c5d",
+    "downloadSha256": "77462270e61cf37f62760ffef2bf3a0c84714957ffa6bc68aefa1a0b4e03ab80",
+    "archiveEntriesComparedToSource": 73,
+    "offline": {
+      "nodePassed": 623,
+      "nodeFailed": 0,
+      "pythonHelper": "passed"
+    },
+    "chromeRegression": {
+      "site": "https://excalidraw.com/",
+      "browser": "158.0.8127.89",
+      "promptSubmissions": 1,
+      "provider": "Replay of the earlier real-model pointer sequence in the isolated worker. No live model request in this post-refactor run.",
+      "trustedSiteClick": true,
+      "trustedDrag": true,
+      "shapesAfterReload": [
+        {
+          "type": "rectangle",
+          "width": 366,
+          "height": 183
+        }
+      ],
+      "actionReceiptsShared": true
+    }
   }
 }
