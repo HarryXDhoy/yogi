@@ -38,6 +38,12 @@
     .yj-quota h2:focus{outline:none}
     .yj-quota-reset{color:var(--q-muted);font-size:clamp(15px,var(--yj-guide-size,17px),20px)}
     .yj-quota-card{margin-top:22px;padding:18px;border:1px solid var(--q-line);border-radius:11px;background:var(--q-surface)}
+    .yj-quota-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+    .yj-quota-periods{display:inline-flex;border:1px solid var(--q-line);border-radius:7px;padding:2px;gap:2px}
+    .yj-quota-periods button{min-height:32px;padding:3px 12px;border:0;background:transparent;color:var(--q-muted);
+      border-radius:5px;font-size:14px;font-weight:600}
+    .yj-quota-periods button[aria-pressed=true]{background:var(--q-action);color:var(--q-on-action)}
+    .yj-quota-savings{margin-top:5px!important;color:var(--q-ink);font-size:14px}
     .yj-quota-card h3{font-size:18px;font-weight:700}
     .yj-quota-price{display:flex;align-items:baseline;flex-wrap:wrap;gap:5px;margin-top:6px!important}
     .yj-quota-price span{color:var(--q-muted);font-size:15px;font-weight:550}
@@ -70,9 +76,17 @@
     <h2 id="yj-quota-title" tabindex="-1" autofocus>이번 달 무료 요청을 다 썼어요</h2>
     <p class="yj-quota-reset" id="yj-quota-reset"></p>
     <section class="yj-quota-card" aria-labelledby="yj-quota-plan" hidden>
-      <h3 id="yj-quota-plan">요기 Pro</h3>
+      <div class="yj-quota-heading">
+        <h3 id="yj-quota-plan">요기 Pro</h3>
+        <div class="yj-quota-periods" role="group" aria-label="결제 주기" hidden>
+          <button class="yj-quota-monthly" type="button" aria-pressed="true">월간</button>
+          <button class="yj-quota-annual" type="button" aria-pressed="false">연간</button>
+        </div>
+      </div>
       <p class="yj-quota-price"><span>월</span> <strong></strong></p>
       <p class="yj-quota-terms">부가세 포함 · 매월 자동 결제</p>
+      <p class="yj-quota-unavailable" role="status" hidden></p>
+      <p class="yj-quota-savings" hidden></p>
       <p class="yj-quota-allowance"></p>
       <button class="yj-quota-upgrade" type="button">Pro로 업그레이드
         <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2 8h11M9 4l4 4-4 4"/></svg>
@@ -95,8 +109,57 @@
     const find = selector => dialog.querySelector(selector);
     const close = find('.yj-quota-close'), wait = find('.yj-quota-wait'), buy = find('.yj-quota-upgrade');
     const card = find('.yj-quota-card'), note = find('.yj-quota-note'), title = find('#yj-quota-title');
-    let model, focusBefore, revision = 0, buying = false, handedOff = false, destroyed = false;
+    const periods=find('.yj-quota-periods'), month=find('.yj-quota-monthly'), year=find('.yj-quota-annual');
+    const savings=find('.yj-quota-savings');
+    let model, focusBefore, selectedMonths = 1, revision = 0, buying = false, handedOff = false, destroyed = false;
 
+    function renderOffer() {
+      const monthly = Number.isSafeInteger(model.monthlyPriceKrw) && model.monthlyPriceKrw>0 &&
+        Number.isSafeInteger(model.proAllowance?.limit) && model.proAllowance.limit>0 && ['krw','tasks'].includes(model.proAllowance.unit);
+      const annual = Number.isSafeInteger(model.annualOffer?.priceKrw) && model.annualOffer.priceKrw>0 &&
+        Number.isSafeInteger(model.annualOffer.monthlyBudgetKrw) && model.annualOffer.monthlyBudgetKrw>0;
+      const yearly = selectedMonths===12;
+      const quoted = yearly ? annual : monthly;
+      periods.hidden=!(monthly && annual || !quoted && (monthly || annual));
+      const unavailable=find('.yj-quota-unavailable');
+      unavailable.hidden=quoted || !(monthly || annual);
+      if (!unavailable.hidden) unavailable.textContent=(yearly ? '연간' : '월간')+' 판매 조건이 바뀌었어요. 결제 주기를 다시 선택해 주세요.';
+      month.disabled=!monthly || buying || handedOff;
+      year.disabled=!annual || buying || handedOff;
+      month.setAttribute('aria-pressed',String(!yearly));
+      year.setAttribute('aria-pressed',String(yearly));
+      for (const selector of ['.yj-quota-price','.yj-quota-terms','.yj-quota-allowance']) find(selector).hidden=!quoted;
+      savings.hidden=true;
+      if (quoted) {
+        const price=yearly ? model.annualOffer.priceKrw : model.monthlyPriceKrw;
+        find('.yj-quota-price span').textContent=yearly ? '연' : '월';
+        find('.yj-quota-price strong').textContent=won.format(price)+'원';
+        find('.yj-quota-terms').textContent=yearly ? '부가세 포함 · 1년에 한 번 자동 결제' : '부가세 포함 · 매월 자동 결제';
+        const budget=yearly ? model.annualOffer.monthlyBudgetKrw : model.proAllowance.limit;
+        const monetary=yearly || model.proAllowance.unit==='krw';
+        find('.yj-quota-allowance').textContent=(yearly ? '매달 ' : '결제 회차마다 ')+(monetary
+          ? 'AI 이용 예산 '+won.format(budget)+'원' : '요청 '+won.format(budget)+'건');
+        if (yearly && monthly && model.proAllowance.unit==='krw' && model.proAllowance.limit===budget) {
+          const discount=12*model.monthlyPriceKrw-price;
+          if (discount>0) {
+            savings.textContent='월간 12회보다 '+won.format(discount)+'원 절약';
+            savings.hidden=false;
+          }
+        }
+      }
+      const canBuy=typeof onUpgrade==='function' && (monthly || annual);
+      if ((!canBuy || !quoted) && root.activeElement===buy) wait.focus({preventScroll:true});
+      card.hidden=!canBuy;
+      buy.disabled=!canBuy || !quoted || buying || handedOff;
+    }
+    function choose(interval) {
+      if (!dialog.open || !model || buying || handedOff) return;
+      selectedMonths=interval;
+      note.textContent='';
+      renderOffer();
+    }
+    month.addEventListener('click',e=>{if(e.isTrusted && !month.disabled) choose(1);});
+    year.addEventListener('click',e=>{if(e.isTrusted && !year.disabled) choose(12);});
     function show(next) {
       if (destroyed || signal?.aborted || !dialog.isConnected) return;
       const when = Date.parse(next?.resetsAt);
@@ -104,21 +167,12 @@
       if (next.key !== model?.key || !dialog.open) {
         revision++;
         buying = handedOff = false;
+        selectedMonths=next.monthlyPriceKrw || !next.annualOffer ? 1 : 12;
         note.textContent = '';
       }
       model = next;
       find('.yj-quota-reset').textContent = resetDate.format(when)+'에 무료 요청 '+won.format(next.limit)+'건이 다시 채워져요.';
-      const included = next.proAllowance;
-      const canBuy = typeof onUpgrade === 'function' && Number.isSafeInteger(next.monthlyPriceKrw) && next.monthlyPriceKrw > 0 &&
-        Number.isSafeInteger(included?.limit) && included.limit > 0 && ['krw','tasks'].includes(included.unit);
-      if (canBuy) {
-        find('.yj-quota-price strong').textContent = won.format(next.monthlyPriceKrw)+'원';
-        find('.yj-quota-allowance').textContent = '결제 회차마다 '+(included.unit === 'krw'
-          ? 'AI 이용 예산 '+won.format(included.limit)+'원' : '요청 '+won.format(included.limit)+'건');
-      }
-      if (!canBuy && root.activeElement === buy) wait.focus({preventScroll:true});
-      card.hidden = !canBuy;
-      buy.disabled = !canBuy || buying || handedOff;
+      renderOffer();
       if (!dialog.open) {
         focusBefore = root.activeElement || doc.activeElement;
         dialog.showModal();
@@ -166,10 +220,10 @@
       if (!e.isTrusted || !dialog.open || !model || card.hidden || buy.disabled) return;
       const current = revision;
       buying = true;
-      buy.disabled = true;
+      renderOffer();
       note.textContent = '결제창을 여는 중이에요…';
       try {
-        const result = await onUpgrade(e,model);
+        const result = await onUpgrade(e,selectedMonths===12 ? {...model,intervalMonths:12} : model);
         if (!dialog.open || revision !== current) return;
         handedOff = result?.ok === true;
         note.textContent = result?.message || (handedOff ? '결제 후 돌아오면 이용권을 다시 확인해요.' : '결제창을 열지 못했어요. 다시 시도해 주세요.');
@@ -178,7 +232,7 @@
       } finally {
         if (dialog.open && revision === current) {
           buying = false;
-          buy.disabled = card.hidden || handedOff;
+          renderOffer();
         }
       }
     });

@@ -40,7 +40,7 @@ async function fixture(result = 'applied', knowsProduct = () => false) {
   const { createWebhook } = await modulePromise;
   const calls = [];
   const handle = createWebhook({
-    env: name => ({GROBLE_WEBHOOK_SECRET:testSecret, GROBLE_PRODUCT_ID:'product1'})[name],
+    env: name => ({GROBLE_WEBHOOK_SECRET:testSecret, GROBLE_PRODUCT_ID:'product1', GROBLE_ANNUAL_PRODUCT_ID:'annual'})[name],
     now: () => instant, knowsProduct,
     apply(args) { calls.push(args); if (result instanceof Error) throw result; return result; },
   });
@@ -56,7 +56,7 @@ test('authenticates exact bytes and normalizes a monthly charge without forwardi
     p_event_id:event.id, p_delivery_key:req.headers.get('X-Groble-Idempotency-Key'),
     p_kind:'paid',p_ref:checkout,p_product_id:'product1',p_merchant_uid:'charge-one',
     p_activated_at:new Date(date).toISOString(),p_occurred_at:new Date(date).toISOString(),
-    p_ends_at:'2026-11-15T15:00:00.000Z',p_amount:9900
+    p_ends_at:'2026-11-15T15:00:00.000Z',p_amount:9900,p_billing_months:1,
   }]);
 });
 

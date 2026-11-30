@@ -433,3 +433,24 @@ test('quota errors distinguish actual exhaustion from a step that cannot fit the
     assert.equal(steps,1);
   }
 });
+
+test('annual checkout binds a verified twelve-month charge to a one-month KRW allowance',async()=>{
+  const a=setup(),w=a.worker;
+  await w.signIn();
+  const base=await (await a.status()).json();
+  const stock={currency:'KRW',amount:53900,intervalMonths:12,allowanceIntervalMonths:1,allowance:{unit:'krw',limit:4500}};
+  for (const broken of [{currency:'USD'},{intervalMonths:1},{allowanceIntervalMonths:12},{allowanceIntervalMonths:undefined},
+    {allowance:{unit:'tasks',limit:10}},{amount:0},{amount:53900.5}]) {
+    a.status=()=>json({...base,annualOffer:{...stock,...broken}});
+    assert.equal((await w.status()).annualOffer,null);
+  }
+  a.status=()=>json({...base,annualOffer:{...stock,extra:'private'}});
+  const view=await w.status();
+  assert.deepEqual({...view.annualOffer},{priceKrw:53900,monthlyBudgetKrw:4500});
+  const budget={unit:'krw',limit:view.annualOffer.monthlyBudgetKrw};
+  await assert.rejects(w.checkout(view.annualOffer.priceKrw,budget,12),e=>e.code==='price_changed');
+  a.checkout=()=>json({url:'https://www.groble.im/pay/annual?ref=example',intervalMonths:12});
+  assert.equal((await w.checkout(53900,budget,12)).url,'https://www.groble.im/pay/annual?ref=example');
+  assert.deepEqual(a.requests.at(-1).req,{action:'checkout',monthlyQuota:true,includedAI:true,intervalMonths:12,expectedPriceKrw:53900,expectedAllowance:budget});
+  await assert.rejects(w.checkout(53900,budget,1),e=>e.code==='price_changed');
+});

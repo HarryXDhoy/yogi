@@ -84,7 +84,7 @@ function eventArgs(event, kind, deliveryKey) {
   let amount = null;
   if (kind === 'paid') {
     if (subscription.status !== 'ACTIVE' || !['INITIAL', 'RENEWAL'].includes(subscription.billingReason) ||
-        subscription.billingCycleMonths !== 1 || o.pricing?.currency !== 'KRW') bad();
+        ![1,12].includes(subscription.billingCycleMonths) || o.pricing?.currency !== 'KRW') bad();
     amount = integer(o.pricing.finalAmount);
     end = nextBilling(subscription.nextBillingDate);
   } else if (kind === 'retry') {
@@ -104,6 +104,7 @@ function eventArgs(event, kind, deliveryKey) {
     p_ref: kind === 'refund' ? null : ref, p_product_id: id(o.content.id),
     p_merchant_uid: id(o.merchantUid), p_activated_at: stamp(subscription.activatedAt),
     p_occurred_at: stamp(event.occurredAt), p_ends_at: end, p_amount: amount,
+    p_billing_months: kind === 'paid' ? subscription.billingCycleMonths : null,
   };
 }
 
@@ -126,7 +127,8 @@ export function createWebhook({ env, knowsProduct, apply, now = Date.now }) {
     // billing cycles and reference formats. Keep accepting former Yogi plans
     // after the configured sale product changes.
     try {
-      if (product !== env('GROBLE_PRODUCT_ID') && !await knowsProduct(product)) {
+      if (product !== env('GROBLE_PRODUCT_ID')?.trim() && product !== env('GROBLE_ANNUAL_PRODUCT_ID')?.trim() &&
+          !await knowsProduct(product)) {
         return new Response(null, { status: 204 });
       }
     } catch { return new Response('Product lookup unavailable', { status: 503 }); }

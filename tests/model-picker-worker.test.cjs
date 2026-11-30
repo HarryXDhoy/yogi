@@ -42,7 +42,7 @@ function fixture({plan='pro',realHistory=false}={}) {
   const ctx=vm.createContext({chrome,URL,AbortController,TextEncoder,crypto:require('node:crypto').webcrypto,importScripts(){},
     YogiAccount:{
       status:async()=>state.readStatus ? state.readStatus() : {...account},accountKey:async()=>account.session,userId:async()=>account.owner,
-      checkout:async (price,allowance)=>{checkoutCalls.push(account.session);checkoutPrices.push([price,allowance]);return {url:'https://www.groble.im/pay?ref=opaque'};},
+      checkout:async (price,allowance,interval)=>{checkoutCalls.push(account.session);checkoutPrices.push(interval===undefined ? [price,allowance] : [price,allowance,interval]);return {url:'https://www.groble.im/pay?ref=opaque'};},
       signOut:async()=>Object.assign(account,{state:'signed_out',owner:'',session:'',trialEndsAt:null,proEndsAt:null,defaultModel:''}),
       model:async(data,options)=>{hosted.push({data,options});return state.respond ? state.respond(data,options) : {reply:{action:'done'},model:account.defaultModel,usedImage:!!options.image};},
     },
@@ -524,4 +524,23 @@ test('appearance is independent of entitlement and broadcasts only the validated
   for (const fn of f.changed) fn({theme:{newValue:'dark'}},'local');
   await new Promise(setImmediate);
   assert.ok(f.broadcasts.some(({msg,target}) => msg.type==='theme' && msg.theme==='dark' && target.documentId==='doc'));
+});
+
+test('the worker verifies annual checkout terms and account before opening the matching plan',async()=>{
+  for (const change of ['none','amount','allowance','owner','withdrawn','renewed']) {
+    const f=fixture({plan:'free'});
+    f.account.annualOffer={priceKrw:53900,monthlyBudgetKrw:4500};
+    const before=await f.rpc({type:'accountStatus'});
+    assert.equal(before.account.annualOffer.priceKrw,53900);
+    const req={type:'accountCheckout',expectedModelRevision:before.modelRevision,intervalMonths:12,expectedPriceKrw:53900,expectedAllowance:{unit:'krw',limit:4500}};
+    if (change==='amount') f.account.annualOffer={priceKrw:56000,monthlyBudgetKrw:4500};
+    if (change==='allowance') f.account.annualOffer={priceKrw:53900,monthlyBudgetKrw:3000};
+    if (change==='withdrawn') f.account.annualOffer=null;
+    if (change==='owner') Object.assign(f.account,{owner:'B',session:'different'});
+    if (change==='renewed') Object.assign(f.account,{state:'pro',billingIntervalMonths:12,proEndsAt:'2100-12-01T00:00:00Z'});
+    const answer=await f.rpc(req);
+    if(change==='none') {
+      assert.equal(f.opens.length,1);assert.deepEqual(f.checkoutPrices,[[53900,{unit:'krw',limit:4500},12]]);
+    } else {assert.equal(answer.checkoutOpened,false,change);assert.equal(f.opens.length,0,change);}
+  }
 });

@@ -33,7 +33,8 @@ async function fixture(launch=false) {
     if (url.pathname==='/rest/v1/rpc/yogi_monthly_access')
       return Response.json({plan:state.plan,usage:{used:0,unit:state.plan==='free' || !body.p_pro_budget_krw && !state.purchasedBudget ? 'tasks' : 'krw',
         limit:state.plan==='free' ? 10 : state.purchasedLimit ?? (state.purchasedBudget || body.p_pro_limit || body.p_pro_budget_krw),resetsAt:reset},
-        proUntil:state.plan==='pro' ? reset : null},{status:state.accessStatus});
+        proUntil:state.plan==='pro' ? reset : null,
+        ...(state.oldDatabase ? {} : {billingMonths:state.plan==='pro' ? state.billingMonths ?? 1 : null})},{status:state.accessStatus});
     if (url.pathname==='/rest/v1/rpc/yogi_monthly_checkout')
       return Response.json(state.plan==='pro'? {error:'already_pro'} : {ref:'407b6a0c-281e-4597-a67f-ac56ce1e8d6f'});
     if (url.pathname==='/rest/v1/rpc/yogi_settle_monthly_step') {
@@ -132,7 +133,7 @@ test('status verifies a Google session, uses the server account clock and return
   const {modelRevisionKey,...fields}=r.value;
   assert.match(modelRevisionKey,/^[a-f0-9]{64}$/);
   assert.deepEqual(fields,{plan:'free',proUntil:null,usage:{used:0,limit:10,unit:'tasks',resetsAt:reset},monthlyQuota:true,defaultModel:'요기 AI',includedAI:true,
-    offer:{amount:4900,currency:'KRW',intervalMonths:1,allowance:{limit:4500,unit:'krw'}}});
+    offer:{amount:4900,currency:'KRW',intervalMonths:1,allowance:{limit:4500,unit:'krw'}},annualOffer:null,billingIntervalMonths:null});
   assert.equal(r.headers.get('cache-control'),'no-store');
   assert.equal(requests[0].opts.headers.authorization,'Bearer user-jwt');
   assert.equal(requests[0].opts.headers.apikey,'test-public');
@@ -215,6 +216,44 @@ test('checkout uses the server-owned SKU, amount and random ref, never a client-
   assert.equal(requests.filter(r=>r.url.pathname.endsWith('/yogi_monthly_checkout')).length,before);
 });
 
+test('annual sale binds the yearly price and cadence to a distinct checkout with a monthly AI budget',async()=>{
+  const {submit,requests,state,settings}=await fixture(true);
+  const yearly={action:'checkout',intervalMonths:12,expectedPriceKrw:53900};
+  assert.equal((await submit(yearly)).value.code,'store_unavailable');
+  const config={GROBLE_ANNUAL_CHECKOUT_URL:'https://www.groble.im/checkout/year',
+    GROBLE_ANNUAL_PRODUCT_ID:'annual-product',GROBLE_ANNUAL_PRICE_KRW:'53900'};
+  Object.assign(settings,config);
+  const offers=(await submit({action:'status'})).value;
+  assert.deepEqual(offers.annualOffer,{currency:'KRW',amount:53900,intervalMonths:12,
+    allowanceIntervalMonths:1,allowance:{unit:'krw',limit:4500}});
+  assert.equal(offers.offer.amount,4900);
+  state.oldDatabase=true;
+  assert.equal((await submit({action:'status'})).value.annualOffer,null);
+  state.oldDatabase=false;
+  for (const bad of ['12',0,2,null]) assert.equal((await submit({...yearly,intervalMonths:bad})).status,400);
+  assert.equal((await submit({...yearly,expectedPriceKrw:4900})).value.code,'price_changed');
+  assert.equal((await submit({...yearly,expectedAllowance:{unit:'krw',limit:54000}})).value.code,'price_changed');
+  assert.equal((await submit({...yearly,intervalMonths:1})).value.code,'price_changed');
+  const checkout=await submit(yearly);
+  assert.equal(new URL(checkout.value.url).pathname,'/checkout/year');
+  assert.equal(checkout.value.intervalMonths,12);
+  assert.deepEqual(requests.at(-1).body,{p_user_id:userId,p_product_id:'annual-product',p_amount:53900,
+    p_pro_limit:0,p_pro_budget_krw:4500,p_billing_months:12});
+  for (const broken of [{GROBLE_ANNUAL_PRICE_KRW:'4900'},{GROBLE_ANNUAL_PRODUCT_ID:'468'},
+    {GROBLE_ANNUAL_CHECKOUT_URL:'https://www.groble.im/checkout/foobar/?src=different'},
+    {GROBLE_ANNUAL_CHECKOUT_URL:'https://groble.im.other.example/year'},{GROBLE_ANNUAL_PRODUCT_ID:''}]) {
+    Object.assign(settings,config,broken);
+    const status=(await submit({action:'status'})).value;
+    assert.equal(status.annualOffer,null);
+    assert.equal(status.offer.amount,4900);
+    assert.equal((await submit(yearly)).value.code,'store_unavailable');
+  }
+  Object.assign(settings,config);
+  state.plan='pro'; state.billingMonths=12;
+  assert.equal((await submit({action:'status'})).value.billingIntervalMonths,12);
+  assert.equal((await submit(yearly)).value.code,'already_pro');
+});
+
 test('published monthly price follows the checkout configuration and a stale quote cannot open a checkout',async()=>{
   const {submit,requests,settings,state}=await fixture(true);
   assert.deepEqual((await submit({action:'status'})).value.offer,
@@ -255,10 +294,10 @@ test('monthly limit explains exhausted plans, refunded periods, and insufficient
   const {submit,state,requests}=await fixture(true);
   for (const [plan,unit,used,limit,quotaState,expected] of [
     ['free','tasks',10,10,'free_exhausted','이번 달 무료 요청 10건을 모두 사용했어요.'],
-    ['pro','krw',4500,4500,'pro_budget_exhausted','이번 결제 기간의 Pro AI 예산을 모두 사용했어요.'],
+    ['pro','krw',4500,4500,'pro_budget_exhausted','이번 이용 기간의 Pro AI 예산을 모두 사용했어요.'],
     ['pro','krw',4496,4500,'insufficient_budget','남은 AI 예산으로 이번 단계를 진행하기 어려워요. 추가 요금 없이 멈췄어요.'],
-    ['pro','krw',120,0,'no_allowance','이번 결제 기간에 사용할 수 있는 Pro 이용량이 없어요.'],
-    ['pro','tasks',25,25,'pro_tasks_exhausted','이번 결제 기간의 Pro 요청을 모두 사용했어요.'],
+    ['pro','krw',120,0,'no_allowance','이번 이용 기간에 사용할 수 있는 Pro 이용량이 없어요.'],
+    ['pro','tasks',25,25,'pro_tasks_exhausted','이번 이용 기간의 Pro 요청을 모두 사용했어요.'],
   ]) {
     state.reservation={allowed:false,reason:'monthly_limit',plan,usage:{used,limit,unit}};
     const result=await submit({action:'step',payload:sample});

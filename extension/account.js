@@ -17,7 +17,7 @@ globalThis.YogiAccount = (() => {
     service_busy:'요기 서버에 요청이 몰렸어요. 잠시 후 다시 시도해 주세요.',
     duplicate:'이미 처리한 요청이에요. 현재 화면에서 다시 시도해 주세요.',
     already_pro:'이미 Pro를 사용하고 있어요. 계정 상태를 새로고침해 주세요.',
-    price_changed:'구독 조건이 변경됐어요. 월 구독료와 포함된 사용량을 확인한 뒤 다시 눌러 주세요.',
+    price_changed:'구독 조건이 변경됐어요. 결제 주기와 금액, 포함된 사용량을 확인한 뒤 다시 눌러 주세요.',
     update_required:'요기를 최신 버전으로 업데이트한 뒤 다시 열어 주세요.',
     store_unavailable:'지금은 Pro 구독 판매를 준비 중이에요.',
     network:'요기 서버에 연결할 수 없어요. 네트워크를 확인하고 다시 시도해 주세요.',
@@ -29,9 +29,9 @@ globalThis.YogiAccount = (() => {
   const problem = code => Object.assign(new Error(errors[code]), {code});
   const quotaMessages = Object.freeze({
     free_exhausted:'이번 달 무료 요청 10건을 다 썼어요.',
-    pro_budget_exhausted:'이번 회차의 Pro AI 예산을 다 썼어요.',
-    pro_tasks_exhausted:'이번 회차의 Pro 요청을 다 썼어요.',
-    no_allowance:'이번 회차에 쓸 수 있는 Pro 사용량이 없어요.',
+    pro_budget_exhausted:'이번 이용 기간의 Pro AI 예산을 다 썼어요.',
+    pro_tasks_exhausted:'이번 이용 기간의 Pro 요청을 다 썼어요.',
+    no_allowance:'이번 이용 기간에 쓸 수 있는 Pro 사용량이 없어요.',
     insufficient_budget:errors.monthly_limit,
   });
   const config = globalThis.YogiAccountConfig || {};
@@ -226,7 +226,7 @@ globalThis.YogiAccount = (() => {
     try {
       const data = await rpc('status',{},signal);
       if (data?.monthlyQuota!==true || data.includedAI!==true) throw problem('setup');
-      const {plan,usage,defaultModel,modelRevisionKey,offer,proUntil}=data;
+      const {plan,usage,defaultModel,modelRevisionKey,offer,annualOffer,proUntil,billingIntervalMonths}=data;
       const unitSupported=unit=>unit==='tasks' || unit==='krw';
       if (!['free','pro'].includes(plan) || typeof defaultModel!=='string' ||
           (modelRevisionKey!==undefined && (typeof modelRevisionKey!=='string' ||
@@ -237,10 +237,16 @@ globalThis.YogiAccount = (() => {
           !unitSupported(usage.unit) || (plan==='free' && (usage.limit!==10 || usage.unit!=='tasks')) ||
           !Number.isFinite(Date.parse(usage.resetsAt)))
         throw problem('invalid');
-      const forSale=offer?.currency==='KRW' && offer.intervalMonths===1 &&
-        Number.isSafeInteger(offer.amount) && offer.amount>0 && offer.amount<=2147483647 &&
-        Number.isSafeInteger(offer.allowance?.limit) && offer.allowance.limit>0 && unitSupported(offer.allowance.unit);
+      function offered(quote,months) {
+        return quote?.currency==='KRW' && quote.intervalMonths===months &&
+          Number.isSafeInteger(quote.amount) && quote.amount>0 && quote.amount<=2147483647 &&
+          Number.isSafeInteger(quote.allowance?.limit) && quote.allowance.limit>0 && unitSupported(quote.allowance.unit);
+      }
+      const forSale=offered(offer,1);
+      const yearly=offered(annualOffer,12) && annualOffer.allowanceIntervalMonths===1 && annualOffer.allowance.unit==='krw';
       return {state:plan,proEndsAt:proUntil ?? null,defaultModel,
+        billingIntervalMonths:plan==='pro' && [1,12].includes(billingIntervalMonths) ? billingIntervalMonths : null,
+        annualOffer:yearly ? {priceKrw:annualOffer.amount,monthlyBudgetKrw:annualOffer.allowance.limit} : null,
         ...(modelRevisionKey!==undefined ? {modelRevisionKey} : {}),
         usage:{used:usage.used,limit:usage.limit,unit:usage.unit,resetsAt:usage.resetsAt},
         monthlyPriceKrw:forSale ? offer.amount : null,
@@ -312,8 +318,11 @@ globalThis.YogiAccount = (() => {
     }
     return {state:service ? 'signed_out' : 'setup'};
   }
-  async function checkout(expectedPriceKrw,expectedAllowance) {
-    const {url} = await rpc('checkout',{monthlyQuota:true,includedAI:true,expectedPriceKrw,expectedAllowance}) || {};
+  async function checkout(expectedPriceKrw,expectedAllowance,intervalMonths=1) {
+    if (![1,12].includes(intervalMonths)) throw problem('invalid');
+    const {url,intervalMonths:confirmed} = await rpc('checkout',{monthlyQuota:true,includedAI:true,expectedPriceKrw,
+      expectedAllowance,...(intervalMonths===12 ? {intervalMonths} : {})}) || {};
+    if ((confirmed ?? 1)!==intervalMonths) throw problem('price_changed');
     let dest;
     try { dest = new URL(url); } catch { throw problem('invalid'); }
     if (dest.protocol !== 'https:' || dest.username || dest.password || dest.port ||

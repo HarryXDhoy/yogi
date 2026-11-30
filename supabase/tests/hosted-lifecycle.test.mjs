@@ -211,5 +211,65 @@ Deno.test('free goals recur monthly and only a verified paid period spends its p
     assert.equal(legacyAccount.usage.limit,4500);
     const amounts=await db.query("select amount_krw from yogi_private.billing_events where kind='paid' order by amount_krw");
     assert.deepEqual(amounts.rows.map(row=>row.amount_krw),[4900,9900,9900]);
+
+    // Follow a separate annual purchase through the public status, checkout,
+    // signed Groble notification, metered action, and refunded receipt paths.
+    const yearlyUser=crypto.randomUUID();
+    await db.query('insert into auth.users values ($1)',[yearlyUser]);
+    sessions.set('Bearer yearly-session',yearlyUser);
+    Object.assign(settings,{GROBLE_ANNUAL_PRICE_KRW:'53900',GROBLE_ANNUAL_PRODUCT_ID:'yearly',
+      GROBLE_ANNUAL_CHECKOUT_URL:'https://www.groble.im/checkout/yearly',YOGI_PRO_MONTHLY_BUDGET_KRW:'4500'});
+    const price=await call('status','yearly-session');
+    assert.deepEqual(price.data.annualOffer,{intervalMonths:12,allowanceIntervalMonths:1,
+      amount:53900,currency:'KRW',allowance:{unit:'krw',limit:4500}});
+    const order=await call('checkout','yearly-session',{intervalMonths:12,expectedPriceKrw:53900});
+    assert.equal(order.status,200,JSON.stringify(order));
+    assert.equal(order.data.intervalMonths,12);
+    const orderUrl=new URL(order.data.url);
+    assert.equal(orderUrl.pathname,'/checkout/yearly');
+    assert.equal((await call('status','yearly-session')).data.plan,'free');
+    const annualEvent=JSON.parse(body), annual=annualEvent.data.object;
+    const paidAt=new Date(now.getTime()-45*86400_000);
+    const nextYear=new Date(paidAt.getTime()+9*3600_000);
+    nextYear.setUTCFullYear(nextYear.getUTCFullYear()+1);
+    annualEvent.id=crypto.randomUUID();
+    annualEvent.occurredAt=paidAt.toISOString();
+    annual.content.id='yearly';
+    annual.merchantUid=crypto.randomUUID();
+    annual.sellerReference=orderUrl.searchParams.get('ref');
+    annual.pricing.finalAmount=53900;
+    Object.assign(annual.subscription,{activatedAt:paidAt.toISOString(),billingCycleMonths:12,
+      nextBillingDate:nextYear.toISOString().slice(0,10)});
+    async function deliver(event,key=crypto.randomUUID()) {
+      const payload=JSON.stringify(event);
+      const signature=createHmac('sha256',settings.GROBLE_WEBHOOK_SECRET).update(ts+'.'+payload).digest('hex');
+      return (await post(signature,payload,key)).status;
+    }
+    const wrongCycle=structuredClone(annualEvent);
+    wrongCycle.data.object.subscription.billingCycleMonths=1;
+    assert.equal(await deliver(wrongCycle),400);
+    const wrongPrice=structuredClone(annualEvent);
+    wrongPrice.data.object.pricing.finalAmount=4900;
+    assert.equal(await deliver(wrongPrice),400);
+    assert.equal((await call('status','yearly-session')).data.plan,'free');
+    const annualDelivery=crypto.randomUUID();
+    assert.equal(await deliver(annualEvent,annualDelivery),204);
+    assert.equal(await deliver(annualEvent,annualDelivery),204);
+    const entitlement=(await call('status','yearly-session')).data;
+    assert.equal(entitlement.billingIntervalMonths,12);
+    assert.equal(entitlement.usage.limit,4500);
+    assert.equal(entitlement.usage.used,0);
+    assert.ok(Date.parse(entitlement.usage.resetsAt)>now.getTime());
+    assert.ok(Date.parse(entitlement.usage.resetsAt)<Date.parse(entitlement.proUntil));
+    assert.equal((await call('step','yearly-session')).status,200);
+    assert.ok((await call('status','yearly-session')).data.usage.used>0);
+    assert.equal((await call('checkout','yearly-session')).data.code,'already_pro');
+    delete settings.GROBLE_ANNUAL_PRODUCT_ID;
+    const refundEvent=structuredClone(annualEvent);
+    refundEvent.id=crypto.randomUUID(); refundEvent.occurredAt=now.toISOString();
+    refundEvent.type='subscription_payment.refunded';
+    refundEvent.data.object.refund={currency:'KRW',amount:53900};
+    assert.equal(await deliver(refundEvent),204);
+    assert.equal((await call('status','yearly-session')).data.usage.limit,0);
   } finally { await db.close(); }
 });

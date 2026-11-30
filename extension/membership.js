@@ -14,7 +14,12 @@ globalThis.YogiMembership = (() => {
     const issue=a.state==='unavailable' && (transientIssues.includes(a.issue) || ['setup','invalid'].includes(a.issue)) ? {issue:a.issue} : {};
     const usage=a.usage ? {used:a.usage.used,limit:a.usage.limit,unit:a.usage.unit,resetsAt:a.usage.resetsAt} : null;
     const proAllowance=a.proAllowance ? {unit:a.proAllowance.unit,limit:a.proAllowance.limit} : null;
-    return {state:a.state, ...issue, usage, proAllowance, proEndsAt:a.proEndsAt || null, defaultModel:a.defaultModel ? serviceName : '',
+    const annual=a.annualOffer;
+    const annualOffer=Number.isSafeInteger(annual?.priceKrw) && annual.priceKrw>0 &&
+      Number.isSafeInteger(annual.monthlyBudgetKrw) && annual.monthlyBudgetKrw>0
+      ? {priceKrw:annual.priceKrw,monthlyBudgetKrw:annual.monthlyBudgetKrw} : null;
+    return {state:a.state, ...issue, usage, proAllowance, annualOffer,
+      billingIntervalMonths:a.state==='pro' && [1,12].includes(a.billingIntervalMonths) ? a.billingIntervalMonths : null, proEndsAt:a.proEndsAt || null, defaultModel:a.defaultModel ? serviceName : '',
       monthlyPriceKrw:Number.isSafeInteger(a.monthlyPriceKrw) && a.monthlyPriceKrw>0 ? a.monthlyPriceKrw : null};
   }
   async function selectionKey(account) {
@@ -65,6 +70,9 @@ globalThis.YogiMembership = (() => {
         // so all subsequent steps can finish and other tabs see the new balance.
         if (previous.defaultModel!==view.defaultModel || previous.modelRevisionKey!==view.modelRevisionKey ||
             (previous.monthlyPriceKrw ?? null)!==view.monthlyPriceKrw ||
+            (previous.billingIntervalMonths ?? null)!==view.billingIntervalMonths ||
+            previous.annualOffer?.priceKrw!==view.annualOffer?.priceKrw ||
+            previous.annualOffer?.monthlyBudgetKrw!==view.annualOffer?.monthlyBudgetKrw ||
             previous.proAllowance?.unit!==account.proAllowance?.unit || previous.proAllowance?.limit!==account.proAllowance?.limit ||
             previous.usage?.unit!==account.usage?.unit ||
             previous.usage?.used!==account.usage?.used || previous.usage?.limit!==account.usage?.limit ||

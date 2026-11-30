@@ -131,3 +131,32 @@ test('scrollbar clicks stay inside; the scrim dismisses; abort releases all moda
   assert.equal(f.root.nodes[0].isConnected,false);
   f.api.show(model);assert.equal(f.api.open,false);
 });
+
+test('the annual selector shows the full yearly payment, comparable savings and monthly replenish amount',async()=>{
+  const calls=[];
+  const f=fixture({onUpgrade:async(_e,displayed)=>{calls.push(displayed);return {ok:true};}});
+  f.api.show(model);assert.ok(f.control('.yj-quota-periods').hidden);
+  const sale={...model,annualOffer:{priceKrw:53900,monthlyBudgetKrw:4500}};
+  f.api.show(sale);
+  assert.ok(!f.control('.yj-quota-periods').hidden);
+  f.control('.yj-quota-annual').emit('click',{isTrusted:false});
+  assert.equal(f.control('.yj-quota-price strong').textContent,'4,900원');
+  f.control('.yj-quota-annual').emit('click');
+  assert.equal(f.control('.yj-quota-annual').attributes['aria-pressed'],'true');
+  assert.equal(f.control('.yj-quota-price strong').textContent,'53,900원');
+  assert.match(f.control('.yj-quota-terms').textContent,/1년에 한 번/);
+  assert.match(f.control('.yj-quota-savings').textContent,/4,900원 절약/);
+  assert.match(f.control('.yj-quota-allowance').textContent,/매달.*4,500원/);
+  f.api.show({...sale,proAllowance:{unit:'krw',limit:999}});
+  assert.ok(f.control('.yj-quota-savings').hidden,'no comparison across different monthly allowances');
+  f.api.show(model);
+  assert.ok(f.control('.yj-quota-upgrade').disabled,'withdrawn annual must not buy monthly');
+  await f.control('.yj-quota-upgrade').emit('click');
+  assert.deepEqual(calls,[]);
+  f.control('.yj-quota-monthly').emit('click');
+  assert.ok(!f.control('.yj-quota-upgrade').disabled);
+  f.api.show(sale);f.control('.yj-quota-annual').emit('click');
+  await f.control('.yj-quota-upgrade').emit('click');
+  assert.equal(calls[0].intervalMonths,12);
+  assert.equal(calls[0].annualOffer.priceKrw,53900);
+});

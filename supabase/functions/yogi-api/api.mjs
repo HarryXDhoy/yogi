@@ -5,6 +5,7 @@ import {createSupabase, problem} from '../_shared/supabase.mjs';
 const protocol = globalThis.YogiAgentModel;
 const publicModelName = '요기 AI';
 const monthlyPriceKrw = 4900;
+const annualPriceKrw = 53900;
 const monthlyBudgetKrw = 4500;
 const extensionOrigin = 'chrome-extension://pkdhonmhnimkehmfdklgkgjieaeiiolc';
 const invalid = () => problem(400, 'invalid', '요기에서 현재 화면을 다시 확인해 주세요.');
@@ -49,16 +50,25 @@ function checkedImage(image) {
   return image;
 }
 
-function checkoutConfig(env) {
+function checkoutConfig(env, intervalMonths) {
   if (!env('GROBLE_WEBHOOK_SECRET')?.trim()) return null;
-  const rawPrice = env('GROBLE_PRICE_KRW')?.trim() || '';
+  const annual = intervalMonths === 12;
+  const prefix = annual ? 'GROBLE_ANNUAL_' : 'GROBLE_';
+  const rawPrice = env(prefix+'PRICE_KRW')?.trim() || '';
   const amount = Number(rawPrice);
-  const productId = env('GROBLE_PRODUCT_ID')?.trim();
+  const productId = env(prefix+'PRODUCT_ID')?.trim();
   let url;
-  try { url = new URL(env('GROBLE_CHECKOUT_URL')); } catch { return null; }
+  try { url = new URL(env(prefix+'CHECKOUT_URL')); } catch { return null; }
   if (url.protocol !== 'https:' || !/^(?:[a-z0-9-]+\.)*groble\.im$/.test(url.hostname) ||
       url.port || url.username || url.password || url.hash || !productId || productId.length>200 ||
-      !/^[1-9][0-9]*$/.test(rawPrice) || amount!==monthlyPriceKrw) return null;
+      !/^[1-9][0-9]*$/.test(rawPrice) || amount!==(annual ? annualPriceKrw : monthlyPriceKrw)) return null;
+  if (annual) {
+    if (productId===env('GROBLE_PRODUCT_ID')?.trim()) return null;
+    const monthlyUrl=URL.canParse(env('GROBLE_CHECKOUT_URL')) ? new URL(env('GROBLE_CHECKOUT_URL')) : null;
+    // A tracking parameter or a different ref does not turn a monthly checkout into an annual one.
+    if (monthlyUrl && monthlyUrl.origin===url.origin &&
+        monthlyUrl.pathname.replace(/\/+$/,'')===url.pathname.replace(/\/+$/,'')) return null;
+  }
   return {url,productId,amount};
 }
 
@@ -122,9 +132,9 @@ function matchesKeys(obj, allowed) {
 
 const quotaMessages = {
   free_exhausted:'이번 달 무료 요청 10건을 모두 사용했어요.',
-  no_allowance:'이번 결제 기간에 사용할 수 있는 Pro 이용량이 없어요.',
-  pro_tasks_exhausted:'이번 결제 기간의 Pro 요청을 모두 사용했어요.',
-  pro_budget_exhausted:'이번 결제 기간의 Pro AI 예산을 모두 사용했어요.',
+  no_allowance:'이번 이용 기간에 사용할 수 있는 Pro 이용량이 없어요.',
+  pro_tasks_exhausted:'이번 이용 기간의 Pro 요청을 모두 사용했어요.',
+  pro_budget_exhausted:'이번 이용 기간의 Pro AI 예산을 모두 사용했어요.',
   insufficient_budget:'남은 AI 예산으로 이번 단계를 진행하기 어려워요. 추가 요금 없이 멈췄어요.',
 };
 
@@ -349,19 +359,25 @@ export function createHandler(env, send = fetch) {
           const premium = modelConfig(env,'pro');
           const ready = premium && (access.usage.unit==='tasks' || costReady(env,premium));
           const model = paid ? (access.usage.limit > 0 && ready && premium) : modelConfig(env,'free');
-          const allowance = paidOffer(env,premium,limits), sale = allowance && checkoutConfig(env);
+          const allowance = paidOffer(env,premium,limits), sale = allowance && checkoutConfig(env,1);
           const offer = sale ? {amount:sale.amount,currency:'KRW',intervalMonths:1,allowance} : null;
+          // An older database can serve monthly customers during deployment, but cannot deliver an annual order.
+          const annual = allowance && Object.hasOwn(access,'billingMonths') && checkoutConfig(env,12);
+          const annualOffer = annual ? {amount:annual.amount,currency:'KRW',intervalMonths:12,allowanceIntervalMonths:1,allowance} : null;
           const {used,limit,unit,resetsAt} = access.usage;
           // Older clients display defaultModel verbatim. Expose availability and
           // changes to the configured model without including its name in the UI.
           const modelRevisionKey = model ? await sha256('yogi-model/'+model.model) : '';
           return json({plan:access.plan,proUntil:paid ? access.proUntil : null,usage:{used,limit,unit,resetsAt},
-            defaultModel:model ? publicModelName : '',modelRevisionKey,includedAI:true,monthlyQuota:true,offer});
+            defaultModel:model ? publicModelName : '',modelRevisionKey,includedAI:true,monthlyQuota:true,offer,annualOffer,
+            billingIntervalMonths:paid ? access.billingMonths ?? 1 : null});
         }
         case 'checkout': {
-          if (!matchesKeys(body,['action','expectedPriceKrw','expectedAllowance','includedAI','monthlyQuota'])) throw invalid();
+          if (!matchesKeys(body,['action','expectedPriceKrw','expectedAllowance','includedAI','monthlyQuota','intervalMonths'])) throw invalid();
           requireMonthlyClient(body);
-          const sale = checkoutConfig(env);
+          const intervalMonths = body.intervalMonths===undefined ? 1 : body.intervalMonths;
+          if (intervalMonths!==1 && intervalMonths!==12) throw invalid();
+          const sale = checkoutConfig(env,intervalMonths);
           if (!sale) throw problem(503,'store_unavailable','지금은 Pro 구독 판매를 준비 중이에요.');
           const limits = offeredAllowance(env), allowance = paidOffer(env,modelConfig(env,'pro'),limits);
           if (!allowance) throw problem(503,'store_unavailable','지금은 Pro 구독 판매를 준비 중이에요.');
@@ -370,11 +386,11 @@ export function createHandler(env, send = fetch) {
               body.expectedAllowance?.limit !== allowance.limit)
             throw problem(409,'price_changed','Pro 구독료와 포함된 이용량을 확인하고 다시 눌러 주세요.');
           const checkout = await db.rpc('yogi_monthly_checkout',{p_user_id:userId,p_product_id:productId,p_amount:amount,
-            p_pro_limit:limits.tasks,p_pro_budget_krw:limits.krw});
+            p_pro_limit:limits.tasks,p_pro_budget_krw:limits.krw,...(intervalMonths===12 ? {p_billing_months:12} : {})});
           if (checkout?.error==='already_pro') throw problem(409,'already_pro','이미 요기 Pro를 이용하고 있어요.');
           if (typeof checkout?.ref!=='string' || !/^[a-zA-Z0-9_-]{16,128}$/.test(checkout.ref)) throw setup();
           url.searchParams.set('ref',checkout.ref);
-          return json({url:url.href});
+          return json(intervalMonths===12 ? {url:url.href,intervalMonths} : {url:url.href});
         }
         case 'step': {
           if (!matchesKeys(body,['action','payload','image','includedAI','monthlyQuota','taskId','taskGoal'])) throw invalid();

@@ -347,6 +347,14 @@ async function handle(msg, sender) {
     if (msg.type==='accountSignOut') await YogiAccount.signOut();
     const access=await YogiMembership.read();
     if (msg.type==='accountCheckout') {
+      if (msg.intervalMonths!==undefined && ![1,12].includes(msg.intervalMonths))
+        throw Object.assign(Error('결제 주기를 다시 선택해 주세요.'),{code:'invalid'});
+      if (msg.intervalMonths===12) {
+        const selection=publicSelection(await modelState(),access), offer=selection.account.annualOffer;
+        if (selection.account.state!=='free' || msg.expectedModelRevision!==selection.modelRevision ||
+            !offer || msg.expectedPriceKrw!==offer.priceKrw || msg.expectedAllowance?.unit!=='krw' ||
+            msg.expectedAllowance.limit!==offer.monthlyBudgetKrw) return {...selection,checkoutOpened:false};
+      }
       if (msg.expectedFreeResetAt!==undefined) {
         const selection=publicSelection(await modelState(),access), {account}=selection, usage=account.usage;
         // A dialog may outlive its sign-in or the allowance that triggered it.
@@ -356,7 +364,7 @@ async function handle(msg, sender) {
       }
       YogiMembership.check(access);
       if (access.state!=='pro') {
-        const {url}=await YogiAccount.checkout(msg.expectedPriceKrw,msg.expectedAllowance);
+        const {url}=await YogiAccount.checkout(msg.expectedPriceKrw,msg.expectedAllowance,msg.intervalMonths);
         if (access.session!==await YogiAccount.accountKey()) throw modelFailure('stale');
         if (content) await modelDocument(sender);
         await chrome.tabs.create({url,...(Number.isInteger(sender.tab?.windowId) ? {windowId:sender.tab.windowId} : {})});

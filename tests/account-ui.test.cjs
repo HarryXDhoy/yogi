@@ -303,7 +303,7 @@ test('a refunded paid period shows zero available budget while preserving Pro st
   paid.account.usage={unit:'krw',used:287,limit:0,resetsAt:'2099-12-01T00:00:00Z'};
   const ui=controls(()=>paid);
   ui.binding.apply(paid);
-  assert.match(ui.status.textContent,/Pro 이용 중.*이번 결제 회차에서 사용할 AI 예산이 없어요/);
+  assert.match(ui.status.textContent,/Pro 이용 중.*이번 이용 기간에 쓸 수 있는 AI 예산이 없어요/);
   assert.doesNotMatch(ui.status.textContent,/잠시 후 다시 확인/);
   assert.equal(ui.amount.textContent,'이번 회차에 쓸 수 있는 Pro 사용량이 없어요');
   assert.doesNotMatch(ui.binding.limitMessage,/다 썼어요/);
@@ -421,4 +421,36 @@ test('an account switch discovered by checkout updates the prompt without waitin
   assert.notEqual(ui.binding.freeExhaustion.key,old.key);
   assert.equal(ui.note.hidden,true);
   assert.deepEqual(ui.calls,['accountCheckout']);
+});
+
+test('both checkout surfaces submit the annual amount, one monthly budget and a bound account',async()=>{
+  const row=exhausted(), budget={unit:'krw',limit:4500};
+  row.account.annualOffer={priceKrw:53900,monthlyBudgetKrw:4500};
+  row.account.proAllowance=budget;
+  const checkout=[];
+  const ui=controls((action,fields)=>{if(action==='accountCheckout') checkout.push(structuredClone(fields));return row;});
+  ui.binding.apply(row);
+  assert.match(ui.status.textContent,/매달 AI 예산 4,500원/);
+  assert.ok(!ui.button('월간 구독 · 4,900원').hidden);
+  await ui.click('연간 구독 · 53,900원');
+  assert.deepEqual(checkout[0],{intervalMonths:12,expectedPriceKrw:53900,expectedAllowance:budget,expectedModelRevision:1});
+  const displayed={...ui.binding.freeExhaustion,intervalMonths:12};
+  await ui.binding.checkoutExhausted(displayed);
+  assert.equal(checkout[1].expectedFreeResetAt,row.account.usage.resetsAt);
+  assert.equal(checkout[1].intervalMonths,12);
+  row.account.annualOffer={priceKrw:51900,monthlyBudgetKrw:4500};
+  ui.binding.apply({...row,usageRevision:2});
+  assert.equal((await ui.binding.checkoutExhausted(displayed)).ok,false);
+  assert.equal(checkout.length,2);
+});
+
+test('annual subscribers see monthly budget renewal separately from expiration of the full year',()=>{
+  const paid=snapshot('pro',2);paid.account.billingIntervalMonths=12;
+  paid.account.proEndsAt='2100-01-01T00:00:00Z';
+  paid.account.usage={used:4500,unit:'krw',limit:4500,resetsAt:'2099-11-01T00:00:00Z'};
+  const ui=controls(()=>paid);ui.binding.apply(paid);
+  assert.match(ui.status.textContent,/Pro 연간/);assert.match(ui.amount.textContent,/이번 달 Pro AI 예산/);
+  assert.match(ui.period.textContent,/다음 달 AI 예산/);assert.doesNotMatch(ui.period.textContent,/결제/);
+  paid.account.usage.resetsAt=paid.account.proEndsAt;
+  ui.binding.apply({...paid,usageRevision:1});assert.match(ui.period.textContent,/다음 구독 결제/);
 });

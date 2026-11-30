@@ -155,7 +155,7 @@ def check_local_settings(folder, env_file, archive):
                     value = raw.partition("#")[0].strip()
                 name = match[1]
                 supplied[name] = bool(value)
-                if name.startswith("YOGI_PRO_") or name in ("YOGI_DEFAULT_MODEL", "YOGI_MODEL_BASE_URL", "GROBLE_PRICE_KRW"):
+                if name.startswith(("YOGI_PRO_", "GROBLE_ANNUAL_")) or name in ("YOGI_DEFAULT_MODEL", "YOGI_MODEL_BASE_URL", "GROBLE_PRICE_KRW", "GROBLE_CHECKOUT_URL", "GROBLE_PRODUCT_ID"):
                     plan_settings[name] = value
     except FileNotFoundError:
         print("\n서버 .env 파일이 없습니다. supabase/.env.example을 supabase/functions/.env로 복사해 채우세요.")
@@ -178,6 +178,24 @@ def check_local_settings(folder, env_file, archive):
     if not paid_allowance_ready(plan_settings):
         print("  Pro 판매 설정을 확인하세요. 월 4,900원, AI 예산 4,500원, 공식 GPT-6.2 Sol 모델과 단가가 필요합니다.")
         ready = False
+    annual_keys = ("GROBLE_ANNUAL_CHECKOUT_URL", "GROBLE_ANNUAL_PRODUCT_ID", "GROBLE_ANNUAL_PRICE_KRW")
+    if supplied.get("GROBLE_ANNUAL_CHECKOUT_URL") or supplied.get("GROBLE_ANNUAL_PRODUCT_ID"):
+        annual_url = plan_settings.get("GROBLE_ANNUAL_CHECKOUT_URL", "")
+        annual_id = plan_settings.get("GROBLE_ANNUAL_PRODUCT_ID", "")
+        try:
+            dest = urlsplit(annual_url)
+            host = dest.hostname or ""
+            valid_url = (dest.scheme == "https" and (host == "groble.im" or host.endswith(".groble.im"))
+                         and dest.port in (None, 443) and not dest.username and not dest.password
+                         and dest.path not in ("", "/") and not dest.fragment)
+        except ValueError:
+            valid_url = False
+        annual_ready = (valid_url and all(supplied.get(name) for name in annual_keys)
+                        and plan_settings.get("GROBLE_ANNUAL_PRICE_KRW") == "53900"
+                        and annual_id != plan_settings.get("GROBLE_PRODUCT_ID")
+                        and annual_url.split("?")[0].rstrip("/") != plan_settings.get("GROBLE_CHECKOUT_URL", "").split("?")[0].rstrip("/"))
+        print("  Pro 연간 구독 — " + ("설정됨" if annual_ready else "연 53,900원과 월간과 구별되는 그로블 결제 링크·상품 ID를 확인하세요."))
+        ready = ready and annual_ready
     return ready
 
 

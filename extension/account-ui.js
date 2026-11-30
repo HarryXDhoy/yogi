@@ -15,14 +15,15 @@
     let view=null, busy=false, pendingUntil=0, timer, checking=null, generation=0, revision=-1, usageRevision=0, checkedEnd=0;
     let limitMessage='';
     const dateTime = new Intl.DateTimeFormat('ko-KR',{dateStyle:'medium',timeStyle:'short'});
-    function button(label,action) {
+    function button(label,action,intervalMonths=1) {
       const el=document.createElement('button');
       el.type='button'; el.textContent=label;
-      el.addEventListener('click',event=>{ if (event.isTrusted) void act(action); });
+      el.addEventListener('click',event=>{ if (event.isTrusted && !el.hidden && !el.disabled) void act(action,null,intervalMonths); });
       buttons.append(el); return el;
     }
     const login=button('Google로 로그인','accountSignIn');
     const upgrade=button('Pro로 업그레이드','accountCheckout');
+    const annualUpgrade=button('연간 구독','accountCheckout',12);
     const refresh=button('상태 다시 확인','accountStatus');
     const logout=button('로그아웃','accountSignOut');
     function hasOffer(account) {
@@ -37,6 +38,7 @@
           !(Date.parse(usage.resetsAt)>Date.now())) return null;
       const forSale=hasOffer(account);
       return {key:revision+'@'+usage.resetsAt,limit:usage.limit,resetsAt:usage.resetsAt,
+        annualOffer:account.annualOffer ? {...account.annualOffer} : null,
         monthlyPriceKrw:forSale ? account.monthlyPriceKrw : null,
         proAllowance:forSale ? {...account.proAllowance} : null};
     }
@@ -52,13 +54,13 @@
         setup:'이 설치본에는 로그인 설정이 없어요. 서비스 운영자가 제공하는 배포본을 설치해 주세요.',
         signed_out:'Google로 로그인하면 매달 10건까지 요기에 무료로 요청할 수 있어요.',
         unavailable:'로그인했지만 이용권 상태를 확인하지 못했어요. '+(issueText[account.issue] || ''),
-        free:'요기 무료',pro:'요기 Pro 이용 중'+until,
+        free:'요기 무료',pro:(account.billingIntervalMonths===12 ? '요기 Pro 연간 이용 중' : '요기 Pro 이용 중')+until,
       };
       let label=labels[state] || '이용 상태를 확인하고 있어요…';
       const active=state==='free' || state==='pro';
       if (active && !account.defaultModel) {
         if (state==='pro' && account.usage?.unit==='krw' && account.usage.limit===0)
-          label+=' · 이번 결제 회차에서 사용할 AI 예산이 없어요.';
+          label+=' · 이번 이용 기간에 쓸 수 있는 AI 예산이 없어요.';
         else label+=' · 지금은 요기에 요청을 보낼 수 없어요. 잠시 후 다시 확인해 주세요.';
       }
       const showUsage=active && !!account.usage;
@@ -68,11 +70,12 @@
         const {used,limit,unit,resetsAt}=account.usage;
         const monetary=unit==='krw', left=Math.max(0,limit-used);
         const percent=limit ? Math.floor(100*left/limit) : 0;
+        const nextMonthlyBudget=account.billingIntervalMonths===12 && Date.parse(resetsAt)<cutoff;
         let remaining=(monetary ? 'AI 예산 ' : '요청 ')+left.toLocaleString('ko-KR')+(monetary ? '원' : '건')+' 남음';
         let portion=monetary ? (left>0 && percent===0 ? '1% 미만' : percent+'%') : '월 '+limit.toLocaleString('ko-KR')+'건';
         const end=dateTime.format(Date.parse(resetsAt));
         let dates=(monetary ? '총 '+limit.toLocaleString('ko-KR')+'원 · ' : '')+
-          (state==='free' ? end+' 갱신' : '이번 이용 기간 '+end+'까지');
+          (state==='free' || nextMonthlyBudget ? end+' 갱신' : '이번 이용 기간 '+end+'까지');
         if (left===0) {
           if (state==='free') {
             remaining='이번 달 무료 요청 '+limit+'건을 다 썼어요';
@@ -80,7 +83,10 @@
           } else {
             remaining=limit===0 ? '이번 회차에 쓸 수 있는 Pro 사용량이 없어요'
               : monetary ? '이번 회차의 Pro AI 예산을 다 썼어요' : '이번 회차의 Pro 요청을 다 썼어요';
-            dates='이번 이용 기간은 '+end+'까지예요. 다음 구독 결제가 완료되면 새 사용량이 생겨요.';
+            if (nextMonthlyBudget) {
+              remaining='이번 달 Pro AI 예산을 다 썼어요';
+              dates=end+'에 다음 달 AI 예산이 채워져요.';
+            } else dates='이번 이용 기간은 '+end+'까지예요. 다음 구독 결제가 완료되면 새 사용량이 생겨요.';
           }
           portion=monetary ? '0원 남음' : '0건 남음';
           limitMessage=remaining+'. '+dates;
@@ -100,16 +106,25 @@
       const price=account.monthlyPriceKrw;
       const included=account.proAllowance;
       const hasPrice=hasOffer(account);
-      if (canBuy && hasPrice) {
+      const annual=account.annualOffer;
+      const sameBudget=hasPrice && annual && included.unit==='krw' && included.limit===annual.monthlyBudgetKrw;
+      if (canBuy && sameBudget) {
+        label+=' · Pro는 매달 AI 예산 '+included.limit.toLocaleString('ko-KR')+'원을 제공해요. 표시 가격은 부가세를 포함해요.';
+      } else if (canBuy && hasPrice) {
         const allowance=included.limit.toLocaleString('ko-KR');
         const detail=included.unit==='krw' ? 'AI 예산 '+allowance+'원' : '요청 '+allowance+'건';
         label+=' · Pro 월 '+price.toLocaleString('ko-KR')+'원 (부가세 포함) · '+detail;
-      } else if (canBuy) label+=' · Pro 구독 판매를 준비 중이에요.';
+      } else if (canBuy && !annual) label+=' · Pro 구독 판매를 준비 중이에요.';
+      if (canBuy && sameBudget) label+=' 연간은 1년에 한 번 결제해요.';
+      else if (canBuy && annual)
+        label+=' · 연간은 1년에 한 번 결제하며 매달 AI 예산 '+annual.monthlyBudgetKrw.toLocaleString('ko-KR')+'원을 받아요.';
       if (settings && state==='setup') label+=' 소스에서 설치했다면 저장소의 docs/service-setup.md를 확인해 주세요.';
       if (text.textContent!==label) text.textContent=label;
       const focused=box.getRootNode?.().activeElement;
-      login.hidden=state!=='signed_out'; upgrade.hidden=!canBuy || !hasPrice;
-      refresh.hidden=['setup','update_required'].includes(state) || (state!=='unavailable' && !(canBuy && upgrade.hidden) && !(active && !account.defaultModel) && !pendingUntil && note.hidden);
+      login.hidden=state!=='signed_out'; upgrade.hidden=!canBuy || !hasPrice; annualUpgrade.hidden=!canBuy || !annual;
+      upgrade.textContent=canBuy && annual && hasPrice ? '월간 구독 · '+price.toLocaleString('ko-KR')+'원' : 'Pro로 업그레이드';
+      if (annual) annualUpgrade.textContent='연간 구독 · '+annual.priceKrw.toLocaleString('ko-KR')+'원';
+      refresh.hidden=['setup','update_required'].includes(state) || (state!=='unavailable' && !(canBuy && upgrade.hidden && annualUpgrade.hidden) && !(active && !account.defaultModel) && !pendingUntil && note.hidden);
       logout.hidden=!settings || !['free','pro','unavailable'].includes(state);
       for (const el of buttons.children) el.disabled=busy;
       if (focused?.hidden && buttons.contains?.(focused)) text.focus({preventScroll:true});
@@ -157,18 +172,32 @@
         .catch(err=>{if(token===generation) error(err);}).finally(()=>{checking=null;schedule();});
       return checking;
     }
-    async function act(type,displayed) {
+    async function act(type,displayed,intervalMonths=1) {
       if (busy || signal?.aborted) return {ok:false,message:'이용 상태를 확인하고 있어요.'};
       const isCheckout=type==='accountCheckout';
       const fields=isCheckout ? {expectedPriceKrw:view?.account.monthlyPriceKrw,expectedAllowance:view?.account.proAllowance} : undefined;
+      if (isCheckout && ![1,12].includes(intervalMonths)) return {ok:false,message:'결제 주기를 다시 선택해 주세요.'};
+      if (isCheckout && intervalMonths===12) {
+        const annual=view?.account.annualOffer;
+        if (!annual) return {ok:false,message:'연간 구독 조건을 다시 확인해 주세요.'};
+        fields.intervalMonths=12;
+        fields.expectedPriceKrw=annual.priceKrw;
+        fields.expectedAllowance={unit:'krw',limit:annual.monthlyBudgetKrw};
+        fields.expectedModelRevision=revision;
+      }
       if (displayed) {
         const offer=freeExhaustion();
         if (!offer || displayed.key!==offer.key)
           return {ok:false,message:'이용 상태가 바뀌었어요. 현재 남은 사용량을 확인해 주세요.'};
-        if (!offer.proAllowance) return {ok:false,message:'지금은 Pro 구독 판매를 준비 중이에요.'};
-        if (displayed.monthlyPriceKrw!==offer.monthlyPriceKrw || displayed.proAllowance?.unit!==offer.proAllowance.unit ||
-            displayed.proAllowance?.limit!==offer.proAllowance.limit)
-          return {ok:false,message:'구독 조건이 바뀌었어요. 새 조건을 확인한 뒤 다시 눌러 주세요.'};
+        if (intervalMonths===12) {
+          if (displayed.annualOffer?.priceKrw!==fields.expectedPriceKrw || displayed.annualOffer?.monthlyBudgetKrw!==fields.expectedAllowance.limit)
+            return {ok:false,message:'연간 구독 조건이 바뀌었어요. 새 조건을 확인한 뒤 다시 눌러 주세요.'};
+        } else {
+          if (!offer.proAllowance) return {ok:false,message:'지금은 Pro 구독 판매를 준비 중이에요.'};
+          if (displayed.monthlyPriceKrw!==offer.monthlyPriceKrw || displayed.proAllowance?.unit!==offer.proAllowance.unit ||
+              displayed.proAllowance?.limit!==offer.proAllowance.limit)
+            return {ok:false,message:'구독 조건이 바뀌었어요. 새 조건을 확인한 뒤 다시 눌러 주세요.'};
+        }
         fields.expectedModelRevision=revision;
         fields.expectedFreeResetAt=offer.resetsAt;
       }
@@ -179,8 +208,11 @@
         if (isCheckout && next.checkoutOpened!==false && next.modelRevision>=revision && next.account.state==='free')
           pendingUntil=Date.now()+10*60*1000;
         apply(next);
-        if (displayed && (next.checkoutOpened===false || freeExhaustion()?.key!==displayed.key))
-          return {ok:false,message:'이용 상태가 바뀌었어요. 현재 남은 사용량을 확인해 주세요.'};
+        if ((isCheckout && next.checkoutOpened===false) || (displayed && freeExhaustion()?.key!==displayed.key)) {
+          const result={ok:false,message:'이용 상태나 구독 조건이 바뀌었어요. 현재 이용권을 확인해 주세요.'};
+          if (!displayed) { note.textContent=result.message; note.hidden=false; }
+          return result;
+        }
         return {ok:true};
       } catch(err) {
         if (signal?.aborted) return {ok:false};
@@ -200,7 +232,7 @@
     return {apply,check,get limitMessage() { return limitMessage; },get freeExhaustion() { return freeExhaustion(); },
       checkoutExhausted(displayed) {
         if (!displayed) return Promise.resolve({ok:false,message:'이용 상태를 다시 확인해 주세요.'});
-        return act('accountCheckout',displayed);
+        return act('accountCheckout',displayed,displayed.intervalMonths);
       }};
   }
   globalThis.YogiAccountUI=Object.freeze({bind});
