@@ -20,13 +20,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version: '26'
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.12'
       - name: Run offline checks without deployment secrets
@@ -42,10 +42,10 @@ jobs:
       VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
       VERCEL_TELEMETRY_DISABLED: '1'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version: '26'
       - name: Verify the deployment destination
@@ -99,22 +99,4 @@ jobs:
             --meta githubCommitRef="$GITHUB_REF_NAME" \
             --meta githubCommitOrg=HarryXDhoy \
             --meta githubCommitRepo=yogi > "$RUNNER_TEMP/vercel-deployment.txt"
-          python3 - <<'PY'
-          import json
-          import os
-          from pathlib import Path
-          from urllib.parse import urlsplit
-          output = json.loads(Path(os.environ['RUNNER_TEMP'], 'vercel-deployment.txt').read_text())
-          deployment = output['deployment']
-          assert output['status'] == 'ok' and deployment['readyState'] == 'READY', 'Deployment not ready'
-          assert deployment['environment'] == 'production', 'Wrong deployment environment'
-          url = deployment['url']
-          u = urlsplit(url)
-          assert u.scheme == 'https' and u.hostname and u.hostname.endswith('.vercel.app') and not u.username and not u.password
-          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as f:
-              f.write('## Production website deployment\n\n')
-              f.write(f'- Commit: `{os.environ["GITHUB_SHA"]}`\n')
-              f.write(f'- Deployment: {url}\n')
-              f.write('- Project: `yogi`; root: `landing`; branch: `main`\n')
-              f.write('- Chrome extension and Supabase deployment are separate.\n')
-          PY
+          python3 scripts/verify_vercel_deployment.py "$RUNNER_TEMP/vercel-deployment.txt"
