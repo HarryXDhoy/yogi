@@ -201,8 +201,6 @@ def check_local_settings(folder, env_file, archive):
 
 def release_files(folder, configured):
     pending = ["manifest.json"]
-    if json.loads(configured["manifest.json"]).get("default_locale"):
-        pending.extend(("_locales/ko/messages.json", "_locales/en/messages.json"))
     files = {}
     while pending:
         name = pending.pop()
@@ -210,6 +208,8 @@ def release_files(folder, configured):
             continue
         content = configured[name] if name in configured else read_file(folder, name)
         files[name] = content
+        if name == "manifest.json" and json.loads(content).get("default_locale"):
+            pending.extend(("_locales/ko/messages.json", "_locales/en/messages.json"))
         if not name.endswith(".png"):
             if (PRIVATE_KEY.search(content) or
                     any(claims(p.decode()).get("role") == "service_role" for p in JWT.findall(content))):

@@ -74,3 +74,14 @@ test('extension installation labels are present in both manifest locales', () =>
     assert.ok(messages.description.message.length<=132);
   }
 });
+
+test('packaging discovers locale files when the manifest is read from disk', () => {
+  const {execFileSync} = require('node:child_process');
+  const code = [
+    'from pathlib import Path',
+    'from scripts.configure_account import release_files',
+    'files = release_files(Path("extension").resolve(), {})',
+    'assert all("_locales/" + lang + "/messages.json" in files for lang in ("ko", "en"))',
+  ].join('\n');
+  execFileSync('python3',['-B','-c',code],{cwd:join(__dirname,'..')});
+});
