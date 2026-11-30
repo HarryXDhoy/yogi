@@ -777,6 +777,7 @@ globalThis.YogiEnglish ??= Object.freeze({
   "새 사이트에도 로고 표시": "Show the icon on new sites",
   "페이지에서 접힌 로고를 끌어 위치를 바꿀 수 있어요.": "Drag the minimized icon to a different corner of the page.",
   "개선 의견 보내기": "Send feedback",
+  "개선 의견 보내기 (새 탭에서 열림)": "Send feedback (opens in a new tab)",
   "삭제 이유 남기기": "Share why you uninstalled",
   "요기 개인정보 처리방침": "Yogi privacy policy",
   "설정 바로가기": "Settings navigation",

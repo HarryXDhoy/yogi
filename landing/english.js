@@ -5,6 +5,8 @@ globalThis.YogiSiteEnglish = Object.freeze({
   "보라색 요기 커서가 ‘이용 안내’ 버튼을 가리키는 모습": "The purple Yogi cursor pointing to the visitor information button",
   "본문으로 건너뛰기": "Skip to content",
   "설치하기": "Install",
+  "개선 의견 보내기": "Send feedback",
+  "개선 의견 보내기 (새 탭에서 열림)": "Send feedback (opens in a new tab)",
   "한 화면 아래로 스크롤해줘": "Scroll down one screen",
   "도움말 어디 있어?": "Where’s Help?",
   "이 셀에 for문을 써줘": "Write a for loop in this cell",

@@ -78,6 +78,11 @@ h1 {
   margin: 25px 0 16px;
 }
 .brand span { color:var(--muted); margin:0 2px; }
+.mast .feedbackLink {
+  display:inline-flex; align-items:center; gap:4px; min-height:44px; padding:0 6px;
+  color:var(--ink); font-size:15px; text-decoration:underline; text-underline-offset:.2em; border-radius:5px;
+}
+.feedbackLink:focus-visible { outline:2px solid var(--focus); outline-offset:1px; }
 .sections { display:flex; flex-wrap:wrap; gap:3px; padding:0 0 18px; margin:0 0 22px; border-bottom:1px solid var(--line); }
 .sections a { display:inline-flex; align-items:center; min-height:40px; padding:5px 11px; border-radius:5px; color:var(--muted); background:var(--surface); text-decoration:none; font-size:14px; }
 .sections a:hover { background:var(--hover); color:var(--ink); }

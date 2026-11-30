@@ -53,6 +53,8 @@
   nav{position:fixed;inset:0 0 auto 0;z-index:20;transition:background .3s,border-color .3s;border-bottom:1px solid transparent}
   nav.scrolled{background:#ffffffeb;backdrop-filter:blur(14px);border-color:var(--line)}
   nav .wrap{display:flex;align-items:center;justify-content:space-between;height:62px;max-width:none}
+  .feedbackLink{display:inline-flex;align-items:center;gap:4px;min-height:44px;color:var(--ink);font-size:15px;text-decoration:underline;text-underline-offset:.2em}
+  @media(max-width:440px){nav .wrap{padding-inline:10px;gap:4px}nav .lang-nav{gap:7px}nav .btn.small{padding-inline:9px}}
   .brand{display:flex;align-items:center;gap:9px;font-weight:800;font-size:20px;text-decoration:none}
   .brand img{width:28px;height:28px}
   .btn{display:inline-flex;align-items:center;gap:8px;background:var(--ink);color:#fff;text-decoration:none;font-weight:600;
@@ -247,7 +249,8 @@
   footer{border-top:1px solid var(--line);padding:30px 0 44px;color:var(--dim);font-size:13.5px}
   footer .wrap{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:center}
   footer .meta{display:flex;flex-wrap:wrap;gap:16px;align-items:center}
-  footer .meta a{color:var(--muted);text-decoration:none}
+  footer .meta a{color:var(--muted)}
+  footer .meta a:not(.feedbackLink){text-decoration:none}
   footer .meta a:hover{color:var(--ink)}
 
 
@@ -404,6 +407,7 @@
   <div class="wrap">
     <a class="brand" href="#top"><img src="assets/logo.png" alt="">요기</a>
     <div class="lang-nav"><a href="?lang=en" lang="en" hreflang="en" data-language-link>English</a>
+    <a class="feedbackLink" href="/feedback" target="_blank" rel="noopener noreferrer" aria-label="개선 의견 보내기 (새 탭에서 열림)">개선 의견 보내기 <span aria-hidden="true">↗</span></a>
     <a class="btn small" href="#install">설치하기</a></div>
   </div>
 </nav>
@@ -690,6 +694,7 @@
   <div class="wrap">
     <a class="brand" href="#top"><img src="assets/logo.png" alt="">요기</a>
     <div class="meta">
+      <a class="feedbackLink" href="/feedback" target="_blank" rel="noopener noreferrer" aria-label="개선 의견 보내기 (새 탭에서 열림)">개선 의견 보내기 <span aria-hidden="true">↗</span></a>
       <a href="#trust">안전과 개인정보</a>
       <a href="https://github.com/HarryXDhoy/yogi/blob/main/PRIVACY.md">개인정보처리방침 · Privacy</a>
       <span>요기 · Google Chrome 116 이상</span>

@@ -1,5 +1,12 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "redirects": [
+    {
+      "source": "/feedback",
+      "destination": "https://docs.google.com/forms/d/e/1FAIpQLSdTcnEsnuaJgMEsd0hAHzB4U4ypmnk_UF6rVmKR1Osv_QBWyA/viewform",
+      "permanent": false
+    }
+  ],
   "git": {
     "deploymentEnabled": {
       "main": false

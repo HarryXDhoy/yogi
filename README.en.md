@@ -33,4 +33,6 @@ Open the conversation list to resume an earlier chat on another device signed in
 
 Pro prices include VAT. The panel shows your remaining allowance and renewal date. Cost per task depends on how much Yogi reads and how many steps it takes. When the remaining budget cannot cover the next step, Yogi stops. Check the price and available billing periods in Settings before upgrading. Groble handles checkout and recurring billing, and a confirmed payment activates Pro for the account that started checkout.
 
+Select **Send feedback** below the chat or at the top of Settings to tell us what was difficult or what would help. You can also open the form before installing Yogi. [Send feedback](https://yogi-yogi.vercel.app/feedback)
+
 [Privacy policy](PRIVACY.en.md) · [Yogi support](https://github.com/HarryXDhoy/yogi/issues) · [Groble billing and refunds](https://www.groble.im/help/guides/payment-settlement-refund)

@@ -245,6 +245,8 @@
       .composerArea form:focus-within{border-color:var(--muted)}
       .composerArea .question{display:block;width:100%;min-width:0;height:auto;min-height:40px;max-height:min(22dvh,132px);resize:none;field-sizing:content;padding:6px 7px;border:0;border-radius:6px;background:transparent;font-size:16px;line-height:1.5}
       .panel .question:focus-visible{outline:none}.composerArea form:has(.question:focus-visible){outline:2px solid var(--focus);outline-offset:1px}
+      .panel .feedbackLink{display:inline-flex;align-self:flex-start;align-items:center;gap:4px;flex:none;min-height:44px;margin-inline:13px;padding:0 6px;color:var(--muted);font-size:15px;text-decoration:underline;text-underline-offset:.2em;border-radius:5px}
+      .panel .feedbackLink:hover{color:var(--ink);background:var(--hover)}
       .question::placeholder{color:var(--muted);opacity:1}
       .yogi-file-list{display:flex;flex-wrap:wrap;gap:5px;padding:2px 4px;max-height:15vh;overflow:auto}
       .yogi-file-list:empty,.yogi-file-note:empty{display:none}
@@ -296,7 +298,7 @@
         100%{transform:scale(1) rotate(0)}
       }
       .panel.initialFold,.panel.initialFold[inert]{transition:none}
-      .panel.tourOpen>:not(header):not(.firstUse){display:none!important}
+      .panel.tourOpen>:not(header):not(.firstUse):not(.feedbackLink),.panel.picking>.feedbackLink{display:none!important}
       .panel[inert] *{pointer-events:none!important}
       /* The live cursor positions itself with inline visibility; folding takes precedence. */
       .panel[inert]~[data-yj-cursor]{visibility:hidden!important}
@@ -392,6 +394,7 @@
           </div>
         </form>
       </div>
+      <a class="feedbackLink" href="https://yogi-yogi.vercel.app/feedback" target="_blank" rel="noopener noreferrer" aria-label="개선 의견 보내기 (새 탭에서 열림)">개선 의견 보내기 <span aria-hidden="true">↗</span></a>
     </section>`;
 
   let acceptedStart;
