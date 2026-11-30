@@ -980,3 +980,43 @@ test('a scoped SPA click finishes only after the issued URL and a fresh rendered
     if (scenario==='verified') assert.match(result.evidence,/New article/);
   }
 });
+
+test('the same task can discover a pointer surface after a DOM step and carries both receipts',async()=>{
+  const h=harness(p=>({action:'click',targetId:p.candidates[0].id}));
+  let inspected=0;
+  const result=await h.run({computer:async({frame,history,record})=>{
+    inspected++;
+    if(frame.evidence[0]!=='Selection is active') return null;
+    assert.match(history.join(' '),/Selection is active/);
+    record('drag','Canvas','Verified drawing');
+    return {status:'done',message:'Shape drawn',turns:2};
+  }});
+  assert.equal(result.status,'done');
+  assert.equal(h.ops(),1);
+  assert.equal(inspected,2);
+  assert.equal(result.history.at(-1).action,'drag');
+});
+test('a pointer handoff rereads DOM IDs and preserves its history exactly once',async()=>{
+  const h=harness((p,n)=>n===1?{action:'click',targetId:p.candidates[0].id}:{action:'done',value:p.observation[0]});
+  let initialId,attempts=0;
+  const result=await h.run({computer:async({frame,record,visitedSurfaces})=>{
+    if(visitedSurfaces.has('surface'))return null;
+    visitedSurfaces.add('surface');attempts++;initialId=frame.candidates[0].id;
+    record('review','Surface','Use a visible input instead');
+    return {status:'continue',turns:2};
+  }});
+  assert.equal(result.status,'done');
+  assert.equal(attempts,1);assert.equal(h.ops(),1);
+  assert.notEqual(h.callsSeen[0].candidates[0].id,initialId);
+  assert.match(h.callsSeen[0].history[0],/Use a visible input/);
+});
+test('guide mode never delegates a pointer action and an ambiguous pointer mutation never replays as a DOM step',async()=>{
+  const h=harness(p=>({action:'click',targetId:p.candidates[0].id}));
+  let examined=0;
+  const computer=async()=>{examined++;return {status:'blocked',message:'Indeterminate effect',turns:1};};
+  const blocked=await h.run({computer});
+  assert.equal(blocked.status,'blocked');assert.equal(h.ops(),0);assert.equal(h.callsSeen.length,0);
+  const guide=harness(p=>({action:'focus',targetId:p.candidates[0].id}));
+  await guide.run({computer,mode:'guide',goal:'Where is the switch?'});
+  assert.equal(examined,1);
+});

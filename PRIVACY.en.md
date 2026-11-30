@@ -10,6 +10,8 @@ Yogi does not add account IDs, email addresses, conversations or form contents t
 
 Vercel processing and retention information: https://vercel.com/docs/analytics/privacy-policy
 
+When you enable clicks and drags on drawing surfaces and sliders, Yogi sends drawings and cropped controls from the task tab, along with their positions and states, to the Yogi service and OpenAI during automatic control. This can include personal drawings. The original capture is processed in device memory. Press Esc or Stop to end control.
+
 ## Account, billing and usage
 
 Google sign-in through Supabase Auth gives Yogi an account ID and account information such as your email address. Yogi’s Supabase project stores your plan, subscription periods and usage. Groble collects payment details at checkout. An account-specific checkout reference connects your payment to Yogi. Yogi stores the order and product identifiers, payment amount, allowance, dates, and reported payments, refunds or cancellations. Groble retains the card details.
@@ -20,7 +22,7 @@ Usage records include task and observation IDs, timestamps, step counts, failed 
 
 Yogi’s server sends your goal, guidance language and information about the task page to OpenAI to determine the next step. Page information can include temporary element IDs, labels, roles, state, nearby headings and visible passages such as prices or table entries, including on signed-in pages. Yogi filters common sensitive patterns and skips existing form values, code editors and message composition regions when gathering page excerpts. If you switch to another tab, the running task can continue observing its own task document.
 
-A request can include summaries of the last 12 actions and excerpts of up to six earlier turns in the same conversation, including suggested drafts, up to 5,200 characters in total. A new conversation starts with empty context. Visual requests may include a numbered layout or symbol diagram generated on the device. Website cookies, credentials, existing form contents and raw page screenshots are excluded from model requests.
+A request can include summaries of the last 12 actions and excerpts of up to six earlier turns in the same conversation, including suggested drafts, up to 5,200 characters in total. A new conversation starts with empty context. Visual requests may include a numbered layout or symbol diagram generated on the device. The visual pointer setting described above allows the task drawing and verified control crops. Website cookies, credentials and existing form contents are excluded.
 
 Files you explicitly attach are sent with their names when you send the request. Text is sent as text. Images are resized and converted into PNGs on the device. The server excludes the attachments themselves from conversation storage. A saved response might quote an attachment. If you ask Yogi to revise its dictation or explain a selected item, the relevant dictated or selected text and surrounding cues can be included.
 

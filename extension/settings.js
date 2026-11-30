@@ -3,9 +3,9 @@
   const C = YogiConfig,
     $ = (id) => document.getElementById(id);
   const state = await C.read();
-  for (const key of ['guideTextSize','speechRate','readAloud','showSuggestions']) {
+  for (const key of ['guideTextSize','speechRate','readAloud','showSuggestions','computerControl']) {
     const field = $(key);
-    const toggle = key === 'readAloud' || key === 'showSuggestions';
+    const toggle = key === 'readAloud' || key === 'showSuggestions' || key === 'computerControl';
     function show(value) {
       if (toggle) field.checked = value === true;
       else field.value = String(value);
@@ -24,7 +24,7 @@
       } finally { field.disabled = false; }
     };
     chrome.storage.onChanged.addListener((changes, area) => {
-      if (area === 'local' && changes[key]) show(changes[key].newValue ?? {readAloud:false,showSuggestions:true,guideTextSize:18,speechRate:1}[key]);
+      if (area === 'local' && changes[key]) show(changes[key].newValue ?? {readAloud:false,showSuggestions:true,computerControl:false,guideTextSize:18,speechRate:1}[key]);
     });
   }
   function bindNarration() {

@@ -1277,5 +1277,5 @@
     scopeSignal?.addEventListener('abort',()=>{ if (activeClick===canArmClick) activeClick=()=>false; },{once:true});
     return {observe,resolve,scrollPosition,snapshot,verify,destinationMarker,waitForUser,guidedReplacement,execute,canType,canReplace,canArmClick,navigation:stepNavigation,key:id=>resolve(id)?.key || ''};
   }
-  globalThis.YogiPageAgent=Object.freeze({create,dictationField,navigationFor,searchNavigation,publicNavigationURL,subjectControls,subjectText,describeSubject,canArmClick:id=>activeClick(id),visualMap:(...args)=>checkVisual(...args)});
+  globalThis.YogiPageAgent=Object.freeze({create,visualControlAllowed:el=>el.isConnected && !privateElement(el) && !blocked(el,E.label(el)),dictationField,navigationFor,searchNavigation,publicNavigationURL,subjectControls,subjectText,describeSubject,canArmClick:id=>activeClick(id),visualMap:(...args)=>checkVisual(...args)});
 })();

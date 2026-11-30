@@ -337,7 +337,16 @@ globalThis.YogiAccount = (() => {
         !data.answer) throw problem('invalid');
     return {reply:YogiAgentModel.parse(JSON.stringify(data.answer),payload),model:data.model,usedImage:data.usedImage};
   }
+  async function computer(payload,{signal,image,ticket,taskId}) {
+    const data=await rpc('step',{monthlyQuota:true,includedAI:true,taskId,taskGoal:payload.goal,payload,image,
+      computer:ticket ? {ticket} : {}},signal);
+    const result=data?.computer;
+    if(data?.usedImage!==true || !result || !['actions','done','blocked','handoff'].includes(result.status) ||
+      (result.status==='actions' ? !Array.isArray(result.actions) || !result.actions.length || typeof result.ticket!=='string'
+                                : typeof result.message!=='string')) throw problem('invalid');
+    return result;
+  }
   const accountKey = async () => (await read())?.loginKey || '';
   const userId = async () => (await read())?.userId || '';
-  return Object.freeze({signIn,signOut,status,checkout,model,accountKey,userId,syncHistory});
+  return Object.freeze({signIn,signOut,status,checkout,model,computer,accountKey,userId,syncHistory});
 })();

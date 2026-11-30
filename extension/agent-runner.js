@@ -234,7 +234,7 @@
     }
   }
   async function runSteps({goal, runId, page, signal, history = [], conversation = [], attachments = [], step = 0, decide, authorize, point,
-    arm, follow, openDestination, returnDestination, returnTab, reference, tabDestinations = [], allowNewTabs = true, disarm, waitForNavigation, expectRoute, update, control, current, guideOnly = false, mode = 'auto', subjectMode}) {
+    arm, follow, openDestination, returnDestination, returnTab, reference, tabDestinations = [], allowNewTabs = true, disarm, waitForNavigation, expectRoute, update, control, current, computer, guideOnly = false, mode = 'auto', subjectMode}) {
     if (guideOnly) mode = 'guide';
     if (!['auto','browser','ask','guide'].includes(mode)) throw Error(uiText`승인 방식을 다시 확인해 주세요.`);
     const pointOnly = subjectMode==='locate' || asksForControlLocation(goal);
@@ -295,6 +295,7 @@
     const references = reference?.source && Array.isArray(reference.evidence) ?
       reference.evidence.slice(0,4).map(quote=>({quote,line:clip(uiText`다녀온 탭 ${reference.source} · ${quote}`)})) : [];
     const failedClicks=new Map();
+    const visitedSurfaces=new Set();
     const automatic=mode==='auto' || mode==='browser';
     const replannedSteps=new Set(), waitedViews=new Set(), explored=new Map();
     let stalls=0, blockedReplans=0, explorationSteps=0, lastNonScrollStep=step, lastVerifiedStep=step;
@@ -314,6 +315,18 @@
         }
       }
       const receipts = step===arrivalStep+1 ? references : [];
+      if (automatic && computer && !subjectMode && !attachments.length && !finalCheck) {
+        const recent=log.slice(-8).map(entry=>clip([entry.action,entry.target,entry.result].filter(Boolean).join(' · '),210));
+        const visual=await computer({frame,visitedSurfaces,history:recent,remaining:maxSteps-step+1,record});
+        check();
+        if (visual) {
+          // The visual executor consumed this iteration. Its receipts survive a
+          // handoff, and the next DOM action must receive entirely fresh IDs.
+          step+=Math.max(0,visual.turns-1);
+          if (visual.status!=='continue') return {...visual,history:log};
+          continue;
+        }
+      }
       const localEvidence = frame.evidence.slice(0,20-receipts.length).map(line=>clip(line)).filter(Boolean);
       const observation = [...localEvidence,...receipts.map(r=>r.line)];
       const observedURL = location.href;

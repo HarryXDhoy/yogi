@@ -2111,10 +2111,13 @@ ${flow.first}`
         signal.throwIfAborted();
         run.backgroundAuthorized = true;
       }
+      let computerControl=false, computerLanguage;
       await preferencesReady;
       signal.throwIfAborted();
       {
         const prefs = await message('preferences');
+        computerControl=prefs.computerControl===true;
+        computerLanguage=globalThis.YogiI18n?.resolve(prefs.language) || 'ko';
         signal.throwIfAborted();
         if (!['free','pro'].includes(prefs.account?.state) || !prefs.account.defaultModel) throw Error(uiText`이용권에 포함된 AI의 준비 상태를 확인해 주세요.`);
         if (prefs.includedAI!==true || prefs.monthlyQuota!==true) throw Error(uiText`요기를 다시 로드하고 이 페이지를 새로고침해 주세요.`);
@@ -2168,7 +2171,14 @@ ${flow.first}`
       }
       const page = YogiPageAgent.create({host,signal,backgroundAllowed:background,subject:run.subject});
       const mode=approvalMode==='guide' && run.subject?.mode==='act' ? 'ask' : approvalMode;
-      const result = await YogiAgentRunner.run({goal:run.goal,runId:run.id,history:log,conversation,attachments:run.attachments,step:resume?.step || 0,subjectMode:run.subject?.mode,
+      const computer=computerControl && run.backgroundAuthorized && globalThis.YogiComputerPage
+        ? observation=>YogiComputerPage.run({...observation,page,goal:run.goal,id:run.id,current,signal,control:perform,language:computerLanguage,
+          send:(type,data)=>message(type,{...data,runId:run.id,goal:run.goal,language:computerLanguage,
+            observedURL:location.href,expectedModelRevision:run.revision}),
+          report:(action,name)=>status(computerLanguage==='en'? (action==='drag'?'Dragging on ':action==='move'?'Moving to ':'Clicking ')+name :
+            (action==='drag'?'드래그하고 있어요 · ':action==='move'?'커서를 옮기고 있어요 · ':'클릭하고 있어요 · ')+name)})
+        : undefined;
+      const result = await YogiAgentRunner.run({goal:run.goal,runId:run.id,history:log,conversation,attachments:run.attachments,step:resume?.step || 0,subjectMode:run.subject?.mode,computer,
         page, signal,current,mode,guideOnly:mode === 'guide',
         authorize:agentApproval,point:pointAgent,
         expectRoute:nav=>run.route.allow(nav),
@@ -2371,7 +2381,7 @@ ${flow.first}`
       status(uiText`스크롤 안내를 멈췄어요.`);
     }
     function pageInteraction(e) {
-      if (!e.isTrusted) return;
+      if (!e.isTrusted || globalThis.YogiComputerPage?.expectedPointer(e)) return;
       if (agent) {
         if (e.composedPath().includes(host)) return;
         if (approvalMode==='guide' && agent.subject?.mode!=='act') return;
@@ -2837,6 +2847,7 @@ ${flow.first}`
   }
   const receivePanel = (msg, sender, respond) => {
     if (sender.id !== chrome.runtime.id) return;
+    if (msg.type==='computerProbe' && !sender.tab) { respond(globalThis.YogiComputerPage?.probe(msg) || {ok:false}); return; }
     if (msg.type === 'routeProbe') {
       respond({url:location.href,title:document.title});
       return;

@@ -37,11 +37,12 @@ Vercel의 처리 방식과 보관 설명: https://vercel.com/docs/analytics/priv
 
 - 사용자가 입력한 질문 또는 목표 문장과 선택한 안내 언어
 - 사용자가 파일 선택기에서 직접 첨부한 파일의 이름과 본문 또는 이미지. 전송 버튼을 누르면 텍스트는 내용 그대로, 이미지는 기기에서 크기를 줄이고 메타데이터를 제거한 PNG로 요기 서버와 모델 제공자에게 전달됩니다. 요기 서버는 첨부 원본을 데이터베이스에 보관하지 않습니다. 답변에서 인용한 내용은 대화 기록에 포함될 수 있습니다.
+- **그림판과 슬라이더에서 클릭·드래그 허용**을 켜면 자동 조작 중 작업 탭의 그림판 내용과 허용된 조작 버튼의 이미지, 위치 및 상태를 요기 서버와 OpenAI로 보냅니다. 개인적인 그림도 포함될 수 있습니다. Chrome 디버거는 해당 작업 탭에만 연결해 클릭과 드래그를 수행합니다. 원본 캡처는 기기 메모리에서 처리하며 파일로 저장하지 않습니다. Esc 또는 작업 중지로 연결을 종료할 수 있습니다.
 - 현재 화면의 조작 가능한 요소 메타데이터(일회용 ID, 이름, 역할, 허용 동작, 주변 제목/문맥, 선택·체크 상태)
 - 현재 화면에 보이는 글의 발췌(제목, 본문, 가격·목록·표 등). 화면에 보이는 로그인 후 내용도 포함될 수 있습니다. 입력폼, 코드, 대화창, 작성란이 있는 영역은 읽지 않으며 카드·주민·계좌번호, 이메일, 전화번호, 비밀번호 형태의 문구는 걸러냅니다
 - 현재 작업의 최근 조작 최대 12단계 요약
 - 같은 대화에서 이어서 요청할 때, 앞선 질문 최대 6건의 질문·답변과 요기가 제안한 입력 초안 일부(합계 최대 5,200자). 기록에 남은 첫 질문, 최근 질문과 현재 주제에 관련된 질문을 우선합니다. 새 대화는 빈 맥락으로 시작합니다.
-- 이미지 입력을 지원하는 모델에 한해, 번호로 표시한 화면 요소 배치 도식 또는 기기에서 분류한 아이콘 기호 도식(원본 페이지 스크린샷이나 캡처한 픽셀은 전송하지 않음)
+- 이미지 입력을 지원하는 모델에 한해, 번호로 표시한 화면 요소 배치 도식 또는 기기에서 분류한 아이콘 기호 도식(기본 요소 안내에서 사용)
 
 **전송하지 않는 정보**
 - 입력 폼에 이미 적혀 있는 기존 내용이나 코드(변경 여부 비교를 위해 탭 메모리에서만 일시적으로 대조)
@@ -112,7 +113,7 @@ Chrome의 Web Speech API로 음성을 인식하며 호출을 기다리는 동안
 ## English Summary (for Chrome Web Store Review)
 
 - **Account and hosted model:** Users sign in with Google through Supabase Auth. The Yogi server (a Supabase project) stores the account, plan and subscription periods, normalized billing facts received from the payment provider (Groble), and usage records for plan allowances and duplicate request detection (task ID, step and failed-step counts, a SHA-256 hash of the goal text, observation ID, time, whether the step failed, and the amount charged against the plan). Usage accounting uses the hash. Prompts are separately stored in signed-in conversation history. No analytics, ad tracking, or telemetry is used.
-- **Data sent for model requests:** The user's prompt and page element metadata (temporary IDs, labels, roles, short context/status cues, and synthetic numbered layout/glyph schematics, never raw page screenshots or pre-existing form values) are sent to the Yogi server, which forwards them to the operator's AI model provider. Raw observations are not part of the saved conversation.
+- **Data sent for model requests:** The user's prompt and page element metadata (temporary IDs, labels, roles, short context/status cues, and synthetic numbered layout/glyph schematics, plus the task drawing and verified control crops when visual pointer control is enabled) are sent to the Yogi server, which forwards them to the operator's AI model provider. Raw observations are not part of the saved conversation.
 - When users explicitly send a file, its name and text or locally resized PNG are sent to the Yogi server and AI provider. The attachment itself is excluded from the conversation database. A temporary extension session checkpoint can carry it across a task navigation. Saved answers may quote it.
 - Follow-ups can include excerpts of up to six earlier turns from the selected conversation, including questions, responses and model-generated drafts (5,200 characters total). The current task also carries up to 12 recent action summaries. A new conversation starts with empty conversation context.
 - **Account history:** Signed-in users can open and continue conversations on another device. Supabase stores up to 30 recent turns (about 1 MB) of questions, replies, suggested drafts and outcomes per account. Pre-update local conversations are uploaded only when the user chooses to import them. Deletions sync across devices. Opaque deletion IDs prevent older copies from restoring deleted content.

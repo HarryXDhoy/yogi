@@ -761,3 +761,30 @@ test('user files stay outside billing records and image bytes reach the provider
   assert.equal((await submit({action:'step',payload})).value.code,'image_unsupported');
   assert(requests.slice(before).every(r=>r.url.pathname==='/auth/v1/user'));
 });
+
+for (const plan of ['free','pro']) {
+  test('hosted computer uses the existing '+plan+' allowance and a signed continuation',async()=>{
+    const {settings,state,submit,requests}=await fixture(true);
+    state.plan=plan;
+    settings.YOGI_DEFAULT_MODEL='gpt-6.2-sol';
+    settings.YOGI_MODEL_VISION='true';
+    const image='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9WTcZ3sAAAAASUVORK5CYII=';
+    let turn=0;
+    state.generationResponse=()=>Response.json({model:settings.YOGI_DEFAULT_MODEL,status:'completed',
+      output:turn++===0 ? [{type:'computer_call',call_id:'call-draw',actions:[{type:'click',x:0,y:0,button:'left'}]}] :
+        [{type:'message',role:'assistant',content:[{type:'output_text',text:JSON.stringify({status:'done',message:'Shape drawn'})}]}],
+      usage:{input_tokens:2000,output_tokens:500,total_tokens:2500}});
+    const first=await submit({action:'step',payload:sample,image,computer:{}});
+    assert.equal(first.status,200,JSON.stringify(first.value));
+    assert.equal(first.value.computer.status,'actions');
+    const second=await submit({action:'step',payload:{...sample,observationId:crypto.randomUUID()},image,computer:{ticket:first.value.computer.ticket}});
+    assert.equal(second.status,200);
+    assert.equal(second.value.computer.status,'done');
+    const calls=requests.filter(req=>req.url.pathname==='/v1/responses');
+    assert.equal(calls.length,2);
+    for(const req of calls){assert.deepEqual(req.body.tools,[{type:'computer'}]);assert.equal(req.body.store,false);}
+    assert.equal(calls[1].body.input.at(-1).call_id,'call-draw');
+    assert.equal(requests.filter(req=>req.url.pathname.endsWith('settle_monthly_step')).length,plan==='pro'?2:0);
+    assert.deepEqual(new Set(requests.filter(req=>req.body?.p_task_id).map(req=>req.body.p_task_id)),new Set([taskId]));
+  });
+}

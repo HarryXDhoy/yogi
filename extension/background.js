@@ -11,6 +11,7 @@ ensureUninstallSurvey();
 
 importScripts('english.js', 'i18n.js', 'config.js', 'account-config.js', 'account.js', 'membership.js', 'agent-model.js', 'agent-vision.js', 'agent-layout.js', 'destinations.js', 'tab-routing.js', 'tab-picker.js', 'agent-session.js', 'presence.js');
 importScripts('conversation-history.js');
+importScripts('browser-driver.js','computer-worker.js');
 importScripts('handoff-permission.js');
 importScripts('voice-bridge.js','voice-capture.js');
 
@@ -18,7 +19,7 @@ const uiText = globalThis.YogiI18n?.message || String.raw;
 const configStore = YogiConfig;
 const languageReady = globalThis.YogiI18n?.connectStorage();
 const files = ['english.js', 'i18n.js', 'attachments.js', 'theme.js', 'dock.js', 'destinations.js', 'cursor.js', 'control-indicator.js', 'elements.js', 'scroll.js', 'typing.js', 'narration.js', 'voice.js', 'dictation.js', 'subject-selection.js',
-  'code-task.js', 'graph-task.js', 'slides-task.js', 'tasks.js', 'account-ui.js', 'quota-dialog.js', 'agent-keys.js', 'page-agent.js', 'agent-model.js', 'agent-runner.js', 'first-use.js', 'chat-panel.js', 'followups.js', 'companion.js'];
+  'code-task.js', 'graph-task.js', 'slides-task.js', 'tasks.js', 'account-ui.js', 'quota-dialog.js', 'agent-keys.js', 'page-agent.js', 'agent-model.js', 'agent-runner.js', 'computer-page.js', 'first-use.js', 'chat-panel.js', 'followups.js', 'companion.js'];
 const inflight = new Map();
 const settingsURL = chrome.runtime.getURL('settings.html');
 let firstUseWrite = Promise.resolve();
@@ -313,6 +314,7 @@ async function handle(msg, sender) {
       ['agentAccessInfo','agentAccessFinish','agentAccessCancel'].includes(msg.type)) return YogiHandoffPermission.handle(msg,sender);
   if (!trusted && !content) throw Error(uiText`허용되지 않은 화면이에요.`);
   if (content && msg.type === 'firstUse') return offerFirstUse(sender);
+  if(content && ['computerPrepare','computerStep','computerInput','computerClose'].includes(msg.type)) return YogiComputerWorker.handle(msg,sender);
   if (content && msg.type === 'agentBegin') return YogiRunGrants.begin(msg,sender);
   if (content && msg.type === 'agentRequestAccess') {
     const source = await modelDocument(sender,msg.sourceURL);
@@ -423,7 +425,7 @@ async function handle(msg, sender) {
     }
     const access = await YogiMembership.read();
     const state = await configStore.read();
-    return { language:state.language, color: state.color, theme:state.theme, logoCorner:state.logoCorner, guideTextSize:state.guideTextSize, speechRate:state.speechRate, narrationVoice:state.narrationVoice, readAloud:state.readAloud, showSuggestions:state.showSuggestions, ...publicSelection(state,access), ...configStore.approval(state) };
+    return { language:state.language, color: state.color, theme:state.theme, logoCorner:state.logoCorner, guideTextSize:state.guideTextSize, speechRate:state.speechRate, narrationVoice:state.narrationVoice, readAloud:state.readAloud, showSuggestions:state.showSuggestions, computerControl:state.computerControl, ...publicSelection(state,access), ...configStore.approval(state) };
   }
   if (msg.type === 'setTheme') {
     if (!configStore.themes.includes(msg.theme)) throw Error(uiText`화면 테마를 다시 선택해 주세요.`);

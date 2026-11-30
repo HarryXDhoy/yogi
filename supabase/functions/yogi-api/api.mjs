@@ -1,4 +1,5 @@
 import '../_shared/agent-model.js';
+import {computerInput,computerResult} from './computer.mjs';
 import {actualCost, costReady, countedSol, reserveCost, PRO_MODEL, MAX_COMPLETION_TOKENS} from './cost.mjs';
 import {createSupabase, problem} from '../_shared/supabase.mjs';
 
@@ -244,8 +245,8 @@ async function providerRequest(send,url,options,{config,counting=false,billing,u
   }
 }
 
-async function countedRequest(send,config,payload,image,signal,env,available) {
-  const input=responsesInput(config,payload,image);
+async function countedRequest(send,config,payload,image,signal,env,available,computer) {
+  const input=computer ? {model:config.model,...computer.request} : responsesInput(config,payload,image);
   const minimumOutput = 512;
   if (reserveCost(env,config,1,minimumOutput)>available) throw monthlyLimit();
   const address = new URL('/v1/responses/input_tokens',config.url);
@@ -276,14 +277,14 @@ function providerUsage(reply,useResponses) {
     completion_tokens:usage.output_tokens,total_tokens:usage.total_tokens};
 }
 
-async function modelStep(send, config, payload, image, signal,billing,counted) {
+async function modelStep(send, config, payload, image, signal,billing,counted,computer) {
   const official = config.url.origin === 'https://api.openai.com';
   const picture = image && config.vision;
-  const input = counted?.input ?? (countedSol(config) ? responsesInput(config,payload,image) : null);
+  const input = counted?.input ?? (computer ? {model:config.model,...computer.request} : countedSol(config) ? responsesInput(config,payload,image) : null);
   // Both plans use the same Sol endpoint. Only KRW-based entitlements count
   // tokens first and lower max_output_tokens to fit the remaining balance.
   const body = input ? {...input,max_output_tokens:counted?.maxOutput ?? MAX_COMPLETION_TOKENS,
-    service_tier:'default',prompt_cache_options:{mode:'explicit'},store:false,stream:false} : {
+    service_tier:'default',...(computer ? {include:['reasoning.encrypted_content']} : {prompt_cache_options:{mode:'explicit'}}),store:false,stream:false} : {
     model:config.model, stream:false, response_format:{type:'json_object'},
     ...(official ? {store:false, max_completion_tokens:MAX_COMPLETION_TOKENS} : {max_tokens:MAX_COMPLETION_TOKENS}),
     messages:[
@@ -312,6 +313,7 @@ async function modelStep(send, config, payload, image, signal,billing,counted) {
   // A billed response can still be invalid for the planner. Keep settlement
   // separate so that a bookkeeping error cannot trigger a new model attempt.
   if (billing && reply?.model===config.model) await billing.usage(providerUsage(reply,Boolean(input)));
+  if (computer) return {computer:await computerResult(reply,computer),model:publicModelName,usedImage:true};
   try {
     const output = input
       ? reply?.status==='completed' && reply.output.find(item=>item.type==='message' && item.role==='assistant')
@@ -393,13 +395,20 @@ export function createHandler(env, send = fetch) {
           return json(intervalMonths===12 ? {url:url.href,intervalMonths} : {url:url.href});
         }
         case 'step': {
-          if (!matchesKeys(body,['action','payload','image','includedAI','monthlyQuota','taskId','taskGoal'])) throw invalid();
+          if (!matchesKeys(body,['action','payload','image','includedAI','monthlyQuota','taskId','taskGoal','computer'])) throw invalid();
           requireMonthlyClient(body);
           let payload;
           try { payload = protocol.checked(body.payload); } catch { throw invalid(); }
           if (typeof body.taskId!=='string' || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(body.taskId) ||
               body.taskGoal!==payload.goal) throw invalid();
           const image = checkedImage(body.image);
+          let computer;
+          if (body.computer!==undefined) {
+            if (env('YOGI_MODEL_VISION')==='false') throw invalid();
+            const context={secret:env('YOGI_MODEL_API_KEY')?.trim(),user:userId,task:body.taskId,goal:payload.goal};
+            computer={...context,...await computerInput({...context,part:body.computer,image,payload})};
+          }
+
           // Both plans share this operator setting. Reject before quota reservation.
           if (env('YOGI_MODEL_VISION') === 'false' && payload.attachments?.some(file=>file.kind==='image'))
             throw problem(400,'image_unsupported','현재 연결에서는 이미지를 읽을 수 없어요. 텍스트 파일로 첨부해 주세요.');
@@ -409,7 +418,7 @@ export function createHandler(env, send = fetch) {
           let hold = pro && costReady(env,pro) ? reserveCost(env,pro) : 0;
           const useCounter = hold>0 && countedSol(pro);
           const args={p_user_id:userId,p_task_id:body.taskId,p_observation_id:payload.observationId,
-            p_goal_hash:await sha256(payload.goal),p_free_ready:!!free,p_pro_ready:!!pro,
+            p_goal_hash:await sha256(payload.goal),p_free_ready:computer ? countedSol(free) : !!free,p_pro_ready:computer ? countedSol(pro) : !!pro,
             p_pro_limit:limits.tasks,p_pro_budget_krw:limits.krw,p_reserve_micro_krw:hold};
           if (useCounter) args.p_minimum_micro_krw = reserveCost(env,pro,1,512);
           const reservation = await db.rpc(useCounter ? 'yogi_begin_counted_step' : 'yogi_reserve_monthly_step',args);
@@ -446,7 +455,7 @@ export function createHandler(env, send = fetch) {
             const available=reservation.reservedMicroKrw;
             if (!Number.isSafeInteger(available) || available<=0 || available>hold) throw setup();
             try {
-              counted=await countedRequest(send,config,payload,image,request.signal,env,available);
+              counted=await countedRequest(send,config,payload,image,request.signal,env,available,computer);
               const bounded=await db.rpc('yogi_bound_counted_step',{p_user_id:userId,p_observation_id:payload.observationId,
                 p_bound_micro_krw:counted.hold});
               if (bounded?.allowed!==true) {
@@ -465,7 +474,7 @@ export function createHandler(env, send = fetch) {
           // running, dropping the connection must not make the request free.
           const stoppedEarly = request.signal.aborted;
           let step;
-          try { step = await modelStep(send,config,payload,image,request.signal,billing,paidByCost ? counted : null); }
+          try { step = await modelStep(send,config,payload,image,request.signal,billing,paidByCost ? counted : null,computer); }
           catch (error) {
             if (stoppedEarly || !request.signal.aborted) await release();
             throw error;

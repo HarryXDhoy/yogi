@@ -1,5 +1,8 @@
 // English equivalents of Yogi-authored strings. Page text, files and chat messages never enter this catalog.
 globalThis.YogiEnglish ??= Object.freeze({
+  "그림판과 슬라이더에서 클릭·드래그 허용": "Allow clicks and drags on drawing surfaces and sliders",
+  "자동 조작 중 작업 탭의 그림과 조작 버튼 이미지를 요기 서버와 AI 제공자에게 보내요. 그림에 개인 정보가 있으면 끄세요. Esc를 누르면 작업이 멈춰요.": "During automatic control, Yogi sends drawings and images of controls from the task tab to its server and AI provider. Turn this off for private drawings. Press Esc to stop.",
+  "화면을 보고 판단하기": "Use the screen to decide",
   "Google로 로그인": "Sign in with Google",
   "Pro로 업그레이드": "Upgrade to Pro",
   "연간 구독": "Annual subscription",
