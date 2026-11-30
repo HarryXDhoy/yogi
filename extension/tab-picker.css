@@ -1,5 +1,5 @@
 #status { color:var(--muted); line-height:1.6; }
-#allow[hidden] { display:none; }
+#allow[hidden], #only-site[hidden] { display:none; }
 .primary, .text { min-height:40px; border-radius:7px; padding:7px 12px; font:inherit; }
 .primary { color:var(--button-ink); background:var(--ink); border:1px solid var(--ink); }
 .text { color:var(--muted); background:transparent; border:0; }

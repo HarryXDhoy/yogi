@@ -364,7 +364,7 @@
           <p class="status" role="status" hidden></p>
           <button class="stopTask" type="button" hidden>멈추기</button>
         </div>
-        <div class="choices"><button class="cta siteAccess" type="button" hidden>이 사이트 접근 허용</button></div>
+        <div class="choices"><button class="cta siteAccess" type="button" hidden>사이트 접근 허용</button></div>
         <p class="voiceNote" id="yj-mic-note" role="status" hidden></p>
         <div class="choices"><button class="secondary voicePageFallback" type="button" hidden>요기 음성 창에서 다시 말하기</button><button class="secondary dictationFallback" type="button" hidden>요기 음성 창에서 받아쓰기</button></div>
         <p class="approvalNotice" role="status" hidden></p>

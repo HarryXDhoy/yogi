@@ -21,7 +21,7 @@
         globalThis.YogiI18n?.set(language);
         globalThis.YogiDock.offer(hex, corner, theme);
       },
-      args:[local.color || '#8062E8', new URL(tab.url).origin, local.logoCorner || 'bottom-right', local.theme || 'system', local.language || 'auto']});
+      args:[local.color || '#8062E8', new URL(tab.url).origin, local.logoCorner || 'bottom-right', local.theme || 'system', local.language || 'ko']});
   }
   const check = id => { void offer(id).catch(() => {}); };
   chrome.tabs.onUpdated.addListener((id, change) => { if (change.status === 'complete') check(id); });
@@ -35,7 +35,7 @@
         await chrome.tabs.sendMessage(tab.id, {type:'clearStandby'});
       } else {
         if (changes.language)
-          await chrome.tabs.sendMessage(tab.id, {type:'standbyLanguage',language:changes.language.newValue || 'auto'}).catch(() => {});
+          await chrome.tabs.sendMessage(tab.id, {type:'standbyLanguage',language:changes.language.newValue || 'ko'}).catch(() => {});
         if (changes.theme)
           await chrome.tabs.sendMessage(tab.id, {type:'standbyTheme', theme:changes.theme.newValue || 'system'}).catch(() => {});
         if (changes.logoCorner)

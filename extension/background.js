@@ -251,7 +251,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (changes.accountBinding?.oldValue?.owner !== changes.accountBinding?.newValue?.owner ||
       changes.yogiCloudSession?.oldValue?.userId !== changes.yogiCloudSession?.newValue?.userId)
     void broadcast('chatAccountChanged', {});
-  if (changes.language) void broadcast('language', {language:globalThis.YogiI18n?.normalize(changes.language.newValue) || 'auto'});
+  if (changes.language) void broadcast('language', {language:globalThis.YogiI18n?.normalize(changes.language.newValue) || 'ko'});
   if (changes.theme) void broadcast('theme', {theme:configStore.theme(changes.theme.newValue)});
   if (changes.guideTextSize || changes.speechRate || changes.narrationVoice || changes.readAloud || changes.showSuggestions) {
     void configStore.read().then(({guideTextSize,speechRate,narrationVoice,readAloud,showSuggestions}) =>

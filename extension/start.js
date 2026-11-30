@@ -178,6 +178,7 @@
   }
   async function openPermission() {
     const allow = document.getElementById('permission-allow');
+    const onlySite = document.getElementById('permission-site');
     const cancel = document.getElementById('permission-cancel');
     const note = document.getElementById('permission-status');
     const intro = document.getElementById('permission-intro');
@@ -199,12 +200,12 @@
     cancel.addEventListener('click', async event => {
       if (!event.isTrusted || cancel.disabled) return;
       if (grant) {
-        cancel.disabled = allow.disabled = true;
+        cancel.disabled = allow.disabled = onlySite.disabled = true;
         try { await send('cancelStartPermission'); }
         catch (error) {
           grant = undefined;
           note.textContent = error.message;
-          allow.hidden = true;
+          allow.hidden = onlySite.hidden = true;
           cancel.textContent = uiText`돌아가기`;
           cancel.disabled = false;
           return;
@@ -212,14 +213,14 @@
       }
       returnToTab();
     });
-    allow.addEventListener('click', async event => {
+    async function request(event, origins, declined) {
       if (!event.isTrusted || allow.disabled || !grant) return;
-      allow.disabled = cancel.disabled = true;
+      allow.disabled = onlySite.disabled = cancel.disabled = true;
       try {
-        // Chrome needs a fresh user gesture in this tab to show the host-specific permission prompt.
-        if (!await chrome.permissions.request({origins:grant.origins})) {
-          note.textContent = uiText`사이트 접근을 허용하면 이 작업을 이어갈 수 있어요.`;
-          allow.disabled = cancel.disabled = false;
+        // Chrome needs a fresh user gesture in this tab to show its permission prompt.
+        if (!await chrome.permissions.request({origins})) {
+          note.textContent = declined;
+          allow.disabled = onlySite.disabled = cancel.disabled = false;
           return;
         }
         const result = await send('finishStartPermission');
@@ -227,9 +228,14 @@
         note.textContent = uiText`작업할 웹페이지를 열고 있어요…`;
       } catch (error) {
         note.textContent = error.message || uiText`사이트 접근 권한을 다시 확인해 주세요.`;
-        allow.disabled = cancel.disabled = false;
+        allow.disabled = onlySite.disabled = cancel.disabled = false;
       }
-    });
+    }
+    // One approval covers every site, so later tasks are not interrupted. This site alone stays a choice.
+    allow.addEventListener('click', event => request(event, ['http://*/*','https://*/*'],
+      uiText`허용하지 않았어요. 이 사이트만 허용해도 작업을 이어갈 수 있어요.`));
+    onlySite.addEventListener('click', event => request(event, grant?.origins,
+      uiText`사이트 접근을 허용하면 이 작업을 이어갈 수 있어요.`));
 
     cancel.disabled = true;
     try {
@@ -237,14 +243,14 @@
       if (!data?.requestId || !data.hostname || !Array.isArray(data.origins) || data.origins.length !== 1)
         throw Error(uiText`이 탭에서 이어갈 작업이 없어요.`);
       grant = data;
-      intro.textContent = uiText`${data.hostname}에서 요기가 화면을 읽고 요청한 일을 이어갈 수 있어요.`;
+      intro.textContent = uiText`${data.hostname}에서 작업을 시작해요. 한 번 허용하면 다른 사이트에서도 다시 묻지 않아요. 설정에서 언제든 끌 수 있어요.`;
       quotedGoal.textContent = data.goal || '';
       quotedGoal.hidden = !data.goal;
-      allow.disabled = false;
+      allow.disabled = onlySite.disabled = false;
       allow.focus();
     } catch (error) {
       note.textContent = error.message || uiText`이 탭에서 이어갈 작업이 없어요.`;
-      allow.hidden = true;
+      allow.hidden = onlySite.hidden = true;
       cancel.textContent = uiText`돌아가기`;
     } finally {
       cancel.disabled = false;

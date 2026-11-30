@@ -297,7 +297,8 @@ globalThis.YogiTabs = (() => {
         // known URL the single destination host grant suffices to find its tabs.
         const needsTitles = searchByTitle && !granted && open.some(t => t.id !== source.tabId && !t.url) &&
           !matching.some(r => r.score) && !candidates.some(c => c.relevance);
-        if (!msg.guideOnly && needsTitles) {
+        // Access to every site already shows the titles of every web tab.
+        if (!msg.guideOnly && needsTitles && !await chrome.permissions.contains({origins:['http://*/*','https://*/*']})) {
           await requireSourceWindow(job);
           return await requestAccess(job, {permissions:['tabs']});
         }

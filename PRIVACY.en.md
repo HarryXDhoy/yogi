@@ -1,6 +1,6 @@
 # Yogi privacy policy
 
-Updated November 30, 2026. Applies to Yogi 0.28.0 for Chrome and the Yogi service. [한국어](PRIVACY.md)
+Updated November 30, 2026. Applies to Yogi 0.28.1 for Chrome and the Yogi service. [한국어](PRIVACY.md)
 
 ## Account, billing and usage
 
@@ -38,6 +38,6 @@ The feedback form in Settings and the survey Chrome opens after removal are opti
 | Storage | Keep the account session, preferences and conversations on the device. |
 | Alarms and offscreen documents | End expired access requests and handle voice input while it is enabled. |
 | Identity and the Yogi service origin | Sign in, check or upgrade the plan, sync history and submit model requests. |
-| Optional tabs and site access | Continue a task on an authorized destination. You can grant access to individual sites or enable access in advance in Settings. |
+| Optional tabs and site access | Continue a task on an authorized destination. When a task first needs access, **Allow and continue** asks Chrome for access to every website once, and **Only this site** asks for that site alone. You can enable or turn off access to every website in Settings. |
 
 Yogi does not sell user data, provide it for advertising or use analytics and ad trackers. The operator, HarryXDhoy, follows the Chrome Web Store Limited Use requirements for information obtained through Google APIs. Please omit private details from public support requests. [Contact the operator](https://github.com/HarryXDhoy/yogi/issues) · [Chrome Web Store user data policy](https://developer.chrome.com/docs/webstore/program-policies/policies#protecting_user_privacy)

@@ -13,9 +13,11 @@ function runtime(browserLanguage, storage) {
   return ctx;
 }
 
-test('Chrome locale is the default and explicit language choices take precedence', () => {
+test('Korean is the default, and English or the Chrome locale apply when chosen', () => {
   const {YogiI18n:ui} = runtime('ko-KR');
-  assert.equal(ui.preference,'auto');
+  assert.equal(ui.preference,'ko');
+  assert.equal(runtime('en-GB').YogiI18n.language,'ko');
+  assert.equal(ui.resolve(undefined,'en-GB'),'ko');
   for (const [browser,expected] of [['ko','ko'],['ko-KR','ko'],['en-GB','en'],['fr-CA','en']]) {
     assert.equal(ui.resolve('auto',browser),expected);
   }
@@ -24,11 +26,12 @@ test('Chrome locale is the default and explicit language choices take precedence
   assert.equal(ui.text('설정'),'Settings');
   ui.set('auto');
   assert.equal(ui.text('설정'),'설정');
-  assert.equal(ui.normalize('<script>'),'auto');
+  assert.equal(ui.normalize('<script>'),'ko');
 });
 
 test('changing language cannot translate or interpolate website labels and user drafts', () => {
   const {YogiI18n:ui} = runtime('en-US');
+  ui.set('en');
   const label = '설정 {0} $& <span>';
   assert.equal(ui.message`다녀온 탭 ${'example.org'} · ${label}`, 'Visited tab example.org · ' + label);
   ui.set('ko');
@@ -44,14 +47,14 @@ test('a recent storage event wins over a slow initial read, including after remo
   assert.equal(ready,ui.connectStorage());
   const observed=[];
   const off=ui.onChange(()=>observed.push(ui.language));
-  notify({language:{newValue:'ko'}},'local');
-  finishRead({language:'en'});
+  notify({language:{newValue:'en'}},'local');
+  finishRead({language:'ko'});
   await ready;
-  assert.equal(ui.language,'ko');
-  notify({language:{oldValue:'ko'}},'local');
-  assert.deepEqual(observed,['ko','en']);
+  assert.equal(ui.language,'en');
+  notify({language:{oldValue:'en'}},'local');
+  assert.deepEqual(observed,['en','ko']);
   off();
-  notify({language:{newValue:'ko'}},'local');
+  notify({language:{newValue:'en'}},'local');
   assert.equal(observed.length,2);
 });
 

@@ -6,7 +6,7 @@ const {join} = require('node:path');
 
 const script = readFileSync(join(__dirname,'../extension/handoff-access.js'),'utf8');
 async function popup({origin = 'https://docs.example.org', granted = true, verified = granted, expires = false, expiresAfterClick = false, missingTicket = false, stopStillPending=true} = {}) {
-  const controls = {'#allow':{hidden:true,disabled:false}, '#stop':{hidden:true}, '#status':{}, '#close':{}};
+  const controls = {'#allow':{hidden:true,disabled:false}, '#only-site':{hidden:true,disabled:false}, '#stop':{hidden:true}, '#status':{}, '#close':{}};
   const messages = [], permissions = [];
   let closed = false;
   const listeners={};
@@ -26,18 +26,18 @@ async function popup({origin = 'https://docs.example.org', granted = true, verif
   vm.runInNewContext(script,{URL,URLSearchParams,window,chrome,document:{querySelector:key=>controls[key]},
     location:new URL('chrome-extension://yogi/handoff-access.html' + (missingTicket ? '' : '?request=ticket'))});
   await new Promise(resolve=>setImmediate(resolve));
-  return {allow:controls['#allow'],stop:controls['#stop'],close:controls['#close'],listeners,
+  return {allow:controls['#allow'],onlySite:controls['#only-site'],stop:controls['#stop'],close:controls['#close'],listeners,
     status:controls['#status'], messages, permissions, closed:()=>closed};
 }
 
-test('only a user click requests exactly the verified host and a success closes the permission window',async()=>{
+test('only a user click requests access once for every site and a success closes the permission window',async()=>{
   const ui=await popup();
   assert.equal(ui.allow.hidden,false);
   assert.match(ui.status.textContent,/https:\/\/docs\.example\.org/);
   await ui.allow.onclick({isTrusted:false});
   assert.equal(ui.permissions.length,0);
   const click=ui.allow.onclick({isTrusted:true});
-  assert.deepEqual(ui.permissions,[{origins:['https://docs.example.org/*']}]);
+  assert.deepEqual(ui.permissions,[{origins:['http://*/*','https://*/*']}]);
   await ui.allow.onclick({isTrusted:true});
   await click;
   assert.deepEqual(ui.messages,[{type:'agentAccessInfo',requestId:'ticket'},
@@ -48,7 +48,12 @@ test('only a user click requests exactly the verified host and a success closes 
 test('a declined request tells the worker and leaves the explanation visible',async()=>{
   const ui=await popup({granted:false});
   await ui.allow.onclick({isTrusted:true});
+  assert.equal(ui.messages.length,1);
+  assert.equal(ui.allow.disabled,false);
+  await ui.onlySite.onclick({isTrusted:true});
+  assert.deepEqual(ui.permissions[1],{origins:['https://docs.example.org/*']});
   assert.equal(ui.messages.at(-1).granted,false);
+  assert.equal(ui.onlySite.hidden,true);
   assert.equal(ui.allow.hidden,true);
   assert.match(ui.status.textContent,/멈췄어요/);
   assert.equal(ui.stop.hidden,true);

@@ -5,7 +5,7 @@
   let saved;
   try { saved = localStorage.getItem('yogi.language'); } catch { /* Storage may be disabled. */ }
   const valid = value => value === 'en' || value === 'ko';
-  const language = valid(requested) ? requested : valid(saved) ? saved : /^ko\b/i.test(navigator.language) ? 'ko' : 'en';
+  const language = valid(requested) ? requested : valid(saved) ? saved : 'ko';
   if (valid(requested)) try { localStorage.setItem('yogi.language', language); } catch {}
   const alternate = document.querySelector('[data-language-link]');
   const other = language === 'ko' ? 'en' : 'ko';

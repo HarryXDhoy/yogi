@@ -3,10 +3,11 @@
   if (globalThis.YogiI18n) return;
   const dictionary = globalThis.YogiEnglish;
   const system = () => globalThis.chrome?.i18n?.getUILanguage?.() || globalThis.navigator?.language || 'ko';
-  const normalize = value => value === 'ko' || value === 'en' ? value : 'auto';
+  // Korean unless the user picks English or Chrome's language in Settings.
+  const normalize = value => value === 'auto' || value === 'en' ? value : 'ko';
   const resolve = (value, browser = system()) => normalize(value) === 'auto'
-    ? (/^ko(?:[-_]|$)/i.test(browser) ? 'ko' : 'en') : value;
-  let preference = 'auto', language = resolve(preference), storageReady;
+    ? (/^ko(?:[-_]|$)/i.test(browser) ? 'ko' : 'en') : normalize(value);
+  let preference = 'ko', language = resolve(preference), storageReady;
   const listeners = new Set();
   const bindings = new Set();
   const normalizeText = source => source.trim().replace(/\s+/gu, ' ');

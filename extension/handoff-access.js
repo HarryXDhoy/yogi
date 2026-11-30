@@ -2,6 +2,7 @@
   const uiText = globalThis.YogiI18n?.message || String.raw;
   const status = document.querySelector('#status');
   const allow = document.querySelector('#allow');
+  const onlySite = document.querySelector('#only-site');
   const stop = document.querySelector('#stop');
   const close = () => window.close();
   document.querySelector('#close').onclick = close;
@@ -23,13 +24,13 @@
     if (finished) { close(); return; }
     stopping = true;
     stop.disabled = true;
-    allow.disabled = true;
+    allow.disabled = onlySite.disabled = true;
     try {
       const result=await send('agentAccessCancel');
       if (result?.stopped) { close(); return; }
       finished = true;
       stopping = false;
-      allow.hidden = stop.hidden = true;
+      allow.hidden = onlySite.hidden = stop.hidden = true;
       status.textContent = uiText`이 권한 대기는 끝났어요. 현재 작업은 요기 패널에서 확인해 주세요.`;
     } catch (error) {
       status.textContent = error.message || expired();
@@ -52,24 +53,29 @@
     try { site = new URL(origin); } catch { throw Error(expired()); }
     if (!['https:', 'http:'].includes(site.protocol) || origin !== site.origin || site.hostname.includes('*'))
       throw Error(expired());
-    const permission = {origins:[origin + '/*']};
-    status.textContent = uiText`${origin}에서 요기가 하던 일을 이어가려면 Chrome에서 이 사이트 접근을 허용해 주세요.`;
-    allow.hidden = stop.hidden = false;
-    allow.onclick = async event => {
+    status.textContent = uiText`${origin}에서 작업을 이어가요. 한 번 허용하면 다른 사이트에서도 다시 묻지 않아요. 설정에서 언제든 끌 수 있어요.`;
+    allow.hidden = onlySite.hidden = stop.hidden = false;
+    async function request(event, origins, everySite) {
       if (!event.isTrusted || allow.disabled) return;
-      allow.disabled = true;
+      allow.disabled = onlySite.disabled = true;
       let granted;
       try {
         // Chrome requires the permission request to start inside this click.
-        granted = await chrome.permissions.request(permission);
+        granted = await chrome.permissions.request({origins});
       } catch {
         if (stopping) return;
         status.textContent = uiText`Chrome에서 권한 요청을 열지 못했어요. 다시 눌러 주세요.`;
-        allow.disabled = false;
+        allow.disabled = onlySite.disabled = false;
         return;
       }
       if (stopping) return;
-      allow.hidden = true;
+      if (everySite && !granted) {
+        // Declining every site still leaves this one site to choose.
+        status.textContent = uiText`허용하지 않았어요. 이 사이트만 허용해도 작업을 이어갈 수 있어요.`;
+        allow.disabled = onlySite.disabled = false;
+        return;
+      }
+      allow.hidden = onlySite.hidden = true;
       try {
         const result = await send('agentAccessFinish', {granted});
         finished = true;
@@ -80,7 +86,9 @@
       } catch (error) {
         status.textContent = (granted ? uiText`사이트 접근은 허용됐어요. ` : '') + (error.message || expired());
       }
-    };
+    }
+    allow.onclick = event => request(event, ['http://*/*','https://*/*'], true);
+    onlySite.onclick = event => request(event, [origin + '/*'], false);
   }
   load().catch(error => {
     finished = true;

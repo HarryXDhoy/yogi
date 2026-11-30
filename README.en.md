@@ -8,7 +8,7 @@ Yogi helps you use unfamiliar websites in desktop Chrome. Open Yogi on the page 
 
 1. Download the ZIP, extract it and keep the extracted folder on your computer.
 2. In desktop Google Chrome 116 or later, open `chrome://extensions`. Turn on **Developer mode**, click **Load unpacked** and select the **extension** folder containing `manifest.json`.
-3. Open **Yogi Settings → Language**. **Match Chrome** uses Korean for a Korean Chrome interface and English for other languages. You can also select **English** or **한국어**. Your choice applies to open Yogi panels and is saved in this Chrome profile.
+3. Yogi starts in Korean. Open **Yogi Settings → Language** (언어 / Language) to change it. **Match Chrome** uses Korean for a Korean Chrome interface and English for other languages. You can also select **English** or **한국어**. Your choice applies to open Yogi panels and is saved in this Chrome profile.
 4. Sign in with Google. Visit the website you want help with and open Yogi from Chrome’s extensions menu. You can pin its icon or press **Alt+Shift+Y** on Windows and Linux, or **Option+Shift+Y** on macOS.
 
 When updating an unpacked installation, replace the files in the same folder, click **Reload** on Yogi’s card in `chrome://extensions` and refresh the page where you use it.

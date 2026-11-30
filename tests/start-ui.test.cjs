@@ -13,7 +13,7 @@ async function fixture({popup=false, hash='', historyLength=2, openReply={ok:tru
       setAttribute(key,value) { this[key]=value; }, append(...children) { this.children.push(...children); }, replaceChildren(...children) { this.children = children; },focus() {}};
   }};
   for (const id of ['starter','intro','close-popup','start-form','goal','start','destination','status','add-file','file-input','files','file-note','mic','mic-note',
-    'composer','site-permission','permission-title','permission-goal','permission-intro','permission-status','permission-allow','permission-cancel']) {
+    'composer','site-permission','permission-title','permission-goal','permission-intro','permission-status','permission-allow','permission-site','permission-cancel']) {
     elements[id] = document.createElement();
   }
   elements.starter.hidden = elements['site-permission'].hidden = elements['close-popup'].hidden = true;
@@ -232,9 +232,24 @@ test('first-host permission is requested by a user gesture on the durable page a
   assert.match(f.elements['permission-status'].textContent,/허용/);
   f.browser.grant = async () => true;
   await allow.click({isTrusted:true});
-  assert.deepEqual(f.requests,[{origins:['https://iana.org/*']},{origins:['https://iana.org/*']}]);
+  const everySite = {origins:['http://*/*','https://*/*']};
+  assert.deepEqual(f.requests,[everySite,everySite]);
   assert.deepEqual(f.messages[1],{type:'finishStartPermission',requestId:'permission-1'});
   assert.equal(allow.disabled,true);
+});
+
+test('declining every site leaves the choice of the one site the task needs', async () => {
+  const f = await fixture({hash:'#permission'});
+  const allow = f.elements['permission-allow'], onlySite = f.elements['permission-site'];
+  f.browser.grant = async () => false;
+  await allow.click({isTrusted:true});
+  assert.equal(onlySite.disabled,false);
+  await onlySite.click({isTrusted:false});
+  assert.equal(f.requests.length,1);
+  f.browser.grant = async () => true;
+  await onlySite.click({isTrusted:true});
+  assert.deepEqual(f.requests[1],{origins:['https://iana.org/*']});
+  assert.deepEqual(f.messages[1],{type:'finishStartPermission',requestId:'permission-1'});
 });
 
 test('cancelling the durable prompt discards only its bound request and returns to the original page', async () => {
