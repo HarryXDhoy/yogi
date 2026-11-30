@@ -412,6 +412,55 @@ test('verified links opening a new tab are handed to the worker once, with no du
   assert.equal(output.status,'handoff');assert.equal(opens,1);assert.equal(h.ops(),0);
 });
 
+function foregroundLinkHarness() {
+  const h=harness(p=>({action:'click',targetId:p.candidates[0].id}));
+  h.ctx.document={visibilityState:'visible',hasFocus:()=>true};
+  const element={tagName:'A'}, nav={url:'https://example.org/next',newTab:true};
+  h.page.resolve=()=>({element,navigation:nav});
+  return h;
+}
+
+test('foreground target-blank click arms before executing exactly once and hands off its action history',async()=>{
+  for (const mode of ['auto','browser','ask']) {
+    const h=foregroundLinkHarness(), events=[];
+    let checkpoint;
+    h.page.execute=async()=>{events.push('click');return {navigationPending:true};};
+    const result=await h.run({mode,arm:async cp=>{checkpoint=cp;events.push('arm');},
+      follow:()=>assert.fail('must not substitute a new tab for the site click'),
+      disarm:()=>assert.fail('must preserve committed handoff'),
+      waitForNavigation:async()=>{events.push('arrived');return 'handoff';}});
+    assert.deepEqual(events,['arm','click','arrived']);
+    assert.equal(result.status,'handoff');
+    assert.equal(result.history,checkpoint.history);
+    assert.equal(result.history.at(-1).action,'click');
+  }
+});
+
+test('unconfirmed site-created tab stops without retrying the click or opening a substitute tab',async()=>{
+  const h=foregroundLinkHarness();let clicks=0,clears=0;
+  h.page.execute=async()=>{clicks++;return {navigationPending:true};};
+  const result=await h.run({arm:async()=>{},disarm:async()=>{clears++;},
+    follow:()=>assert.fail('no substitute after a site click'),waitForNavigation:async()=>'stayed'});
+  assert.equal(result.status,'blocked');assert.equal(clicks,1);assert.equal(clears,1);
+  assert.match(result.message,/새 탭을 확인하지 못해/);
+  assert.equal(h.callsSeen.length,1);
+});
+
+test('switching away while arming disarms before worker fallback, without a page click',async()=>{
+  const h=foregroundLinkHarness(),events=[];
+  const result=await h.run({arm:async()=>{events.push('arm');h.ctx.document.visibilityState='hidden';},
+    disarm:async()=>{events.push('disarm');},follow:async()=>{events.push('follow');return {opened:true};}});
+  assert.equal(result.status,'handoff');assert.equal(h.ops(),0);
+  assert.deepEqual(events,['arm','disarm','follow']);
+});
+
+test('cancelling while arming never executes a link or opens a fallback tab',async()=>{
+  const h=foregroundLinkHarness();
+  await assert.rejects(h.run({arm:async()=>h.controller.abort(),
+    follow:()=>assert.fail('cancelled'),waitForNavigation:()=>assert.fail('cancelled')}));
+  assert.equal(h.ops(),0);
+});
+
 test('a resumed run that already carries 32 history rows can still arm its next navigation',async()=>{
   const h=harness(p=>({action:'press',value:'Enter',targetId:p.candidates[0].id}));
   const el={};let checkpoint;

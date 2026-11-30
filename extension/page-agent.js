@@ -786,7 +786,9 @@
         const focused=keys.length && focusedChoice(r.element);
         const details = [state,r.section && '목차 · 이 문서의 해당 제목으로 스크롤',selected && '선택 '+selected,range && '현재 값 '+r.element.value,focused && '현재 선택 위치 '+focused,r.editor && '코드 편집기',
           actions.includes('type') && (textSize(r.element)>0 ? '내용 있음' : '비어 있음')].filter(Boolean).join(', ');
-        candidates.push({id,name:r.name,role:r.role,context:r.context,state:details,actions,...(keys.length?{keys}:{}),...(opts?{options:opts}:{}),...(range?{range}:{})});
+        const linkTarget=actions.includes('open_tab') ? '링크 기본 동작 · '+(r.issuedNav.newTab ? '새 탭에서 열림' : '현재 탭에서 열림') : '';
+        const candidateState=[linkTarget,details].filter(Boolean).join(', ').slice(0,200);
+        candidates.push({id,name:r.name,role:r.role,context:r.context,state:candidateState,actions,...(keys.length?{keys}:{}),...(opts?{options:opts}:{}),...(range?{range}:{})});
         const written = writes.get(r.element);
         if (written && writtenContent(r.element)===written.after && written.after.includes(written.value))
           evidence.unshift(r.name+' · 입력 확인 '+clean(written.value).slice(0,65));

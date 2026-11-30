@@ -402,10 +402,21 @@
       'all:initial!important;position:fixed!important;inset:0!important;pointer-events:none!important;z-index:2147483647!important';
     return host;
   }
+  function panelRoot(host) {
+    const root=host.attachShadow({mode:'closed'});
+    // Composed clicks still leave a closed shadow tree. Stop at its bubble
+    // boundary, after the control handlers, without canceling native actions.
+    // Keep this listener through the event that closes or replaces the panel.
+    const contain=event=>event.stopPropagation();
+    for (const type of ['pointerdown','pointerup','pointercancel','mousedown','mouseup','touchstart',
+      'touchend','touchcancel','click','auxclick','dblclick','contextmenu'])
+      root.addEventListener(type,contain);
+    return root;
+  }
   function showUpdateNotice(pageOnly=false) {
     if (updateNotice) return;
     YogiDock.dismiss();
-    const host=panelHost(), root=host.attachShadow({mode:'closed'});
+    const host=panelHost(), root=panelRoot(host);
     const surfaceTheme=globalThis.YogiTheme?.bind(host);
     surfaceTheme?.set(lastTheme);
     root.innerHTML=`<style>
@@ -468,7 +479,7 @@
   function open(fromLogo = false, verifiedPreferences, userOpened = true) {
     YogiDock.dismiss();
     const host = panelHost();
-    const root = host.attachShadow({ mode: 'closed' });
+    const root = panelRoot(host);
     const surfaceTheme=globalThis.YogiTheme?.bind(host);
     surfaceTheme?.set(verifiedPreferences?.theme || lastTheme);
     root.innerHTML = markup;

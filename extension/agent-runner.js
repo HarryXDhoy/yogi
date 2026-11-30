@@ -4,6 +4,7 @@
   const maxSteps = 32;
   const clip = (text, n = 300) => String(text || '').slice(0, n);
   const normalize = s => String(s || '').normalize('NFKC').replace(/\s+/gu, ' ').trim();
+  const watchingSource = () => globalThis.document?.visibilityState==='visible' && document.hasFocus();
   const verificationHeading=/^(?:performing security verification|security (?:verification|check)|human verification|verify (?:that )?you(?: are|'re) (?:a )?human|are you (?:a )?human\??|사람인지 확인(?:해 주세요)?|보안 (?:확인|검증)(?: 중)?|로봇이 아님을 확인(?:해 주세요)?)[.!…]*$/iu;
   const verificationInstruction=/\b(?:verif(?:y|ies|ying) (?:that )?you (?:are|are not) (?:a )?(?:human|bot)|confirm (?:that )?you are (?:a )?human|complete (?:the|a) security check|security service to protect against (?:malicious )?bots|not a robot)\b|사람인지\s*확인|로봇이\s*아(?:닌지|님을)\s*확인/iu;
   const waitingTitle=/^(?:just a moment|checking your browser|잠시만(?: 기다려 주세요)?)[ .…!]*$/iu;
@@ -628,14 +629,14 @@
         ...(move.action === 'press' ? {keyboardKey:move.value} : {}),...(!allowNewTabs ? {allowPageTab:false} : {}),
         ...(scripted ? {sameOriginClick:true,clickTargetId:row.id,allowPageTab:false} : {}),
         history:transferHistory(move.action,row.name,key)};
-      const followLink = !!follow && ['open_tab','click'].includes(move.action) && nav?.newTab && latest.element.tagName === 'A';
-      if (move.action==='open_tab' && !followLink) {
+      const newTabLink = ['open_tab','click'].includes(move.action) && nav?.newTab && latest.element.tagName === 'A';
+      if (move.action==='open_tab' && !(newTabLink && follow)) {
         record('재관찰',row.name,'새 탭으로 열 수 있는 실제 링크를 다시 확인하세요.',failedKey);
         stalls++;
         continue;
       }
-      if (checkpoint && !followLink && !scripted) await arm(checkpoint);
-      let result, handedOff = false;
+      if (checkpoint && !newTabLink && !scripted) await arm(checkpoint);
+      let result, handedOff = false, nativeLinkAttempted = false;
       try {
         check();
         result = await control(move.action, async () => {
@@ -648,14 +649,29 @@
             if (!page.canArmClick(row.id)) return {ok:false,changed:false,reason:'누르기 전에 버튼이 바뀌었어요.'};
             expectRoute?.(intent);
           }
-          if (followLink) {
+          if (newTabLink) {
+            let nativeClick=move.action==='click' && watchingSource();
+            if (nativeClick) {
+              // Install child attribution before firing the site's one actual click.
+              await arm(checkpoint);
+              check();
+              if (!watchingSource()) {
+                await disarm(runId);
+                check();
+                nativeClick=false;
+              }
+            }
             const link = page.resolve(row.id);
             const destination = link && navigation(page,row.id,move.action,move.value,link);
-            if (link?.element !== latest.element || !destination?.newTab || destination.url !== nav.url)
+            if (location.href!==observedURL || link?.element !== latest.element || !destination?.newTab || destination.url !== nav.url)
               return {ok:false,changed:false,reason:'링크의 대상이 바뀌었습니다.'};
-            const opened = await follow(move.action==='open_tab' ? {...checkpoint,openInNewTab:true} : checkpoint);
-            return {ok:!!opened?.opened,changed:!!opened?.opened,handoff:!!opened?.opened,
-              reason:'목적지 탭을 열지 못했어요.'};
+            if (!nativeClick) {
+              if (!follow) return {ok:false,changed:false,reason:'작업 탭에서 새 링크를 열 수 없어요.'};
+              const opened = await follow(move.action==='open_tab' ? {...checkpoint,openInNewTab:true} : checkpoint);
+              return {ok:!!opened?.opened,changed:!!opened?.opened,handoff:!!opened?.opened,
+                reason:'목적지 탭을 열지 못했어요.'};
+            }
+            nativeLinkAttempted=true;
           }
           if (!writeAllowed(page,row.id,move.action,mode,goal))
             return {ok:false,changed:false,reason:'입력할 내용이나 선택 범위가 바뀌었습니다.'};
@@ -670,7 +686,7 @@
           const arrival = await waitForNavigation(intent, signal, observedURL);
           if (arrival === 'handoff') {
             handedOff = true;
-            return {status:'handoff',message:'탭 이동을 요청했어요. 목적지에서 요기가 작업을 받았는지 확인하고 있어요.',history:log};
+            return {status:'handoff',message:'탭 이동을 요청했어요. 목적지에서 요기가 작업을 받았는지 확인하고 있어요.',history:checkpoint.history};
           }
           if (arrival==='same-document') {
             arrivedURL=location.href;
@@ -702,6 +718,11 @@
         if (intent && !handedOff && !signal.aborted && current()) await disarm(runId);
       }
       check();
+      if (nativeLinkAttempted) {
+        const message='링크를 누른 뒤 사이트가 연 새 탭을 확인하지 못해 작업을 멈췄어요.';
+        record(move.action,row.name,message,failedKey);
+        return {status:'blocked',message,history:log};
+      }
       const evidence = (result.evidence || []).slice(0, 3).join(' / ');
       const expected = ' · 예상 ' + clip(answer.reason, 90);
       if (subjectMode==='act') {

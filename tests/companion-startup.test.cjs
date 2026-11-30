@@ -206,9 +206,9 @@ test('old worker injection can probe and open update guidance, without accepting
     const handlers=new Map();
     return {ownerDocument:doc.context.document,style:{},dataset:{},handlers,hidden:false,setAttribute(){},focus(){},remove(){this.removed=true;},
       addEventListener(type,fn){handlers.set(type,fn);},
-      attachShadow(){const nodes=new Map();return this.root={querySelector(sel){
+      attachShadow(){const nodes=new Map();return this.root=Object.assign(new EventTarget(),{querySelector(sel){
         if (!nodes.has(sel)) nodes.set(sel,element());return nodes.get(sel);
-      }};},
+      }});},
     };
   }
   doc.context.document.createElement=element;
@@ -288,6 +288,7 @@ function taskPanel(mode, run, grant = async () => {}, verify = async () => {}) {
     removeAttribute(key) { this.attributes.delete(key); }
     focus() { focuses.push(this); }
     append(...items) { this.children.push(...items); }
+    contains(item) { return this===item || this.children.some(child=>child.contains?.(item)); }
     replaceChildren(...items) { this.children = items; }
     attachShadow() { root = new Node(); return root; }
     querySelectorAll(selector) {
@@ -552,6 +553,33 @@ test('multiline composer sends once on Enter and preserves Korean composition an
   assert.equal(starts.length, 1);
   assert.equal(starts[0].question, '두 줄 요청이에요.\n다음 줄도 읽어줘');
   assert.equal(field.value, '');
+});
+
+test('only activations originating in the companion stop at its bubble boundary; native defaults and local handlers remain',async()=>{
+  const panel=taskPanel('guide');
+  panel.send({type:'toggle'});
+  await turn();
+  const root=panel.root(), settings=root.querySelector('.settings'), outside=new EventTarget(), page=new EventTarget();
+  const types=['pointerdown','pointerup','pointercancel','mousedown','mouseup','touchstart','touchend','touchcancel',
+    'click','auxclick','dblclick','contextmenu'];
+  const seen=[];
+  for (const type of types) page.addEventListener(type,e=>seen.push(e));
+  // Node's EventTarget has no DOM ancestors. Walk the actual bubble paths of
+  // a panel control and a page link through the registered production listener.
+  function dispatch(path,type,isTrusted) {
+    const e=new Event(type,{composed:true,bubbles:true,cancelable:true});
+    Object.defineProperty(e,'isTrusted',{value:isTrusted});
+    for (const node of path) { node.dispatchEvent(e); if (e.cancelBubble) break; }
+    return e;
+  }
+  for (const trusted of [true,false]) for (const type of types) {
+    const count=seen.length;
+    const inner=dispatch([settings,root,page],type,trusted);
+    assert.equal(seen.length,count,type); assert.equal(inner.defaultPrevented,false,type);
+    const outer=dispatch([outside,page],type,trusted);
+    assert.equal(seen.at(-1),outer,type); assert.equal(outer.defaultPrevented,false,type);
+  }
+  assert.equal(panel.calls.filter(msg=>msg.type==='settings').length,1);
 });
 
 test('header settings opens preferences and the panel follows theme and reading changes', async () => {

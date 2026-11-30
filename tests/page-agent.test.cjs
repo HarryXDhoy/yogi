@@ -702,6 +702,29 @@ test('only live navigable anchors can be deliberately opened in another tab',()=
   assert.equal(page.navigation(row.id,'open_tab'),null);
 });
 
+test('same-label links expose their declared tab behavior separately from the actions Yogi can perform',()=>{
+  const {node,page}=environment();
+  const ordinary=node('a','소개',{href:'/about'});
+  const external=node('a','소개',{href:'/other',target:'_blank'});
+  const overridden=node('a','소개',{href:'/here',target:'_self'});
+  node('a','이름 있는 창',{href:'/named',target:'preview'});
+  node('summary','도움말');
+  for (const inherited of [false,true]) {
+    if (inherited) node('base','',{target:'_blank'});
+    const frame=page.observe('사이트가 새 탭에서 여는 소개 링크를 찾아줘');
+    for (const [element,newTab] of [[ordinary,inherited],[external,true],[overridden,false]]) {
+      const row=frame.candidates.find(c=>page.resolve(c.id)?.element===element);
+      assert.equal(row.state,newTab ? '링크 기본 동작 · 새 탭에서 열림' : '링크 기본 동작 · 현재 탭에서 열림');
+      assert.equal(page.navigation(row.id,'click').newTab,newTab);
+      assert.ok(row.actions.includes('open_tab'));
+      assert.equal(page.navigation(row.id,'open_tab').newTab,true);
+    }
+    assert.ok(frame.candidates.some(c=>c.name==='도움말'));
+    assert.ok(frame.candidates.filter(c=>c.name!=='소개').every(c=>!c.state.includes('링크 기본 동작')));
+    assert.ok(!frame.evidence.some(line=>line.includes('링크 기본 동작')));
+  }
+});
+
 test('crowded pages keep visible result controls and open menus for goals in another language',()=>{
   const {node,page}=environment(),nav=node('nav');
   for (let i=1;i<=70;i++) node('a','Category '+i,{href:'/topics/'+i},nav);
