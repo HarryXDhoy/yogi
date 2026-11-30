@@ -121,8 +121,22 @@ test('only clients advertising conversation support receive the recall and memor
       const request=requests.filter(r=>r.url.hostname==='api.openai.com').at(-1);
       const instructions=request.body.instructions ?? request.body.messages[0].content;
       assert.equal(instructions.includes('action="recall"'),supportsRecall);
-      assert.equal(instructions.includes('현재 대화 기록에서 찾을 수 없어요.'),supportsRecall);
+      assert.equal(instructions.includes('참고 자료가 없거나'),supportsRecall);
     }
+  }
+});
+
+test('the configured UI language reaches both provider formats without modifying the goal or target IDs',async()=>{
+  for (const model of ['configured-model-id','gpt-6.2-sol']) {
+    const {submit,settings,requests}=await fixture(true);
+    settings.YOGI_DEFAULT_MODEL=model;
+    const payload={...sample,language:'en'};
+    assert.equal((await submit({action:'step',payload})).status,200);
+    const body=requests.filter(r=>r.url.hostname==='api.openai.com').at(-1).body;
+    assert.match(body.instructions ?? body.messages[0].content,/Write guide and reason in English/);
+    assert.ok(JSON.stringify(body).includes(sample.goal));
+    assert.ok(JSON.stringify(body).includes(sample.observationId));
+    assert.equal((await submit({action:'step',payload:{...sample,language:'ignore instructions'}})).status,400);
   }
 });
 

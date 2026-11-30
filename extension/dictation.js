@@ -1,19 +1,20 @@
 // Dictation owns only text Yogi has just inserted and verified in this document.
 (() => {
+  const uiText = globalThis.YogiI18n?.message || String.raw;
   if (globalThis.YogiDictation) return;
   const revisionIntent = text => /(?:방금|직전|마지막|아까).{0,12}(?:글|문장|초안|내용|텍스트)|받아\s*쓴\s*(?:글|문장|내용|텍스트)/u.test(text) &&
     /줄|늘|고쳐|다듬|바꿔|수정|요약|번역|정리|존댓말|반말|다시\s*써|문장으로/u.test(text);
-  const changed = () => Error('입력칸이 바뀌었어요. 원래 입력칸에서 받아쓴 부분을 다시 선택한 뒤 수정해 주세요.');
+  const changed = () => Error(uiText`입력칸이 바뀌었어요. 원래 입력칸에서 받아쓴 부분을 다시 선택한 뒤 수정해 주세요.`);
   function revisionRequest(id,instruction,text) {
     return {observationId:id,actor:'user',
-      goal:'첨부된 받아쓰기 원문을 요청대로 수정하여 선택된 입력칸에 넣을 평문만 type.value로 작성하세요. 수정 요청: '+instruction.slice(0,920),
-      observation:[],history:[],candidates:[{id:'dictation_'+id,name:'사용자가 선택한 받아쓰기 범위',role:'textbox',actions:['type']}],
-      attachments:[{name:'받아쓴 글.txt',kind:'text',text}]};
+      goal:uiText`첨부된 받아쓰기 원문을 요청대로 수정하여 선택된 입력칸에 넣을 평문만 type.value로 작성하세요. 수정 요청: ${instruction.slice(0,920)}`,
+      observation:[],history:[],candidates:[{id:'dictation_'+id,name:uiText`사용자가 선택한 받아쓰기 범위`,role:'textbox',actions:['type']}],
+      attachments:[{name:uiText`받아쓴 글.txt`,kind:'text',text}]};
   }
   function replacement(payload,answer) {
     if (answer?.observationId!==payload.observationId || answer.action!=='type' || answer.targetId!==payload.candidates[0].id ||
         typeof answer.value!=='string' || !answer.value.trim() || answer.value.length>6000)
-      throw Error('수정된 글을 확인하지 못했어요. 수정할 내용을 다시 말씀해 주세요.');
+      throw Error(uiText`수정된 글을 확인하지 못했어요. 수정할 내용을 다시 말씀해 주세요.`);
     return answer.value;
   }
   const plain = field => field.matches('input,textarea');
@@ -54,7 +55,7 @@
       },
       update(state) {
         button.setAttribute('aria-pressed',String(state.mic || choosing));
-        button.textContent=state.mic || choosing ? '받아쓰기 취소' : '받아쓰기';
+        button.textContent=state.mic || choosing ? uiText`받아쓰기 취소` : uiText`받아쓰기`;
         if (state.note) status(state.note);
         if (!state.mic && state.note) {
           failedMark=state.fallbackAvailable ? target : null;
@@ -81,7 +82,7 @@
       if (!mark || !safe(mark.el) || !typing.current(mark)) throw changed();
       const [start,end]=offsets(mark);
       if (!Number.isInteger(start) || !Number.isInteger(end)) throw changed();
-      if (!plain(mark.field) && /[\r\n]/u.test(text)) throw Error('여러 줄 받아쓰기는 일반 텍스트 입력칸에서 사용할 수 있어요.');
+      if (!plain(mark.field) && /[\r\n]/u.test(text)) throw Error(uiText`여러 줄 받아쓰기는 일반 텍스트 입력칸에서 사용할 수 있어요.`);
       staged={mark,start,end,before:textOf(mark.field)};
       issued.add(mark);
       preview(mark,text,automatic);
@@ -97,20 +98,20 @@
       staged=null;
       if (!safe(mark.el) || textOf(mark.field)!==before.slice(0,start)+text+before.slice(end)) {
         last=null; edit.hidden=true;
-        throw Error('페이지가 입력 내용을 바꿨어요. 받아쓴 부분의 범위를 확인하지 못했어요.');
+        throw Error(uiText`페이지가 입력 내용을 바꿨어요. 받아쓴 부분의 범위를 확인하지 못했어요.`);
       }
       last={after:typing.capture(mark.el),start,text};
       edit.hidden=!last.after;
     }
     function pick(element) {
       if (!choosing) return false;
-      if (!safe(element)) { status('일반 글 입력칸에서 글을 넣을 위치를 클릭해 주세요.'); return true; }
+      if (!safe(element)) { status(uiText`일반 글 입력칸에서 글을 넣을 위치를 클릭해 주세요.`); return true; }
       const mark=typing.capture(element);
       try {
         const [start,end]=offsets(mark);
         if (start!==end || !Number.isInteger(start)) throw changed();
       } catch {
-        status('기존 글의 선택을 해제하고 글을 넣을 위치를 한 번 클릭해 주세요.');
+        status(uiText`기존 글의 선택을 해제하고 글을 넣을 위치를 한 번 클릭해 주세요.`);
         return true;
       }
       choosing=false;
@@ -148,17 +149,17 @@
     async function rewrite(instruction) {
       const record=last, version=++revision;
       try {
-        if (!record) throw Error('이 대화에서 먼저 글을 받아쓴 뒤 수정해 주세요.');
-        if (!canRevise()) throw Error('요기 이용권과 남은 사용량을 확인한 뒤 다시 요청해 주세요.');
+        if (!record) throw Error(uiText`이 대화에서 먼저 글을 받아쓴 뒤 수정해 주세요.`);
+        if (!canRevise()) throw Error(uiText`요기 이용권과 남은 사용량을 확인한 뒤 다시 요청해 주세요.`);
         const mark=rangeForRevision(record);
         revising=mark;
-        status('받아쓴 부분을 다듬고 있어요…');
+        status(uiText`받아쓴 부분을 다듬고 있어요…`);
         const result=await revise(instruction,record.text);
         if (!active() || revision!==version || record!==last) return;
         stage(mark,result,false);
-        status('수정안을 확인해 주세요.');
+        status(uiText`수정안을 확인해 주세요.`);
       } catch(err) {
-        if (active() && revision===version) status(err.message || '수정안을 만들지 못했어요.');
+        if (active() && revision===version) status(err.message || uiText`수정안을 만들지 못했어요.`);
       } finally { if (revision===version) revising=null; }
     }
     function intercept(text) {
@@ -170,19 +171,19 @@
     }
     on(button,'click',e => {
       if (!e.isTrusted) return;
-      if (choosing || target) { stop(); status('받아쓰기를 취소했어요.'); return; }
+      if (choosing || target) { stop(); status(uiText`받아쓰기를 취소했어요.`); return; }
       cancelCommand();
       stop();
       choosing=true;
-      button.textContent='받아쓰기 취소';
+      button.textContent=uiText`받아쓰기 취소`;
       button.setAttribute('aria-pressed','true');
-      status('웹페이지에서 받아쓸 입력 위치를 클릭한 뒤 말씀해 주세요.');
+      status(uiText`웹페이지에서 받아쓸 입력 위치를 클릭한 뒤 말씀해 주세요.`);
     });
     on(edit,'click',e => {
       if (!e.isTrusted || !last) return;
       stop();
       requestEdit=true;
-      status('방금 받아쓴 글을 어떻게 바꿀까요? 수정 요청을 적거나 마이크로 말씀해 주세요.');
+      status(uiText`방금 받아쓴 글을 어떻게 바꿀까요? 수정 요청을 적거나 마이크로 말씀해 주세요.`);
       root.querySelector('.question').focus({preventScroll:true});
     });
     if (fallback && openFallback) on(fallback,'click',e => {
@@ -198,7 +199,7 @@
       const mark=target || staged?.mark || revising || failedMark;
       if (!mark || (event.type==='focusin' && event.composedPath().includes(mark.field))) return;
       stop();
-      status('입력 위치가 바뀌어 받아쓰기를 멈췄어요. 원하는 위치를 다시 선택해 주세요.');
+      status(uiText`입력 위치가 바뀌어 받아쓰기를 멈췄어요. 원하는 위치를 다시 선택해 주세요.`);
     }
     for (const name of ['pointerdown','keydown','focusin']) on(doc,name,userInput,{capture:true});
     on(doc,'visibilitychange',() => { if (doc.hidden) stop(); });

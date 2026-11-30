@@ -1,6 +1,7 @@
 // Navigation tickets and resumable handoffs live in this
 // browser session so a service-worker suspension does not break a web handoff.
 globalThis.YogiTabs = (() => {
+  const uiText = globalThis.YogiI18n?.message || String.raw;
   const memberKey = (id) => 'route-member:' + id;
   const ticketKey = (id) => 'route-ticket:' + id;
   const previousKey = (id) => 'route-previous:' + id;
@@ -11,7 +12,7 @@ globalThis.YogiTabs = (() => {
   const arrivals = new Map();
   const jobs = new Map();
   const writes = new Map();
-  const stale = () => Error('탭이나 질문이 바뀌었어요. 현재 화면에서 다시 질문해 주세요.');
+  const stale = () => Error(uiText`탭이나 질문이 바뀌었어요. 현재 화면에서 다시 질문해 주세요.`);
   class SourceWindowUnfocused extends Error {}
   const requestPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
   const storage = chrome.storage.session;
@@ -35,7 +36,7 @@ globalThis.YogiTabs = (() => {
     // executeScript can finish even when a content script did not initialize.
     const reply = await send({tabId, documentId}, {type:'routeProbe'}).catch(() => null);
     if (!/^https?:\/\//i.test(reply?.url || '') || (tab.url && tab.url !== reply.url))
-      throw Error('웹페이지에서 요기를 시작하지 못했어요. 확장 관리에서 요기를 새로고침한 뒤 다시 열어 주세요.');
+      throw Error(uiText`웹페이지에서 요기를 시작하지 못했어요. 확장 관리에서 요기를 새로고침한 뒤 다시 열어 주세요.`);
     await serial(tabId, async () => {
       const key = memberKey(tabId),
         previous = await get(key);
@@ -110,7 +111,7 @@ globalThis.YogiTabs = (() => {
     const state = await foreground(job.source.tabId, job.source.windowId);
     check(job);
     if (state === 'unfocused')
-      throw new SourceWindowUnfocused('요기를 연 Chrome 창을 앞으로 가져온 뒤 다시 시도해 주세요.');
+      throw new SourceWindowUnfocused(uiText`요기를 연 Chrome 창을 앞으로 가져온 뒤 다시 시도해 주세요.`);
     if (state !== 'active') throw stale();
   }
   async function sourceDoc(sender, newRequest) {
@@ -172,7 +173,7 @@ globalThis.YogiTabs = (() => {
     rows.forEach((row, i) => {
       if (names.indexOf(row.name) !== names.lastIndexOf(row.name)) {
         const index = choices[row.id].index;
-        row.name += Number.isInteger(index) ? ' (왼쪽에서 ' + (index + 1) + '번째 탭)' : ' (' + (i + 1) + ')';
+        row.name += Number.isInteger(index) ? uiText` (왼쪽에서 ${index + 1}번째 탭)` : ' (' + (i + 1) + ')';
       }
     });
     return rows;
@@ -342,7 +343,7 @@ globalThis.YogiTabs = (() => {
       if (plan.blank) {
         const id = nonce + '_' + tabs.length;
         choices[id] = {site:{blank:true}};
-        tabs.push({id, name:'빈 탭 열기', role:'browser tab', preferred:true});
+        tabs.push({id, name:uiText`빈 탭 열기`, role:'browser tab', preferred:true});
       }
       for (const site of plan.suggestions || []) {
         if (!YogiDestinations.matches(site, origin.url)) destinations.push({site});
@@ -355,7 +356,7 @@ globalThis.YogiTabs = (() => {
         } else {
           const id = nonce + '_' + tabs.length;
           choices[id] = existing?.doc || {site};
-          tabs.push({id, name:site.name + ' 열기', role:'browser tab', preferred, linkIndex});
+          tabs.push({id, name:uiText`${site.name} 열기`, role:'browser tab', preferred, linkIndex});
         }
       }
       const questionHash = await digest(msg.question);
@@ -414,7 +415,7 @@ globalThis.YogiTabs = (() => {
   async function badge(tabId, pending) {
     await Promise.allSettled([
       chrome.action.setBadgeText({tabId, text:pending ? '▶' : ''}),
-      chrome.action.setTitle({tabId, title:pending ? '요기를 눌러 이전 질문 이어가기' : '요기 열기 · 닫기'}),
+      chrome.action.setTitle({tabId, title:pending ? uiText`요기를 눌러 이전 질문 이어가기` : uiText`요기 열기 · 닫기`}),
     ]);
   }
   const permissionPage = () => chrome.runtime.getURL('start.html') + '#permission';
@@ -464,9 +465,9 @@ globalThis.YogiTabs = (() => {
         !Number.isInteger(tabId) || !Number.isInteger(windowId) || typeof starter.documentId !== 'string' || !starter.documentId ||
         (sender.documentLifecycle && sender.documentLifecycle !== 'active')) throw stale();
     const url = YogiDestinations.startURL(msg.goal);
-    if (!url || url !== msg.url) throw Error('시작할 웹사이트 주소를 확인해 주세요.');
+    if (!url || url !== msg.url) throw Error(uiText`시작할 웹사이트 주소를 확인해 주세요.`);
     const attachments = msg.attachments === undefined ? [] : YogiAgentModel.checkedAttachments(msg.attachments);
-    if (starting.has(tabId)) throw Error('앞서 요청한 페이지를 열고 있어요.');
+    if (starting.has(tabId)) throw Error(uiText`앞서 요청한 페이지를 열고 있어요.`);
     const requireStarter = async () => {
       if (popup) await popupSource(msg,sender);
       else if (!(await starterExists(starter,windowId)) || !(await active(tabId,windowId))) throw stale();
@@ -476,13 +477,13 @@ globalThis.YogiTabs = (() => {
     try {
       await requireStarter();
       const fileSession = attachments.length ? await YogiAccount.accountKey() : '';
-      if (attachments.length && !fileSession) throw Error('파일을 보내려면 요기 설정에서 로그인해 주세요.');
+      if (attachments.length && !fileSession) throw Error(uiText`파일을 보내려면 요기 설정에서 로그인해 주세요.`);
       const needsHost = !(await chrome.permissions.contains(hostPermission(url)));
-      if (needsHost && !popup) throw Error('이 사이트에서 작업하려면 접근을 허용해 주세요.');
+      if (needsHost && !popup) throw Error(uiText`이 사이트에서 작업하려면 접근을 허용해 주세요.`);
       targetId = popup ? tabId : (await chrome.tabs.create({windowId, active:false, openerTabId:tabId, url:'about:blank'})).id;
       const key = pendingKey(targetId);
       await serial(targetId,async () => {
-        if ((await get(key))?.expires > Date.now()) throw Error('앞서 요청한 페이지를 열고 있어요.');
+        if ((await get(key))?.expires > Date.now()) throw Error(uiText`앞서 요청한 페이지를 열고 있어요.`);
         id = crypto.randomUUID();
         await storage.set({[key]:{id, starter, question:msg.goal.trim(), expectedURL:url,
           windowId, ...(fileSession ? {attachments,fileSession} : {}), ...(needsHost ? {needsHost:true} : {}),
@@ -526,7 +527,7 @@ globalThis.YogiTabs = (() => {
         record.starter.tabId !== tabId || (record.permissionDocumentId && record.permissionDocumentId !== sender.documentId)) throw stale();
     if (record.expires <= Date.now()) {
       await storage.remove(key);
-      throw Error('접근 권한을 기다리는 시간이 지났어요. 요기를 다시 열어 주세요.');
+      throw Error(uiText`접근 권한을 기다리는 시간이 지났어요. 요기를 다시 열어 주세요.`);
     }
     return record;
   }
@@ -560,10 +561,10 @@ globalThis.YogiTabs = (() => {
         if (record.id !== msg.requestId || record.permissionDocumentId !== sender.documentId) throw stale();
         if (record.attachments && record.fileSession !== await YogiAccount.accountKey()) {
           await storage.remove(key);
-          throw Error('로그인한 계정이 바뀌었어요. 파일을 다시 선택해 주세요.');
+          throw Error(uiText`로그인한 계정이 바뀌었어요. 파일을 다시 선택해 주세요.`);
         }
         if (!(await chrome.permissions.contains(hostPermission(record.expectedURL))))
-          throw Error('이 사이트에서 작업하려면 접근을 허용해 주세요.');
+          throw Error(uiText`이 사이트에서 작업하려면 접근을 허용해 주세요.`);
         const {needsHost,permissionDocumentId,...arrival} = record;
         await storage.set({[key]:{...arrival,expires:Date.now()+2*60*1000}});
         try {
@@ -599,7 +600,7 @@ globalThis.YogiTabs = (() => {
           message:detail, expires:Date.now()+2*60*1000}});
         await Promise.allSettled([
           chrome.action.setBadgeText({tabId:starter.tabId,text:'!'}),
-          chrome.action.setTitle({tabId:starter.tabId,title:'요기를 열어 작업 상태 확인'}),
+          chrome.action.setTitle({tabId:starter.tabId,title:uiText`요기를 열어 작업 상태 확인`}),
         ]);
       });
       return;
@@ -623,7 +624,7 @@ globalThis.YogiTabs = (() => {
       if (await clear()) await startFailed(tabId,record,detail);
       return false;
     };
-    if (record.expires < Date.now()) return fail('페이지를 기다리는 시간이 지났어요. 다시 시도해 주세요.');
+    if (record.expires < Date.now()) return fail(uiText`페이지를 기다리는 시간이 지났어요. 다시 시도해 주세요.`);
     const tab = await chrome.tabs.get(tabId);
     if (tab.windowId !== record.windowId) { await clear(); return false; }
     if (record.needsHost) {
@@ -645,24 +646,24 @@ globalThis.YogiTabs = (() => {
     // separate events. Its initial empty document is never a destination.
     if (record.starter && tab.url === 'about:blank') return true;
     if (record.starter && tab.url && !starterArrival(record.expectedURL,tab.url))
-      return fail('다른 주소로 이동해서 작업을 시작하지 못했어요. 시작할 사이트 주소를 확인해 주세요.');
+      return fail(uiText`다른 주소로 이동해서 작업을 시작하지 못했어요. 시작할 사이트 주소를 확인해 주세요.`);
     if (record.starter && !(await chrome.permissions.contains(hostPermission(record.expectedURL))))
-      return fail('이 사이트에 대한 접근이 해제됐어요. 다시 시작해 접근을 허용해 주세요.');
+      return fail(uiText`이 사이트에 대한 접근이 해제됐어요. 다시 시작해 접근을 허용해 주세요.`);
     let documentId, url;
     try {
       const [frame] = await chrome.scripting.executeScript({target:{tabId}, func:() => location.href});
       documentId = frame.documentId;
       url = frame.result;
     } catch {
-      if (record.starter) return fail('요기가 이 페이지의 내용을 읽을 수 없어요. 다른 웹사이트에서 시작해 주세요.');
+      if (record.starter) return fail(uiText`요기가 이 페이지의 내용을 읽을 수 없어요. 다른 웹사이트에서 시작해 주세요.`);
       // Invoking the action in the destination supplies activeTab on a fresh install.
       await badge(tabId, true);
       return true;
     }
     if (record.starter ? !starterArrival(record.expectedURL,url) : url !== record.expectedURL)
-      return fail('다른 페이지가 열렸어요. 시작할 사이트 주소를 확인해 주세요.');
+      return fail(uiText`다른 페이지가 열렸어요. 시작할 사이트 주소를 확인해 주세요.`);
     if (record.deliveryDocumentId && record.deliveryDocumentId !== documentId)
-      return fail('작업을 전달하는 동안 페이지가 바뀌었어요. 목표를 다시 확인해 주세요.');
+      return fail(uiText`작업을 전달하는 동안 페이지가 바뀌었어요. 목표를 다시 확인해 주세요.`);
     try {
       await chrome.scripting.executeScript({target:{tabId, documentIds:[documentId]}, files});
       const doc = {tabId, documentId};
@@ -670,7 +671,7 @@ globalThis.YogiTabs = (() => {
       if (!(await active(tabId, record.windowId)) || (await get(key))?.id !== record.id) return false;
       const instruction = {requestId:record.id, question:record.question, expectedURL:url};
       if (record.starter) {
-        if (!(await chrome.permissions.contains(hostPermission(record.expectedURL)))) return fail('사이트 접근이 해제됐어요. 다시 시작해 주세요.');
+        if (!(await chrome.permissions.contains(hostPermission(record.expectedURL)))) return fail(uiText`사이트 접근이 해제됐어요. 다시 시작해 주세요.`);
         const claimed = await serial(tabId,async () => {
           if ((await get(key))?.id !== record.id) return false;
           await storage.set({[key]:{...record,deliveryDocumentId:documentId}});
@@ -681,25 +682,25 @@ globalThis.YogiTabs = (() => {
       }
       const ready = await send(doc, {type:'routeReady', ...instruction});
       if (!ready?.ok) {
-        if (record.starter) return fail('이 페이지에서 작업을 시작할 수 없어요. 다른 사이트에서 다시 시도해 주세요.');
+        if (record.starter) return fail(uiText`이 페이지에서 작업을 시작할 수 없어요. 다른 사이트에서 다시 시도해 주세요.`);
         return false;
       }
       if (!(await active(tabId, record.windowId)) || (await get(key))?.id !== record.id) return false;
       if (record.attachments && record.fileSession !== await YogiAccount.accountKey())
-        return fail('로그인한 계정이 바뀌었어요. 파일을 다시 선택해 주세요.');
+        return fail(uiText`로그인한 계정이 바뀌었어요. 파일을 다시 선택해 주세요.`);
       const entered = await send(doc, {type:'routeEnter', ...instruction, ...(record.attachments ? {attachments:record.attachments} : {})});
       if (!entered?.ok) {
         if (record.starter && entered?.pageError?.source==='verification')
-          return fail('사이트에서 사람 확인을 요청했어요. 해당 탭에서 직접 확인한 뒤 요기에 다시 요청해 주세요.');
+          return fail(uiText`사이트에서 사람 확인을 요청했어요. 해당 탭에서 직접 확인한 뒤 요기에 다시 요청해 주세요.`);
         if (record.starter && (entered?.pageError || await active(tabId, record.windowId)))
-          return fail('이 페이지에서 작업을 시작할 수 없어요. 다른 사이트에서 다시 시도해 주세요.');
+          return fail(uiText`이 페이지에서 작업을 시작할 수 없어요. 다른 사이트에서 다시 시도해 주세요.`);
         return false;
       }
       if (!record.starter) await storage.set({[previousKey(tabId)]:{owner:documentId, ...record.previous}});
       await clear();
       return true;
     } catch (error) {
-      if (record.starter) return fail('페이지를 열었지만 요기에 연결하지 못했어요. 다시 시도해 주세요.');
+      if (record.starter) return fail(uiText`페이지를 열었지만 요기에 연결하지 못했어요. 다시 시도해 주세요.`);
       throw error;
     }
   }
@@ -946,7 +947,7 @@ globalThis.YogiTabs = (() => {
     void serial(tabId, async () => {
       const record = await get(pendingKey(tabId));
       await storage.remove([memberKey(tabId), ticketKey(tabId), previousKey(tabId), pendingKey(tabId), snapshotKey(tabId),failureKey(tabId)]);
-      if (record?.starter && !record.starter.popup) await startFailed(null, record, '작업할 탭이 닫혔어요. 다시 시작해 주세요.');
+      if (record?.starter && !record.starter.popup) await startFailed(null, record, uiText`작업할 탭이 닫혔어요. 다시 시작해 주세요.`);
     }).catch(() => {});
   }
   chrome.tabs.onRemoved.addListener(forget);

@@ -1,16 +1,17 @@
 // Navigation choices are derived locally. The model receives a label and a one-use ID.
 globalThis.YogiDestinations = (() => {
+  const uiText = globalThis.YogiI18n?.message || String.raw;
   const searchHome = 'https://www.google.com/';
   const sites = [
-    ['위키백과', 'https://www.wikipedia.org/', /위키백과|위키피디아|wikipedia/i, /백과사전/],
-    ['Desmos 그래핑 계산기', 'https://www.desmos.com/calculator', /데스모스|desmos/i, /그래핑\s*계산기|그래프\s*(?:계산기|그릴\s*도구)|(?:함수|포물선).{0,12}(?:그리|그려|그래프)/],
+    [uiText`위키백과`, 'https://www.wikipedia.org/', /위키백과|위키피디아|wikipedia/i, /백과사전/],
+    [uiText`Desmos 그래핑 계산기`, 'https://www.desmos.com/calculator', /데스모스|desmos/i, /그래핑\s*계산기|그래프\s*(?:계산기|그릴\s*도구)|(?:함수|포물선).{0,12}(?:그리|그려|그래프)/],
     ['Google Colab', 'https://colab.research.google.com/notebooks/intro.ipynb', /코랩|콜랩|colab/i, /(?:파이썬|python)\s*(?:노트북|실습\s*환경)/i],
     ['GitHub', 'https://github.com/', /깃허브|깃헙|github/i],
     ['YouTube', 'https://www.youtube.com/', /유튜브|youtube/i],
-    ['Google 번역', 'https://translate.google.com/', /구글\s*번역|google\s*translate/i],
-    ['네이버', 'https://www.naver.com/', /네이버|naver/i],
-    ['Google 지도', 'https://www.google.com/maps', /구글\s*(?:지도|맵)|google\s*maps/i],
-    ['Google 검색', 'https://www.google.com/', /구글\s*검색|google\s*search/i],
+    [uiText`Google 번역`, 'https://translate.google.com/', /구글\s*번역|google\s*translate/i],
+    [uiText`네이버`, 'https://www.naver.com/', /네이버|naver/i],
+    [uiText`Google 지도`, 'https://www.google.com/maps', /구글\s*(?:지도|맵)|google\s*maps/i],
+    [uiText`Google 검색`, 'https://www.google.com/', /구글\s*검색|google\s*search/i],
   ];
   const openVerb = /열어|열고|열자|열어서|띄워|띄우|방문|접속|들어가|이동|가\s*줘|가주세요|새\s*탭|\b(?:open|visit|navigate|go to|new tab)\b/i;
   const urlPattern = /(?:https?:\/\/[^\s"'“”‘’<>]+|(?:[a-z0-9-]+\.)+[a-z]{2,}(?::\d+)?(?:\/[^\s"'“”‘’<>]*)?)/gi;
@@ -84,10 +85,10 @@ globalThis.YogiDestinations = (() => {
     const current = webURL(currentURL);
     if (!current) return [];
     const destinations = urls.slice(0,8).map((url,index) => ({
-      url, name:'요청한 주소 '+(index+1)+' · '+new URL(url).hostname,
+      url, name:uiText`요청한 주소 ${index+1} · ${new URL(url).hostname}`,
     })).filter(site => site.url !== current);
     if (!urls.length && new URL(current).origin !== new URL(searchHome).origin)
-      destinations.push({url:searchHome,name:'새 탭에서 웹 검색 시작',searchHome:true});
+      destinations.push({url:searchHome,name:uiText`새 탭에서 웹 검색 시작`,searchHome:true});
     return destinations;
   }
   function matches(site, href) {

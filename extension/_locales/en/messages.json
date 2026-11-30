@@ -1,0 +1,14 @@
+{
+  "name": {
+    "message": "Yogi"
+  },
+  "description": {
+    "message": "Tell Yogi what you need on a webpage. Let it click, type and search, or follow its cursor and do it yourself."
+  },
+  "actionTitle": {
+    "message": "Open or close Yogi"
+  },
+  "commandOpen": {
+    "message": "Open Yogi in this tab"
+  }
+}

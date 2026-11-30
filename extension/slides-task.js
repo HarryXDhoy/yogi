@@ -1,4 +1,5 @@
 (() => {
+  const uiText = globalThis.YogiI18n?.message || String.raw;
   if (globalThis.YogiSlidesTask) return;
   const mime = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
   const drawing = 'http://schemas.openxmlformats.org/drawingml/2006/main';
@@ -12,12 +13,12 @@
     .replace(/"/g,'&quot;').replace(/'/g,'&apos;');
 
   function phrase(value, max, field) {
-    if (typeof value !== 'string' || value.length > max || !value.trim()) throw Error(field + '을 확인해 주세요.');
+    if (typeof value !== 'string' || value.length > max || !value.trim()) throw Error(uiText`${field}을 확인해 주세요.`);
     const text = value.trim().replace(/\s+/gu, ' ');
     for (const ch of text) {
       const cp = ch.codePointAt(0);
       if (cp < 32 || (cp >= 0xd800 && cp <= 0xdfff) || cp === 0xfffe || cp === 0xffff)
-        throw Error(field + '에 지원하지 않는 문자가 있어요.');
+        throw Error(uiText`${field}에 지원하지 않는 문자가 있어요.`);
     }
     return text;
   }
@@ -37,7 +38,7 @@
       const height = bullets.reduce((n, s) => n + lines(s, 1080, pt) * pt * 1.73 + gap * 96 / 72, 0);
       if (!bullets.length || height <= bodyHeight) return {titlePt, titleHeight, bodyY, bodyHeight, pt, gap};
     }
-    throw Error('한 슬라이드에 담을 내용이 너무 많아요. 문장을 줄이거나 슬라이드를 나눠 주세요.');
+    throw Error(uiText`한 슬라이드에 담을 내용이 너무 많아요. 문장을 줄이거나 슬라이드를 나눠 주세요.`);
   }
   const group = '<p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>' +
     '<p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>';
@@ -67,13 +68,13 @@
     if (deck !== item.title) {
       let labelPt = 15;
       while (labelPt > 10 && lines(deck,1000,labelPt) > 1) labelPt--;
-      shapes += shape(2, '발표 제목', [76,35,1000,65], paragraph(deck, labelPt, secondary));
+      shapes += shape(2, uiText`발표 제목`, [76,35,1000,65], paragraph(deck, labelPt, secondary));
     }
-    shapes += shape(3,'슬라이드 제목',[76,item.bullets.length ? 112 : (720-titleHeight)/2,1128,titleHeight],
+    shapes += shape(3,uiText`슬라이드 제목`,[76,item.bullets.length ? 112 : (720-titleHeight)/2,1128,titleHeight],
       paragraph(item.title,titlePt,ink,{bold:true}), true);
-    if (item.bullets.length) shapes += shape(4,'본문',[79,bodyY,1122,bodyHeight],
+    if (item.bullets.length) shapes += shape(4,uiText`본문`,[79,bodyY,1122,bodyHeight],
       item.bullets.map(s => paragraph(s,pt,body,{bullet:true,gap})).join(''));
-    shapes += shape(5,'페이지 번호',[1070,660,134,32],paragraph((index+1)+' / '+count,12,secondary,{align:'r'}));
+    shapes += shape(5,uiText`페이지 번호`,[1070,660,134,32],paragraph((index+1)+' / '+count,12,secondary,{align:'r'}));
     return xml + `<p:sld ${ns}><p:cSld><p:bg><p:bgPr>` + fill(bg) +
       '<a:effectLst/></p:bgPr></p:bg><p:spTree>'+shapes+'</p:spTree></p:cSld>'+inheritColors+'</p:sld>';
   }
@@ -156,11 +157,11 @@
     return new Blob([...records,...directory,end.buffer],{type:mime});
   }
   function create(plan) {
-    const title=phrase(plan?.title,180,'발표 제목');
-    if (!Array.isArray(plan.slides) || !plan.slides.length || plan.slides.length>40) throw Error('슬라이드는 1~40장으로 구성해 주세요.');
+    const title=phrase(plan?.title,180,uiText`발표 제목`);
+    if (!Array.isArray(plan.slides) || !plan.slides.length || plan.slides.length>40) throw Error(uiText`슬라이드는 1~40장으로 구성해 주세요.`);
     const slides=Array.from(plan.slides,item=>{
-      if (!Array.isArray(item?.bullets) || item.bullets.length>10) throw Error('한 슬라이드에는 요점 10개까지 넣을 수 있어요.');
-      return {title:phrase(item.title,150,'슬라이드 제목'),bullets:Array.from(item.bullets,s=>phrase(s,300,'본문 문장'))};
+      if (!Array.isArray(item?.bullets) || item.bullets.length>10) throw Error(uiText`한 슬라이드에는 요점 10개까지 넣을 수 있어요.`);
+      return {title:phrase(item.title,150,uiText`슬라이드 제목`),bullets:Array.from(item.bullets,s=>phrase(s,300,uiText`본문 문장`))};
     });
     return zip(parts(title,slides));
   }

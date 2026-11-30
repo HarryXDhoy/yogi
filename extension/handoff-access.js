@@ -1,4 +1,5 @@
 (() => {
+  const uiText = globalThis.YogiI18n?.message || String.raw;
   const status = document.querySelector('#status');
   const allow = document.querySelector('#allow');
   const stop = document.querySelector('#stop');
@@ -6,14 +7,14 @@
   document.querySelector('#close').onclick = close;
 
   const requestId = new URLSearchParams(location.search).get('request');
-  const expired = '이 권한 요청은 끝났어요. 작업을 맡긴 탭에서 진행 상황을 확인해 주세요.';
+  const expired = () => uiText`이 권한 요청은 끝났어요. 작업을 맡긴 탭에서 진행 상황을 확인해 주세요.`;
   if (location.protocol !== 'chrome-extension:' || !globalThis.chrome?.runtime?.id || !requestId) {
-    status.textContent = expired;
+    status.textContent = expired();
     return;
   }
   async function send(type, data = {}) {
     const reply = await chrome.runtime.sendMessage({type, requestId, ...data});
-    if (!reply?.ok) throw Error(reply?.message || expired);
+    if (!reply?.ok) throw Error(reply?.message || expired());
     return reply.value;
   }
   let stopping = false, finished = false;
@@ -29,9 +30,9 @@
       finished = true;
       stopping = false;
       allow.hidden = stop.hidden = true;
-      status.textContent = '이 권한 대기는 끝났어요. 현재 작업은 요기 패널에서 확인해 주세요.';
+      status.textContent = uiText`이 권한 대기는 끝났어요. 현재 작업은 요기 패널에서 확인해 주세요.`;
     } catch (error) {
-      status.textContent = error.message || expired;
+      status.textContent = error.message || expired();
       stop.disabled = false;
       stopping = false;
     }
@@ -48,11 +49,11 @@
     const info = await send('agentAccessInfo');
     const origin = info?.origin;
     let site;
-    try { site = new URL(origin); } catch { throw Error(expired); }
+    try { site = new URL(origin); } catch { throw Error(expired()); }
     if (!['https:', 'http:'].includes(site.protocol) || origin !== site.origin || site.hostname.includes('*'))
-      throw Error(expired);
+      throw Error(expired());
     const permission = {origins:[origin + '/*']};
-    status.textContent = origin + '에서 요기가 하던 일을 이어가려면 Chrome에서 이 사이트 접근을 허용해 주세요.';
+    status.textContent = uiText`${origin}에서 요기가 하던 일을 이어가려면 Chrome에서 이 사이트 접근을 허용해 주세요.`;
     allow.hidden = stop.hidden = false;
     allow.onclick = async event => {
       if (!event.isTrusted || allow.disabled) return;
@@ -63,7 +64,7 @@
         granted = await chrome.permissions.request(permission);
       } catch {
         if (stopping) return;
-        status.textContent = 'Chrome에서 권한 요청을 열지 못했어요. 다시 눌러 주세요.';
+        status.textContent = uiText`Chrome에서 권한 요청을 열지 못했어요. 다시 눌러 주세요.`;
         allow.disabled = false;
         return;
       }
@@ -74,15 +75,15 @@
         finished = true;
         stop.hidden = true;
         if (granted && result?.granted === true) close();
-        else if (granted) status.textContent = 'Chrome에서 이 사이트의 접근 권한을 확인할 수 없어요. 원래 탭에서 진행 상황을 확인해 주세요.';
-        else status.textContent = result?.stopped ? '사이트 접근을 기다리던 작업을 멈췄어요.' : '이 사이트 접근을 허용하지 않았어요.';
+        else if (granted) status.textContent = uiText`Chrome에서 이 사이트의 접근 권한을 확인할 수 없어요. 원래 탭에서 진행 상황을 확인해 주세요.`;
+        else status.textContent = result?.stopped ? uiText`사이트 접근을 기다리던 작업을 멈췄어요.` : uiText`이 사이트 접근을 허용하지 않았어요.`;
       } catch (error) {
-        status.textContent = (granted ? '사이트 접근은 허용됐어요. ' : '') + (error.message || expired);
+        status.textContent = (granted ? uiText`사이트 접근은 허용됐어요. ` : '') + (error.message || expired());
       }
     };
   }
   load().catch(error => {
     finished = true;
-    status.textContent = error.message || expired;
+    status.textContent = error.message || expired();
   });
 })();

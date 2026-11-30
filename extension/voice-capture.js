@@ -1,10 +1,11 @@
 // The worker owns one live microphone lease. The recorder sends transcripts over
 // its private Port and the worker delivers them only to the original document.
 globalThis.YogiVoiceCapture = (() => {
+  const uiText = globalThis.YogiI18n?.message || String.raw;
   const recorderURL=chrome.runtime.getURL('voice-recorder.html');
   const connecting=new Set();
   const validRequest=id=>typeof id==='string' && /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(id);
-  const expired=()=>Error('음성 입력이 끝났어요. 원래 탭에서 마이크를 다시 눌러 주세요.');
+  const expired=()=>Error(uiText`음성 입력이 끝났어요. 원래 탭에서 마이크를 다시 눌러 주세요.`);
   let recorder,opening,connected,owner;
   function deliver(record,event) {
     return chrome.tabs.sendMessage(record.tabId,{type:'voiceCaptureEvent',requestId:record.id,...event},
@@ -64,7 +65,7 @@ globalThis.YogiVoiceCapture = (() => {
     if (!opening) opening=(async()=>{
       const docs=await chrome.runtime.getContexts({contextTypes:['OFFSCREEN_DOCUMENT'],documentUrls:[recorderURL]});
       if (!docs.length) await chrome.offscreen.createDocument({url:recorderURL,reasons:['USER_MEDIA'],
-        justification:'사용자가 켠 요기 마이크에서 한국어 음성을 인식합니다.'});
+        justification:uiText`사용자가 켠 요기 마이크에서 한국어 음성을 인식합니다.`});
       if (recorder) return recorder;
       // A dormant worker may have lost its Port while the offscreen document survived.
       return new Promise((resolve,reject)=>{
@@ -91,7 +92,7 @@ globalThis.YogiVoiceCapture = (() => {
       const answer=await new Promise(resolve=>{
         const timer=setTimeout(()=>{ resolve({useVoicePage:true}); stop(record); },9000);
         record.started=value=>{ clearTimeout(timer); record.started=null; resolve(value); };
-        try { port.postMessage({type:'start',id:record.id,local:msg.local===true}); }
+        try { port.postMessage({type:'start',id:record.id,local:msg.local===true,language:globalThis.YogiI18n?.language || 'ko'}); }
         catch { record.started({useVoicePage:true}); stop(record); }
       });
       if (answer.canceled) throw expired();

@@ -1,4 +1,5 @@
 (async () => {
+  const uiText = globalThis.YogiI18n?.message || String.raw;
   const C = YogiConfig,
     $ = (id) => document.getElementById(id);
   const state = await C.read();
@@ -18,7 +19,7 @@
         $('reading-note').hidden = true;
       } catch {
         show((await C.read())[key]);
-        $('reading-note').textContent = '설정을 저장하지 못했어요. 다시 선택해 주세요.';
+        $('reading-note').textContent = uiText`설정을 저장하지 못했어요. 다시 선택해 주세요.`;
         $('reading-note').hidden = false;
       } finally { field.disabled = false; }
     };
@@ -33,7 +34,7 @@
     const feedback = $('narration-feedback');
     const synth = window.speechSynthesis;
     if (!synth || !window.SpeechSynthesisUtterance) {
-      hint.textContent = '이 Chrome에서는 안내 음성을 재생할 수 없어요.';
+      hint.textContent = uiText`이 Chrome에서는 안내 음성을 재생할 수 없어요.`;
       return;
     }
 
@@ -41,7 +42,7 @@
     let playback = null, saving = false, initialLoad = true;
     function finishPreview(message = '') {
       playback = null;
-      preview.textContent = '미리 듣기';
+      preview.textContent = uiText`미리 듣기`;
       preview.disabled = !YogiNarration.select(YogiNarration.voices(synth), preference);
       feedback.textContent = message;
     }
@@ -60,13 +61,13 @@
       if (voices.length) initialLoad = false;
       const automatic = YogiNarration.select(voices, '');
       const chosen = YogiNarration.select(voices, preference);
-      const options = [makeOption('', automatic ? '자동 선택 · ' + automatic.name : '자동 선택')];
+      const options = [makeOption('', automatic ? uiText`자동 선택 · ${automatic.name}` : uiText`자동 선택`)];
       for (const voice of voices) {
-        options.push(makeOption(voice.voiceURI, voice.name + (voice.localService === false ? ' · 온라인' : '')));
+        options.push(makeOption(voice.voiceURI, voice.name + (voice.localService === false ? uiText` · 온라인` : '')));
       }
       const missing = preference && !voices.some(v => v.voiceURI === preference);
       if (missing) {
-        const unavailable = makeOption(preference, '이전에 선택한 목소리 · 현재 사용 불가');
+        const unavailable = makeOption(preference, uiText`이전에 선택한 목소리 · 현재 사용 불가`);
         unavailable.disabled = true;
         options.push(unavailable);
       }
@@ -75,11 +76,11 @@
       field.disabled = saving || (!voices.length && !missing);
       preview.disabled = !chosen && !playback;
       const notes = [];
-      if (!voices.length) notes.push(initialLoad ? '한국어 목소리를 불러오고 있어요.' :
-        '사용할 한국어 목소리가 없어요. 기기의 음성 설정에서 한국어 음성을 추가해 주세요.');
-      else if (!chosen) notes.push('안내를 들으려면 목록에서 사용할 목소리를 골라 주세요.');
-      else if (missing) notes.push('현재는 ' + chosen.name + ' 목소리로 읽어요.');
-      if (chosen?.localService === false) notes.push('온라인 목소리는 읽을 문장을 해당 음성 서비스로 보낼 수 있어요.');
+      if (!voices.length) notes.push(initialLoad ? uiText`한국어 목소리를 불러오고 있어요.` :
+        uiText`사용할 한국어 목소리가 없어요. 기기의 음성 설정에서 한국어 음성을 추가해 주세요.`);
+      else if (!chosen) notes.push(uiText`안내를 들으려면 목록에서 사용할 목소리를 골라 주세요.`);
+      else if (missing) notes.push(uiText`현재는 ${chosen.name} 목소리로 읽어요.`);
+      if (chosen?.localService === false) notes.push(uiText`온라인 목소리는 읽을 문장을 해당 음성 서비스로 보낼 수 있어요.`);
       hint.textContent = notes.join(' ');
     }
     field.onchange = async () => {
@@ -92,7 +93,7 @@
         await chrome.storage.local.set({narrationVoice:preference});
       } catch {
         try { preference = (await C.read()).narrationVoice || ''; } catch { preference = previous; }
-        feedback.textContent = '목소리를 저장하지 못했어요. 다시 선택해 주세요.';
+        feedback.textContent = uiText`목소리를 저장하지 못했어요. 다시 선택해 주세요.`;
       } finally {
         saving = false;
         refreshVoices();
@@ -100,16 +101,16 @@
     };
     preview.onclick = () => {
       if (playback) { stopPreview(); return; }
-      feedback.textContent = '목소리를 준비하고 있어요.';
-      preview.textContent = '재생 멈추기';
+      feedback.textContent = uiText`목소리를 준비하고 있어요.`;
+      preview.textContent = uiText`재생 멈추기`;
       playback = YogiNarration.speak(window, {
-        text:'안녕하세요, 요기예요. 다음 단계를 함께 살펴볼까요?',
+        text:uiText`안녕하세요, 요기예요. 다음 단계를 함께 살펴볼까요?`,
         voiceURI:preference, rate:Number($('speechRate').value),
         onstart() { feedback.textContent = ''; },
         onend() { finishPreview(); },
         onerror(code) {
           const message = code === 'voice-unavailable' || code === 'voice-selection-required' ?
-            '한국어 목소리를 확인한 뒤 다시 들어 주세요.' : '미리 듣기를 재생하지 못했어요. 출력 장치를 확인하거나 다른 목소리를 골라 주세요.';
+            uiText`한국어 목소리를 확인한 뒤 다시 들어 주세요.` : uiText`미리 듣기를 재생하지 못했어요. 출력 장치를 확인하거나 다른 목소리를 골라 주세요.`;
           finishPreview(message);
           refreshVoices();
         },
@@ -124,6 +125,7 @@
         refreshVoices();
       }
     });
+    globalThis.YogiI18n?.onChange(() => { stopPreview(); refreshVoices(); });
     synth.addEventListener('voiceschanged', refreshVoices);
     refreshVoices();
     const inventoryTimer = initialLoad && setTimeout(() => {
@@ -150,7 +152,7 @@
       await chrome.storage.local.set({logoCorner:logoCorner.value});
     } catch {
       logoCorner.value = (await C.read()).logoCorner;
-      $('logo-note').textContent = '로고 위치를 저장하지 못했어요. 다시 선택해 주세요.';
+      $('logo-note').textContent = uiText`로고 위치를 저장하지 못했어요. 다시 선택해 주세요.`;
     }
   };
   let changingLogo = false, allSitesAllowed = false;
@@ -170,16 +172,16 @@
       if (enable) {
         const granted = await chrome.permissions.request(allSites);
         if (granted) await chrome.storage.local.set({logoGrantedAccess:false});
-        $('tab-access-note').textContent = granted ? '요기가 작업 중에 이동하는 사이트와 새 탭에서 바로 이어갈 수 있어요.' :
-          '작업 중에 필요한 사이트는 목적지 탭의 Chrome 도구 모음에서 하나씩 허용할 수 있어요.';
+        $('tab-access-note').textContent = granted ? uiText`요기가 작업 중에 이동하는 사이트와 새 탭에서 바로 이어갈 수 있어요.` :
+          uiText`작업 중에 필요한 사이트는 목적지 탭의 Chrome 도구 모음에서 하나씩 허용할 수 있어요.`;
       } else {
         if (await chrome.permissions.remove(allSites)) {
           await chrome.storage.local.set({logoEverywhere:false,logoGrantedAccess:false});
-          $('tab-access-note').textContent = '사이트별로 권한을 확인해요. 새 사이트에 로고를 자동으로 표시하는 설정도 꺼졌어요.';
+          $('tab-access-note').textContent = uiText`사이트별로 권한을 확인해요. 새 사이트에 로고를 자동으로 표시하는 설정도 꺼졌어요.`;
         }
       }
     } catch {
-      $('tab-access-note').textContent = 'Chrome의 요기 사이트 접근 설정을 확인해 주세요.';
+      $('tab-access-note').textContent = uiText`Chrome의 요기 사이트 접근 설정을 확인해 주세요.`;
     } finally {
       tabAccess.disabled = logoSwitch.disabled = false;
       await syncLogo();
@@ -191,7 +193,7 @@
     const enable = logoSwitch.checked, hadAccess = allSitesAllowed;
     try {
       if (enable && !(await chrome.permissions.request(allSites))) {
-        $('logo-note').textContent = '권한을 허용하면 다른 사이트에도 로고를 표시할 수 있어요.';
+        $('logo-note').textContent = uiText`권한을 허용하면 다른 사이트에도 로고를 표시할 수 있어요.`;
         return;
       }
       if (enable) {
@@ -201,10 +203,10 @@
         await chrome.storage.local.set({logoEverywhere:false, logoGrantedAccess:false});
         if (logoGrantedAccess) await chrome.permissions.remove(allSites);
       }
-      $('logo-note').textContent = enable ? '새 페이지에서 선택한 모서리의 로고를 누르면 요기가 열려요.' :
-        '요기를 직접 연 탭에서만 로고가 표시돼요.';
+      $('logo-note').textContent = enable ? uiText`새 페이지에서 선택한 모서리의 로고를 누르면 요기가 열려요.` :
+        uiText`요기를 직접 연 탭에서만 로고가 표시돼요.`;
     } catch {
-      $('logo-note').textContent = 'Chrome의 확장 프로그램 사이트 접근 설정을 확인해 주세요.';
+      $('logo-note').textContent = uiText`Chrome의 확장 프로그램 사이트 접근 설정을 확인해 주세요.`;
     } finally {
       changingLogo = logoSwitch.disabled = tabAccess.disabled = false;
       await syncLogo();
@@ -224,7 +226,7 @@
   preview.idle($('start'));
   async function rpc(type, fields) {
     const r = await chrome.runtime.sendMessage({type, ...fields});
-    if (!r?.ok) throw Object.assign(Error(r?.message || '설정을 저장하지 못했어요. 다시 시도해 주세요.'),{code:r?.code});
+    if (!r?.ok) throw Object.assign(Error(r?.message || uiText`설정을 저장하지 못했어요. 다시 시도해 주세요.`),{code:r?.code});
     return r.value;
   }
   let currentColor = '';
@@ -240,12 +242,12 @@
     if (saveIt) void chrome.storage.local.set({ color: currentColor });
   }
   for (const [hex, name] of [
-    ['#8062E8', '보라'],
-    ['#54DAB8', '민트'],
-    ['#FF8A72', '코랄'],
-    ['#538AE3', '파랑'],
-    ['#FFFFFF', '흰색'],
-    ['#17151E', '먹색'],
+    ['#8062E8', uiText`보라`],
+    ['#54DAB8', uiText`민트`],
+    ['#FF8A72', uiText`코랄`],
+    ['#538AE3', uiText`파랑`],
+    ['#FFFFFF', uiText`흰색`],
+    ['#17151E', uiText`먹색`],
   ]) {
     const b = document.createElement('button');
     b.title = name;
@@ -286,5 +288,5 @@
 })().catch(() => {
   const out = document.getElementById('settings-error');
   out.hidden = false;
-  out.textContent = '설정을 열 수 없어요. 확장 프로그램을 다시 불러와 주세요.';
+  out.textContent = uiText`설정을 열 수 없어요. 확장 프로그램을 다시 불러와 주세요.`;
 });

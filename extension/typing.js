@@ -1,4 +1,5 @@
 (() => {
+  const uiText = globalThis.YogiI18n?.message || String.raw;
   if (globalThis.YogiTyping) return;
   const fields =
     'input,textarea,[contenteditable="true" i],[contenteditable=""],[contenteditable="plaintext-only" i]';
@@ -84,10 +85,10 @@
   function name(el) {
     if (colab && el.matches(colab)) {
       const number = el.closest('.cell.code')?.getAttribute('aria-label')?.match(/\d+/)?.[0];
-      return number ? 'Colab 코드 셀 ' + number : 'Colab 코드 셀';
+      return number ? uiText`Colab 코드 셀 ${number}` : uiText`Colab 코드 셀`;
     }
-    if (el.matches(editors)) return YogiElements.label(receiver(el) || el) || '코드 편집기';
-    return YogiElements.label(el) || (el.matches('input') ? '텍스트 입력칸' : '본문 입력칸');
+    if (el.matches(editors)) return YogiElements.label(receiver(el) || el) || uiText`코드 편집기`;
+    return YogiElements.label(el) || (el.matches('input') ? uiText`텍스트 입력칸` : uiText`본문 입력칸`);
   }
   function candidates(preferred) {
     const list = [],
@@ -107,7 +108,7 @@
       .slice(0, 75)
       .map((c, i) => ({
         ...c,
-        name: c.name.slice(0, 65) + ' · ' + (i + 1) + (c.element === preferred ? ' (방금 선택)' : ''),
+        name: c.name.slice(0, 65) + ' · ' + (i + 1) + (c.element === preferred ? uiText` (방금 선택)` : ''),
       }));
   }
   const selection = (field) => field.getRootNode().getSelection?.() || window.getSelection();
@@ -149,7 +150,7 @@
       observer.observe(el, { childList: true, subtree: true });
     });
   }
-  const stale = () => Error('입력할 위치나 내용이 바뀌었어요. 입력칸을 다시 선택해 주세요.');
+  const stale = () => Error(uiText`입력할 위치나 내용이 바뀌었어요. 입력칸을 다시 선택해 주세요.`);
   function sameCellLocation(el, oldURL) {
     if (!colab || !el?.matches(colab) || !oldURL) return false;
     const url = new URL(location.href);
@@ -176,12 +177,12 @@
   }
   async function insert(mark, text, canContinue = () => document.visibilityState === 'visible') {
     if (!canContinue() || !current(mark)) throw stale();
-    if (!text || text.length > maxLength) throw Error('입력할 내용을 1~6,000자로 작성해 주세요.');
+    if (!text || text.length > maxLength) throw Error(uiText`입력할 내용을 1~6,000자로 작성해 주세요.`);
     const el = mark.el,
       field = receiver(el);
-    if (!field) throw Error('코드 셀 본문을 클릭해 편집기를 연 뒤 입력칸을 다시 선택해 주세요.');
+    if (!field) throw Error(uiText`코드 셀 본문을 클릭해 편집기를 연 뒤 입력칸을 다시 선택해 주세요.`);
     if (el.matches('input') && /[\r\n]/.test(text))
-      throw Error('한 줄 입력칸이에요. 줄바꿈을 지우거나 여러 줄 입력칸을 골라 주세요.');
+      throw Error(uiText`한 줄 입력칸이에요. 줄바꿈을 지우거나 여러 줄 입력칸을 골라 주세요.`);
     const plain = el.matches('input,textarea');
     if (plain && document.visibilityState !== 'visible') {
       // Address the issued field directly even when another tab owns keyboard focus.
@@ -189,7 +190,7 @@
       if (!Number.isInteger(start) || !Number.isInteger(end)) throw stale();
       const expected = mark.before.slice(0,start) + text + mark.before.slice(end);
       if (field.maxLength >= 0 && expected.length > field.maxLength)
-        throw Error('입력칸의 글자 수 제한을 넘어요. 초안을 줄여 주세요.');
+        throw Error(uiText`입력칸의 글자 수 제한을 넘어요. 초안을 줄여 주세요.`);
       const selectionStart = field.selectionStart, selectionEnd = field.selectionEnd;
       const init = {data:text,inputType:'insertText',bubbles:true,composed:true};
       if (!field.dispatchEvent(new InputEvent('beforeinput',{...init,cancelable:true})) ||
@@ -214,7 +215,7 @@
       } else if (field.matches('textarea.inputarea')) {
         // Monaco's textarea adapter consumes Chromium's native text input event.
         if (!document.execCommand('insertText', false, text))
-          throw Error('편집기에서 텍스트 입력을 받지 않았어요.');
+          throw Error(uiText`편집기에서 텍스트 입력을 받지 않았어요.`);
       } else {
         const clipboardData = new DataTransfer();
         clipboardData.setData('text/plain', text);
@@ -236,7 +237,7 @@
         )
           return;
       }
-      throw Error('편집기에서 입력 결과를 확인하지 못했어요. 셀의 내용을 확인해 주세요.');
+      throw Error(uiText`편집기에서 입력 결과를 확인하지 못했어요. 셀의 내용을 확인해 주세요.`);
     }
     let expected;
     if (plain) {
@@ -244,7 +245,7 @@
       if (typeof mark.start === 'number') {
         expected = mark.before.slice(0, mark.start) + text + mark.before.slice(mark.end);
         if (field.maxLength >= 0 && expected.length > field.maxLength)
-          throw Error('입력칸의 글자 수 제한을 넘어요. 초안을 줄여 주세요.');
+          throw Error(uiText`입력칸의 글자 수 제한을 넘어요. 초안을 줄여 주세요.`);
       }
     } else {
       const sel = selection(field),
@@ -260,7 +261,7 @@
     // Chromium's text edit participates in native undo and emits a normal input event.
     const ok = document.execCommand('insertText', false, text);
     if (!ok || (expected !== undefined ? field.value !== expected : contents(el) === mark.before))
-      throw Error('페이지에서 입력 결과를 확인하지 못했어요. 입력칸의 내용을 확인해 주세요.');
+      throw Error(uiText`페이지에서 입력 결과를 확인하지 못했어요. 입력칸의 내용을 확인해 주세요.`);
     if (plain && field.getRootNode().activeElement===field && canContinue()) notifyKeyup(field,text);
   }
   globalThis.YogiTyping = {

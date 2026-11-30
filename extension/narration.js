@@ -18,8 +18,9 @@
   }
   function voices(synth) {
     const all = synth?.getVoices() || [];
-    const ranked = all.filter(voice => /^ko(?:[-_]|$)/i.test(voice.lang) && voice.voiceURI)
-      .sort((a,b) => rank(b) - rank(a) || a.name.localeCompare(b.name,'ko') || a.voiceURI.localeCompare(b.voiceURI));
+    const language = globalThis.YogiI18n?.language || 'ko';
+    const ranked = all.filter(voice => voice.lang.toLowerCase().split(/[-_]/)[0] === language && voice.voiceURI)
+      .sort((a,b) => rank(b) - rank(a) || a.name.localeCompare(b.name,language) || a.voiceURI.localeCompare(b.voiceURI));
     // Some engines expose multiple entries with the same selectable identity.
     const seen = new Set();
     return ranked.filter(voice => {

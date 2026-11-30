@@ -1,12 +1,13 @@
 // A restricted math grammar and a DOM-only adapter for the public Desmos expression list.
 (() => {
+  const uiText = globalThis.YogiI18n?.message || String.raw;
   if (globalThis.YogiGraphTask) return;
   const functions = new Set(['sin', 'cos', 'tan', 'sqrt', 'abs', 'ln', 'log']);
   const parameters = /^[abchkmnpr]$/;
   const rowSelector = '.dcg-expressionitem[expr-id]';
   const fieldSelector = '.dcg-mathquill-wrapper .dcg-math-field.dcg-mq-editable-field';
   const blockSelector = ':scope > .dcg-mq-root-block';
-  const invalid = () => new Error('수식을 확인해 주세요. 숫자·변수·사칙연산·거듭제곱·지원 함수로 된 식을 사용할 수 있어요.');
+  const invalid = () => new Error(uiText`수식을 확인해 주세요. 숫자·변수·사칙연산·거듭제곱·지원 함수로 된 식을 사용할 수 있어요.`);
 
   function standard(source) {
     return source.replace(/[−–]/gu, '-').replace(/[·⋅×]/gu, '*').replace(/÷/gu, '/')
@@ -103,13 +104,13 @@
   }
   function details(expressions) {
     if (!Array.isArray(expressions) || !expressions.length || expressions.length > 8)
-      throw Error('그래프 하나에는 수식을 1~8개까지 넣을 수 있어요.');
+      throw Error(uiText`그래프 하나에는 수식을 1~8개까지 넣을 수 있어요.`);
     const seen = new Set(), defined = new Set();
     let plotted = false;
     const formulas = expressions.map(raw => {
       const tree = parse(raw);
       const key = JSON.stringify(tree);
-      if (seen.has(key)) throw Error('같은 수식이 두 번 들어 있어요.');
+      if (seen.has(key)) throw Error(uiText`같은 수식이 두 번 들어 있어요.`);
       seen.add(key);
       const leaves = (Array.isArray(tree) ? tree.flat(Infinity) : [tree]);
       const definition = tree[0] === '=' && typeof tree[1] === 'string' && parameters.test(tree[1]) ? tree[1] : null;
@@ -120,12 +121,12 @@
         if (!leaves.some(t => t === 'x' || t === 'y' || t === 'point')) throw invalid();
         plotted = true;
       }
-      if (leaves.some(t => parameters.test(t) && !defined.has(t))) throw Error('사용할 매개변수의 수치를 수식 목록 앞에 지정해 주세요.');
+      if (leaves.some(t => parameters.test(t) && !defined.has(t))) throw Error(uiText`사용할 매개변수의 수치를 수식 목록 앞에 지정해 주세요.`);
       // A coordinate pair is a standalone point. MathQuill can otherwise parse it as a list/product.
       if (leaves.includes('point') && (tree[0] !== 'point' || leaves.filter(t => t === 'point').length !== 1)) throw invalid();
       return {source:standard(raw), tree, key, latex:latex(tree), definition};
     });
-    if (!plotted) throw Error('그릴 함수, 방정식 또는 좌표점을 한 개 이상 넣어 주세요.');
+    if (!plotted) throw Error(uiText`그릴 함수, 방정식 또는 좌표점을 한 개 이상 넣어 주세요.`);
     return formulas;
   }
   function validate(expressions) { return details(expressions).map(item => item.source); }
@@ -198,8 +199,8 @@
     const url = location.href;
     let completed = 0, inserted = 0;
     function guard() {
-      if (signal?.aborted || document.hidden || location.href !== url) throw new DOMException('그래프 작성을 중지했어요.', 'AbortError');
-      if (!isSupported()) throw Error('공개 Desmos 그래핑 계산기에서 실행해 주세요.');
+      if (signal?.aborted || document.hidden || location.href !== url) throw new DOMException(uiText`그래프 작성을 중지했어요.`, 'AbortError');
+      if (!isSupported()) throw Error(uiText`공개 Desmos 그래핑 계산기에서 실행해 주세요.`);
     }
     async function waitFor(read, timeout = 1800) {
       const end = performance.now() + timeout;
@@ -251,18 +252,18 @@
         append.dispatchEvent(new CustomEvent('dcg-tap', {bubbles:true, cancelable:true}));
       } else {
         const ta = field(rows().at(-1))?.querySelector('textarea');
-        if (!ta) throw Error('빈 수식칸을 추가한 뒤 다시 시도해 주세요.');
+        if (!ta) throw Error(uiText`빈 수식칸을 추가한 뒤 다시 시도해 주세요.`);
         ta.focus({preventScroll:true});
-        if (document.activeElement !== ta) throw Error('마지막 수식칸에 접근할 수 없어요.');
+        if (document.activeElement !== ta) throw Error(uiText`마지막 수식칸에 접근할 수 없어요.`);
         for (const type of ['keydown', 'keyup']) ta.dispatchEvent(new KeyboardEvent(type, {
           key:'Enter', code:'Enter', keyCode:13, which:13, bubbles:true, cancelable:true, composed:true
         }));
       }
       const added = await waitFor(blankRow);
-      if (!added) throw Error('새 빈 수식칸을 확인하지 못했어요.');
+      if (!added) throw Error(uiText`새 빈 수식칸을 확인하지 못했어요.`);
       return added;
     }
-    if (busy) throw Error('지금 작성 중인 그래프 작업이 있어요.');
+    if (busy) throw Error(uiText`지금 작성 중인 그래프 작업이 있어요.`);
     busy = true;
     try {
       guard();
@@ -270,9 +271,9 @@
         guard();
         const prior = matching(item);
         if (prior) {
-          if (hiddenCurve(prior)) throw Error('같은 식이 이미 있지만 그래프에서 숨겨져 있어요. 수식 옆 표시 버튼으로 확인해 주세요.');
+          if (hiddenCurve(prior)) throw Error(uiText`같은 식이 이미 있지만 그래프에서 숨겨져 있어요. 수식 옆 표시 버튼으로 확인해 주세요.`);
           if (!await verify(prior.getAttribute('expr-id'), item))
-            throw Error('같은 식이 이미 있지만 Desmos의 결과를 확인할 수 없어요. 기존 식을 확인해 주세요.');
+            throw Error(uiText`같은 식이 이미 있지만 Desmos의 결과를 확인할 수 없어요. 기존 식을 확인해 주세요.`);
           completed++;
           uncertain.delete(url + '\n' + item.key);
           await onProgress?.({phase:'present', expression:item.source, completed, total:items.length, element:field(prior)});
@@ -280,23 +281,23 @@
         }
         const uncertainId = uncertain.get(url + '\n' + item.key);
         if (uncertainId && rowMath(findById(uncertainId))?.blank === false)
-          throw Error('이전에 입력을 확인하지 못한 수식칸이 있어요. 내용을 확인한 뒤 다시 시도해 주세요.');
+          throw Error(uiText`이전에 입력을 확인하지 못한 수식칸이 있어요. 내용을 확인한 뒤 다시 시도해 주세요.`);
         if (item.definition && rows().some(row => rowMath(row)?.definition === item.definition))
-          throw Error('기존 매개변수 ' + item.definition + '의 값이 달라요. 기존 식을 유지했어요.');
+          throw Error(uiText`기존 매개변수 ${item.definition}의 값이 달라요. 기존 식을 유지했어요.`);
         const target = await obtainBlank(), id = target.getAttribute('expr-id');
         const editor = field(target), ta = editor?.querySelector('textarea');
-        if (!ta || !id) throw Error('Desmos의 수식 입력칸을 확인하지 못했어요.');
+        if (!ta || !id) throw Error(uiText`Desmos의 수식 입력칸을 확인하지 못했어요.`);
         editor.scrollIntoView({block:'nearest', inline:'nearest', behavior:'instant'});
         await onProgress?.({phase:'writing', expression:item.source, completed, total:items.length, element:editor});
         guard();
         ta.focus({preventScroll:true});
-        if (document.activeElement !== ta || findById(id) !== target || !rowMath(target)?.blank) throw Error('수식칸이 바뀌었어요. 진행을 멈췄어요.');
+        if (document.activeElement !== ta || findById(id) !== target || !rowMath(target)?.blank) throw Error(uiText`수식칸이 바뀌었어요. 진행을 멈췄어요.`);
         const data = new DataTransfer();
         data.setData('text/plain', item.latex);
         uncertain.set(url + '\n' + item.key, id);
         ta.dispatchEvent(new ClipboardEvent('paste', {clipboardData:data, bubbles:true, cancelable:true, composed:true}));
         const verified = await verify(id, item);
-        if (!verified) throw Error('입력한 수식과 Desmos의 그래프 표시를 확인하지 못했어요.');
+        if (!verified) throw Error(uiText`입력한 수식과 Desmos의 그래프 표시를 확인하지 못했어요.`);
         uncertain.delete(url + '\n' + item.key);
         completed++;
         inserted++;
@@ -304,7 +305,7 @@
       }
       guard();
       completed = items.filter(item => ready(matching(item), item)).length;
-      if (completed !== items.length) throw Error('작업 중 앞에서 확인한 수식이 변경됐어요.');
+      if (completed !== items.length) throw Error(uiText`작업 중 앞에서 확인한 수식이 변경됐어요.`);
       return {completed, total:items.length, inserted};
     } catch (error) {
       throw Object.assign(error, {completed, total:items.length, inserted});

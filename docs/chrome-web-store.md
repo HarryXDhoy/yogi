@@ -5,7 +5,8 @@
 ## 스토어 등록정보
 
 **이름** 요기  
-**언어** 한국어  
+**언어** 한국어, English
+
 **카테고리** 워크플로 및 계획(Workflow & Planning)  
 **가격** 무료 설치, 선택형 유료 구독 포함  
 **단일 목적** 사용자가 요청한 웹 작업을 현재 화면에서 안내하거나, 허용된 클릭·입력·페이지 이동을 수행합니다.
@@ -17,6 +18,16 @@
 Google 계정으로 로그인하면 매달 10건을 무료로 사용할 수 있습니다. 선택형 Pro 구독은 월 4,900원 또는 연 53,900원(부가세 포함)이며, 결제 주기와 관계없이 매월 AI 예산 4,500원을 제공합니다. 두 플랜 모두 남은 사용량을 확인할 수 있습니다.
 
 작업 중에는 요기 서버와 OpenAI가 질문, 화면의 버튼 이름과 상태, 주변 문구, 조작 요약, 필요한 경우 번호가 붙은 화면 도식을 처리합니다. 같은 대화의 후속 요청에는 이전 질문·답변과 요기가 작성한 초안 일부도 포함됩니다. 새 대화를 시작하면 이전 대화는 전송하지 않습니다. 음성은 마이크 버튼을 눌러 켜며 Chrome 음성 서비스가 호출 대기 중의 소리도 처리할 수 있습니다.
+
+### English listing
+
+**Name** Yogi
+
+Tell Yogi what you want to do on a webpage. For example, ask “Where is the search box?” and follow the cursor, or ask “Find the registration deadline” and let Yogi open menus, search and read the result. You choose how much control to give it and can stop at any time. Yogi offers spoken requests and guidance in English and Korean.
+
+Google sign-in includes 10 free requests a month. Optional Pro costs KRW 4,900 monthly or KRW 53,900 annually, including VAT. Both include a KRW 4,500 AI usage budget each month. Check your remaining usage and renewal date in Settings.
+
+Yogi’s server and its AI provider process your request and relevant parts of the task page. Follow-ups can include excerpts of the current conversation. With voice input enabled, Chrome’s speech service may process your audio. [Privacy policy in English](https://github.com/HarryXDhoy/yogi/blob/main/PRIVACY.en.md)
 
 ### 개인정보 및 권한
 

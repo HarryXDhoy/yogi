@@ -52,7 +52,7 @@ function watchFixture() {
   const el={isConnected:true,getRootNode:()=>({getElementById:()=>group}),matches:()=>false,
     getAttribute:k=> k==='aria-expanded'?String(state.expanded):null,hasAttribute:k=>k==='aria-expanded',
     addEventListener:(_name,cb)=>{state.clicked=cb;},removeEventListener(){}};
-  Object.assign(ctx,{el, group, marks, state, MutationObserver:class {constructor(cb){state.observe=cb;}observe(){}disconnect(){}},
+  Object.assign(ctx,{uiText:ctx.YogiI18n.message, el, group, marks, state, MutationObserver:class {constructor(cb){state.observe=cb;}observe(){}disconnect(){}},
     requestAnimationFrame:fn=>{state.queued=fn;},document:{hidden:false},typing:{...ctx.YogiTyping,
     candidates:()=>state.search?[{element:{matches:()=>true}}]:[],name:()=> '검색'},...ctx.plan});
   // Keep the production proof/advance code intact. The second submit is an observation point.

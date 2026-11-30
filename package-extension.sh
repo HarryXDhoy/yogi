@@ -87,7 +87,7 @@ build_release_zip() {
   trap 'rm -rf "$tmp"' RETURN
 
   configured_extension "$tmp"
-  for doc in README.md PRIVACY.md LICENSE; do
+  for doc in README.md README.en.md PRIVACY.md PRIVACY.en.md LICENSE; do
     [ -f "$doc" ] && cp "$doc" "$tmp/"
   done
 

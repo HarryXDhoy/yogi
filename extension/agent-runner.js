@@ -1,5 +1,6 @@
 // Each decision belongs to one observation. Only the page adapter can act on its IDs.
 (() => {
+  const uiText = globalThis.YogiI18n?.message || String.raw;
   if (globalThis.YogiAgentRunner) return;
   const maxSteps = 32;
   const clip = (text, n = 300) => String(text || '').slice(0, n);
@@ -52,9 +53,9 @@
     return {code:Number(caption.exec(line)[1].slice(0,3)),source:'page'};
   }
   function errorMessage(error) {
-    if (error.source==='verification') return '사이트에서 사람 확인을 요청했어요. 화면의 안내에 따라 직접 확인한 뒤 요기에 다시 요청해 주세요.';
-    return error.source==='response' ? '목적지 서버가 HTTP '+error.code+' 오류를 반환해 작업을 멈췄어요.' :
-      '목적지 화면에 '+error.code+' 오류가 표시되어 작업을 멈췄어요.';
+    if (error.source==='verification') return uiText`사이트에서 사람 확인을 요청했어요. 화면의 안내에 따라 직접 확인한 뒤 요기에 다시 요청해 주세요.`;
+    return error.source==='response' ? uiText`목적지 서버가 HTTP ${error.code} 오류를 반환해 작업을 멈췄어요.` :
+      uiText`목적지 화면에 ${error.code} 오류가 표시되어 작업을 멈췄어요.`;
   }
   // An issued link has an exact destination. A scripted button may instead
   // produce one public same-origin route while that click is being observed.
@@ -205,8 +206,8 @@
       attempts.push({top:position.top,direction});
       explored.set(region,attempts);
       return {action:'scroll',targetId:row.id,value:direction,from:position.top,
-        guide:direction==='down' ? '아래쪽 화면을 살펴보고 있어요.' : '위쪽 화면을 살펴보고 있어요.',
-        reason:'다른 화면 요소와 결과 단서를 찾아요.'};
+        guide:direction==='down' ? uiText`아래쪽 화면을 살펴보고 있어요.` : uiText`위쪽 화면을 살펴보고 있어요.`,
+        reason:uiText`다른 화면 요소와 결과 단서를 찾아요.`};
     }
     return null;
   }
@@ -235,7 +236,7 @@
   async function runSteps({goal, runId, page, signal, history = [], conversation = [], attachments = [], step = 0, decide, authorize, point,
     arm, follow, openDestination, returnDestination, returnTab, reference, tabDestinations = [], allowNewTabs = true, disarm, waitForNavigation, expectRoute, update, control, current, guideOnly = false, mode = 'auto', subjectMode}) {
     if (guideOnly) mode = 'guide';
-    if (!['auto','browser','ask','guide'].includes(mode)) throw Error('승인 방식을 다시 확인해 주세요.');
+    if (!['auto','browser','ask','guide'].includes(mode)) throw Error(uiText`승인 방식을 다시 확인해 주세요.`);
     const pointOnly = subjectMode==='locate' || asksForControlLocation(goal);
     if (pointOnly) mode = 'guide';
     guideOnly = mode === 'guide';
@@ -243,7 +244,7 @@
     const log = history.slice();
     const check = () => {
       signal.throwIfAborted();
-      if (!current()) throw Error('활성 화면이 바뀌어 작업을 멈췄어요.');
+      if (!current()) throw Error(uiText`활성 화면이 바뀌어 작업을 멈췄어요.`);
       if (verificationScreen(globalThis.document)) throw new VerificationRequired(log);
     };
     if (subjectMode==='explain') {
@@ -256,15 +257,15 @@
           observation.some(line=>line.includes(answer.value))) {
         const final=page.observe(goal);
         if (final.evidence.some(line=>line.includes(answer.value))) {
-          const message=final.selectionMoved ? '선택했을 때 보이던 내용이에요. '+answer.guide : answer.guide;
+          const message=final.selectionMoved ? uiText`선택했을 때 보이던 내용이에요. ${answer.guide}` : answer.guide;
           return {status:'answer',message,evidence:answer.value,history:log};
         }
       }
-      return {status:'blocked',message:answer.action==='blocked' ? answer.reason : '선택한 부분에서 설명의 근거를 확인하지 못했어요.',history:log};
+      return {status:'blocked',message:answer.action==='blocked' ? answer.reason : uiText`선택한 부분에서 설명의 근거를 확인하지 못했어요.`,history:log};
     }
     if (!subjectMode && attachments.length && !requestsPageAction(goal)) {
       check();
-      update({message:'첨부 파일을 읽고 있어요…'});
+      update({message:uiText`첨부 파일을 읽고 있어요…`});
       const payload = {goal, observationId:observationId(), observation:[], history:[],
         candidates:[], conversation, attachments};
       const answer = await decide(payload);
@@ -272,11 +273,11 @@
       if (answer?.observationId === payload.observationId) {
         if (answer.action === 'file_answer') {
           const source = globalThis.YogiAgentModel.answerSource(answer,attachments);
-          if (source) return {status:'answer',message:answer.guide,evidence:'첨부 파일 · '+source.name,history:log};
+          if (source) return {status:'answer',message:answer.guide,evidence:uiText`첨부 파일 · ${source.name}`,history:log};
         }
         if (answer.action === 'blocked') return {status:'blocked',message:answer.reason,history:log};
       }
-      return {status:'blocked',message:'이 파일에서 답을 확인하지 못했어요. 궁금한 내용을 조금 더 구체적으로 적어 주세요.',history:log};
+      return {status:'blocked',message:uiText`이 파일에서 답을 확인하지 못했어요. 궁금한 내용을 조금 더 구체적으로 적어 주세요.`,history:log};
     }
     const error=documentError(current);
     if (error) return {status:'blocked',message:errorMessage(error),history:log};
@@ -292,7 +293,7 @@
     // previous lookup. Later edits still need a result from the current screen.
     const arrivalStep = step;
     const references = reference?.source && Array.isArray(reference.evidence) ?
-      reference.evidence.slice(0,4).map(quote=>({quote,line:clip('다녀온 탭 '+reference.source+' · '+quote)})) : [];
+      reference.evidence.slice(0,4).map(quote=>({quote,line:clip(uiText`다녀온 탭 ${reference.source} · ${quote}`)})) : [];
     const failedClicks=new Map();
     const automatic=mode==='auto' || mode==='browser';
     const replannedSteps=new Set(), waitedViews=new Set(), explored=new Map();
@@ -349,26 +350,26 @@
       if (freshLook && !finalCheck) {
         blockedReplans++;
         recovering=true;
-        record('재관찰','','화면의 일부가 바뀌었습니다. 작업에 필요한 대상이나 결과가 생겼는지 확인하세요.');
+        record(uiText`재관찰`,'',uiText`화면의 일부가 바뀌었습니다. 작업에 필요한 대상이나 결과가 생겼는지 확인하세요.`);
       } else if (stalls>=3 && !finalCheck) {
         if (!automatic) break;
         recovering=true;
         const hasAlternative=candidates.some(c=>c.role!=='scrollbar');
         if (hasAlternative && !replannedSteps.has(lastVerifiedStep) && replannedSteps.size<3) {
           replannedSteps.add(lastVerifiedStep);
-          record('다른 방법 찾기','','현재 보이는 메뉴·검색·편집기 중 목표와 관련된 다른 경로를 선택하거나 화면에 생긴 결과를 확인하세요.');
+          record(uiText`다른 방법 찾기`,'',uiText`현재 보이는 메뉴·검색·편집기 중 목표와 관련된 다른 경로를 선택하거나 화면에 생긴 결과를 확인하세요.`);
         } else {
           recoveryMove=explorationSteps<3 && discoverScroll(candidates,page,observedURL,explored,3-explorationSteps);
           if (!recoveryMove) break;
           explorationSteps++;
-          record('다른 방법 찾기','',recoveryMove.guide);
+          record(uiText`다른 방법 찾기`,'',recoveryMove.guide);
         }
       }
       const payload = {goal, ...(guideOnly ? {actor:'user'} : {}), observationId:frameId, observation, candidates, conversation,
         ...(attachments.length ? {attachments} : {}),
         history:log.slice(-12).map(h => clip([h.action, h.target, h.result].filter(Boolean).join(' · ')))};
-      update({recovering,message:recovering ? (recoveryMove?.guide || '다른 방법을 찾고 있어요…') :
-        finalCheck ? '마지막 조작의 결과를 확인하고 있어요…' : step + '단계 · 현재 화면을 읽고 있어요…'});
+      update({recovering,message:recovering ? (recoveryMove?.guide || uiText`다른 방법을 찾고 있어요…`) :
+        finalCheck ? uiText`마지막 조작의 결과를 확인하고 있어요…` : uiText`${step}단계 · 현재 화면을 읽고 있어요…`});
       let answer;
       try {
         check();
@@ -378,23 +379,23 @@
         if (!['invalid','unverified','target_mismatch','no_match'].includes(err.code)) throw err;
         stalls++;
         if (!automatic && stalls>=3) throw err;
-        record('재관찰', '', '답변의 대상 또는 결과 근거가 현재 화면과 일치하지 않습니다. 새 관찰에서 다시 결정하세요.');
+        record(uiText`재관찰`, '', uiText`답변의 대상 또는 결과 근거가 현재 화면과 일치하지 않습니다. 새 관찰에서 다시 결정하세요.`);
         continue;
       }
       check();
       if (!answer || answer.observationId !== payload.observationId) {
         stalls++;
-        record('재관찰','','이전 화면의 응답을 버렸어요. 현재 화면에서 대상을 다시 찾으세요.');
+        record(uiText`재관찰`,'',uiText`이전 화면의 응답을 버렸어요. 현재 화면에서 대상을 다시 찾으세요.`);
         continue;
       }
       if (pointOnly && ['recall','done'].includes(answer.action)) {
         stalls++;
-        record('재관찰','','현재 화면에서 요청한 요소를 찾아 커서로 가리켜 주세요.');
+        record(uiText`재관찰`,'',uiText`현재 화면에서 요청한 요소를 찾아 커서로 가리켜 주세요.`);
         continue;
       }
       if (answer.action === 'file_answer') {
         stalls++;
-        record('재관찰','','첨부 내용은 웹 작업의 완료 근거가 아닙니다. 요청한 작업을 현재 페이지에서 수행하고 효과를 확인하세요.');
+        record(uiText`재관찰`,'',uiText`첨부 내용은 웹 작업의 완료 근거가 아닙니다. 요청한 작업을 현재 페이지에서 수행하고 효과를 확인하세요.`);
         continue;
       }
       if (answer.action === 'recall') {
@@ -406,15 +407,16 @@
         // establish that an in-progress browser operation has succeeded.
         if (inThread && answer.targetId === '' && arrivalStep === 0 &&
             log.every(entry => entry.action === '재관찰')) {
-          return {status:'recall',message:'이 대화에서 찾은 내용이에요.\n'+quote,history:log};
+          return {status:'recall',message:uiText`이 대화에서 찾은 내용이에요.
+${quote}`,history:log};
         }
         stalls++;
-        record('재관찰','','대화 기록의 인용으로 현재 화면의 작업 결과를 확인할 수 없어요.');
+        record(uiText`재관찰`,'',uiText`대화 기록의 인용으로 현재 화면의 작업 결과를 확인할 수 없어요.`);
         continue;
       }
       if (answer.action === 'blocked') {
         const reason = [answer.reason,answer.guide].join(' ');
-        lastObstacle=clip(answer.reason || answer.guide || '요청한 결과를 화면에서 확인하지 못했어요.',160);
+        lastObstacle=clip(answer.reason || answer.guide || uiText`요청한 결과를 화면에서 확인하지 못했어요.`,160);
         if (answer.reason === '현재 대화 기록에서 찾을 수 없어요.' || requiresUser(reason))
           return {status:'blocked',message:lastObstacle,history:log};
         if (blockedReplans < 2) {
@@ -433,7 +435,7 @@
           if (changed) {
             lastObstacle='';
             blockedReplans++;
-            record('재관찰','','다음 화면으로 바뀌었습니다. 새로 나타난 요소와 결과를 확인하세요.');
+            record(uiText`재관찰`,'',uiText`다음 화면으로 바뀌었습니다. 새로 나타난 요소와 결과를 확인하세요.`);
             continue;
           }
         }
@@ -451,7 +453,7 @@
             page.observe(goal).evidence.some(line => normalize(line).includes(proof))) {
           return {status:'done', message:answer.guide, evidence:answer.value, history:log};
         }
-        record('재관찰', '', '완료를 뒷받침할 결과가 현재 화면에서 확인되지 않았습니다.');
+        record(uiText`재관찰`, '', uiText`완료를 뒷받침할 결과가 현재 화면에서 확인되지 않았습니다.`);
         stalls++;
         continue;
       }
@@ -460,15 +462,15 @@
       function transferHistory(action, target, key) {
         const evidence = localEvidence.map(YogiDestinations.shareableObservation)
           .filter(Boolean).slice(0,2).map(line=>clip(line,100)).join(' / ');
-        const result = evidence ? '이동 전 화면 · '+evidence : '도착 화면에서 다음 단계를 확인하세요.';
+        const result = evidence ? uiText`이동 전 화면 · ${evidence}` : uiText`도착 화면에서 다음 단계를 확인하세요.`;
         return [...log,{action,target:clip(target,110),result,key}].slice(-32);
       }
       const site = routes.get(answer.targetId);
       if (site && answer.action===site.action && answer.value==='') {
         const returning = site.action==='return_tab';
-        const guide = site.name+(returning ? ' · 이 탭으로 돌아가요.' : ' · 새 탭으로 이동해요.');
+        const guide = site.name+(returning ? uiText` · 이 탭으로 돌아가요.` : uiText` · 새 탭으로 이동해요.`);
         if (mode==='ask' && !await authorize({}, {...answer,guide}))
-          return {status:'blocked',message:'탭 이동을 취소했어요.',history:log};
+          return {status:'blocked',message:uiText`탭 이동을 취소했어요.`,history:log};
         check();
         if (location.href!==observedURL) continue;
         const history = transferHistory(site.action,site.name,site.key);
@@ -488,37 +490,37 @@
           return {ok:reply?.opened===true,changed:reply?.opened===true};
         });
         if (opened.ok) return {status:'handoff',message:guide,history};
-        record('재관찰',site.name,'목적지 탭으로 이동하지 못했어요.',site.key);
+        record(uiText`재관찰`,site.name,uiText`목적지 탭으로 이동하지 못했어요.`,site.key);
         continue;
       }
       let row = candidates.find(c => c.id === answer.targetId);
       let hit = row && page.resolve(row.id);
       if (!hit || !row.actions.includes(answer.action) ||
           (answer.action === 'press' && !row.keys?.includes(answer.value))) {
-        record('재관찰', '', '대상이 사라졌거나 이 동작을 지원하지 않습니다.');
+        record(uiText`재관찰`, '', uiText`대상이 사라졌거나 이 동작을 지원하지 않습니다.`);
         stalls++;
         continue;
       }
       if (guideOnly && answer.action==='replace') {
         const matched=page.guidedReplacement?.(row.id,answer.value);
         if (matched) {
-          record('입력 확인',row.name,'요청한 값이 이미 이 입력칸에 있어요. 같은 입력을 반복하지 말고 다음 단계나 실제 결과를 확인하세요.');
+          record(uiText`입력 확인`,row.name,uiText`요청한 값이 이미 이 입력칸에 있어요. 같은 입력을 반복하지 말고 다음 단계나 실제 결과를 확인하세요.`);
           if (++stalls>=3) break;
           const focused=candidates.find(c=>c.id===matched.focusId);
           const active=focused && page.resolve(focused.id);
           if (!active) continue;
           row=focused; hit=active;
-          answer={action:'press',value:'Tab',commitEdit:true,guide:'Tab을 눌러 이 칸의 입력을 마쳐 주세요.',reason:'입력칸을 벗어난 뒤 결과를 확인해요.'};
+          answer={action:'press',value:'Tab',commitEdit:true,guide:uiText`Tab을 눌러 이 칸의 입력을 마쳐 주세요.`,reason:uiText`입력칸을 벗어난 뒤 결과를 확인해요.`};
         }
       }
-      const label = {open_tab:'새 탭에서 여는 중',click:'누르는 중',type:'입력하는 중',replace:'내용을 수정하는 중',press:'키를 누르는 중',select:'값을 선택하는 중',scroll:'스크롤하는 중'};
+      const label = {open_tab:uiText`새 탭에서 여는 중`,click:uiText`누르는 중`,type:uiText`입력하는 중`,replace:uiText`내용을 수정하는 중`,press:uiText`키를 누르는 중`,select:uiText`값을 선택하는 중`,scroll:uiText`스크롤하는 중`};
       const instruction = guideOnly && ['type','replace','select','press'].includes(answer.action) && !answer.guide.includes(answer.value)
         ? answer.guide + '\n' + answer.value : answer.guide;
-      const actionLabel = guideOnly ? instruction : row.name + ' · ' + (label[answer.action] || '조작 중');
+      const actionLabel = guideOnly ? instruction : row.name + ' · ' + (label[answer.action] || uiText`조작 중`);
       const stillMatches = () => page.resolve(row.id)?.element === hit.element;
       const initialNav = navigation(page,row.id,answer.action,answer.value,hit,guideOnly);
       if (!guideOnly && arrivedURL && !initialNav?.newTab && initialNav?.url===arrivedURL && location.href===arrivedURL) {
-        record('재계획',row.name,'이미 이 링크의 목적지에 도착했어요. 현재 화면에서 다음 작업에 필요한 다른 대상을 찾으세요.');
+        record(uiText`재계획`,row.name,uiText`이미 이 링크의 목적지에 도착했어요. 현재 화면에서 다음 작업에 필요한 다른 대상을 찾으세요.`);
         stalls++;
         continue;
       }
@@ -532,7 +534,7 @@
           if (nav && !nav.fragment) {
             await arm({runId,goal,step,expectedURL:nav.url,newTab:nav.newTab,
               ...(answer.action==='press' ? {keyboardKey:answer.value} : {}),...(!allowNewTabs ? {allowPageTab:false} : {}),
-              history:[...log,{action:'사용자 안내',target:clip(row.name,110),result:'목적지 화면에서 이동 결과를 확인하세요.'}]});
+              history:[...log,{action:uiText`사용자 안내`,target:clip(row.name,110),result:uiText`목적지 화면에서 이동 결과를 확인하세요.`}]});
             armed=true;
             check();
           }
@@ -543,10 +545,10 @@
               await point(hit,answer,watch.signal,stillMatches);
               check();
               if (stillMatches()) {
-                record('위치 안내',row.name,'현재 화면에서 대상의 위치를 가리켰어요.');
+                record(uiText`위치 안내`,row.name,uiText`현재 화면에서 대상의 위치를 가리켰어요.`);
                 return {status:'guidance',message:instruction,history:log};
               }
-              result={reason:'위치를 안내하는 동안 대상이 바뀌었어요.'};
+              result={reason:uiText`위치를 안내하는 동안 대상이 바뀌었어요.`};
             } else {
               // A quick user can finish before the cursor lands. If the target
               // cannot be pointed at, don't keep waiting for an invisible click.
@@ -557,27 +559,27 @@
             }
           } catch {
             check();
-            result={reason:'안내할 위치가 가려졌거나 바뀌어 현재 화면에서 다시 찾아요.'};
+            result={reason:uiText`안내할 위치가 가려졌거나 바뀌어 현재 화면에서 다시 찾아요.`};
           }
           if (result.navigationPending) {
             const arrival=await waitForNavigation(nav,signal,observedURL);
             if (arrival==='handoff') {
               handedOff=true;
-              return {status:'handoff',message:'이동한 탭에서 다음 단계를 확인해요.',history:log};
+              return {status:'handoff',message:uiText`이동한 탭에서 다음 단계를 확인해요.`,history:log};
             }
             if (arrival==='same-document') {
               arrivedURL=nav.url;
-              record('사용자 '+answer.action,row.name,'안내한 목적지 주소로 이동한 것을 확인했어요.');
+              record(uiText`사용자 ${answer.action}`,row.name,uiText`안내한 목적지 주소로 이동한 것을 확인했어요.`);
               stalls=0;
               continue;
             }
           }
           check();
           if (result.ok && result.changed) {
-            record('사용자 '+answer.action,row.name,(result.evidence || []).join(' / '));
+            record(uiText`사용자 ${answer.action}`,row.name,(result.evidence || []).join(' / '));
             stalls=blockedReplans=0;
           } else {
-            record('재관찰',row.name,result.reason || '안내한 조작의 결과를 다시 확인하세요.');
+            record(uiText`재관찰`,row.name,result.reason || uiText`안내한 조작의 결과를 다시 확인하세요.`);
             stalls++;
           }
         } finally {
@@ -597,7 +599,7 @@
       const key = await digest([...identity, row.state, observation]);
       const failedKey = await digest(['unverified',observedURL,...identity,row.state,lastNonScrollStep]);
       if (log.some(h => h.key === key || h.key === failedKey)) {
-        record('재계획', row.name, '같은 상태에서 이미 시도한 행동입니다. 다른 동작이나 완료 근거를 찾으세요.');
+        record(uiText`재계획`, row.name, uiText`같은 상태에서 이미 시도한 행동입니다. 다른 동작이나 완료 근거를 찾으세요.`);
         stalls++;
         continue;
       }
@@ -605,18 +607,18 @@
       catch (err) {
         check();
         stalls++;
-        record('재관찰', row.name, '커서가 도착하기 전에 대상이 바뀌었습니다.');
+        record(uiText`재관찰`, row.name, uiText`커서가 도착하기 전에 대상이 바뀌었습니다.`);
         continue;
       }
       check();
       const allowed = mode !== 'ask' || await authorize(hit, answer);
       check();
-      if (!allowed) return {status:'blocked',message:'조작 승인을 받지 않아 멈췄어요.',history:log};
+      if (!allowed) return {status:'blocked',message:uiText`조작 승인을 받지 않아 멈췄어요.`,history:log};
       const latest = page.resolve(row.id);
       const nav = latest && navigation(page,row.id,move.action,move.value,latest);
       if (!latest || latest.element !== hit.element || nav?.url !== initialNav?.url ||
           !!nav?.newTab !== !!initialNav?.newTab || !writeAllowed(page,row.id,move.action,mode,goal)) {
-        record('재관찰', row.name, '행동 직전에 대상이 교체됐습니다.');
+        record(uiText`재관찰`, row.name, uiText`행동 직전에 대상이 교체됐습니다.`);
         stalls++;
         continue;
       }
@@ -631,7 +633,7 @@
         history:transferHistory(move.action,row.name,key)};
       const newTabLink = ['open_tab','click'].includes(move.action) && nav?.newTab && latest.element.tagName === 'A';
       if (move.action==='open_tab' && !(newTabLink && follow)) {
-        record('재관찰',row.name,'새 탭으로 열 수 있는 실제 링크를 다시 확인하세요.',failedKey);
+        record(uiText`재관찰`,row.name,uiText`새 탭으로 열 수 있는 실제 링크를 다시 확인하세요.`,failedKey);
         stalls++;
         continue;
       }
@@ -642,11 +644,11 @@
         result = await control(move.action, async () => {
           check();
           if (recoveryMove && (location.href!==observedURL || page.scrollPosition(row.id)?.top!==recoveryMove.from))
-            return {ok:false,changed:false,reason:'탐색할 영역이 이미 움직여 새 화면을 다시 확인해요.'};
+            return {ok:false,changed:false,reason:uiText`탐색할 영역이 이미 움직여 새 화면을 다시 확인해요.`};
           if (scripted) {
             await arm(checkpoint);
             check();
-            if (!page.canArmClick(row.id)) return {ok:false,changed:false,reason:'누르기 전에 버튼이 바뀌었어요.'};
+            if (!page.canArmClick(row.id)) return {ok:false,changed:false,reason:uiText`누르기 전에 버튼이 바뀌었어요.`};
             expectRoute?.(intent);
           }
           if (newTabLink) {
@@ -664,34 +666,34 @@
             const link = page.resolve(row.id);
             const destination = link && navigation(page,row.id,move.action,move.value,link);
             if (location.href!==observedURL || link?.element !== latest.element || !destination?.newTab || destination.url !== nav.url)
-              return {ok:false,changed:false,reason:'링크의 대상이 바뀌었습니다.'};
+              return {ok:false,changed:false,reason:uiText`링크의 대상이 바뀌었습니다.`};
             if (!nativeClick) {
-              if (!follow) return {ok:false,changed:false,reason:'작업 탭에서 새 링크를 열 수 없어요.'};
+              if (!follow) return {ok:false,changed:false,reason:uiText`작업 탭에서 새 링크를 열 수 없어요.`};
               const opened = await follow(move.action==='open_tab' ? {...checkpoint,openInNewTab:true} : checkpoint);
               return {ok:!!opened?.opened,changed:!!opened?.opened,handoff:!!opened?.opened,
-                reason:'목적지 탭을 열지 못했어요.'};
+                reason:uiText`목적지 탭을 열지 못했어요.`};
             }
             nativeLinkAttempted=true;
           }
           if (!writeAllowed(page,row.id,move.action,mode,goal))
-            return {ok:false,changed:false,reason:'입력할 내용이나 선택 범위가 바뀌었습니다.'};
+            return {ok:false,changed:false,reason:uiText`입력할 내용이나 선택 범위가 바뀌었습니다.`};
           return page.execute(move, {signal,navigation:nav || undefined,allowWrite:true,
             allowExisting:true,mode,question:goal,goal});
         },scripted ? null : intent);
         if (result.handoff) {
           handedOff = true;
-          return {status:'handoff',message:'새 탭을 열었어요. 작업 전달 상태를 확인하고 있어요.',history:checkpoint.history};
+          return {status:'handoff',message:uiText`새 탭을 열었어요. 작업 전달 상태를 확인하고 있어요.`,history:checkpoint.history};
         }
         if (result.navigationPending || scripted && (observedURL!==location.href || !result.changed)) {
           const arrival = await waitForNavigation(intent, signal, observedURL);
           if (arrival === 'handoff') {
             handedOff = true;
-            return {status:'handoff',message:'탭 이동을 요청했어요. 목적지에서 요기가 작업을 받았는지 확인하고 있어요.',history:checkpoint.history};
+            return {status:'handoff',message:uiText`탭 이동을 요청했어요. 목적지에서 요기가 작업을 받았는지 확인하고 있어요.`,history:checkpoint.history};
           }
           if (arrival==='same-document') {
             arrivedURL=location.href;
-            const before=screenKey(frame), evidence=[scripted ? '누른 버튼이 같은 사이트의 새 화면을 열었어요.'
-              : arrivedURL!==nav.url ? '누른 링크가 같은 사이트의 다른 공개 주소로 연결됐어요.' : '현재 문서의 주소가 요청한 링크와 일치해요.'];
+            const before=screenKey(frame), evidence=[scripted ? uiText`누른 버튼이 같은 사이트의 새 화면을 열었어요.`
+              : arrivedURL!==nav.url ? uiText`누른 링크가 같은 사이트의 다른 공개 주소로 연결됐어요.` : uiText`현재 문서의 주소가 요청한 링크와 일치해요.`];
             let destinationVerified=false;
             for (const wait of [0,100,250,450,800,1400]) {
               if (wait) await pause(wait,signal);
@@ -700,17 +702,17 @@
                 if (!selectedHref || location.href!==selectedHref || documentError(current)) break;
                 const marker=page.destinationMarker(selectedHref);
                 if (!marker || marker===previousMarker) continue;
-                evidence.push('목적지에서 확인한 제목 · '+marker);
+                evidence.push(uiText`목적지에서 확인한 제목 · ${marker}`);
               } else {
                 if (screenKey(page.observe(goal))===before) continue;
-                evidence.push('이동 후 화면의 요소나 문구가 바뀐 것을 확인했어요.');
+                evidence.push(uiText`이동 후 화면의 요소나 문구가 바뀐 것을 확인했어요.`);
               }
               destinationVerified=true;
               break;
             }
             result=subjectMode==='act' && !destinationVerified ?
-              {ok:false,changed:false,reason:'선택한 링크의 목적지 화면을 확인하지 못했어요.'} : {ok:true,changed:true,evidence};
-          } else if (!scripted) result={ok:false,changed:false,reason:'클릭 후 목적지 주소로 이동하지 않았습니다.'};
+              {ok:false,changed:false,reason:uiText`선택한 링크의 목적지 화면을 확인하지 못했어요.`} : {ok:true,changed:true,evidence};
+          } else if (!scripted) result={ok:false,changed:false,reason:uiText`클릭 후 목적지 주소로 이동하지 않았습니다.`};
         }
       } finally {
         // On full-document navigation pagehide aborts this runner. Its successor
@@ -719,21 +721,21 @@
       }
       check();
       if (nativeLinkAttempted) {
-        const message='링크를 누른 뒤 사이트가 연 새 탭을 확인하지 못해 작업을 멈췄어요.';
+        const message=uiText`링크를 누른 뒤 사이트가 연 새 탭을 확인하지 못해 작업을 멈췄어요.`;
         record(move.action,row.name,message,failedKey);
         return {status:'blocked',message,history:log};
       }
       const evidence = (result.evidence || []).slice(0, 3).join(' / ');
-      const expected = ' · 예상 ' + clip(answer.reason, 90);
+      const expected = uiText` · 예상 ${clip(answer.reason, 90)}`;
       if (subjectMode==='act') {
-        if (!result.ok || !result.changed) return {status:'blocked',message:result.reason || '선택한 항목을 눌렀지만 화면 변화를 확인하지 못했어요.',history:log};
-        record(move.action,row.name,'화면 변화 확인. '+evidence,key);
-        return {status:'done',message:'선택한 항목을 눌렀어요.',evidence,history:log};
+        if (!result.ok || !result.changed) return {status:'blocked',message:result.reason || uiText`선택한 항목을 눌렀지만 화면 변화를 확인하지 못했어요.`,history:log};
+        record(move.action,row.name,uiText`화면 변화 확인. ${evidence}`,key);
+        return {status:'done',message:uiText`선택한 항목을 눌렀어요.`,evidence,history:log};
       }
       if (!result.changed || !result.ok) {
         if (move.action==='click' || move.action==='press' && activationRole(row.role) && activationKey(move.value))
           failedClicks.set(controlKey,clickState(row));
-        record(move.action, row.name, '예상한 변화 미확인. ' + (result.reason || evidence || '대상과 주변 단서를 다시 확인하세요.') + expected, failedKey);
+        record(move.action, row.name, uiText`예상한 변화 미확인. ${result.reason || evidence || uiText`대상과 주변 단서를 다시 확인하세요.`}${expected}`, failedKey);
         stalls++;
       } else {
         stalls = blockedReplans = 0;
@@ -741,14 +743,14 @@
         // Scrolling can reveal another route, but cannot repair a failed button.
         if (move.action!=='scroll') lastNonScrollStep=step;
         lastObstacle='';
-        record(move.action, row.name, '화면 변화 확인. ' + (evidence || result.reason || '') + expected, key);
+        record(move.action, row.name, uiText`화면 변화 확인. ${evidence || result.reason || ''}${expected}`, key);
       }
     }
     const lastTarget=log.at(-1)?.target;
-    const obstacle=lastObstacle || (lastTarget ? '‘'+lastTarget+'’ 이후 요청한 결과를 화면에서 확인하지 못했어요.' :
-      '현재 화면에서 요청한 결과를 확인하거나 이어서 조작할 대상을 찾지 못했어요.');
-    const attempted=explorationSteps ? '스크롤 탐색을 '+explorationSteps+'번 시도했어요. ' : '';
-    return {status:'blocked',message:step>maxSteps ? '단계 한도에 도달했어요. 아래 기록에서 마지막으로 확인한 화면을 볼 수 있어요.' :
+    const obstacle=lastObstacle || (lastTarget ? uiText`‘${lastTarget}’ 이후 요청한 결과를 화면에서 확인하지 못했어요.` :
+      uiText`현재 화면에서 요청한 결과를 확인하거나 이어서 조작할 대상을 찾지 못했어요.`);
+    const attempted=explorationSteps ? uiText`스크롤 탐색을 ${explorationSteps}번 시도했어요. ` : '';
+    return {status:'blocked',message:step>maxSteps ? uiText`단계 한도에 도달했어요. 아래 기록에서 마지막으로 확인한 화면을 볼 수 있어요.` :
       attempted+obstacle,history:log};
   }
   globalThis.YogiAgentRunner = Object.freeze({run,maxSteps,documentError,errorMessage,documentRoute,asksForControlLocation});

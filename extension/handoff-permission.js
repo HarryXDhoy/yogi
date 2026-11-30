@@ -1,9 +1,10 @@
 // Only an extension-owned tab can request a destination's site permission.
 globalThis.YogiHandoffPermission = (() => {
+  const uiText = globalThis.YogiI18n?.message || String.raw;
   const page = chrome.runtime.getURL('handoff-access.html');
   const key = tabId => 'handoff-permission:' + tabId;
   const storage = chrome.storage.session;
-  const expired = () => Object.assign(Error('이 요청이 끝났어요. 작업을 맡긴 탭에서 진행 상황을 확인해 주세요.'), {code:'access_expired'});
+  const expired = () => Object.assign(Error(uiText`이 요청이 끝났어요. 작업을 맡긴 탭에서 진행 상황을 확인해 주세요.`), {code:'access_expired'});
   let pending = Promise.resolve();
   function serialize(action) {
     const next = pending.then(action);
@@ -21,7 +22,7 @@ globalThis.YogiHandoffPermission = (() => {
         frameId:0,url:sender.url};
       const {permission,targetTab} = await siteFor(source,msg.runId,msg.step);
       const originTab = await chrome.tabs.get(source.tab.id);
-      if (!originTab.active || originTab.windowId!==source.tab.windowId) throw Error('작업을 맡긴 탭에서 다시 눌러 주세요.');
+      if (!originTab.active || originTab.windowId!==source.tab.windowId) throw Error(uiText`작업을 맡긴 탭에서 다시 눌러 주세요.`);
       if (await chrome.permissions.contains(permission)) {
         await YogiAgentSession.retryAccess(permission);
         return {opened:false};

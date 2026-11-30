@@ -172,3 +172,13 @@ psql "$YOGI_TEST_DB" -X -v ON_ERROR_STOP=1 -f supabase/tests/monthly_quotas.sql
 psql "$YOGI_TEST_DB" -X -v ON_ERROR_STOP=1 -f supabase/tests/annual_subscriptions.sql
 psql "$YOGI_TEST_DB" -X -v ON_ERROR_STOP=1 -f supabase/tests/conversation_sync.sql
 ```
+
+## 운영 사이트 자동 배포
+
+운영 도메인이 연결된 기존 Vercel 프로젝트에서 다음 설정을 한 번 저장하세요.
+
+1. **Settings → Build and Deployment**에서 **Root Directory**를 `landing`으로 지정하세요. 이 폴더에는 바로 제공할 수 있는 정적 HTML과 에셋이 들어 있습니다. 프레임워크를 물으면 **Other**를 선택하세요.
+2. **Settings → Git**에서 **Connect Git Repository**를 열어 `HarryXDhoy/yogi`를 연결하세요. 저장소가 목록에 없으면 GitHub 저장소 관리자가 Vercel GitHub 앱의 접근 대상으로 이 저장소를 선택해야 합니다.
+3. **Settings → Environments → Production**에서 추적 브랜치가 `main`인지 확인하세요. 다음 푸시 뒤 **Deployments**에서 같은 커밋이 **Production · Ready**로 표시되는지 확인하고 기존 운영 주소를 여세요.
+
+[Vercel의 GitHub 배포 안내](https://vercel.com/docs/git/vercel-for-github)

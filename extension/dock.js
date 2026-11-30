@@ -1,5 +1,6 @@
 // A new page only needs this button. Load the companion when the user opens it.
 (() => {
+  const uiText = globalThis.YogiI18n?.message || String.raw;
   if (globalThis.YogiDock) return;
   const style = `
     .yogi-logo{all:initial;box-sizing:border-box;position:fixed;display:grid;place-items:center;
@@ -40,6 +41,7 @@
     logo.className = 'yogi-logo';
     logo.title = '클릭하면 요기가 열려요. 끌어서 모서리로 옮길 수 있어요.';
     logo.setAttribute('aria-label', '요기 펼치기');
+    globalThis.YogiI18n?.bindMarkup(logo);
     logo.innerHTML = '<svg viewBox="0 0 32 32" aria-hidden="true"><path fill="currentColor" stroke="#3b324a" stroke-width="1.15" stroke-linejoin="round" d="M5 3.5 28.4 14c1.2.5 1.1 1.5-.3 1.9l-8 1.7 4.3 6.1c.6.8.3 1.2-.3 1.7l-2.8 1.8c-.7.4-1.1.3-1.6-.4l-4.4-6.6-4.2 6.4c-.6.9-1.3.7-1.5-.4Z"/><path d="m11.5 11.5.5 2m3.1-1.4.5 2" fill="none" stroke="var(--eyes,#241d30)" stroke-width="2.1" stroke-linecap="round"/></svg>';
     place(root);
     let drag = null, suppressClick = false;
@@ -113,9 +115,9 @@
     const appearance = globalThis.YogiTheme?.bind(host);
     appearance?.set(theme);
     const activationHelp = {
-      inactive:'이 탭을 먼저 선택한 뒤 요기 로고를 다시 눌러 주세요.',
-      permission:'Chrome 도구 모음의 요기 아이콘을 눌러 이 페이지에서 사용할 권한을 주세요.',
-      update:'Chrome 확장 관리에서 요기를 새로고침한 뒤 이 페이지를 다시 열어 주세요.',
+      get inactive() { return uiText`이 탭을 먼저 선택한 뒤 요기 로고를 다시 눌러 주세요.`; },
+      get permission() { return uiText`Chrome 도구 모음의 요기 아이콘을 눌러 이 페이지에서 사용할 권한을 주세요.`; },
+      get update() { return uiText`Chrome 확장 관리에서 요기를 새로고침한 뒤 이 페이지를 다시 열어 주세요.`; },
     };
     const note = document.createElement('p');
     note.className = 'yogi-launch-note';
@@ -124,7 +126,7 @@
     note.hidden = true;
     const logo = button(root, async () => {
       logo.disabled = true;
-      note.textContent = '요기를 열고 있어요…';
+      note.textContent = uiText`요기를 열고 있어요…`;
       note.hidden = false;
       try {
         const reply = await chrome.runtime.sendMessage({type:'openFromLogo'});
@@ -136,7 +138,7 @@
         }
         note.hidden = true;
       } catch (error) {
-        note.textContent = activationHelp[error.code] || 'Chrome 도구 모음에서 요기 아이콘을 눌러 이 탭을 열어 주세요.';
+        note.textContent = activationHelp[error.code] || uiText`Chrome 도구 모음에서 요기 아이콘을 눌러 이 탭을 열어 주세요.`;
         logo.title = note.textContent;
       } finally { logo.disabled = false; }
     });
@@ -148,6 +150,7 @@
     const receive = (msg, sender) => {
       if (sender.id !== chrome.runtime.id) return;
       if (msg.type === 'clearStandby') remove();
+      if (msg.type === 'standbyLanguage') globalThis.YogiI18n?.set(msg.language);
       if (msg.type === 'standbyTheme') appearance?.set(msg.theme);
       if (msg.type === 'standbyColor') color(logo, msg.color);
       if (msg.type === 'logoCorner') place(root, msg.corner);

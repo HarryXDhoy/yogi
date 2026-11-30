@@ -1,4 +1,5 @@
 (() => {
+  const uiText = globalThis.YogiI18n?.message || String.raw;
   if (globalThis.YogiElements) return;
   const selector =
     'button,a[href],input:not([type=hidden]):not([type=password]),textarea,select,summary,[contenteditable]:not([contenteditable=false]),[role=searchbox],[role=spinbutton],[role=radio],[role=button],[role=link],[role=textbox],[role=slider],[role=combobox],[role=tab],[role=checkbox],[role=switch]';
@@ -62,7 +63,7 @@
     const authored = clean(named) || clean(el.getAttribute('aria-label')) ||
       clean(Array.from(el.labels || [], l => l.innerText).join(' '));
     if (authored) return authored;
-    if (el.tagName==='SELECT') return clean(el.title) || clean(el.name) || '선택 목록';
+    if (el.tagName==='SELECT') return clean(el.title) || clean(el.name) || uiText`선택 목록`;
     // On a button the caption is its name; a tooltip often only gives a shortcut.
     // Input-button values are captions. Do not read values from editable fields.
     if (el.matches('input[type=button],input[type=submit],input[type=reset]'))

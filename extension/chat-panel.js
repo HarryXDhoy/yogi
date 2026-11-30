@@ -1,5 +1,6 @@
 // Render only text in the content script's closed shadow root.
 (() => {
+  const uiText = globalThis.YogiI18n?.message || String.raw;
   if (globalThis.YogiChatPanel) return;
   function attach({root, on, read, resetWork, pauseWork, focusInput, getModelRevision = () => undefined}) {
     const find = key => root.querySelector('.' + key);
@@ -8,7 +9,7 @@
     const allChats = find('allChats'), clearHistory = find('chatClearHistory');
     const confirmation = find('chatDeleteBox'), deleteNotice = find('chatDeleteNotice');
     const cancelDelete = find('chatCancelDelete'), confirmDelete = find('chatConfirmDelete');
-    const date = new Intl.DateTimeFormat('ko-KR',{month:'short',day:'numeric'});
+    const date = () => new Intl.DateTimeFormat(globalThis.YogiI18n?.locale() || 'ko-KR',{month:'short',day:'numeric'});
     let threadId = null, turns = [], generation = 0, archiveOpen = false;
     let archiveItems = [], archiveRevision, removal = null;
     const rendered = new Map();
@@ -48,7 +49,7 @@
           const response = element('p');
           const details = element('details','','chatSteps');
           const lines = element('div');
-          details.append(element('summary','안내 자세히 보기'),lines);
+          details.append(element('summary',uiText`안내 자세히 보기`),lines);
           body.append(response,details);
           block.append(element('p',row.question,'chatUser'),body);
           log.append(block);
@@ -96,9 +97,9 @@
       const title = Array.from(item?.title || '');
       const displayTitle = title.length > 64 ? title.slice(0,64).join('')+'…' : item?.title;
       find('chatDeletePrompt').textContent = item ?
-        '‘'+displayTitle+'’ 대화를 삭제할까요? 동기화된 대화는 다른 기기에서도 삭제돼요.' :
-        '목록에 있는 대화 '+ids.length+'개를 모두 삭제할까요? 동기화된 대화는 다른 기기에서도 삭제돼요.';
-      confirmDelete.textContent = item ? '삭제' : '전체 삭제';
+        uiText`‘${displayTitle}’ 대화를 삭제할까요? 동기화된 대화는 다른 기기에서도 삭제돼요.` :
+        uiText`목록에 있는 대화 ${ids.length}개를 모두 삭제할까요? 동기화된 대화는 다른 기기에서도 삭제돼요.`;
+      confirmDelete.textContent = item ? uiText`삭제` : uiText`전체 삭제`;
       paintRemoval();
       cancelDelete.focus();
     }
@@ -130,11 +131,11 @@
         if (removal !== request) return;
         removal = null;
         const ids = result.deletedThreadIds || [];
-        deleteNotice.textContent = result.syncPending ? '이 기기에서 삭제했어요. 연결되면 다른 기기에도 반영돼요.' : ids.length ? '대화 '+ids.length+'개를 삭제했어요.' : '이미 삭제된 대화예요.';
+        deleteNotice.textContent = result.syncPending ? uiText`이 기기에서 삭제했어요. 연결되면 다른 기기에도 반영돼요.` : ids.length ? uiText`대화 ${ids.length}개를 삭제했어요.` : uiText`이미 삭제된 대화예요.`;
       } catch {
         if (removal !== request) return;
         removal = null;
-        deleteNotice.textContent = '삭제하지 못했어요. 목록을 확인하고 다시 시도해 주세요.';
+        deleteNotice.textContent = uiText`삭제하지 못했어요. 목록을 확인하고 다시 시도해 주세요.`;
       }
       paintRemoval();
       const ticket = generation + 1;
@@ -144,7 +145,7 @@
     function choose(item, container) {
       const button = element('button','','chatRow');
       button.type = 'button';
-      button.append(element('span',item.title),element('small',date.format(item.at)));
+      button.append(element('span',item.title),element('small',date().format(item.at)));
       on(button,'click',async event => {
         if (!event.isTrusted) return;
         const ticket = ++generation;
@@ -157,13 +158,13 @@
           threadId = item.id; archiveOpen = false;
           dismissArchive(); find('recentChats').replaceChildren();
           paint(true); focusInput();
-        } catch { if (ticket === generation) container.replaceChildren(element('p','대화를 불러오지 못했어요. 목록을 다시 열어 주세요.')); }
+        } catch { if (ticket === generation) container.replaceChildren(element('p',uiText`대화를 불러오지 못했어요. 목록을 다시 열어 주세요.`)); }
       });
       container.append(button);
       if (archiveOpen) {
-        const remove = element('button','삭제','chatDeleteRow');
+        const remove = element('button',uiText`삭제`,'chatDeleteRow');
         remove.type = 'button';
-        remove.setAttribute('aria-label',item.title+' 대화 삭제');
+        remove.setAttribute('aria-label',uiText`${item.title} 대화 삭제`);
         on(remove,'click',event => {
           if (event.isTrusted) askToDelete(item,remove);
         });
@@ -181,7 +182,7 @@
       container.replaceChildren();
       if (archiveOpen) find('recentChats').replaceChildren();
       find('recentLabel').hidden = true;
-      if (archiveOpen) container.append(element('p','대화를 불러오는 중…','chatHint'));
+      if (archiveOpen) container.append(element('p',uiText`대화를 불러오는 중…`,'chatHint'));
       try {
         const result = await read('panelHistory',{});
         if (ticket !== generation) return;
@@ -192,10 +193,10 @@
         }
         for (const item of (archiveOpen ? items : items.slice(0,3))) choose(item, container);
         if (!archiveOpen) find('recentLabel').hidden = !items.length;
-        if (archiveOpen && result.syncPending) container.append(element('p','동기화 대기 중이에요. 지금은 이 기기의 기록을 표시해요.','chatHint'));
-        if (archiveOpen && !items.length && !result.syncPending) container.append(element('p',result.privateWindow ? '시크릿 창에서는 대화를 저장하지 않아요.' :
-          result.signedOut ? '같은 요기 계정으로 로그인하면 내 대화가 보여요.' : '아직 저장된 대화가 없어요.','chatHint'));
-      } catch { if (ticket === generation && archiveOpen) container.replaceChildren(element('p','대화를 불러오지 못했어요. 목록을 다시 열어 주세요.','chatHint')); }
+        if (archiveOpen && result.syncPending) container.append(element('p',uiText`동기화 대기 중이에요. 지금은 이 기기의 기록을 표시해요.`,'chatHint'));
+        if (archiveOpen && !items.length && !result.syncPending) container.append(element('p',result.privateWindow ? uiText`시크릿 창에서는 대화를 저장하지 않아요.` :
+          result.signedOut ? uiText`같은 요기 계정으로 로그인하면 내 대화가 보여요.` : uiText`아직 저장된 대화가 없어요.`,'chatHint'));
+      } catch { if (ticket === generation && archiveOpen) container.replaceChildren(element('p',uiText`대화를 불러오지 못했어요. 목록을 다시 열어 주세요.`,'chatHint')); }
     }
     on(document,'visibilitychange',event => {
       if (event.isTrusted && !document.hidden && archiveOpen && !removal) void list();
@@ -315,7 +316,7 @@
       forgetActive(ids);
       if (removal?.busy) return;
       if (removal && ids.some(id => removal.ids.includes(id))) {
-        removal = null; deleteNotice.textContent = '대화 목록이 변경됐어요.'; paintRemoval();
+        removal = null; deleteNotice.textContent = uiText`대화 목록이 변경됐어요.`; paintRemoval();
         toggle.focus();
       }
       if (archiveOpen || !turns.length) void list();

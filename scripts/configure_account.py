@@ -201,6 +201,8 @@ def check_local_settings(folder, env_file, archive):
 
 def release_files(folder, configured):
     pending = ["manifest.json"]
+    if json.loads(configured["manifest.json"]).get("default_locale"):
+        pending.extend(("_locales/ko/messages.json", "_locales/en/messages.json"))
     files = {}
     while pending:
         name = pending.pop()

@@ -4,18 +4,20 @@ function ensureUninstallSurvey() {
   // A worker can wake without an install event. Keep a successful registration for this worker's lifetime.
   surveyRegistration ??= chrome.runtime.setUninstallURL?.(uninstallSurveyURL).catch(() => {
     surveyRegistration = undefined;
-    console.warn('요기 삭제 설문 주소를 Chrome에 등록하지 못했어요.');
+    console.warn(uiText`요기 삭제 설문 주소를 Chrome에 등록하지 못했어요.`);
   });
 }
 ensureUninstallSurvey();
 
-importScripts('config.js', 'account-config.js', 'account.js', 'membership.js', 'agent-model.js', 'agent-vision.js', 'agent-layout.js', 'destinations.js', 'tab-routing.js', 'tab-picker.js', 'agent-session.js', 'presence.js');
+importScripts('english.js', 'i18n.js', 'config.js', 'account-config.js', 'account.js', 'membership.js', 'agent-model.js', 'agent-vision.js', 'agent-layout.js', 'destinations.js', 'tab-routing.js', 'tab-picker.js', 'agent-session.js', 'presence.js');
 importScripts('conversation-history.js');
 importScripts('handoff-permission.js');
 importScripts('voice-bridge.js','voice-capture.js');
 
+const uiText = globalThis.YogiI18n?.message || String.raw;
 const configStore = YogiConfig;
-const files = ['attachments.js', 'theme.js', 'dock.js', 'destinations.js', 'cursor.js', 'control-indicator.js', 'elements.js', 'scroll.js', 'typing.js', 'narration.js', 'voice.js', 'dictation.js', 'subject-selection.js',
+const languageReady = globalThis.YogiI18n?.connectStorage();
+const files = ['english.js', 'i18n.js', 'attachments.js', 'theme.js', 'dock.js', 'destinations.js', 'cursor.js', 'control-indicator.js', 'elements.js', 'scroll.js', 'typing.js', 'narration.js', 'voice.js', 'dictation.js', 'subject-selection.js',
   'code-task.js', 'graph-task.js', 'slides-task.js', 'tasks.js', 'account-ui.js', 'quota-dialog.js', 'agent-keys.js', 'page-agent.js', 'agent-model.js', 'agent-runner.js', 'first-use.js', 'chat-panel.js', 'followups.js', 'companion.js'];
 const inflight = new Map();
 const settingsURL = chrome.runtime.getURL('settings.html');
@@ -36,7 +38,7 @@ function offerFirstUse(sender) {
 let approvalWrite = Promise.resolve();
 
 function saveApproval(approvalMode) {
-  if (!configStore.approvalModes.includes(approvalMode)) throw Error('승인 방식을 다시 선택해 주세요.');
+  if (!configStore.approvalModes.includes(approvalMode)) throw Error(uiText`승인 방식을 다시 선택해 주세요.`);
   // Two panels may write at once. A revision keeps late replies from restoring an older mode.
   const save = approvalWrite.then(async () => {
     const state = await configStore.read();
@@ -50,8 +52,8 @@ function saveApproval(approvalMode) {
 
 let modelWrite = Promise.resolve();
 const modelErrors = {
-  stale:'이용권이나 모델이 바뀌었어요. 현재 화면에서 다시 요청해 주세요.',
-  document_changed:'작업할 탭이나 화면이 바뀌었어요. 해당 탭을 선택한 뒤 다시 요청해 주세요.',
+  get stale() { return uiText`이용권이나 모델이 바뀌었어요. 현재 화면에서 다시 요청해 주세요.`; },
+  get document_changed() { return uiText`작업할 탭이나 화면이 바뀌었어요. 해당 탭을 선택한 뒤 다시 요청해 주세요.`; },
 };
 function modelFailure(code) {
   return Object.assign(Error(modelErrors[code]), {code});
@@ -63,8 +65,8 @@ function serializeModel(operation) {
 }
 function publicSelection(state, access) {
   const stored=YogiMembership.publicView(state.accountBinding || {state:'signed_out'});
-  const info={provider:'yogi',mode:'hosted',name:stored.state==='pro' ? '요기 Pro' : '요기',
-    method:'요기 제공',model:stored.defaultModel};
+  const info={provider:'yogi',mode:'hosted',name:stored.state==='pro' ? uiText`요기 Pro` : uiText`요기`,
+    method:uiText`요기 제공`,model:stored.defaultModel};
   // The document that asked sees a failed check even when the saved plan is kept.
   const account=access?.state==='unavailable' ? YogiMembership.publicView(access) : stored;
   return {includedAI:true,monthlyQuota:true,info,account,modelRevision:state.modelRevision,
@@ -217,7 +219,7 @@ async function openFromToolbar(msg, sender) {
   }
   await Promise.allSettled([
     chrome.action.setBadgeText({tabId:tab.id, text:''}),
-    chrome.action.setTitle({tabId:tab.id, title:'요기 열기 · 닫기'}),
+    chrome.action.setTitle({tabId:tab.id, title:uiText`요기 열기 · 닫기`}),
   ]);
   return {inline:true};
 }
@@ -249,6 +251,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (changes.accountBinding?.oldValue?.owner !== changes.accountBinding?.newValue?.owner ||
       changes.yogiCloudSession?.oldValue?.userId !== changes.yogiCloudSession?.newValue?.userId)
     void broadcast('chatAccountChanged', {});
+  if (changes.language) void broadcast('language', {language:globalThis.YogiI18n?.normalize(changes.language.newValue) || 'auto'});
   if (changes.theme) void broadcast('theme', {theme:configStore.theme(changes.theme.newValue)});
   if (changes.guideTextSize || changes.speechRate || changes.narrationVoice || changes.readAloud || changes.showSuggestions) {
     void configStore.read().then(({guideTextSize,speechRate,narrationVoice,readAloud,showSuggestions}) =>
@@ -270,7 +273,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
 // as the autonomous planner. The page still verifies the candidate before acting.
 function guidanceObservation(data) {
   if (typeof data?.question !== 'string' || !Array.isArray(data.candidates) ||
-      !data.candidates.length || data.candidates.length > 80) throw Error('현재 화면의 대상을 다시 확인해 주세요.');
+      !data.candidates.length || data.candidates.length > 80) throw Error(uiText`현재 화면의 대상을 다시 확인해 주세요.`);
   return YogiAgentModel.checked({
     observationId:data.observationId, goal:data.question, actor:'user', observation:[], history:[],
     candidates:data.candidates.map(({id,name,role}) => {
@@ -283,13 +286,13 @@ function guidanceObservation(data) {
   });
 }
 function guidanceReply(reply, observation, draft) {
-  if (!reply.targetId) throw Object.assign(Error('현재 화면에서 이 요청에 맞는 대상을 찾지 못했어요.'),{code:'no_match'});
+  if (!reply.targetId) throw Object.assign(Error(uiText`현재 화면에서 이 요청에 맞는 대상을 찾지 못했어요.`),{code:'no_match'});
   const role=observation.candidates.find(candidate=>candidate.id===reply.targetId)?.role;
   const action=reply.action==='type' ? 'input' : role==='slider' ? 'drag' : reply.action;
   return {targetId:reply.targetId,guide:reply.guide,reason:reply.reason,action,...(draft ? {text:reply.value} : {})};
 }
 async function handle(msg, sender) {
-  if (sender.id !== chrome.runtime.id) throw Error('허용되지 않은 요청이에요.');
+  if (sender.id !== chrome.runtime.id) throw Error(uiText`허용되지 않은 요청이에요.`);
   const trusted = sender.url?.split('#')[0] === settingsURL;
   const content =
     !trusted && sender.tab?.id != null && sender.frameId === 0 && /^https?:/.test(sender.url || '');
@@ -308,7 +311,7 @@ async function handle(msg, sender) {
     return YogiTabPicker.handle(msg, sender);
   if (sender.frameId===0 && sender.url?.startsWith(chrome.runtime.getURL('handoff-access.html')+'?') &&
       ['agentAccessInfo','agentAccessFinish','agentAccessCancel'].includes(msg.type)) return YogiHandoffPermission.handle(msg,sender);
-  if (!trusted && !content) throw Error('허용되지 않은 화면이에요.');
+  if (!trusted && !content) throw Error(uiText`허용되지 않은 화면이에요.`);
   if (content && msg.type === 'firstUse') return offerFirstUse(sender);
   if (content && msg.type === 'agentBegin') return YogiRunGrants.begin(msg,sender);
   if (content && msg.type === 'agentRequestAccess') {
@@ -342,13 +345,13 @@ async function handle(msg, sender) {
   const expectedModel = content ? msg.expectedModelRevision : undefined;
   if (['accountStatus','accountSignIn','accountSignOut','accountCheckout'].includes(msg.type)) {
     if (content) sender=await modelDocument(sender,msg.observedURL);
-    if (msg.type==='accountSignOut' && !trusted) throw Error('설정에서 로그아웃해 주세요.');
+    if (msg.type==='accountSignOut' && !trusted) throw Error(uiText`설정에서 로그아웃해 주세요.`);
     if (msg.type==='accountSignIn') await YogiAccount.signIn();
     if (msg.type==='accountSignOut') await YogiAccount.signOut();
     const access=await YogiMembership.read();
     if (msg.type==='accountCheckout') {
       if (msg.intervalMonths!==undefined && ![1,12].includes(msg.intervalMonths))
-        throw Object.assign(Error('결제 주기를 다시 선택해 주세요.'),{code:'invalid'});
+        throw Object.assign(Error(uiText`결제 주기를 다시 선택해 주세요.`),{code:'invalid'});
       if (msg.intervalMonths===12) {
         const selection=publicSelection(await modelState(),access), offer=selection.account.annualOffer;
         if (selection.account.state!=='free' || msg.expectedModelRevision!==selection.modelRevision ||
@@ -379,19 +382,19 @@ async function handle(msg, sender) {
       // current document. Pin injection to the sender's top-level document ID.
       if (!sender.documentId || !tab.active || tab.pendingUrl ||
           (tab.url && new URL(tab.url).origin !== new URL(sender.url).origin))
-        throw Object.assign(Error('탭을 앞으로 가져온 뒤 요기를 다시 눌러 주세요.'),{code:'inactive'});
+        throw Object.assign(Error(uiText`탭을 앞으로 가져온 뒤 요기를 다시 눌러 주세요.`),{code:'inactive'});
       if (await YogiAgentSession.resume(tab.id, true) || await YogiTabs.resume(tab.id, true)) return {};
       const target = {tabId:tab.id, documentIds:[sender.documentId]};
       const previous = await chrome.tabs.sendMessage(tab.id,{type:'routeProbe'},{documentId:sender.documentId}).catch(()=>null);
       if (!previous?.url) {
         try { await chrome.scripting.executeScript({target, files}); }
-        catch { throw Object.assign(Error('현재 문서에 접근할 수 없어요.'),{code:'permission'}); }
+        catch { throw Object.assign(Error(uiText`현재 문서에 접근할 수 없어요.`),{code:'permission'}); }
       }
       try {
         await YogiTabs.enroll(tab.id, sender.documentId);
         const opened=await chrome.tabs.sendMessage(tab.id, {type:'expandLogo'}, {documentId:sender.documentId});
         if (!opened?.ok) throw Error();
-      } catch { throw Object.assign(Error('요기 업데이트를 적용한 뒤 페이지를 새로고침해 주세요.'),{code:'update'}); }
+      } catch { throw Object.assign(Error(uiText`요기 업데이트를 적용한 뒤 페이지를 새로고침해 주세요.`),{code:'update'}); }
       return {};
     }
     if (['routeOptions','routeSwitch','agentArm','agentOpen','agentFollow','agentReturn'].includes(msg.type))
@@ -420,17 +423,17 @@ async function handle(msg, sender) {
     }
     const access = await YogiMembership.read();
     const state = await configStore.read();
-    return { color: state.color, theme:state.theme, logoCorner:state.logoCorner, guideTextSize:state.guideTextSize, speechRate:state.speechRate, narrationVoice:state.narrationVoice, readAloud:state.readAloud, showSuggestions:state.showSuggestions, ...publicSelection(state,access), ...configStore.approval(state) };
+    return { language:state.language, color: state.color, theme:state.theme, logoCorner:state.logoCorner, guideTextSize:state.guideTextSize, speechRate:state.speechRate, narrationVoice:state.narrationVoice, readAloud:state.readAloud, showSuggestions:state.showSuggestions, ...publicSelection(state,access), ...configStore.approval(state) };
   }
   if (msg.type === 'setTheme') {
-    if (!configStore.themes.includes(msg.theme)) throw Error('화면 테마를 다시 선택해 주세요.');
+    if (!configStore.themes.includes(msg.theme)) throw Error(uiText`화면 테마를 다시 선택해 주세요.`);
     await chrome.storage.local.set({theme:msg.theme});
     return {theme:msg.theme};
   }
   if (msg.type === 'setReadingOption') {
     const valid = (msg.key === 'guideTextSize' && [18, 22].includes(msg.value)) ||
       (msg.key === 'speechRate' && [0.8, 1, 1.15].includes(msg.value));
-    if (!valid) throw Error('글자 크기나 읽는 속도를 다시 선택해 주세요.');
+    if (!valid) throw Error(uiText`글자 크기나 읽는 속도를 다시 선택해 주세요.`);
     await chrome.storage.local.set({[msg.key]:msg.value});
     return {};
   }
@@ -452,7 +455,7 @@ async function handle(msg, sender) {
     const agent = msg.type === 'agentStep';
     const payload = agent ? YogiAgentModel.checked(msg.payload) : guidanceObservation(msg.payload);
     if (typeof msg.taskId!=='string' || !taskIdPattern.test(msg.taskId))
-      throw Error('이 작업의 요청 번호를 확인할 수 없어요. 요기를 다시 열어 주세요.');
+      throw Error(uiText`이 작업의 요청 번호를 확인할 수 없어요. 요기를 다시 열어 주세요.`);
     const activeWhenSent=sender.tab.active!==false;
     const grant=agent && payload.actor!=='user' && await YogiRunGrants.forSource(sender,msg.taskId,payload.goal);
     if (msg.backgroundAuthorized===true && !grant) throw modelFailure('document_changed');
@@ -462,7 +465,8 @@ async function handle(msg, sender) {
     };
     sender=await checkDocument(msg.observedURL);
     const membership=YogiMembership.check(await YogiMembership.read());
-    await modelState(expectedModel);
+    const preferences = await modelState(expectedModel);
+    payload.language = globalThis.YogiI18n?.resolve(preferences.language) || 'ko';
     inflight.get(documentKey)?.controller.abort();
     const current={id:agent ? payload.observationId : payload.candidates[0].id,
       tabId:sender.tab.id,taskId:msg.taskId,controller:new AbortController()};
@@ -505,12 +509,12 @@ async function handle(msg, sender) {
       if (answerReady && grant) await checkDocument();
     }
   }
-  throw Error('지원하지 않는 요청이에요.');
+  throw Error(uiText`지원하지 않는 요청이에요.`);
 }
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
-  handle(msg, sender).then(
+  Promise.resolve(languageReady).then(() => handle(msg, sender)).then(
     (value) => sendResponse({ ok: true, value }),
-    (error) => sendResponse({ ok: false, code: error.code, message: error.message || '연결할 수 없어요.' }),
+    (error) => sendResponse({ ok: false, code: error.code, message: globalThis.YogiI18n?.text(error.message) || error.message || uiText`연결할 수 없어요.` }),
   );
   return true;
 });

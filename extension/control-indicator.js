@@ -1,4 +1,5 @@
 (() => {
+  const uiText = globalThis.YogiI18n?.message || String.raw;
   if (globalThis.YogiControlIndicator) return;
 
   const cursor = 'm5 4 4.2 15 3-6.1 6.6-1.9z';
@@ -90,6 +91,8 @@
     layer.dataset.state = 'idle';
     layer.lang = 'ko';
     layer.innerHTML = template;
+    globalThis.YogiI18n?.bindMarkup(layer);
+    const translate = value => globalThis.YogiI18n?.text(value) ?? value;
     root.prepend(layer);
     const title = layer.querySelector('.yj-control-title');
     const warning = layer.querySelector('.yj-control-caution');
@@ -119,22 +122,22 @@
     function phase(state) {
       if (!Object.hasOwn(phases,state) || layer.dataset.state===state) return;
       delete layer.dataset.action;
-      const [label,detail,icon] = phases[state];
-      render(state,'요기 · '+label,detail,icon);
+      const [label,detail,icon] = phases[state].map(translate);
+      render(state,uiText`요기 · ${label}`,detail,icon);
     }
     function show(action) {
       if (!Object.hasOwn(actions,action)) return hide();
       if (layer.dataset.state==='active' && layer.dataset.action===action) return;
-      const [label,,icon] = actions[action];
+      const [label,,icon] = actions[action].map(translate);
       layer.dataset.action = action;
-      render('active','요기가 '+label,caution,icon);
+      render('active',uiText`요기가 ${label}`,translate(caution),icon);
     }
     function done(action = layer.dataset.action) {
       const arrival = layer.dataset.state==='idle' && action==='tab';
       const finishing = layer.dataset.state==='active' && action===layer.dataset.action;
       if (!arrival && !finishing) return;
       layer.dataset.action = action;
-      render('done',actions[action][1],'','m5 12 4.5 4.5L19 7');
+      render('done',translate(actions[action][1]),'','m5 12 4.5 4.5L19 7');
       timer = setTimeout(hide,1100);
     }
     function color(hex) {

@@ -392,6 +392,9 @@
   }
 </style>
 <link rel="stylesheet" href="install-demo.css">
+<link rel="alternate" hreflang="en" href="https://yogi-ruby.vercel.app/?lang=en">
+<link rel="alternate" hreflang="ko" href="https://yogi-ruby.vercel.app/?lang=ko">
+<style>.lang-nav{display:flex;gap:1rem;align-items:center}[data-language-link]{font:600 14px/1.5 system-ui;color:inherit;text-decoration:underline;text-underline-offset:.22em}</style>
 </head>
 <body>
 <a class="skip" href="#s-task">본문으로 건너뛰기</a>
@@ -400,7 +403,8 @@
 <nav>
   <div class="wrap">
     <a class="brand" href="#top"><img src="assets/logo.png" alt="">요기</a>
-    <a class="btn small" href="#install">설치하기</a>
+    <div class="lang-nav"><a href="?lang=en" lang="en" hreflang="en" data-language-link>English</a>
+    <a class="btn small" href="#install">설치하기</a></div>
   </div>
 </nav>
 
@@ -423,7 +427,7 @@
   <div class="hero-in">
     <p class="name rise"><img src="assets/logo.png" alt="">요기</p>
     <h1><span class="w" style="--w:0">웹에서</span> <span class="w" style="--w:1">할</span> <span class="w" style="--w:2">일,</span><br><span class="w" style="--w:3">말만</span> <span class="w" style="--w:4">하세요.</span></h1>
-    <p class="lead rise" style="--d:2">한국어로 목표를 한 번 입력하면, 요기가 지금 화면을 읽고 클릭·입력·검색을 이어갑니다.</p>
+    <p class="lead rise" style="--d:2">한국어나 영어로 목표를 입력하면, 요기가 지금 화면을 읽고 클릭·입력·검색을 이어갑니다.</p>
     <div class="rise" style="--d:3">
       <div class="ask" aria-label="요기에게 입력하는 예시">
         <span class="typed">고래를 검색해서 고래 문서를 열어줘</span>
@@ -571,7 +575,7 @@
   <div class="wrap">
     <p class="eyebrow reveal">목소리</p>
     <h2 class="reveal">“요기야”라고<br>부르면 돼요.</h2>
-    <p class="lead reveal">음성 호출을 켜면 말로 부탁하고, 안내도 한국어로 들을 수 있어요. 탭을 떠나거나 패널을 닫으면 마이크는 꺼집니다.</p>
+    <p class="lead reveal">음성 호출을 켜면 말로 부탁하고, 안내도 선택한 언어로 들을 수 있어요. 탭을 떠나거나 패널을 닫으면 마이크는 꺼집니다.</p>
     <div class="wave reveal" aria-hidden="true"></div>
     <p class="heard reveal" aria-hidden="true"><span></span></p>
     <div class="says reveal">
@@ -693,6 +697,8 @@
   </div>
 </footer>
 
+<script src="english.js"></script>
+<script src="language.js"></script>
 <script>
 (() => {
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));

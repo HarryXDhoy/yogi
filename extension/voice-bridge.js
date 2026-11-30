@@ -1,10 +1,11 @@
 // The transcript is delivered once, to the document that requested the microphone.
 globalThis.YogiVoiceBridge = (() => {
+  const uiText = globalThis.YogiI18n?.message || String.raw;
   const page = chrome.runtime.getURL('voice-page.html');
   const key = id => 'voice-input:' + id;
   const submitting = new Set();
   const preparing = new Set();
-  const expired = () => Error('이 음성 입력은 끝났어요. 원래 탭에서 마이크를 다시 눌러 주세요.');
+  const expired = () => Error(uiText`이 음성 입력은 끝났어요. 원래 탭에서 마이크를 다시 눌러 주세요.`);
 
   async function open(sender, {requestId,mode='command'}) {
     const {tab, documentId} = sender;
@@ -69,7 +70,7 @@ globalThis.YogiVoiceBridge = (() => {
     if (msg.type !== 'voicePageSubmit' || submitting.has(id) || preparing.has(id)) throw expired();
     const text = typeof msg.text === 'string' ? msg.text.trim() : '';
     const maxLength=dictating ? 6000 : 1000;
-    if (!text || text.length > maxLength) throw Error(maxLength.toLocaleString('ko-KR')+'자 이내로 다시 말씀해 주세요.');
+    if (!text || text.length > maxLength) throw Error(uiText`${maxLength.toLocaleString('ko-KR')}자 이내로 다시 말씀해 주세요.`);
     submitting.add(id);
     try {
       const target = {documentId:record.documentId};

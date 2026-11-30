@@ -1,0 +1,43 @@
+# Yogi privacy policy
+
+Updated November 30, 2026. Applies to Yogi 0.28.0 for Chrome and the Yogi service. [한국어](PRIVACY.md)
+
+## Account, billing and usage
+
+Google sign-in through Supabase Auth gives Yogi an account ID and account information such as your email address. Yogi’s Supabase project stores your plan, subscription periods and usage. Groble collects payment details at checkout. An account-specific checkout reference connects your payment to Yogi. Yogi stores the order and product identifiers, payment amount, allowance, dates, and reported payments, refunds or cancellations. Groble retains the card details.
+
+Usage records include task and observation IDs, timestamps, step counts, failed steps, a SHA-256 hash of the goal and the amounts reserved or charged against your plan. These support allowance calculation and prevent duplicate charging. Yogi separately saves the text of questions as part of signed-in conversations.
+
+## What a request shares
+
+Yogi’s server sends your goal, guidance language and information about the task page to OpenAI to determine the next step. Page information can include temporary element IDs, labels, roles, state, nearby headings and visible passages such as prices or table entries, including on signed-in pages. Yogi filters common sensitive patterns and skips existing form values, code editors and message composition regions when gathering page excerpts. If you switch to another tab, the running task can continue observing its own task document.
+
+A request can include summaries of the last 12 actions and excerpts of up to six earlier turns in the same conversation, including suggested drafts, up to 5,200 characters in total. A new conversation starts with empty context. Visual requests may include a numbered layout or symbol diagram generated on the device. Website cookies, credentials, existing form contents and raw page screenshots are excluded from model requests.
+
+Files you explicitly attach are sent with their names when you send the request. Text is sent as text. Images are resized and converted into PNGs on the device. The server excludes the attachments themselves from conversation storage. A saved response might quote an attachment. If you ask Yogi to revise its dictation or explain a selected item, the relevant dictated or selected text and surrounding cues can be included.
+
+## Storage and controls
+
+Supabase stores the latest 30 turns per account, up to about 1 MB, including questions, answers, drafts, results, timestamps and identifiers. Signed-in devices can sync that history. Earlier local-only conversations are imported when you choose to do so. Private browsing uses the current panel’s in-memory context. Raw page observations are excluded from saved conversations.
+
+Chrome’s extension storage holds your sign-in session, plan status, language, action mode, theme, cursor, voice and display preferences, as well as a local copy of history. Access is restricted to trusted extension contexts. Temporary session storage carries information needed to resume a task, such as its goal, processed attachments and tab or document identifiers. Chrome clears session storage when it closes.
+
+You can delete one conversation or clear your history in Yogi. Deletions sync to other devices. Opaque deletion IDs prevent stale copies from restoring deleted content. Sign-out clears the local login session. Removing the extension clears its local data. Synced account history remains available if you sign in again. Allow pending deletions to sync before removing Yogi. Contact the operator to request deletion of server-side account, billing or usage data.
+
+## Voice and feedback
+
+Voice input starts when you turn on Yogi’s microphone. A persistent Chrome grant for the extension can be reused across sites in that profile. Chrome’s speech service may process audio, including while listening for the wake word. Recognition results return to the requesting document. Listening stops when you leave the listening tab or close its panel. Yogi does not store recordings. Automatic spoken guidance uses an available on-device voice for the selected language. Choosing an online voice may send the text being spoken to that voice provider.
+
+The feedback form in Settings and the survey Chrome opens after removal are optional Google Forms. The survey URLs are the same for all users. The operator reads submitted feedback to improve the product.
+
+## Chrome permissions
+
+| Permission | How Yogi uses it |
+| --- | --- |
+| Active tab and scripting | Read the requested page, show the panel and cursor and perform permitted actions. |
+| Storage | Keep the account session, preferences and conversations on the device. |
+| Alarms and offscreen documents | End expired access requests and handle voice input while it is enabled. |
+| Identity and the Yogi service origin | Sign in, check or upgrade the plan, sync history and submit model requests. |
+| Optional tabs and site access | Continue a task on an authorized destination. You can grant access to individual sites or enable access in advance in Settings. |
+
+Yogi does not sell user data, provide it for advertising or use analytics and ad trackers. The operator, HarryXDhoy, follows the Chrome Web Store Limited Use requirements for information obtained through Google APIs. Please omit private details from public support requests. [Contact the operator](https://github.com/HarryXDhoy/yogi/issues) · [Chrome Web Store user data policy](https://developer.chrome.com/docs/webstore/program-policies/policies#protecting_user_privacy)

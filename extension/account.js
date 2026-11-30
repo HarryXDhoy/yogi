@@ -1,38 +1,39 @@
 // Service worker only. Content scripts receive plan and expiry, never the session.
 globalThis.YogiAccount = (() => {
+  const uiText = globalThis.YogiI18n?.message || String.raw;
   const slot = 'yogiCloudSession';
   const uuid = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
   const restricted = chrome.storage.local.setAccessLevel({accessLevel:'TRUSTED_CONTEXTS'});
   const errors = Object.freeze({
-    setup:'이 배포본의 요기 서비스 연결 설정을 확인해 주세요.',
-    login:'Google로 로그인해 주세요.',
-    cancelled:'Google 로그인을 취소했어요.',
-    stale:'로그인 계정이 바뀌었어요. 다시 시도해 주세요.',
-    monthly_limit:'남은 사용량이 이번 단계를 진행하기에 부족해요. 추가 요금 없이 멈췄어요.',
-    task_limit:'이 작업의 최대 단계 수에 도달했어요. 남은 일을 새 요청으로 맡겨 주세요.',
-    task_mismatch:'기존 작업의 목표가 바뀌었어요. 새로운 요청으로 시작해 주세요.',
-    provider_busy:'AI 서비스에 요청이 몰려 응답이 늦어지고 있어요. 잠시 후 다시 시도해 주세요.',
-    provider_billing:'요기 운영자가 AI 서비스의 결제 상태를 확인해야 해요.',
-    auth_busy:'로그인 확인 요청이 몰렸어요. 잠시 후 다시 시도해 주세요.',
-    service_busy:'요기 서버에 요청이 몰렸어요. 잠시 후 다시 시도해 주세요.',
-    duplicate:'이미 처리한 요청이에요. 현재 화면에서 다시 시도해 주세요.',
-    already_pro:'이미 Pro를 사용하고 있어요. 계정 상태를 새로고침해 주세요.',
-    price_changed:'구독 조건이 변경됐어요. 결제 주기와 금액, 포함된 사용량을 확인한 뒤 다시 눌러 주세요.',
-    update_required:'요기를 최신 버전으로 업데이트한 뒤 다시 열어 주세요.',
-    store_unavailable:'지금은 Pro 구독 판매를 준비 중이에요.',
-    network:'요기 서버에 연결할 수 없어요. 네트워크를 확인하고 다시 시도해 주세요.',
-    invalid:'요기 서버의 요청 또는 응답 형식을 확인할 수 없어요.',
-    target_mismatch:'답변의 대상이 현재 화면과 일치하지 않아요.',
-    unverified:'현재 화면에서 결과를 확인하지 못했어요.',
-    image_unsupported:'현재 연결에서는 이미지를 읽을 수 없어요. 텍스트 파일로 첨부해 주세요.',
+    get setup() { return uiText`이 배포본의 요기 서비스 연결 설정을 확인해 주세요.`; },
+    get login() { return uiText`Google로 로그인해 주세요.`; },
+    get cancelled() { return uiText`Google 로그인을 취소했어요.`; },
+    get stale() { return uiText`로그인 계정이 바뀌었어요. 다시 시도해 주세요.`; },
+    get monthly_limit() { return uiText`남은 사용량이 이번 단계를 진행하기에 부족해요. 추가 요금 없이 멈췄어요.`; },
+    get task_limit() { return uiText`이 작업의 최대 단계 수에 도달했어요. 남은 일을 새 요청으로 맡겨 주세요.`; },
+    get task_mismatch() { return uiText`기존 작업의 목표가 바뀌었어요. 새로운 요청으로 시작해 주세요.`; },
+    get provider_busy() { return uiText`AI 서비스에 요청이 몰려 응답이 늦어지고 있어요. 잠시 후 다시 시도해 주세요.`; },
+    get provider_billing() { return uiText`요기 운영자가 AI 서비스의 결제 상태를 확인해야 해요.`; },
+    get auth_busy() { return uiText`로그인 확인 요청이 몰렸어요. 잠시 후 다시 시도해 주세요.`; },
+    get service_busy() { return uiText`요기 서버에 요청이 몰렸어요. 잠시 후 다시 시도해 주세요.`; },
+    get duplicate() { return uiText`이미 처리한 요청이에요. 현재 화면에서 다시 시도해 주세요.`; },
+    get already_pro() { return uiText`이미 Pro를 사용하고 있어요. 계정 상태를 새로고침해 주세요.`; },
+    get price_changed() { return uiText`구독 조건이 변경됐어요. 결제 주기와 금액, 포함된 사용량을 확인한 뒤 다시 눌러 주세요.`; },
+    get update_required() { return uiText`요기를 최신 버전으로 업데이트한 뒤 다시 열어 주세요.`; },
+    get store_unavailable() { return uiText`지금은 Pro 구독 판매를 준비 중이에요.`; },
+    get network() { return uiText`요기 서버에 연결할 수 없어요. 네트워크를 확인하고 다시 시도해 주세요.`; },
+    get invalid() { return uiText`요기 서버의 요청 또는 응답 형식을 확인할 수 없어요.`; },
+    get target_mismatch() { return uiText`답변의 대상이 현재 화면과 일치하지 않아요.`; },
+    get unverified() { return uiText`현재 화면에서 결과를 확인하지 못했어요.`; },
+    get image_unsupported() { return uiText`현재 연결에서는 이미지를 읽을 수 없어요. 텍스트 파일로 첨부해 주세요.`; },
   });
   const problem = code => Object.assign(new Error(errors[code]), {code});
   const quotaMessages = Object.freeze({
-    free_exhausted:'이번 달 무료 요청 10건을 다 썼어요.',
-    pro_budget_exhausted:'이번 이용 기간의 Pro AI 예산을 다 썼어요.',
-    pro_tasks_exhausted:'이번 이용 기간의 Pro 요청을 다 썼어요.',
-    no_allowance:'이번 이용 기간에 쓸 수 있는 Pro 사용량이 없어요.',
-    insufficient_budget:errors.monthly_limit,
+    get free_exhausted() { return uiText`이번 달 무료 요청 10건을 다 썼어요.`; },
+    get pro_budget_exhausted() { return uiText`이번 이용 기간의 Pro AI 예산을 다 썼어요.`; },
+    get pro_tasks_exhausted() { return uiText`이번 이용 기간의 Pro 요청을 다 썼어요.`; },
+    get no_allowance() { return uiText`이번 이용 기간에 쓸 수 있는 Pro 사용량이 없어요.`; },
+    get insufficient_budget() { return errors.monthly_limit; },
   });
   const config = globalThis.YogiAccountConfig || {};
   let lifetime = new AbortController();

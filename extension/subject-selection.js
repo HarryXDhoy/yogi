@@ -1,9 +1,10 @@
 (() => {
+  const uiText = globalThis.YogiI18n?.message || String.raw;
   if (globalThis.YogiSubjectSelection) return;
   const goals = {
-    explain:'지금 선택한 부분이 무엇인지 설명해 줘.',
-    locate:'선택한 부분에서 사용할 버튼을 가리켜 줘.',
-    act:'지금 선택한 항목을 한 번 눌러 줘.'
+    get explain() { return uiText`지금 선택한 부분이 무엇인지 설명해 줘.`; },
+    get locate() { return uiText`선택한 부분에서 사용할 버튼을 가리켜 줘.`; },
+    get act() { return uiText`지금 선택한 항목을 한 번 눌러 줘.`; },
   };
   function bounds(a,b) {
     return {left:Math.min(a.x,b.x), right:Math.max(a.x,b.x), top:Math.min(a.y,b.y), bottom:Math.max(a.y,b.y)};
@@ -48,7 +49,7 @@
       }
       makeRoom(regions);
     }
-    return {reveal,label:marks[0].name+(marks.length>1 ? ' 외 '+(marks.length-1)+'개' : ''),
+    return {reveal,label:marks[0].name+(marks.length>1 ? uiText` 외 ${marks.length-1}개` : ''),
       excerpt() {
         return location.href===url ? marks.map(({name,role,context})=>({name,role,context})) : [];
       },
@@ -143,7 +144,7 @@
       selection=capture(elements,rect,location.href,page.describeSubject,makeRoom);
       options.hidden=!selection;
       label.textContent=selection?.label || '';
-      if (!selection) notice('그 부분에서 공개된 글이나 컨트롤을 확인하지 못했어요. 화면의 글 또는 버튼을 다시 선택해 주세요.');
+      if (!selection) notice(uiText`그 부분에서 공개된 글이나 컨트롤을 확인하지 못했어요. 화면의 글 또는 버튼을 다시 선택해 주세요.`);
       return !!selection;
     }
     function elementAt(x,y) {
@@ -163,9 +164,9 @@
     function startAction(mode) {
       if (!selection || !Object.hasOwn(goals,mode)) return false;
       const rows=mode==='explain' ? selection.excerpt() : selection.read(true);
-      if (!rows.length) { notice('지금 그 항목이 보이지 않아요. 다시 나타나면 누르거나 원하는 항목을 새로 선택해 주세요.'); return false; }
+      if (!rows.length) { notice(uiText`지금 그 항목이 보이지 않아요. 다시 나타나면 누르거나 원하는 항목을 새로 선택해 주세요.`); return false; }
       if (mode==='act' && rows.filter(row=>row.control).length!==1) {
-        notice('대신 누를 버튼 하나를 선택하거나, 어떤 일을 원하는지 적어 주세요.');
+        notice(uiText`대신 누를 버튼 하나를 선택하거나, 어떤 일을 원하는지 적어 주세요.`);
         root.querySelector('.question').focus({preventScroll:true});
         return false;
       }

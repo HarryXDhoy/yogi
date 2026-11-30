@@ -1,26 +1,27 @@
 // Attachment bytes are read only from the user's file picker. The page never receives a file input event.
 (() => {
+  const uiText = globalThis.YogiI18n?.message || String.raw;
   if (globalThis.YogiAttachments) return;
   const maxFiles = 3, maxText = 24000, maxPixels = 32 * 1024 * 1024;
   const maxImageBytes = 12 * 1024 * 1024, maxOutputBytes = 240 * 1024;
   const textExtensions = new Set('txt md markdown csv tsv json jsonl yaml yml toml xml html htm css scss js mjs cjs jsx ts tsx py rb java c cc cpp h hpp cs go rs sh bash zsh sql log ini conf properties diff patch tex r ipynb'.split(' '));
   const imageExtensions = new Set(['png','jpg','jpeg','webp']);
   const accept = [...textExtensions, ...imageExtensions].map(ext => '.' + ext).join(',');
-  const help = '텍스트·코드·표 또는 PNG·JPG·WebP 이미지를 선택해 주세요.';
+  const help = () => uiText`텍스트·코드·표 또는 PNG·JPG·WebP 이미지를 선택해 주세요.`;
   function displayName(raw) {
     const last = String(raw || '').split(/[/\\]/u).pop();
     const clean = last.replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/gu,'').trim();
-    return clean.slice(0,120).replace(/[\ud800-\udbff]$/u,'') || '첨부 파일';
+    return clean.slice(0,120).replace(/[\ud800-\udbff]$/u,'') || uiText`첨부 파일`;
   }
   function textContents(bytes, name) {
     const encoding = bytes[0] === 0xff && bytes[1] === 0xfe ? 'utf-16le' :
       bytes[0] === 0xfe && bytes[1] === 0xff ? 'utf-16be' : 'utf-8';
     let text;
     try { text = new TextDecoder(encoding,{fatal:true}).decode(bytes); }
-    catch { throw Error(name+' 파일을 읽을 수 없어요. UTF-8 또는 UTF-16 텍스트로 저장해 주세요.'); }
-    if (!text.trim()) throw Error(name+' 파일이 비어 있어요.');
-    if (/[\u0000-\u0008\u000e-\u001f\u007f]/u.test(text)) throw Error(name+' 파일에 텍스트로 읽을 수 없는 내용이 있어요.');
-    if (text.length > maxText) throw Error('텍스트는 24,000자까지 첨부할 수 있어요. 필요한 부분을 나눠 주세요.');
+    catch { throw Error(uiText`${name} 파일을 읽을 수 없어요. UTF-8 또는 UTF-16 텍스트로 저장해 주세요.`); }
+    if (!text.trim()) throw Error(uiText`${name} 파일이 비어 있어요.`);
+    if (/[\u0000-\u0008\u000e-\u001f\u007f]/u.test(text)) throw Error(uiText`${name} 파일에 텍스트로 읽을 수 없는 내용이 있어요.`);
+    if (text.length > maxText) throw Error(uiText`텍스트는 24,000자까지 첨부할 수 있어요. 필요한 부분을 나눠 주세요.`);
     return text;
   }
 
@@ -55,12 +56,12 @@
         i += length;
       }
     }
-    throw Error('PNG·JPG·WebP 이미지 파일을 다시 선택해 주세요.');
+    throw Error(uiText`PNG·JPG·WebP 이미지 파일을 다시 선택해 주세요.`);
   }
   async function imageContents(file, bytes) {
     const [width,height] = imageSize(bytes);
     if (!width || !height || width*height > maxPixels || Math.max(width,height) > 32768)
-      throw Error('이미지가 너무 커요. 크기를 줄여서 다시 선택해 주세요.');
+      throw Error(uiText`이미지가 너무 커요. 크기를 줄여서 다시 선택해 주세요.`);
     let bitmap;
     try {
       bitmap = await createImageBitmap(file);
@@ -81,9 +82,9 @@
         }
         side = Math.floor(side * Math.min(0.8,Math.sqrt(maxOutputBytes/png.size)*0.95));
       }
-    } catch { throw Error('이미지를 읽지 못했어요. PNG 또는 JPG로 다시 저장해 주세요.'); }
+    } catch { throw Error(uiText`이미지를 읽지 못했어요. PNG 또는 JPG로 다시 저장해 주세요.`); }
     finally { bitmap?.close(); }
-    throw Error('이미지 크기를 줄인 뒤 다시 선택해 주세요.');
+    throw Error(uiText`이미지 크기를 줄인 뒤 다시 선택해 주세요.`);
   }
 
   async function readFile(file) {
@@ -92,11 +93,11 @@
     const textFile = textExtensions.has(ext) || (!ext && file.type === 'text/plain');
     if (!textFile && !imageExtensions.has(ext)) {
       if (['pdf','doc','docx','hwp','hwpx','ppt','pptx','xls','xlsx'].includes(ext))
-        throw Error(name+'의 필요한 부분을 텍스트나 화면 캡처로 저장해 첨부해 주세요.');
-      throw Error(help);
+        throw Error(uiText`${name}의 필요한 부분을 텍스트나 화면 캡처로 저장해 첨부해 주세요.`);
+      throw Error(help());
     }
     if (file.size > (textFile ? 4*maxText+3 : maxImageBytes))
-      throw Error(textFile ? '텍스트는 24,000자까지 첨부할 수 있어요. 필요한 부분을 나눠 주세요.' : '이미지 한 장은 12MB까지 선택할 수 있어요.');
+      throw Error(textFile ? uiText`텍스트는 24,000자까지 첨부할 수 있어요. 필요한 부분을 나눠 주세요.` : uiText`이미지 한 장은 12MB까지 선택할 수 있어요.`);
     const bytes = new Uint8Array(await file.arrayBuffer());
     if (textFile) return {kind:'text',name,text:textContents(bytes,name)};
     return {kind:'image',name,dataUrl:await imageContents(file,bytes)};
@@ -124,7 +125,7 @@
         const remove = doc.createElement('button');
         remove.type = 'button';
         remove.className = 'yogi-file-remove';
-        remove.setAttribute('aria-label',item.name+' 첨부 해제');
+        remove.setAttribute('aria-label',uiText`${item.name} 첨부 해제`);
         remove.textContent = '×';
         remove.addEventListener('click',event => {
           if (!event.isTrusted || locked) return;
@@ -136,7 +137,7 @@
         chip.append(label,remove);
         return chip;
       }));
-      note.textContent = message || (items.length ? '보내면 첨부 내용이 요기 AI에 전달돼요.' : '');
+      note.textContent = message || (items.length ? uiText`보내면 첨부 내용이 요기 AI에 전달돼요.` : '');
       controls();
       onChange();
     }
@@ -148,10 +149,10 @@
       const selected = Array.from(input.files || []);
       input.value = '';
       if (!selected.length) return;
-      if (selected.length + items.length > maxFiles) { render('한 번에 파일을 3개까지 첨부할 수 있어요.'); return; }
+      if (selected.length + items.length > maxFiles) { render(uiText`한 번에 파일을 3개까지 첨부할 수 있어요.`); return; }
       const ticket = ++version;
       reading = true;
-      render('첨부 파일을 읽고 있어요…');
+      render(uiText`첨부 파일을 읽고 있어요…`);
       let error = '';
       try {
         const added = [];
@@ -160,10 +161,10 @@
           if (ticket !== version) return;
         }
         if ([...items,...added].reduce((sum,item) => sum + (item.text?.length || 0),0) > maxText)
-          throw Error('텍스트 파일은 합계 24,000자까지 첨부할 수 있어요. 필요한 부분을 나눠 주세요.');
+          throw Error(uiText`텍스트 파일은 합계 24,000자까지 첨부할 수 있어요. 필요한 부분을 나눠 주세요.`);
         items = [...items,...added];
       } catch (e) {
-        error = e instanceof Error && e.name === 'Error' ? e.message : '파일을 읽지 못했어요. 다시 선택해 주세요.';
+        error = e instanceof Error && e.name === 'Error' ? e.message : uiText`파일을 읽지 못했어요. 다시 선택해 주세요.`;
       } finally {
         if (ticket === version) { reading = false; render(error); }
       }

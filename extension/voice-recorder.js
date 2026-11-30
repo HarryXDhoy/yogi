@@ -16,7 +16,7 @@
     if (current!==record) return;
     try { port.postMessage({id:record.id,...data}); } catch { stop(record); }
   }
-  async function start({id,local}) {
+  async function start({id,local,language}) {
     stop(current);
     const record={id}; current=record;
     const ready=value=>send(record,{type:'ready',...value});
@@ -33,9 +33,9 @@
       const track=stream.getAudioTracks()[0];
       if (!track || track.readyState!=='live') throw Error();
       const rec=new Recognition();
-      record.rec=rec; rec.lang='ko-KR'; rec.continuous=true; rec.interimResults=true; rec.maxAlternatives=4;
+      record.rec=rec; rec.lang=language==='en' ? 'en-US' : 'ko-KR'; rec.continuous=true; rec.interimResults=true; rec.maxAlternatives=4;
       if (local && typeof Recognition.available==='function' && 'processLocally' in rec) {
-        try { rec.processLocally=await Recognition.available({langs:['ko-KR'],processLocally:true})==='available'; } catch {}
+        try { rec.processLocally=await Recognition.available({langs:[rec.lang],processLocally:true})==='available'; } catch {}
         if (current!==record) return;
       }
       rec.onstart=()=>event({event:'start'});

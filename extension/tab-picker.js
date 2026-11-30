@@ -1,11 +1,12 @@
 // A user gesture on this extension-owned page opens Chrome's permission prompt.
 globalThis.YogiTabPicker = (() => {
+  const uiText = globalThis.YogiI18n?.message || String.raw;
   const prefix = 'route-access:';
   const key = id => prefix + id;
   const page = chrome.runtime.getURL('tab-picker.html');
   const storage = chrome.storage.session;
   const closing = new Set();
-  const stale = () => Error('이 질문의 권한 요청이 끝났어요. 원래 탭에서 다시 질문해 주세요.');
+  const stale = () => Error(uiText`이 질문의 권한 요청이 끝났어요. 원래 탭에서 다시 질문해 주세요.`);
 
   async function open(source, requestId, permission) {
     const popup = await chrome.windows.create({type:'popup', url:'about:blank', width:430, height:360, focused:true});
@@ -43,7 +44,7 @@ globalThis.YogiTabPicker = (() => {
         await chrome.windows.update(source.windowId,{focused:true});
         resume = (await chrome.windows.get(source.windowId)).focused;
       }
-      await tell(record, !!resume, granted ? '원래 질문 탭에서 다시 시작해 주세요.' : '권한 요청을 취소했어요.');
+      await tell(record, !!resume, granted ? uiText`원래 질문 탭에서 다시 시작해 주세요.` : uiText`권한 요청을 취소했어요.`);
       return {};
     } finally { closing.delete(windowId); }
   }
@@ -59,7 +60,7 @@ globalThis.YogiTabPicker = (() => {
     const k = key(id), record = (await storage.get(k))[k];
     if (!record || closing.has(id)) return;
     await storage.remove(k);
-    await tell(record, false, '권한 창을 닫아 이동을 취소했어요.');
+    await tell(record, false, uiText`권한 창을 닫아 이동을 취소했어요.`);
   });
   return {open, handle, cancel};
 })();

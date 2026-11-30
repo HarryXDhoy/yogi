@@ -1,5 +1,6 @@
 // DOM references, field contents and navigation URLs stay in this isolated world.
 (() => {
+  const uiText = globalThis.YogiI18n?.message || String.raw;
   if (globalThis.YogiPageAgent) return;
   const E = globalThis.YogiElements, T = globalThis.YogiTyping;
   const headings = 'h1,h2,h3,h4,h5,h6,[role=heading]';
@@ -619,11 +620,11 @@
         const excerpt=clean(edit.value);
         if (!excerpt) return '';
         const lines=edit.value.split(/\r\n|\r|\n/).length;
-        detail='입력 확인 '+(lines>1?lines+'줄 · ':'')+excerpt.slice(0,65);
+        detail=uiText`입력 확인 ${lines>1?uiText`${lines}줄 · `:''}${excerpt.slice(0,65)}`;
       } else if (el.tagName==='SELECT') {
         const choice=clean(el.selectedOptions?.[0]?.label);
-        if (choice) detail='선택 '+choice;
-      } else if (rangeOf(el)) detail='현재 값 '+el.value;
+        if (choice) detail=uiText`선택 ${choice}`;
+      } else if (rangeOf(el)) detail=uiText`현재 값 ${el.value}`;
       else detail=stateText(el);
       return detail ? r.name+' · '+detail : '';
     }
@@ -665,10 +666,10 @@
     function modelName(el,rawName) {
       if (privateElement(el)) return '';
       if (subject) return describeSubject(el)?.name || '';
-      if (el.matches(editorSelector)) return clean(T.name(el)) || '코드 편집기';
+      if (el.matches(editorSelector)) return clean(T.name(el)) || uiText`코드 편집기`;
       const name=rawName || E.label(el);
-      if (!name && glyphBox({element:el,name:''})) return '이름 없는 아이콘';
-      return clean(name) || (el.isContentEditable ? '본문 편집기' : '');
+      if (!name && glyphBox({element:el,name:''})) return uiText`이름 없는 아이콘`;
+      return clean(name) || (el.isContentEditable ? uiText`본문 편집기` : '');
     }
     function resolve(id) {
       const r = rows.get(id);
@@ -697,10 +698,10 @@
       const live=subject?.read();
       const selectionMoved=subject?.mode==='explain' && !live?.length;
       const selected=selectionMoved ? subject.excerpt?.() : live;
-      if (subject && !selected?.length) throw Error('선택한 부분이 바뀌었어요. 현재 화면에서 다시 선택해 주세요.');
+      if (subject && !selected?.length) throw Error(uiText`선택한 부분이 바뀌었어요. 현재 화면에서 다시 선택해 주세요.`);
       const selectedEvidence=selected?.map(row=>{
-        const target='사용자가 선택한 '+row.role+'의 표시 문구 '+JSON.stringify(row.name);
-        return (row.context ? target+' | 주변 구역 제목 및 위치 '+JSON.stringify(row.context) : target).slice(0,295);
+        const target=uiText`사용자가 선택한 ${row.role}의 표시 문구 ${JSON.stringify(row.name)}`;
+        return (row.context ? uiText`${target} | 주변 구역 제목 및 위치 ${JSON.stringify(row.context)}` : target).slice(0,295);
       });
       if (subject?.mode==='explain') return {candidates:[],evidence:selectedEvidence,selectionMoved};
       const related=selected && subject.mode==='locate' && !selected.some(row=>row.control) ?
@@ -764,7 +765,7 @@
       for (const el of (selected ? [] : scrollAreas.slice(-4))) {
         if (el.scrollHeight-el.clientHeight<3 || !el.clientHeight) continue;
         const context = el===document.scrollingElement ? '' : relatedContext(el);
-        const name = el===document.scrollingElement ? '페이지 스크롤' : clean(el.getAttribute('aria-label')) || '영역 스크롤';
+        const name = el===document.scrollingElement ? uiText`페이지 스크롤` : clean(el.getAttribute('aria-label')) || uiText`영역 스크롤`;
         if (!scrollKeys.has(el)) scrollKeys.set(el,keyOf('scroll '+nextScrollKey++));
         shown.push({element:el,anchor:el,name,context,role:'scrollbar',scroll:true,key:scrollKeys.get(el)});
       }
@@ -784,17 +785,17 @@
         const {actions,keys} = supported(r);
         if (keys.length) r.keyNavigation=Object.fromEntries(keys.map(key=>[key,globalThis.YogiAgentKeys.navigationFor(r.element,key)]));
         const focused=keys.length && focusedChoice(r.element);
-        const details = [state,r.section && '목차 · 이 문서의 해당 제목으로 스크롤',selected && '선택 '+selected,range && '현재 값 '+r.element.value,focused && '현재 선택 위치 '+focused,r.editor && '코드 편집기',
-          actions.includes('type') && (textSize(r.element)>0 ? '내용 있음' : '비어 있음')].filter(Boolean).join(', ');
-        const linkTarget=actions.includes('open_tab') ? '링크 기본 동작 · '+(r.issuedNav.newTab ? '새 탭에서 열림' : '현재 탭에서 열림') : '';
+        const details = [state,r.section && uiText`목차 · 이 문서의 해당 제목으로 스크롤`,selected && uiText`선택 ${selected}`,range && uiText`현재 값 ${r.element.value}`,focused && uiText`현재 선택 위치 ${focused}`,r.editor && uiText`코드 편집기`,
+          actions.includes('type') && (textSize(r.element)>0 ? uiText`내용 있음` : uiText`비어 있음`)].filter(Boolean).join(', ');
+        const linkTarget=actions.includes('open_tab') ? uiText`링크 기본 동작 · ${r.issuedNav.newTab ? uiText`새 탭에서 열림` : uiText`현재 탭에서 열림`}` : '';
         const candidateState=[linkTarget,details].filter(Boolean).join(', ').slice(0,200);
         candidates.push({id,name:r.name,role:r.role,context:r.context,state:candidateState,actions,...(keys.length?{keys}:{}),...(opts?{options:opts}:{}),...(range?{range}:{})});
         const written = writes.get(r.element);
         if (written && writtenContent(r.element)===written.after && written.after.includes(written.value))
-          evidence.unshift(r.name+' · 입력 확인 '+clean(written.value).slice(0,65));
+          evidence.unshift(uiText`${r.name} · 입력 확인 ${clean(written.value).slice(0,65)}`);
         const guided=guidedInputs.get(r.element);
         if (guided && guided.after===writtenContent(r.element))
-          evidence.unshift(r.name+' · 입력 확인 '+clean(guided.expected).slice(0,65));
+          evidence.unshift(uiText`${r.name} · 입력 확인 ${clean(guided.expected).slice(0,65)}`);
         if (details && !r.scroll && !r.section && evidence.length<14) evidence.push(r.name+' · '+details);
         if (actions.includes('type')) lastObserved.set(r.element,{batch, mark:T.capture(r.element)});
       }
@@ -852,7 +853,7 @@
       const edited=evidence.filter(s=>s.includes(' · 입력 확인 '));
       const active=evidence.filter(s=>/checked=true|selected=true| · 선택 |현재 값 /.test(s)).slice(0,5);
       const retained=recentFacts();
-      const summary=retained.length>1 ? ['조작 결과 재확인 · '+retained.slice(0,4).join(' / ').slice(0,276)] : [];
+      const summary=retained.length>1 ? [uiText`조작 결과 재확인 · ${retained.slice(0,4).join(' / ').slice(0,276)}`] : [];
       const result={candidates,evidence:[...new Set([...summary,...readouts,...retained,...edited,...active,...content.slice(0,4),...screen,...[...passages,...content,...structure].filter(text=>!screen.some(line=>line.includes(text))),...evidence])].slice(0,24)};
       if (typeof innerWidth==='number' && typeof innerHeight==='number' && innerWidth>0 && innerHeight>0) {
         const items=[];
@@ -905,7 +906,7 @@
       return result;
     }
     function scrollState(el) {
-      return (el.scrollTop>1?'위로 가능':'맨 위')+', '+(el.scrollTop+el.clientHeight<el.scrollHeight-1?'아래로 가능':'맨 아래');
+      return (el.scrollTop>1?uiText`위로 가능`:uiText`맨 위`)+', '+(el.scrollTop+el.clientHeight<el.scrollHeight-1?uiText`아래로 가능`:uiText`맨 아래`);
     }
     function scrollPosition(id) {
       const row=resolve(id);
@@ -1039,16 +1040,16 @@
     }
     async function verify(token,{signal} = {}) {
       const m = marks.get(token);
-      if (!m || m.batch!==batch) return failure('다시 화면을 확인해 주세요.');
+      if (!m || m.batch!==batch) return failure(uiText`다시 화면을 확인해 주세요.`);
       const {r,before} = m, el = r.element;
       let previous='';
       for (let i=0;i<13;i++) {
-        if (signal?.aborted || !current() || m.batch!==batch) return failure('확인할 화면이 바뀌었어요.');
+        if (signal?.aborted || !current() || m.batch!==batch) return failure(uiText`확인할 화면이 바뀌었어요.`);
         if (r.section) {
-          if (sectionHeading(el,r.name)!==r.section) return failure('목차에 연결된 제목이 바뀌었어요.');
+          if (sectionHeading(el,r.name)!==r.section) return failure(uiText`목차에 연결된 제목이 바뀌었어요.`);
           const now=read(r);
           const shown=now.visible && (!before.visible || Math.abs(now.top-before.top)>1 || Math.abs(now.left-before.left)>1);
-          if (shown && previous==='visible') return {ok:true,changed:true,evidence:[r.name+' · 해당 제목이 화면에 표시됐어요.']};
+          if (shown && previous==='visible') return {ok:true,changed:true,evidence:[uiText`${r.name} · 해당 제목이 화면에 표시됐어요.`]};
           previous=shown ? 'visible' : '';
           if (i<12) await delay(75);
           continue;
@@ -1058,45 +1059,45 @@
           const gone=!r.dismissal.isConnected || r.dismissal.closest('[hidden],[aria-hidden=true]') ||
             !r.dismissal.checkVisibility({checkOpacity:true,checkVisibilityCSS:true});
           const changed=Boolean(gone && ![...m.dialogRoot.querySelectorAll(dialogs)].some(node=>!m.openDialogs.has(node) && E.visible(node)));
-          if (changed && previous==='dismissed') return {ok:true,changed:true,evidence:[r.name+' · 대화상자가 닫혔어요.']};
+          if (changed && previous==='dismissed') return {ok:true,changed:true,evidence:[uiText`${r.name} · 대화상자가 닫혔어요.`]};
           previous=changed ? 'dismissed' : '';
           if (i<12) await delay(75);
           continue;
         }
-        if (!el.isConnected || privateElement(el)) return failure('확인할 화면이 바뀌었어요.');
+        if (!el.isConnected || privateElement(el)) return failure(uiText`확인할 화면이 바뀌었어요.`);
         const now = read(r), facts = [];
         const click=!m.action || m.action==='click' || m.action==='press';
-        if (m.action==='press' && now.focus && now.focus!==before.focus) facts.push(r.name+' · 현재 선택 위치 '+now.focus);
+        if (m.action==='press' && now.focus && now.focus!==before.focus) facts.push(uiText`${r.name} · 현재 선택 위치 ${now.focus}`);
         if (click && now.flags && now.flags!==before.flags && (!now.area || !el.hasAttribute('aria-expanded') ||
             (el.getAttribute('aria-expanded')==='true')===now.visible)) facts.push(r.name+' · '+now.flags);
-        if (click && now.area===before.area && now.area && now.visible!==before.visible) facts.push(r.name+'의 연결 영역 '+(now.visible?'열림':'닫힘'));
+        if (click && now.area===before.area && now.area && now.visible!==before.visible) facts.push(uiText`${r.name}의 연결 영역 ${now.visible?uiText`열림`:uiText`닫힘`}`);
         if (click && now.checked!==before.checked) facts.push(r.name+' · checked='+now.checked);
-        if (click && before.popups && now.popups && [...now.popups].some(node=>!before.popups.has(node))) facts.push(r.name+'에서 메뉴 또는 대화상자가 열렸어요.');
+        if (click && before.popups && now.popups && [...now.popups].some(node=>!before.popups.has(node))) facts.push(uiText`${r.name}에서 메뉴 또는 대화상자가 열렸어요.`);
         if (click) {
-          for (const text of now.output.filter(s=>!before.output.includes(s)).slice(0,2)) facts.push(r.name+' · 주변 결과 '+text);
+          for (const text of now.output.filter(s=>!before.output.includes(s)).slice(0,2)) facts.push(uiText`${r.name} · 주변 결과 ${text}`);
         }
         if ((!m.action || m.action==='select') && now.index!==before.index && now.index>=0 && (!m.option || m.option.selected)) {
           const label = clean(el.selectedOptions?.[0]?.label);
-          if (label) facts.push(r.name+' · 선택 '+label);
+          if (label) facts.push(uiText`${r.name} · 선택 ${label}`);
         }
         if ((!m.action || m.action==='select') && now.range!==before.range && now.range!==undefined &&
-            (m.number===undefined || el.valueAsNumber===m.number)) facts.push(r.name+' · 현재 값 '+now.range);
-        if (r.scroll && Math.abs(now.scroll-before.scroll)>1) facts.push(r.name+' · '+(now.scroll>before.scroll?'아래로 이동':'위로 이동'));
+            (m.number===undefined || el.valueAsNumber===m.number)) facts.push(uiText`${r.name} · 현재 값 ${now.range}`);
+        if (r.scroll && Math.abs(now.scroll-before.scroll)>1) facts.push(r.name+' · '+(now.scroll>before.scroll?uiText`아래로 이동`:uiText`위로 이동`));
         if (m.written && writtenContent(el)===m.written.after && m.written.after.includes(m.written.value) &&
             (now.valueSize!==before.valueSize || m.action==='replace'))
-          facts.push(r.name+' · 입력한 텍스트와 실제 편집 내용이 일치해요.');
+          facts.push(uiText`${r.name} · 입력한 텍스트와 실제 편집 내용이 일치해요.`);
         const next=JSON.stringify(facts);
         if (facts.length && previous===next) return {ok:true,changed:true,evidence:facts};
         previous=next;
         if (i<12) await delay(75);
       }
-      return failure('이 조작과 연결된 화면 변화를 확인하지 못했어요.');
+      return failure(uiText`이 조작과 연결된 화면 변화를 확인하지 못했어요.`);
     }
     // Only an actual user gesture on this issued target may advance guidance.
     // Keep field contents local; only the proposed text can become model evidence.
     function waitForUser(id,move,signal) {
       const r=resolve(id), token=r && snapshot(id);
-      if (!token || signal.aborted) return Promise.resolve(failure('안내 대상을 다시 확인해 주세요.'));
+      if (!token || signal.aborted) return Promise.resolve(failure(uiText`안내 대상을 다시 확인해 주세요.`));
       const m=marks.get(token), el=r.element, root=el.getRootNode(), action=move.action;
       const commitEdit=move.commitEdit===true && action==='press' && move.value==='Tab';
       const editing=action==='type' || action==='replace';
@@ -1114,16 +1115,16 @@
           signal.removeEventListener('abort',cancel);
           resolveResult(result);
         };
-        const cancel=()=>finish(failure('안내가 취소됐어요.'));
+        const cancel=()=>finish(failure(uiText`안내가 취소됐어요.`));
         const poll=setInterval(()=>{
           if (!busy && (!current() || !el.isConnected || privateElement(el) || (commitEdit && root.activeElement!==el) ||
               (!r.scroll && (modelName(el)!==r.name || !E.visible(r.anchor)))))
-            finish(failure('안내한 대상이 바뀌어 새 화면에서 다시 찾아요.'));
+            finish(failure(uiText`안내한 대상이 바뀌어 새 화면에서 다시 찾아요.`));
         },400);
         signal.addEventListener('abort',cancel,{once:true});
         async function onUser(e) {
           if (!e.isTrusted || finished || busy || e.isComposing || e.keyCode===229) return;
-          if (!current() || !el.isConnected || privateElement(el)) { finish(failure('안내 대상이 바뀌었어요.')); return; }
+          if (!current() || !el.isConnected || privateElement(el)) { finish(failure(uiText`안내 대상이 바뀌었어요.`)); return; }
           const path=e.composedPath();
           if (host && path.includes(host)) return;
           if (!(path.includes(el) || path.includes(r.anchor) ||
@@ -1137,9 +1138,9 @@
             await delay(90);
             if (finished) return;
             if (!current() || !el.isConnected || privateElement(el) || writtenContent(el)!==edit.after) {
-              finish(failure('입력 상태가 달라져 다시 확인해요.'));
+              finish(failure(uiText`입력 상태가 달라져 다시 확인해요.`));
             } else if (root.activeElement!==el) {
-              finish({ok:true,changed:true,evidence:[r.name+' · 입력칸에서 포커스가 이동했어요. 화면의 결과를 다시 확인하세요.']});
+              finish({ok:true,changed:true,evidence:[uiText`${r.name} · 입력칸에서 포커스가 이동했어요. 화면의 결과를 다시 확인하세요.`]});
             } else busy=false;
             return;
           }
@@ -1160,7 +1161,7 @@
             if (!confirmed || finished) return;
             guidedInputs.set(el,{after,expected:move.value});
             rememberFact(r,{after,value:move.value});
-            finish({ok:true,changed:true,evidence:[r.name+' · 안내한 텍스트 입력 확인']});
+            finish({ok:true,changed:true,evidence:[uiText`${r.name} · 안내한 텍스트 입력 확인`]});
             return;
           } else if (action==='press' ? e.type!=='keydown' || e.key!==move.value :
               action==='select' ? !['change','input'].includes(e.type) :
@@ -1178,26 +1179,26 @@
           await delay(90);
           return !finished && current() && el.isConnected && !privateElement(el) && writtenContent(el)===after;
         }
-        const receive=e=>void onUser(e).catch(()=>finish(failure('안내한 조작 뒤 화면이 바뀌어 다시 확인해요.')));
+        const receive=e=>void onUser(e).catch(()=>finish(failure(uiText`안내한 조작 뒤 화면이 바뀌어 다시 확인해요.`)));
         for (const kind of ['click','keydown','input','change','compositionend','wheel','touchstart','pointerdown','scroll'])
           root.addEventListener(kind,receive,{capture:true,passive:true,signal:events.signal});
       });
     }
     async function execute(step,opts={}) {
       const {id,action,value} = step || {}, r = resolve(id), signal = opts.signal || scopeSignal || new AbortController().signal;
-      if (busy || !r || signal.aborted || !supported(r).actions.includes(action)) return failure('현재 실행할 수 있는 조작인지 다시 확인해 주세요.');
+      if (busy || !r || signal.aborted || !supported(r).actions.includes(action)) return failure(uiText`현재 실행할 수 있는 조작인지 다시 확인해 주세요.`);
       const el=r.element, mark=snapshot(id);
-      if (!mark) return failure('화면을 다시 확인해 주세요.');
+      if (!mark) return failure(uiText`화면을 다시 확인해 주세요.`);
       const m=marks.get(mark), receipt = attempts.get(el) || new Map();
       m.action=action;
       const signature=keyOf([action,value || '',step.direction || '',m.before.flags,m.before.index,m.before.range,m.before.checked,r.scroll?Math.round(el.scrollTop):''].join('\n'));
-      if (receipt.has(signature)) return failure('같은 상태에서 이미 시도한 조작이에요.');
+      if (receipt.has(signature)) return failure(uiText`같은 상태에서 이미 시도한 조작이에요.`);
       const remember = () => { receipt.set(signature,true); attempts.set(el,receipt); };
       busy=true;
       try {
         if (action==='click') {
-          if (r.navigation && (opts.navigation?.url!==r.navigation.url || opts.navigation?.newTab!==r.navigation.newTab)) return failure('탐색할 실제 링크를 먼저 확인해 주세요.');
-          if (opts.navigation && !r.navigation) return failure('탐색할 링크가 바뀌었어요.');
+          if (r.navigation && (opts.navigation?.url!==r.navigation.url || opts.navigation?.newTab!==r.navigation.newTab)) return failure(uiText`탐색할 실제 링크를 먼저 확인해 주세요.`);
+          if (opts.navigation && !r.navigation) return failure(uiText`탐색할 링크가 바뀌었어요.`);
           remember();
           if (r.section) r.section.scrollIntoView({behavior:'instant',block:'center',inline:'nearest'});
           // click() exists only on HTMLElement. SVG controls such as <svg role=button> need a dispatched click.
@@ -1207,27 +1208,27 @@
         } else if (action==='press') {
           const keys=globalThis.YogiAgentKeys;
           const guard=()=>!signal.aborted && !!resolve(id) && keys.keysFor(el).includes(value);
-          if (!guard()) return failure('현재 대상에서 허용된 키를 확인해 주세요.');
+          if (!guard()) return failure(uiText`현재 대상에서 허용된 키를 확인해 주세요.`);
           const nav=keys.navigationFor(el,value), issued=r.keyNavigation?.[value];
           if (issued?.url!==nav?.url || issued?.newTab!==nav?.newTab ||
-              nav?.url!==opts.navigation?.url || nav?.newTab!==opts.navigation?.newTab) return failure('키를 누르기 전 이동할 화면을 다시 확인해 주세요.');
-          remember(); if (!await keys.press(el,value,guard)) return failure('이 대상에서 키 동작을 적용하지 못했어요.');
+              nav?.url!==opts.navigation?.url || nav?.newTab!==opts.navigation?.newTab) return failure(uiText`키를 누르기 전 이동할 화면을 다시 확인해 주세요.`);
+          remember(); if (!await keys.press(el,value,guard)) return failure(uiText`이 대상에서 키 동작을 적용하지 못했어요.`);
           if (nav) return {ok:true,changed:false,evidence:[],navigationPending:true};
         } else if (action==='select') {
           const range=rangeOf(el);
-          if (typeof value!=='string') return failure('선택 값을 확인해 주세요.');
+          if (typeof value!=='string') return failure(uiText`선택 값을 확인해 주세요.`);
           if (range) {
             const number=Number(value), offset=(number-range.min)/range.step;
             if (!/^-?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/iu.test(value) || !Number.isFinite(number) ||
                 number<range.min || number>range.max || el.valueAsNumber===number ||
-                range.step!=='any' && Math.abs(offset-Math.round(offset))>1e-8) return failure('슬라이더 범위와 간격에 맞는 값을 확인해 주세요.');
+                range.step!=='any' && Math.abs(offset-Math.round(offset))>1e-8) return failure(uiText`슬라이더 범위와 간격에 맞는 값을 확인해 주세요.`);
             const probe=el.cloneNode(false);
             probe.valueAsNumber=number;
-            if (probe.valueAsNumber!==number || probe.validity.stepMismatch) return failure('슬라이더에서 허용하는 값을 확인해 주세요.');
+            if (probe.valueAsNumber!==number || probe.validity.stepMismatch) return failure(uiText`슬라이더에서 허용하는 값을 확인해 주세요.`);
             remember(); el.valueAsNumber=number; m.number=number;
           } else {
             const found = [...el.options].filter(o=>visibleOption(o) && clean(o.label)===value && !dangerous.test(o.label));
-            if (!options(el).includes(value) || found.length!==1 || found[0].selected) return failure('선택할 수 있는 고유한 항목인지 확인해 주세요.');
+            if (!options(el).includes(value) || found.length!==1 || found[0].selected) return failure(uiText`선택할 수 있는 고유한 항목인지 확인해 주세요.`);
             remember(); el.selectedIndex=found[0].index; m.option=found[0];
           }
           el.dispatchEvent(new Event('input',{bubbles:true,composed:true}));
@@ -1237,30 +1238,30 @@
           if (!opts.allowWrite || (r.existing && !opts.allowExisting) || !caret || observed.batch!==batch || !caretUnchanged(caret) ||
               (opts.mode && !canType(id,opts.mode,opts.goal||opts.question) && action==='type') ||
               typeof value!=='string' || !value.trim() || value.length>6000 || value.includes('\0') || secret(value) || sensitive.test(value))
-            return failure('입력할 내용과 편집 권한을 다시 확인해 주세요.');
+            return failure(uiText`입력할 내용과 편집 권한을 다시 확인해 주세요.`);
           if (action==='replace') {
-            if (!canReplace(id,opts.mode,opts.goal||opts.question) || caret.before===value || signal.aborted) return failure('현재 값을 교체할 권한과 내용을 확인해 주세요.');
+            if (!canReplace(id,opts.mode,opts.goal||opts.question) || caret.before===value || signal.aborted) return failure(uiText`현재 값을 교체할 권한과 내용을 확인해 주세요.`);
             remember(); await T.insert({...caret,start:0,end:caret.before.length},value,current);
-            if (el.value!==value) return failure('교체 결과가 입력한 텍스트와 다릅니다.');
+            if (el.value!==value) return failure(uiText`교체 결과가 입력한 텍스트와 다릅니다.`);
             el.dispatchEvent(new Event('change',{bubbles:true}));
           } else if (r.editor) {
             const code=globalThis.YogiCodeTask;
             const choice=code?.targets({preferred:el}).choices.find(c=>c.element===el);
-            if (!choice || !T.current(caret)) return failure('코드 편집기를 다시 확인해 주세요.');
-            const prepared=code.materialize({title:'코드 입력',language:'text',code:value}, choice,
+            if (!choice || !T.current(caret)) return failure(uiText`코드 편집기를 다시 확인해 주세요.`);
+            const prepared=code.materialize({title:uiText`코드 입력`,language:'text',code:value}, choice,
               {question:step.append ? '기존 코드 맨 끝에 추가해줘' : originalQuestion});
-            if (prepared.requiresConfirmation && !opts.allowExisting) return failure('기존 코드 입력을 확인해 주세요.');
+            if (prepared.requiresConfirmation && !opts.allowExisting) return failure(uiText`기존 코드 입력을 확인해 주세요.`);
             remember(); await code.insert(prepared,value,current);
           } else {
             if (caret.range && !caret.range.collapsed || typeof caret.start==='number' && caret.start!==caret.end)
-              return failure('선택된 내용을 보존하려면 선택을 해제해 주세요.');
+              return failure(uiText`선택된 내용을 보존하려면 선택을 해제해 주세요.`);
             remember(); await T.insert(caret,value,current);
           }
           const after=writtenContent(el);
-          if (!after.includes(value)) return failure('작성한 텍스트가 실제 편집 내용과 일치하는지 확인하지 못했어요.');
+          if (!after.includes(value)) return failure(uiText`작성한 텍스트가 실제 편집 내용과 일치하는지 확인하지 못했어요.`);
           m.written={value,after,whole:r.existing ? action==='replace' || writes.get(el)?.whole && writes.get(el)?.after===caret.before : true};
         } else if (action==='scroll') {
-          if (!['up','down'].includes(step.direction)) return failure('스크롤 방향을 확인해 주세요.');
+          if (!['up','down'].includes(step.direction)) return failure(uiText`스크롤 방향을 확인해 주세요.`);
           remember();
           await globalThis.YogiScroll.move(el,{sign:step.direction==='up'?-1:1,pages:1,small:false},signal,undefined,current);
         }
@@ -1269,7 +1270,7 @@
         if (result.ok && !r.scroll) rememberFact(r,m.written);
         return result;
       } catch {
-        return failure('페이지에서 조작 결과를 확인하지 못했어요.');
+        return failure(uiText`페이지에서 조작 결과를 확인하지 못했어요.`);
       } finally {busy=false;}
     }
     activeClick=canArmClick;

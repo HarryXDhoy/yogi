@@ -1,8 +1,9 @@
 (() => {
+  const uiText = globalThis.YogiI18n?.message || String.raw;
   const panel = document.querySelector('#chat-history');
   const list = document.querySelector('#history-list');
   const note = document.querySelector('#history-note');
-  const dates = new Intl.DateTimeFormat('ko-KR',{dateStyle:'medium',timeStyle:'short'});
+  const dates = () => new Intl.DateTimeFormat(globalThis.YogiI18n?.locale() || 'ko-KR',{dateStyle:'medium',timeStyle:'short'});
   const importBox = document.querySelector('#history-import');
   const importNote = document.querySelector('#history-import-note');
   const importButton = document.querySelector('#history-import-button');
@@ -18,7 +19,7 @@
   }
   async function rpc(type, fields) {
     const response = await chrome.runtime.sendMessage({type,...fields});
-    if (!response?.ok) throw Error('대화 기록을 확인하지 못했어요. 목록을 다시 열어 주세요.');
+    if (!response?.ok) throw Error(uiText`대화 기록을 확인하지 못했어요. 목록을 다시 열어 주세요.`);
     return response.value;
   }
   function row(turns, open, owner) {
@@ -27,7 +28,7 @@
     details.dataset.id = id;
     details.open = open;
     const summary = element('summary',first.question);
-    summary.append(element('small',dates.format(turns.at(-1).at)));
+    summary.append(element('small',dates().format(turns.at(-1).at)));
     details.append(summary);
     for (const item of turns) {
       if (turns.length>1) details.append(element('strong',item.question));
@@ -40,12 +41,12 @@
         details.append(block);
       }
       if (item.outcome && item.outcome.replace(/^완료 · /u,'')!==item.replies.at(-1)?.guide) details.append(element('p',item.outcome));
-      if (!item.replies.length && !item.outcome) details.append(element('p','저장된 답변이 아직 없어요.'));
+      if (!item.replies.length && !item.outcome) details.append(element('p',uiText`저장된 답변이 아직 없어요.`));
     }
-    const remove = element('button','이 대화 삭제');
+    const remove = element('button',uiText`이 대화 삭제`);
     remove.type='button'; remove.className='light';
     remove.onclick = async event => {
-      if (!event.isTrusted || !window.confirm('‘'+first.question.slice(0,64)+'’ 대화를 삭제할까요? 동기화된 대화는 다른 기기에서도 삭제돼요.')) return;
+      if (!event.isTrusted || !window.confirm(uiText`‘${first.question.slice(0,64)}’ 대화를 삭제할까요? 동기화된 대화는 다른 기기에서도 삭제돼요.`)) return;
       remove.disabled=true;
       try { await rpc('historyDelete',{runId:id,wholeThread:true,expectedOwner:owner}); await refresh(); }
       catch (error) { note.textContent=error.message; remove.disabled=false; }
@@ -70,11 +71,11 @@
       list.replaceChildren(...[...groups].map(([id,turns])=>row(turns,opened.has(id),historyOwner)));
       migrationToken = data.migrationToken || null;
       importBox.hidden = !migrationToken || !data.localOnlyCount;
-      if (!importBox.hidden) importNote.textContent = '업데이트 전에 이 기기에만 저장한 질문이 '+data.localOnlyCount+'개 있어요. 계정에 추가하면 다른 기기에서도 볼 수 있어요.';
-      note.textContent = privateWindow ? '시크릿 창의 대화는 저장하지 않아요.' :
-        signedOut ? '요기에 로그인하면 내 대화를 볼 수 있어요.' :
-        syncPending ? '동기화 대기 중이에요. 지금은 이 기기에 있는 기록을 표시해요.' :
-        items.length ? '최근 대화 '+groups.size+'개' : '아직 저장된 대화가 없어요.';
+      if (!importBox.hidden) importNote.textContent = uiText`업데이트 전에 이 기기에만 저장한 질문이 ${data.localOnlyCount}개 있어요. 계정에 추가하면 다른 기기에서도 볼 수 있어요.`;
+      note.textContent = privateWindow ? uiText`시크릿 창의 대화는 저장하지 않아요.` :
+        signedOut ? uiText`요기에 로그인하면 내 대화를 볼 수 있어요.` :
+        syncPending ? uiText`동기화 대기 중이에요. 지금은 이 기기에 있는 기록을 표시해요.` :
+        items.length ? uiText`최근 대화 ${groups.size}개` : uiText`아직 저장된 대화가 없어요.`;
     } catch (error) {
       if (version===revision) { clearImport(); list.replaceChildren(); note.textContent=error.message; }
     }
@@ -87,6 +88,7 @@
     catch (error) { if (migrationToken === token) note.textContent = error.message; }
     finally { importButton.disabled = false; }
   });
+  globalThis.YogiI18n?.onChange(refresh);
   panel.addEventListener('toggle',refresh);
   document.addEventListener('visibilitychange',() => {
     if (!document.hidden && panel.open) void refresh();

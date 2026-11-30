@@ -1,6 +1,7 @@
 // Each navigation checkpoint names the source document and expected destination.
 // A worker-issued grant lets an automatic task use that route while its tab is hidden.
 globalThis.YogiAgentSession = (() => {
+  const uiText = globalThis.YogiI18n?.message || String.raw;
   const prefix = 'agent-navigation:';
   const key = windowId => prefix + windowId;
   const automaticPrefix = 'agent-navigation-runs:';
@@ -47,7 +48,7 @@ globalThis.YogiAgentSession = (() => {
   const retryTimers = new Map();
   const verifyAlarmPrefix='yogi-verify-site:';
   const verifyAlarm = r => verifyAlarmPrefix+r.windowId+':'+r.runId+':'+r.step;
-  const stale = () => Error('작업을 시작한 탭이나 문서가 바뀌었어요. 현재 탭에서 다시 요청해 주세요.');
+  const stale = () => Error(uiText`작업을 시작한 탭이나 문서가 바뀌었어요. 현재 탭에서 다시 요청해 주세요.`);
   const validId = id => typeof id === 'string' && /^[a-zA-Z0-9_-]{1,96}$/.test(id);
   let writes = Promise.resolve();
   let working = null;
@@ -154,7 +155,7 @@ globalThis.YogiAgentSession = (() => {
     const request=origin && {tabId,pattern:hostPermission(origin).origins[0]};
     await Promise.allSettled([
       chrome.action.setBadgeText({tabId, text:pending ? '▶' : ''}),
-      chrome.action.setTitle({tabId, title:pending ? '요기를 눌러 이 페이지에서 작업 이어가기' : '요기 열기 · 닫기'}),
+      chrome.action.setTitle({tabId, title:pending ? uiText`요기를 눌러 이 페이지에서 작업 이어가기` : uiText`요기 열기 · 닫기`}),
       request && (pending ? chrome.permissions.addHostAccessRequest?.(request) : chrome.permissions.removeHostAccessRequest?.(request)),
     ]);
   }
@@ -384,7 +385,7 @@ globalThis.YogiAgentSession = (() => {
     }
     await stillAuthorized(record);
     const hostname = new URL(frame.result).hostname;
-    const history = [...record.history,{action:'open',target:hostname,result:'목적지 주소와 문서를 확인했어요.'}].slice(-32);
+    const history = [...record.history,{action:'open',target:hostname,result:uiText`목적지 주소와 문서를 확인했어요.`}].slice(-32);
     // Keep a single way back to the original document. A verified navigation
     // inside the reference tab transfers the ticket to its replacement document.
     const original=record.original || (tab.id!==record.sourceTab
@@ -405,7 +406,7 @@ globalThis.YogiAgentSession = (() => {
         ...(record.grant ? {backgroundAuthorized:true} : {}),
         ...(record.returnDocument===frame.documentId && record.evidence?.length
           ? {reference:{source:new URL(record.sourceURL).hostname,evidence:record.evidence}} : {}),
-        ...(canReturn ? {returnTab:{name:'원래 탭 · '+new URL(original.url).hostname.slice(0,80)}} : {})}, {documentId:frame.documentId});
+        ...(canReturn ? {returnTab:{name:uiText`원래 탭 · ${new URL(original.url).hostname.slice(0,80)}`}} : {})}, {documentId:frame.documentId});
     } finally {
       if (record.grant && reply?.ok!==true)
         await YogiRunGrants.end({tab:{id:tab.id,windowId:tab.windowId},documentId:frame.documentId},record.runId);
@@ -569,7 +570,7 @@ globalThis.YogiAgentSession = (() => {
     if (returning && !record.original) return {opened:false,staleReturn:true};
     const search = explicit && msg.searchHome === true && record.expectedURL === YogiDestinations.searchHome;
     if (explicit && !search && !YogiDestinations.explicitURLs(record.goal).includes(record.expectedURL))
-      throw Error('열 웹 주소를 질문에 직접 적어 주세요.');
+      throw Error(uiText`열 웹 주소를 질문에 직접 적어 주세요.`);
     if (following && !newTab) throw stale();
     if (msg.openInNewTab && !following || msg.searchHome && !search) throw stale();
     if (msg.keyboardKey != null && (opening || msg.keyboardKey !== 'Enter')) throw stale();
@@ -601,7 +602,7 @@ globalThis.YogiAgentSession = (() => {
       return {armed:true};
     }
     if (!returning && !(explicit && msg.freshTab===true) && record.expectedURL === record.sourceURL)
-      throw Error('이미 이 주소에 있어요. 현재 화면에서 이어가 주세요.');
+      throw Error(uiText`이미 이 주소에 있어요. 현재 화면에서 이어가 주세요.`);
     // A granted automatic task gets its own tab. A manually selected tab may
     // already have the same URL and can contain unrelated work.
     const tabs = explicit && !record.grant && msg.freshTab!==true ? await chrome.tabs.query({windowId:record.windowId}) : [];

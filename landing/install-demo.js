@@ -8,7 +8,7 @@
 
   const sync = () => {
     box.classList.toggle('playing', visible && !paused);
-    control.textContent = paused ? '▶ 이어서 재생' : '❚❚ 잠시 멈춤';
+    control.textContent = (globalThis.YogiSiteText || (text => text))(paused ? '▶ 이어서 재생' : '❚❚ 잠시 멈춤');
   };
   function show(step) {
     // Clear the step and force a style pass so that choosing the same step again replays it.

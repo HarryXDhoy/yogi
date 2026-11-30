@@ -1,12 +1,13 @@
 // The stored binding invalidates running work when the account or plan changes. Only the
 // current status returned by the authenticated service authorizes a paid action.
 globalThis.YogiMembership = (() => {
-  const serviceName='요기 AI';
+  const uiText = globalThis.YogiI18n?.message || String.raw;
+  const serviceName=() => uiText`요기 AI`;
   const descriptions = {
-    setup:'요기의 로그인 서버가 아직 설정되지 않았어요.',
-    unavailable:'이용권 상태를 확인하지 못했어요. 상태를 다시 확인해 주세요.',
-    signed_out:'Google로 로그인하면 매달 10건까지 무료로 요청할 수 있어요.',
-    stale:'계정이나 이용 상태가 바뀌었어요. 현재 화면에서 다시 시도해 주세요.',
+    get setup() { return uiText`요기의 로그인 서버가 아직 설정되지 않았어요.`; },
+    get unavailable() { return uiText`이용권 상태를 확인하지 못했어요. 상태를 다시 확인해 주세요.`; },
+    get signed_out() { return uiText`Google로 로그인하면 매달 10건까지 무료로 요청할 수 있어요.`; },
+    get stale() { return uiText`계정이나 이용 상태가 바뀌었어요. 현재 화면에서 다시 시도해 주세요.`; },
   };
   const transientIssues=['network','limit','auth_busy','service_busy'];
   function fail(code) { throw Object.assign(Error(descriptions[code]),{code}); }
@@ -19,7 +20,7 @@ globalThis.YogiMembership = (() => {
       Number.isSafeInteger(annual.monthlyBudgetKrw) && annual.monthlyBudgetKrw>0
       ? {priceKrw:annual.priceKrw,monthlyBudgetKrw:annual.monthlyBudgetKrw} : null;
     return {state:a.state, ...issue, usage, proAllowance, annualOffer,
-      billingIntervalMonths:a.state==='pro' && [1,12].includes(a.billingIntervalMonths) ? a.billingIntervalMonths : null, proEndsAt:a.proEndsAt || null, defaultModel:a.defaultModel ? serviceName : '',
+      billingIntervalMonths:a.state==='pro' && [1,12].includes(a.billingIntervalMonths) ? a.billingIntervalMonths : null, proEndsAt:a.proEndsAt || null, defaultModel:a.defaultModel ? serviceName() : '',
       monthlyPriceKrw:Number.isSafeInteger(a.monthlyPriceKrw) && a.monthlyPriceKrw>0 ? a.monthlyPriceKrw : null};
   }
   async function selectionKey(account) {
@@ -107,5 +108,5 @@ globalThis.YogiMembership = (() => {
     if (previous) await previous.catch(() => {});
     return read(true);
   }
-  return {serviceName,read,check,publicView,unchanged,refreshAfterStep};
+  return {get serviceName() { return serviceName(); },read,check,publicView,unchanged,refreshAfterStep};
 })();

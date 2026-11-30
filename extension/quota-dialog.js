@@ -1,8 +1,9 @@
 // The quota dialog stays in the extension's shadow tree, including while Chrome displays it in the top layer.
 (() => {
+  const uiText = globalThis.YogiI18n?.message || String.raw;
   if (globalThis.YogiQuotaDialog) return;
   const won = new Intl.NumberFormat('ko-KR');
-  const resetDate = new Intl.DateTimeFormat('ko-KR', {
+  const resetDate = () => new Intl.DateTimeFormat(globalThis.YogiI18n?.locale() || 'ko-KR', {
     month:'long', day:'numeric', hour:'numeric', minute:'2-digit',
   });
   const style = `
@@ -105,6 +106,7 @@
     dialog.setAttribute('aria-labelledby','yj-quota-title');
     dialog.setAttribute('aria-describedby','yj-quota-reset');
     dialog.innerHTML = layout;
+    globalThis.YogiI18n?.bindMarkup(dialog);
     root.append(sheet,dialog);
     const find = selector => dialog.querySelector(selector);
     const close = find('.yj-quota-close'), wait = find('.yj-quota-wait'), buy = find('.yj-quota-upgrade');
@@ -123,7 +125,7 @@
       periods.hidden=!(monthly && annual || !quoted && (monthly || annual));
       const unavailable=find('.yj-quota-unavailable');
       unavailable.hidden=quoted || !(monthly || annual);
-      if (!unavailable.hidden) unavailable.textContent=(yearly ? '연간' : '월간')+' 판매 조건이 바뀌었어요. 결제 주기를 다시 선택해 주세요.';
+      if (!unavailable.hidden) unavailable.textContent=uiText`${yearly ? uiText`연간` : uiText`월간`} 판매 조건이 바뀌었어요. 결제 주기를 다시 선택해 주세요.`;
       month.disabled=!monthly || buying || handedOff;
       year.disabled=!annual || buying || handedOff;
       month.setAttribute('aria-pressed',String(!yearly));
@@ -132,17 +134,17 @@
       savings.hidden=true;
       if (quoted) {
         const price=yearly ? model.annualOffer.priceKrw : model.monthlyPriceKrw;
-        find('.yj-quota-price span').textContent=yearly ? '연' : '월';
-        find('.yj-quota-price strong').textContent=won.format(price)+'원';
-        find('.yj-quota-terms').textContent=yearly ? '부가세 포함 · 1년에 한 번 자동 결제' : '부가세 포함 · 매월 자동 결제';
+        find('.yj-quota-price span').textContent=yearly ? uiText`연` : uiText`월`;
+        find('.yj-quota-price strong').textContent=uiText`${won.format(price)}원`;
+        find('.yj-quota-terms').textContent=yearly ? uiText`부가세 포함 · 1년에 한 번 자동 결제` : uiText`부가세 포함 · 매월 자동 결제`;
         const budget=yearly ? model.annualOffer.monthlyBudgetKrw : model.proAllowance.limit;
         const monetary=yearly || model.proAllowance.unit==='krw';
-        find('.yj-quota-allowance').textContent=(yearly ? '매달 ' : '결제 회차마다 ')+(monetary
-          ? 'AI 이용 예산 '+won.format(budget)+'원' : '요청 '+won.format(budget)+'건');
+        find('.yj-quota-allowance').textContent=(yearly ? uiText`매달 ` : uiText`결제 회차마다 `)+(monetary
+          ? uiText`AI 이용 예산 ${won.format(budget)}원` : uiText`요청 ${won.format(budget)}건`);
         if (yearly && monthly && model.proAllowance.unit==='krw' && model.proAllowance.limit===budget) {
           const discount=12*model.monthlyPriceKrw-price;
           if (discount>0) {
-            savings.textContent='월간 12회보다 '+won.format(discount)+'원 절약';
+            savings.textContent=uiText`월간 12회보다 ${won.format(discount)}원 절약`;
             savings.hidden=false;
           }
         }
@@ -171,7 +173,7 @@
         note.textContent = '';
       }
       model = next;
-      find('.yj-quota-reset').textContent = resetDate.format(when)+'에 무료 요청 '+won.format(next.limit)+'건이 다시 채워져요.';
+      find('.yj-quota-reset').textContent = uiText`${resetDate().format(when)}에 무료 요청 ${won.format(next.limit)}건이 다시 채워져요.`;
       renderOffer();
       if (!dialog.open) {
         focusBefore = root.activeElement || doc.activeElement;
@@ -221,14 +223,14 @@
       const current = revision;
       buying = true;
       renderOffer();
-      note.textContent = '결제창을 여는 중이에요…';
+      note.textContent = uiText`결제창을 여는 중이에요…`;
       try {
         const result = await onUpgrade(e,selectedMonths===12 ? {...model,intervalMonths:12} : model);
         if (!dialog.open || revision !== current) return;
         handedOff = result?.ok === true;
-        note.textContent = result?.message || (handedOff ? '결제 후 돌아오면 이용권을 다시 확인해요.' : '결제창을 열지 못했어요. 다시 시도해 주세요.');
+        note.textContent = result?.message || (handedOff ? uiText`결제 후 돌아오면 이용권을 다시 확인해요.` : uiText`결제창을 열지 못했어요. 다시 시도해 주세요.`);
       } catch {
-        if (dialog.open && revision === current) note.textContent = '결제창을 열지 못했어요. 다시 시도해 주세요.';
+        if (dialog.open && revision === current) note.textContent = uiText`결제창을 열지 못했어요. 다시 시도해 주세요.`;
       } finally {
         if (dialog.open && revision === current) {
           buying = false;
@@ -236,6 +238,7 @@
         }
       }
     });
+    globalThis.YogiI18n?.onChange(() => { if (dialog.open && model) show(model); }, signal);
     signal?.addEventListener('abort',destroy,{once:true});
     if (signal?.aborted) destroy();
     return {show, hide, destroy, get open() { return dialog.open; }};

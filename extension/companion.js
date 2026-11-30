@@ -1,4 +1,5 @@
 (() => {
+  const uiText = globalThis.YogiI18n?.message || String.raw;
   if (!['https:', 'http:'].includes(location.protocol)) return;
   // Chrome may expose the native PDF viewer as a document containing one plugin.
   if (globalThis.document?.contentType?.toLowerCase() === 'application/pdf' ||
@@ -20,9 +21,9 @@
       if (!/extension context invalidated/i.test(error?.message) && globalThis.chrome?.runtime?.id) throw error;
       if (ui) ui.contextInvalidated();
       else updateNotice?.pageReload();
-      throw Object.assign(Error('이 페이지를 새로고침하고 요기를 다시 열어 주세요.'), {code:'context_invalidated'});
+      throw Object.assign(Error(uiText`이 페이지를 새로고침하고 요기를 다시 열어 주세요.`), {code:'context_invalidated'});
     }
-    if (!r?.ok) throw Object.assign(Error(r?.message || '요기를 다시 열어 주세요.'), {code:r ? r.code : 'missing_reply'});
+    if (!r?.ok) throw Object.assign(Error(r?.message || uiText`요기를 다시 열어 주세요.`), {code:r ? r.code : 'missing_reply'});
     return r.value;
   }
   function wantsAnotherTab(q) {
@@ -93,8 +94,10 @@
     const q = question.trim().replace(/[.!?。？！]+$/u, '').trim();
     const click = q.match(/^(.+?)\s*(?:좀\s*)?(눌러|클릭해|펼쳐|접어|열어|선택해)(?:\s*(?:줘|주세요|주라|봐|줄래요?))?$/u);
     const locate = !click && q.match(/^(.+?)\s*(?:좀\s*)?(?:어디(?:에)?\s*(?:있(?:어|나요|지)|야)?|찾아\s*줘|가리켜\s*줘|위치(?:를)?\s*알려\s*줘)$/u);
-    if (!click && !locate) return null;
-    const label = (click || locate)[1].trim();
+    const enClick = !click && q.match(/^(?:please\s+)?(click|open|expand|collapse)\s+(?:on\s+)?(?:the\s+)?(.+)$/iu);
+    const enLocate = !locate && q.match(/^(?:where (?:is|can I find)|point (?:me )?to|show me where to find)\s+(?:the\s+)?(.+)$/iu);
+    if (!click && !locate && !enClick && !enLocate) return null;
+    const label = (click?.[1] || locate?.[1] || enClick?.[2] || enLocate[1]).trim();
     const normalize = text => text.normalize('NFKC').toLowerCase().replace(/\s+/gu, ' ').trim();
     const query = normalize(label);
     const terms = [query, query.replace(/[을를이가은는]$/u, '').trim()];
@@ -105,11 +108,11 @@
     const roleTags = {button:'버튼', link:'링크', tab:'탭', textbox:'입력칸', searchbox:'검색창', slider:'슬라이더'};
     const matches = candidates.filter(c => {
       const name = normalize(c.name);
-      const tag = roleTags[c.role];
+      const tag = enClick || enLocate ? ({textbox:'field',searchbox:'search box'}[c.role] || c.role) : roleTags[c.role];
       return terms.some(term => unquote(term) === name ||
         (tag && term.endsWith(' ' + tag) && unquote(term.slice(0, -tag.length).trimEnd()) === name));
     });
-    return matches.length ? {matches, action:click ? 'click' : 'focus', verb:click?.[2]} : null;
+    return matches.length ? {matches, action:click || enClick ? 'click' : 'focus', verb:click?.[2] || enClick?.[1].toLowerCase()} : null;
   }
   function expandedState(el) {
     if (el.matches('details > summary:first-of-type')) return el.parentElement.open;
@@ -429,6 +432,7 @@
       <p>Chrome 확장 프로그램 관리(chrome://extensions)에서 요기의 새로고침 ↻을 누르세요. 그다음 이 웹페이지를 새로고침하고 요기를 다시 열어 주세요.</p>
       <button type="button" class="retry">다시 확인</button> <button type="button" class="close">닫기</button>
       <span role="status"></span></section>`;
+    globalThis.YogiI18n?.bindMarkup(root);
     const retry=root.querySelector('.retry'), dismiss=root.querySelector('.close'), status=root.querySelector('[role=status]');
     const events=new AbortController(), previous=document.activeElement;
     function hide() {
@@ -443,8 +447,8 @@
       void message('closed').catch(()=>{});
     }
     function pageReload() {
-      root.querySelector('strong').textContent='이 페이지를 새로고침해 주세요';
-      root.querySelector('p').textContent='확장이 업데이트되어 이 탭의 요기 연결이 끊겼어요. 작성 중인 내용을 저장한 뒤 이 페이지를 새로고침하고 요기를 다시 열어 주세요.';
+      root.querySelector('strong').textContent=uiText`이 페이지를 새로고침해 주세요`;
+      root.querySelector('p').textContent=uiText`확장이 업데이트되어 이 탭의 요기 연결이 끊겼어요. 작성 중인 내용을 저장한 뒤 이 페이지를 새로고침하고 요기를 다시 열어 주세요.`;
       retry.hidden=true;
       status.textContent='';
     }
@@ -464,8 +468,8 @@
           return;
         }
         olderWorker=true;
-        status.textContent='아직 이전 버전이 열려 있어요.';
-      } catch { if (notice===updateNotice && !retry.hidden) status.textContent='현재 페이지를 새로고침한 뒤 요기를 열어 주세요.'; }
+        status.textContent=uiText`아직 이전 버전이 열려 있어요.`;
+      } catch { if (notice===updateNotice && !retry.hidden) status.textContent=uiText`현재 페이지를 새로고침한 뒤 요기를 열어 주세요.`; }
       finally { retry.disabled=false; }
     },{signal:events.signal});
     dismiss.addEventListener('click',event=>{if(event.isTrusted)close();},{signal:events.signal});
@@ -482,7 +486,9 @@
     const root = panelRoot(host);
     const surfaceTheme=globalThis.YogiTheme?.bind(host);
     surfaceTheme?.set(verifiedPreferences?.theme || lastTheme);
+    if (verifiedPreferences?.language) globalThis.YogiI18n?.set(verifiedPreferences.language);
     root.innerHTML = markup;
+    globalThis.YogiI18n?.bindMarkup(root);
     document.documentElement.append(host);
     const $ = (sel) => root.querySelector(sel),
       listeners = new AbortController();
@@ -678,7 +684,7 @@
       } catch (error) {
         if (voiceTicket !== ticket) return;
         voiceTicket = null;
-        status(error.message || '음성 창을 열지 못했어요. 다시 눌러 주세요.',false);
+        status(error.message || uiText`음성 창을 열지 못했어요. 다시 눌러 주세요.`,false);
       }
     }
     function expectsVoice(id) {
@@ -739,12 +745,12 @@
         const button = document.createElement('button');
         button.type = 'button';
         button.className = 'secondary';
-        button.textContent = row.name + ' 알아보기';
+        button.textContent = uiText`${row.name} 알아보기`;
         button.addEventListener('click',event => {
           if (!event.isTrusted) return;
           clearSuggestions();
           if (url !== location.href || YogiPageAgent.describeSubject(el)?.name !== row.name || !subjectPicker.selectElement(el)) {
-            status('항목이 바뀌었어요. 궁금한 부분을 다시 선택해 주세요.',false);
+            status(uiText`항목이 바뀌었어요. 궁금한 부분을 다시 선택해 주세요.`,false);
             return;
           }
           subjectPicker.startAction('explain');
@@ -771,20 +777,20 @@
       if (closed || document.hidden) return;
       if (dictation?.intercept(text)) { setQuestion(''); return; }
       setQuestion(text);
-      if (attachments.busy()) { status('첨부 파일을 읽고 있어요. 잠시 뒤 보내 주세요.',false); return; }
+      if (attachments.busy()) { status(uiText`첨부 파일을 읽고 있어요. 잠시 뒤 보내 주세요.`,false); return; }
       const files = attachments.files();
       if (files.length && !fromComposer) {
-        status('첨부 파일과 질문을 함께 보내려면 보내기를 눌러 주세요.',false);
+        status(uiText`첨부 파일과 질문을 함께 보내려면 보내기를 눌러 주세요.`,false);
         return;
       }
-      const goal = text.trim() || (files.length ? '첨부한 파일의 내용을 요약해 줘.' : '');
+      const goal = text.trim() || (files.length ? uiText`첨부한 파일의 내용을 요약해 줘.` : '');
       voice.question(goal);
       const selected=subjectPicker?.reference(subjectMode,goal);
       if (selected && !(selected.excerpt || selected.read)().length) {
-        status('지금 그 항목이 보이지 않아요. 다시 나타나면 누르거나 원하는 항목을 새로 선택해 주세요.',false); return;
+        status(uiText`지금 그 항목이 보이지 않아요. 다시 나타나면 누르거나 원하는 항목을 새로 선택해 주세요.`,false); return;
       }
       if (selected?.mode==='act' && selected.read().filter(row=>row.control).length!==1) {
-        status('대신 누를 버튼 하나를 선택하거나 원하는 작업을 적어 주세요.',false); return;
+        status(uiText`대신 누를 버튼 하나를 선택하거나 원하는 작업을 적어 주세요.`,false); return;
       }
       if (submit(goal, false, null, null, false, files, selected)) {
         setQuestion('');
@@ -802,7 +808,7 @@
       reset();
       flow = arrival = incoming = null;
       voice.stop();
-      status('멈췄어요. 다른 부탁을 말씀하거나 적어 주세요.');
+      status(uiText`멈췄어요. 다른 부탁을 말씀하거나 적어 주세요.`);
     }
     on($('.stopTask'), 'click', e => {
       if (e.isTrusted && (agent || delivery && !delivery.terminal)) stopRequested();
@@ -833,7 +839,7 @@
     function staleModel() {
       clearModelWork();
       needsModelRefresh = true;
-      status('이용 상태가 바뀌었어요. 질문을 다시 보내 주세요.');
+      status(uiText`이용 상태가 바뀌었어요. 질문을 다시 보내 주세요.`);
     }
     function approvalNote(text = '') {
       $('.approvalNotice').textContent = text;
@@ -842,9 +848,9 @@
     function setApproval(mode, ready) {
       approvalMode = mode;
       approvalReady = ready;
-      const [label] = approvalModes[mode];
+      const label = globalThis.YogiI18n?.text(approvalModes[mode][0]) || approvalModes[mode][0];
       $('.approvalLabel').textContent = label;
-      approvalToggle.setAttribute('aria-label', '승인 방식: ' + label);
+      approvalToggle.setAttribute('aria-label', uiText`승인 방식: ${label}`);
       approvalToggle.dataset.ready = String(ready);
       for (const item of approvalMenu.children)
         item.setAttribute('aria-checked', String(item.dataset.approvalMode === mode));
@@ -853,7 +859,7 @@
       const active = !!(agent || control || flow || pending || target || writing || picking || delivery && !delivery.terminal);
       reset();
       flow = incoming = arrival = null;
-      if (active) status('승인 방식이 바뀌었어요. 계속하려면 질문을 다시 보내 주세요.');
+      if (active) status(uiText`승인 방식이 바뀌었어요. 계속하려면 질문을 다시 보내 주세요.`);
     }
     function receiveApproval(value) {
       if (closed || !Object.hasOwn(approvalModes, value?.approvalMode)) return false;
@@ -889,7 +895,7 @@
       // Keep an existing or requested guide-only restriction while a write is unconfirmed.
       setApproval(approvalMode === 'guide' || mode === 'guide' ? 'guide' : 'ask', false);
       approvalToggle.setAttribute('aria-busy', 'true');
-      approvalNote('승인 방식을 저장하고 있어요…');
+      approvalNote(uiText`승인 방식을 저장하고 있어요…`);
       try {
         const saved = await message('setApprovalMode', { approvalMode: mode });
         if (closed) return;
@@ -901,7 +907,7 @@
       } catch {
         if (closed) return;
         approvalSaveFailed = true;
-        approvalNote('저장하지 못했어요. 이 탭은 ‘' + approvalModes[approvalMode][0] + '’로 진행해요. 다시 선택해 주세요.');
+        approvalNote(uiText`저장하지 못했어요. 이 탭은 ‘${approvalModes[approvalMode][0]}’로 진행해요. 다시 선택해 주세요.`);
       } finally {
         approvalSaving = false;
         approvalToggle.removeAttribute('aria-busy');
@@ -1029,7 +1035,7 @@
     }
     function fail(error) {
       once.hidden = true;
-      status(error.message || '다시 시도해 주세요.');
+      status(error.message || uiText`다시 시도해 주세요.`);
       $('.retry').hidden = false;
     }
     function permitMotion(label, manualInstruction) {
@@ -1039,7 +1045,7 @@
         return false;
       }
       if (automaticActions()) return true;
-      status(label + ' · 진행할까요?');
+      status(uiText`${label} · 진행할까요?`);
       $('.motionApproval').hidden = false;
       return new Promise(resolve => {
         motionDecision = granted => {
@@ -1054,7 +1060,7 @@
     }
     on($('.allowMove'), 'click', e => { if (e.isTrusted) motionDecision?.(true); });
     on($('.skipMove'), 'click', e => {
-      if (e.isTrusted && motionDecision) { reset(); flow = null; status('요청을 취소했어요.'); }
+      if (e.isTrusted && motionDecision) { reset(); flow = null; status(uiText`요청을 취소했어요.`); }
     });
     function lost() {
       if (closed || !target || pendingControlChange) return;
@@ -1063,7 +1069,7 @@
         return;
       }
       reset();
-      status('가리키던 항목이 화면에서 사라졌어요.');
+      status(uiText`가리키던 항목이 화면에서 사라졌어요.`);
     }
     function changed() {
       if (flow?.next) {
@@ -1074,7 +1080,7 @@
       } else {
         invalidate();
         cursor.idle(anchor);
-        status('화면이 바뀌었어요. 다음 질문을 입력해 주세요.');
+        status(uiText`화면이 바뀌었어요. 다음 질문을 입력해 주세요.`);
       }
     }
     function watchClick(el) {
@@ -1143,7 +1149,7 @@
         };
         once.hidden = true;
         once.disabled = true;
-        status('화면이 바뀌는지 확인하고 있어요.');
+        status(uiText`화면이 바뀌는지 확인하고 있어요.`);
         verify?.disconnect();
         verify = new MutationObserver(confirm);
         verify.observe(pageRoot, {
@@ -1173,9 +1179,9 @@
           ...c, appeared: !oldElements.has(c.element) && !oldNames.has(signature(c)),
         }));
         if (!controlsWithChanges.some(c => c.appeared)) return;
-        const action = data.action === 'input' ? '입력' : '클릭';
-        const prompt = flow.first + '\n사용자가 안내한 위치에서 ' + action +
-          '한 뒤 화면이 바뀌었습니다. 방금 나타난 후보는 이름 뒤에 표시했습니다. 원래 목표에 다음 행동이 필요하면 지금 할 행동 하나만 안내하고, 끝났으면 targetId를 비우세요.';
+        const action = data.action === 'input' ? uiText`입력` : uiText`클릭`;
+        const prompt = uiText`${flow.first}
+사용자가 안내한 위치에서 ${action}한 뒤 화면이 바뀌었습니다. 방금 나타난 후보는 이름 뒤에 표시했습니다. 원래 목표에 다음 행동이 필요하면 지금 할 행동 하나만 안내하고, 끝났으면 targetId를 비우세요.`;
         invalidate();
         cursor.idle(anchor);
         void askModel(prompt, controlsWithChanges, {followUp: true});
@@ -1234,8 +1240,8 @@
           if (canClick && automaticActions() && requestsClick(flow?.first || '')) {
             void clickTarget();
           } else if (canClick && approvalMode === 'ask' && requestsClick(flow?.first || '')) {
-            once.textContent = '이번 클릭 허용';
-          } else once.textContent = '한 번 보여줘';
+            once.textContent = uiText`이번 클릭 허용`;
+          } else once.textContent = uiText`한 번 보여줘`;
         },
       });
     }
@@ -1248,10 +1254,10 @@
     }
     function labelPosition(mark) {
       const replacing = mark.end > mark.start || (mark.range && !mark.range.collapsed);
-      $('.writeLabel').textContent = mark.name + (replacing ? ' · 선택한 글 바꾸기' : ' · 입력할 내용');
+      $('.writeLabel').textContent = mark.name + (replacing ? uiText` · 선택한 글 바꾸기` : uiText` · 입력할 내용`);
     }
     function preview(mark, text, automatic = false, code = null) {
-      if (!typing.current(mark)) throw Error('입력칸이 바뀌었어요. 현재 화면에서 다시 요청해 주세요.');
+      if (!typing.current(mark)) throw Error(uiText`입력칸이 바뀌었어요. 현재 화면에서 다시 요청해 주세요.`);
       preparedCode = code;
       $('.retarget').hidden=!!dictation?.owns(mark);
       $('.generate').hidden=!!dictation?.owns(mark);
@@ -1271,15 +1277,15 @@
         panel.classList.add('away');
       const guard = generation;
       cursor.guide(mark.el, {
-        text:inGuide ? '이곳에 입력하세요.' : '이곳에 입력할게요.',
-        reason:inGuide ? '필요한 내용을 초안에서 복사해 직접 넣을 수 있어요.' :
-          canAutoWrite ? '요청한 내용을 이 위치에 입력해요.' : '내용을 확인하고 ‘여기에 입력’을 누르세요.',
+        text:inGuide ? uiText`이곳에 입력하세요.` : uiText`이곳에 입력할게요.`,
+        reason:inGuide ? uiText`필요한 내용을 초안에서 복사해 직접 넣을 수 있어요.` :
+          canAutoWrite ? uiText`요청한 내용을 이 위치에 입력해요.` : uiText`내용을 확인하고 ‘여기에 입력’을 누르세요.`,
         onArrive:() => {
           if (canAutoWrite && writing === mark && guard === generation && !flow?.interrupted &&
               $('.draft').value === text && automaticActions()) void applyWriting();
         }
       });
-      status(mark.field ? '' : '코드 셀 본문에서 입력할 위치를 한 번 클릭해 주세요.');
+      status(mark.field ? '' : uiText`코드 셀 본문에서 입력할 위치를 한 번 클릭해 주세요.`);
     }
     function pick(text) {
       reset();
@@ -1287,12 +1293,12 @@
       picking = true;
       $('.panel').classList.add('picking');
       pickText = text;
-      status('원하는 입력칸이나 코드 셀 안에서 글을 넣을 위치를 클릭하세요.');
+      status(uiText`원하는 입력칸이나 코드 셀 안에서 글을 넣을 위치를 클릭하세요.`);
     }
     async function useAnswer(reply, req) {
       if (req.generation !== generation || location.href !== req.url) return;
       const c = req.map.get(reply?.targetId);
-      if (!c) throw Object.assign(Error('답변의 대상 ID가 이번 후보와 달라요.'), { code: 'target_mismatch' });
+      if (!c) throw Object.assign(Error(uiText`답변의 대상 ID가 이번 후보와 달라요.`), { code: 'target_mismatch' });
       if (req.task) {
         const result = tasks.read(reply.text);
         await applyTask(req, c, result);
@@ -1310,7 +1316,7 @@
       }
       if (c.browserTab) {
         if (!['focus', 'click'].includes(reply.action) || !routing || req.route !== routing)
-          throw Error('이번 질문에서 선택한 탭을 다시 확인해 주세요.');
+          throw Error(uiText`이번 질문에서 선택한 탭을 다시 확인해 주세요.`);
         await moveTo(c, routing);
         return;
       }
@@ -1328,7 +1334,7 @@
     async function askModel(q, list, { route = null, retryTabs = false, draft = false, task = null, previousDraft = null, correcting = false, followUp = false, scrollSearch = false, taskId } = {}) {
       const expectedModelRevision = flow?.modelRevision ?? modelRevision;
       if (needsModelRefresh || expectedModelRevision < 0 || expectedModelRevision !== modelRevision) {
-        status('요기 연결을 확인하지 못했어요. 질문을 다시 보내 주세요.');
+        status(uiText`요기 연결을 확인하지 못했어요. 질문을 다시 보내 주세요.`);
         return;
       }
       // Decimal digits are easier for text models to copy. Every snapshot has
@@ -1342,14 +1348,14 @@
         draft,
         question: q,
         candidates: Array.from(map, ([id, c]) => ({
-          id, name: c.appeared ? c.name + ' (방금 나타남)' : c.name, role: c.role,
+          id, name: c.appeared ? uiText`${c.name} (방금 나타남)` : c.name, role: c.role,
         })),
       };
       const req = { payload, map, generation, expectedModelRevision, url: location.href, route, retryTabs, task, previousDraft, correcting, followUp, scrollSearch,
         taskId:taskId ?? (agent?.goal === q ? agent.id : payload.observationId) };
       pending = req;
       status(
-        correcting ? '현재 화면에서 대상을 다시 확인하고 있어요…' : (task ? tasks.definitions[task].name + '에 넣을 내용을 준비하고 있어요…' : draft ? '입력할 내용을 작성하고 있어요…' : '다음 행동을 고르고 있어요…'),
+        correcting ? uiText`현재 화면에서 대상을 다시 확인하고 있어요…` : (task ? uiText`${tasks.definitions[task].name}에 넣을 내용을 준비하고 있어요…` : draft ? uiText`입력할 내용을 작성하고 있어요…` : uiText`다음 행동을 고르고 있어요…`),
       );
       try {
         const result = await message('ask', {taskId:req.taskId,payload,observedURL:req.url,expectedModelRevision});
@@ -1365,7 +1371,7 @@
       if (duplicate && !(tab.previous && asksForPrevious(flow.first))) {
         releaseRoute();
         pending = null;
-        fail(Error('이름이 같은 참여 탭이 여러 개예요. 원하는 탭을 직접 열고 거기서 질문해 주세요.'));
+        fail(Error(uiText`이름이 같은 참여 탭이 여러 개예요. 원하는 탭을 직접 열고 거기서 질문해 주세요.`));
         return;
       }
       if (Number.isInteger(tab.linkIndex)) {
@@ -1373,31 +1379,31 @@
         if (!link?.element.isConnected || link.element.href !== link.url || elements.label(link.element) !== link.name ||
             !elements.visible(link.element) || link.element.hasAttribute('download')) {
           releaseRoute();
-          status('링크가 바뀌었어요. 현재 화면에서 다시 질문해 주세요.');
+          status(uiText`링크가 바뀌었어요. 현재 화면에서 다시 질문해 주세요.`);
           return;
         }
       }
       if (ticket.approved !== tab.id) {
-        const allowed = await permitMotion('탭 이동 · ' + tab.name, tab.name + ' 탭을 직접 열어 주세요.');
+        const allowed = await permitMotion(uiText`탭 이동 · ${tab.name}`, uiText`${tab.name} 탭을 직접 열어 주세요.`);
         if (!allowed || routing !== ticket || ticket.url !== location.href || document.hidden) return;
         ticket.approved = tab.id;
       }
       ticket.switching = true;
       pending = null;
-      status(tab.name + ' · 이동하고 있어요.');
+      status(uiText`${tab.name} · 이동하고 있어요.`);
       try {
         ticket.choice = tab;
         const result = await message('routeSwitch', { requestId: ticket.id, id: tab.id, question: ticket.question });
         if (routing === ticket && result?.permissionPending) {
           ticket.switching = false;
-          status('Chrome에서 이 사이트 접근을 허용하면 요청을 이어가요.');
+          status(uiText`Chrome에서 이 사이트 접근을 허용하면 요청을 이어가요.`);
         } else if (routing === ticket && result?.reselect) {
           ticket.switching = false;
           ticket.approved = null;
           ticket.choice = null;
           if (result.tabs?.length) {
             ticket.tabs = result.tabs;
-            presentChoices('어느 탭에서 할까요?', ticket.tabs, choice => {
+            presentChoices(uiText`어느 탭에서 할까요?`, ticket.tabs, choice => {
               if (routing === ticket) { ticket.picked = true; void moveTo(choice, ticket); }
             });
           } else await withTabs(elements.collect(flow.first, host), 'explicit');
@@ -1414,12 +1420,13 @@
     function offerTabs(text) {
       releaseRoute();
       pending = null;
-      status(text + ' 이동할 탭의 이름이나 사이트 주소를 질문에 넣어 주세요.');
+      status(uiText`${text} 이동할 탭의 이름이나 사이트 주소를 질문에 넣어 주세요.`);
       $('.retry').hidden = false;
     }
     function localQuestion() {
       return flow?.arrivedHere
-        ? '이미 요청한 탭으로 이동했어요. 현재 페이지에서 남은 행동 한 가지만 안내해 주세요.\n' + flow.first
+        ? uiText`이미 요청한 탭으로 이동했어요. 현재 페이지에서 남은 행동 한 가지만 안내해 주세요.
+${flow.first}`
         : flow.first;
     }
     function linksToOpen(q) {
@@ -1437,20 +1444,20 @@
         const result = await message('routeOptions', { requestId: ticket.id, question: ticket.question, explicit:why === 'explicit', guideOnly:approvalMode === 'guide', links:ticket.links.map(({name,url}) => ({name,url})) });
         if (closed || routing !== ticket || ticket.url !== location.href) return;
         if (result?.permissionPending) {
-          status('Chrome에서 열린 탭 확인을 허용하면 요청을 이어가요.');
+          status(uiText`Chrome에서 열린 탭 확인을 허용하면 요청을 이어가요.`);
           return;
         }
         const tabs = (result?.tabs || []).slice(0, 80).map((tab) => ({ ...tab, browserTab: true, role: 'browser tab' }));
         ticket.tabs = tabs;
         if (result?.ambiguous && tabs.length) {
-          presentChoices('어느 탭에서 할까요?', tabs, tab => {
+          presentChoices(uiText`어느 탭에서 할까요?`, tabs, tab => {
             if (routing === ticket) { ticket.picked = true; void moveTo(tab, ticket); }
           });
           return;
         }
         if (!tabs.length) {
           releaseRoute();
-          offerTabs(why === 'explicit' ? '현재 함께 안내할 다른 탭이 없어요.' : '현재 화면에서 맞는 대상을 찾지 못했어요.');
+          offerTabs(why === 'explicit' ? uiText`현재 함께 안내할 다른 탭이 없어요.` : uiText`현재 화면에서 맞는 대상을 찾지 못했어요.`);
           return;
         }
         // A named destination can be resolved locally without disclosing tab labels to a provider.
@@ -1463,7 +1470,7 @@
           if (tabs.length === 1 && /다른\s*탭|\b(?:other|another) tab\b/iu.test(flow.first)) {
             await moveTo(tabs[0], ticket);
           } else {
-            presentChoices('어느 탭으로 이동할까요?', tabs, tab => {
+            presentChoices(uiText`어느 탭으로 이동할까요?`, tabs, tab => {
               if (routing === ticket) { ticket.picked = true; void moveTo(tab, ticket); }
             });
           }
@@ -1499,18 +1506,18 @@
           if (error) reject(error);
           else resolve();
         }
-        const cancelled = () => finish(new Error('그래프 작성을 중지했어요.'));
-        const deadline = setTimeout(() => finish(new Error('수식칸의 위치를 다시 확인해 주세요.')), 4000);
+        const cancelled = () => finish(new Error(uiText`그래프 작성을 중지했어요.`));
+        const deadline = setTimeout(() => finish(new Error(uiText`수식칸의 위치를 다시 확인해 주세요.`)), 4000);
         if (signal.aborted) { cancelled(); return; }
         signal.addEventListener('abort', cancelled, {once:true});
-        cursor.guide(progress.element, {text:progress.expression, reason:'이 칸에 수식을 입력해요.', onArrive:() => finish()});
+        cursor.guide(progress.element, {text:progress.expression, reason:uiText`이 칸에 수식을 입력해요.`, onArrive:() => finish()});
       });
     }
     async function startTask(kind) {
       const questionText = flow.first;
       const count = kind === 'slides' && tasks.slideCount(questionText);
       if (count !== null && kind === 'slides' && (count < 1 || count > 12)) {
-        status('한 번에 만들 슬라이드 수를 1~12장으로 정해 주세요.');
+        status(uiText`한 번에 만들 슬라이드 수를 1~12장으로 정해 주세요.`);
         return;
       }
       const ask = candidate => askModel(tasks.prompt(kind, questionText), [candidate], {draft:true, task:kind});
@@ -1518,24 +1525,24 @@
       if (kind === 'code') {
         const {choices, selected} = codeTask.targets({preferred:lastCaret});
         if (selected) await ask(selected);
-        else if (choices.length) presentChoices('프로그램을 작성할 편집기를 골라 주세요.', choices, c => void ask(c));
+        else if (choices.length) presentChoices(uiText`프로그램을 작성할 편집기를 골라 주세요.`, choices, c => void ask(c));
         else await ask(output);
       } else if (kind === 'graph') {
         if (!graphTask.isSupported()) {
-          if (flow.localOnly) { status('그래프를 추가할 Desmos 계산기 탭에서 요기를 열어 주세요.'); return; }
-          flow.destinationQuestion = 'Desmos에서 ' + lastQuestion;
+          if (flow.localOnly) { status(uiText`그래프를 추가할 Desmos 계산기 탭에서 요기를 열어 주세요.`); return; }
+          flow.destinationQuestion = uiText`Desmos에서 ${lastQuestion}`;
           await withTabs([], 'explicit');
           return;
         }
         const element = graphTask.anchor();
-        if (!element) { status('Desmos의 수식 목록을 열고 다시 요청해 주세요.'); return; }
-        await ask({element, name:'현재 Desmos 계산기의 수식 목록', role:'textbox'});
+        if (!element) { status(uiText`Desmos의 수식 목록을 열고 다시 요청해 주세요.`); return; }
+        await ask({element, name:uiText`현재 Desmos 계산기의 수식 목록`, role:'textbox'});
       } else await ask(output);
     }
     async function applyTask(req, candidate, result) {
       if (document.hidden || !candidate.element?.isConnected || req.generation !== generation ||
           req.url !== location.href || req.expectedModelRevision !== modelRevision)
-        throw Error('작성할 화면이 바뀌었어요. 현재 탭에서 다시 요청해 주세요.');
+        throw Error(uiText`작성할 화면이 바뀌었어요. 현재 탭에서 다시 요청해 주세요.`);
       const panel = $('.result');
       const title = $('.resultTitle');
       title.textContent = result.title;
@@ -1543,16 +1550,16 @@
       if (req.task === 'slides') {
         const expected = tasks.slideCount(flow.first);
         if (!Array.isArray(result.slides) || result.slides.length > 12 || (expected && result.slides.length !== expected))
-          throw Error('모델이 만든 슬라이드 장수가 요청과 달라요. 다시 시도해 주세요.');
+          throw Error(uiText`모델이 만든 슬라이드 장수가 요청과 달라요. 다시 시도해 주세요.`);
         const file = slidesTask.create(result);
         for (const slide of result.slides) {
           const item = document.createElement('li');
           item.textContent = slide.title;
           $('.resultItems').append(item);
         }
-        offerFile(file, result.title, 'pptx', 'PowerPoint 파일 받기');
+        offerFile(file, result.title, 'pptx', uiText`PowerPoint 파일 받기`);
         panel.hidden = false;
-        status(result.slides.length + '장의 편집 가능한 발표 파일을 만들었어요.');
+        status(uiText`${result.slides.length}장의 편집 가능한 발표 파일을 만들었어요.`);
       } else if (req.task === 'code') {
         if (candidate.mark) {
           const code = codeTask.materialize(result, candidate, {question:flow.first});
@@ -1560,14 +1567,14 @@
           return;
         }
         if (typeof result.code !== 'string' || !result.code.trim() || result.code.length > 6000 || typeof result.language !== 'string')
-          throw Error('생성된 코드의 형식을 확인하지 못했어요.');
+          throw Error(uiText`생성된 코드의 형식을 확인하지 못했어요.`);
         const extensions = new Map(Object.entries({python:'py',javascript:'js',typescript:'ts',html:'html',css:'css',java:'java',rust:'rs',cpp:'cpp'}));
         $('.resultCode').value = result.code;
         $('.resultCode').hidden = false;
         offerFile(new Blob([result.code], {type:'text/plain;charset=utf-8'}), result.title,
-          extensions.get(result.language.trim().toLowerCase()) || 'txt', '소스 파일 받기');
+          extensions.get(result.language.trim().toLowerCase()) || 'txt', uiText`소스 파일 받기`);
         panel.hidden = false;
-        status('현재 탭에서 코드 편집기를 찾지 못해 소스 파일로 준비했어요.');
+        status(uiText`현재 탭에서 코드 편집기를 찾지 못해 소스 파일로 준비했어요.`);
       } else {
         const expressions = graphTask.validate(result.expressions);
         for (const expr of expressions) {
@@ -1576,23 +1583,23 @@
           $('.resultItems').append(item);
         }
         panel.hidden = false;
-        if (!await permitMotion('Desmos 수식 ' + expressions.length + '개 추가', '수식 목록에 표시된 식을 차례로 입력하세요.') ||
+        if (!await permitMotion(uiText`Desmos 수식 ${expressions.length}개 추가`, uiText`수식 목록에 표시된 식을 차례로 입력하세요.`) ||
             req.generation !== generation || document.hidden) return;
         const op = beginControl('type');
         try {
           if (!await prepareControl(op)) return;
           const summary = await graphTask.run(expressions, {signal:op.controller.signal, async onProgress(p) {
-            status('Desmos에서 수식 ' + p.completed + '/' + p.total + '개 확인');
+            status(uiText`Desmos에서 수식 ${p.completed}/${p.total}개 확인`);
             if (p.phase === 'writing') await pointAtExpression(p, op.controller.signal);
           }});
           if (control !== op || req.generation !== generation) return;
           finishControl(op, true);
           cursor.idle(anchor);
-          status('Desmos에서 수식 ' + summary.completed + '개를 확인했어요. 새로 추가한 식은 ' + summary.inserted + '개예요.');
+          status(uiText`Desmos에서 수식 ${summary.completed}개를 확인했어요. 새로 추가한 식은 ${summary.inserted}개예요.`);
         } catch (err) {
           if (req.generation === generation && !op.controller.signal.aborted) {
             cursor.idle(anchor);
-            throw Error((err.completed || 0) + '/' + expressions.length + '개 확인. ' + err.message);
+            throw Error(uiText`${(err.completed || 0) + '/' + expressions.length}개 확인. ${err.message}`);
           }
         } finally { finishControl(op, false); }
       }
@@ -1638,11 +1645,11 @@
       if (document.hidden) return;
       const original = [...req.map.values()];
       if (req.route && !original.some((c) => !c.browserTab)) {
-        status('이번 답변에서 이동할 탭을 확인하지 못했어요. 원하는 탭 이름을 넣어 다시 질문해 주세요.');
+        status(uiText`이번 답변에서 이동할 탭을 확인하지 못했어요. 원하는 탭 이름을 넣어 다시 질문해 주세요.`);
         return;
       }
       if (req.correcting) {
-        status('화면을 다시 확인했지만 요청에 맞는 대상을 찾지 못했어요.');
+        status(uiText`화면을 다시 확인했지만 요청에 맞는 대상을 찾지 못했어요.`);
         return;
       }
       let list;
@@ -1657,7 +1664,7 @@
         list = freshFields();
       }
       if (!list.length) {
-        status(req.previousDraft !== null ? '초안을 요청한 뒤 입력칸이 바뀌어 입력을 멈췄어요.' : '현재 화면에서 요청에 맞는 대상을 찾지 못했어요.');
+        status(req.previousDraft !== null ? uiText`초안을 요청한 뒤 입력칸이 바뀌어 입력을 멈췄어요.` : uiText`현재 화면에서 요청에 맞는 대상을 찾지 못했어요.`);
         return;
       }
       // Retry with new element IDs while preserving the caller's original goal and billing identity.
@@ -1671,7 +1678,7 @@
       if (err.code === 'target_mismatch' || (req.correcting && err.code === 'no_match')) { await recoverMismatch(req); return; }
       if (req.followUp && err.code === 'no_match') {
         reset();
-        status('화면이 바뀌었어요. 더 필요한 일이 있으면 질문해 주세요.');
+        status(uiText`화면이 바뀌었어요. 더 필요한 일이 있으면 질문해 주세요.`);
         return;
       }
       if (req.previousDraft !== null) {
@@ -1690,14 +1697,14 @@
       } else if (req.retryTabs && !flow?.localOnly) {
         await withTabs(elements.collect(flow.first, host), 'noMatch');
       } else if (req.route) {
-        offerTabs('함께 안내 중인 탭에서도 맞는 대상을 찾지 못했어요.');
+        offerTabs(uiText`함께 안내 중인 탭에서도 맞는 대상을 찾지 못했어요.`);
       } else {
-        fail(Error('현재 화면에서 맞는 대상을 찾지 못했어요. 화면을 바꾸거나 질문을 더 구체적으로 입력해 주세요.'));
+        fail(Error(uiText`현재 화면에서 맞는 대상을 찾지 못했어요. 화면을 바꾸거나 질문을 더 구체적으로 입력해 주세요.`));
       }
     }
     async function withScroll(run) {
       const guard = generation;
-      if (!await permitMotion('화면 스크롤', '원하는 위치까지 화면을 직접 스크롤해 주세요.') ||
+      if (!await permitMotion(uiText`화면 스크롤`, uiText`원하는 위치까지 화면을 직접 스크롤해 주세요.`) ||
           guard !== generation || document.hidden) return null;
       const controller = new AbortController();
       scrollController = controller;
@@ -1719,7 +1726,7 @@
     async function movePage(cmd, area = scroll.container(cmd, lastPageElement, host)) {
       if (!area?.isConnected || (area !== document.scrollingElement && !elements.visible(area))) {
         if (flow) flow.scan = null;
-        status('스크롤할 영역을 찾지 못했어요. 원하는 목록 안을 클릭한 뒤 다시 요청해 주세요.');
+        status(uiText`스크롤할 영역을 찾지 못했어요. 원하는 목록 안을 클릭한 뒤 다시 요청해 주세요.`);
         return null;
       }
       return withScroll((signal, onStart) => scroll.move(area, cmd, signal, onStart));
@@ -1730,7 +1737,7 @@
       const job = flow?.scan;
       while (job && job.remaining > 0) {
         job.remaining--;
-        status('다음 화면에서 대상을 찾고 있어요…');
+        status(uiText`다음 화면에서 대상을 찾고 있어요…`);
         const moved = await movePage(job.command, job.pane);
         if (moved === null || flow?.scan !== job) return;
         if (!moved) break;
@@ -1742,22 +1749,22 @@
         await withTabs(elements.collect(flow.first, host), 'noMatch');
         return;
       }
-      fail(Error('확인한 화면에서 맞는 대상을 찾지 못했어요. 대상 이름이나 찾을 위치를 더 알려 주세요.'));
+      fail(Error(uiText`확인한 화면에서 맞는 대상을 찾지 못했어요. 대상 이름이나 찾을 위치를 더 알려 주세요.`));
     }
     async function handleScroll(cmd) {
       if (cmd.direct) {
-        status('화면을 스크롤하고 있어요…');
+        status(uiText`화면을 스크롤하고 있어요…`);
         const moved = await movePage(cmd);
         if (moved === null) return;
         if (moved && flow?.next) { changed(); return; }
-        if (moved) status(cmd.sign > 0 ? '아래로 스크롤했어요.' : '위로 스크롤했어요.');
-        else status(cmd.sign > 0 ? '이 영역에서는 더 아래로 내려갈 수 없어요.' : '이 영역에서는 더 위로 올라갈 수 없어요.');
+        if (moved) status(cmd.sign > 0 ? uiText`아래로 스크롤했어요.` : uiText`위로 스크롤했어요.`);
+        else status(cmd.sign > 0 ? uiText`이 영역에서는 더 아래로 내려갈 수 없어요.` : uiText`이 영역에서는 더 위로 올라갈 수 없어요.`);
         return;
       }
       const scoped = ['sidebar', 'toc', 'pane'].includes(cmd.scope);
       const pane = scoped ? scroll.container(cmd, lastPageElement, host) : undefined;
       if (scoped && !pane) {
-        status('찾을 목록을 확인하지 못했어요. 원하는 목록 안을 클릭하고 다시 요청해 주세요.');
+        status(uiText`찾을 목록을 확인하지 못했어요. 원하는 목록 안을 클릭하고 다시 요청해 주세요.`);
         return;
       }
       const match = scroll.destination(flow.first, host, pane);
@@ -1771,12 +1778,12 @@
         return;
       }
       flow.scan = job;
-      status('화면을 옮겨 대상을 확인하고 있어요…');
+      status(uiText`화면을 옮겨 대상을 확인하고 있어요…`);
       const moved = match ? await withScroll((signal, onStart) => scroll.reveal(match, signal, pane, onStart)) : await movePage(cmd, pane);
       if (moved === null || flow?.scan !== job) return;
       if (match && !moved) {
         flow.scan = null;
-        fail(Error('대상이 바뀌었거나 화면에 가려져 있어요. 위치를 확인하고 다시 찾아 주세요.'));
+        fail(Error(uiText`대상이 바뀌었거나 화면에 가려져 있어요. 위치를 확인하고 다시 찾아 주세요.`));
         return;
       }
       const list = elements.collect(flow.first, host, pane);
@@ -1814,16 +1821,16 @@
       }
       if (!guidanceOnly(instruction) && typing.intents.test(flow.first) && (flow.arrivedHere || !wantsAnotherTab(flow.first))) {
         const list = freshFields();
-        if (!list.length) { status('지금 보이는 화면에 입력할 수 있는 칸이 없어요. 입력칸을 연 뒤 다시 요청해 주세요.'); return; }
+        if (!list.length) { status(uiText`지금 보이는 화면에 입력할 수 있는 칸이 없어요. 입력칸을 연 뒤 다시 요청해 주세요.`); return; }
         const chosen = certainField(flow.first, list);
         const literal = typing.literalText(flow.first);
         if (literal !== null) {
           const write = field => {
             if (typing.current(field.mark)) preview(field.mark, literal, true);
-            else status('입력칸이 바뀌었어요. 다시 요청해 주세요.');
+            else status(uiText`입력칸이 바뀌었어요. 다시 요청해 주세요.`);
           };
           if (chosen) write(chosen);
-          else presentChoices('어느 칸에 입력할까요?', list, write);
+          else presentChoices(uiText`어느 칸에 입력할까요?`, list, write);
         } else await askModel(localQuestion(), chosen ? [chosen] : list, {draft:true});
         return;
       }
@@ -1835,25 +1842,25 @@
         if (matches.length > 1) {
           const ordered = matches.map(c => ({c, rect:c.anchor.getBoundingClientRect()}))
             .sort((a,b) => a.rect.top - b.rect.top || a.rect.left - b.rect.left);
-          presentChoices('같은 이름의 항목이 여러 개예요. 어떤 항목인지 골라 주세요.',
-            ordered.map(({c}, i) => ({name:c.name + ' · 화면 순서 ' + (i + 1), candidate:c})),
+          presentChoices(uiText`같은 이름의 항목이 여러 개예요. 어떤 항목인지 골라 주세요.`,
+            ordered.map(({c}, i) => ({name:uiText`${c.name} · 화면 순서 ${i + 1}`, candidate:c})),
             choice => display(choice.candidate));
         } else display(matches[0]);
         return;
       }
       function display(candidate) {
-        if (!validCandidate(candidate)) { status('선택한 항목이 바뀌었어요. 현재 화면에서 다시 요청해 주세요.'); return; }
+        if (!validCandidate(candidate)) { status(uiText`선택한 항목이 바뀌었어요. 현재 화면에서 다시 요청해 주세요.`); return; }
         const {action, verb} = named;
-        const desired = ['열어', '펼쳐'].includes(verb) ? true : verb === '접어' ? false : null;
+        const desired = ['열어', '펼쳐', 'open', 'expand'].includes(verb) ? true : ['접어','collapse'].includes(verb) ? false : null;
         const state = expandedState(candidate.element);
         if (desired !== null && state === desired) {
           if (flow.next) changed();
-          else status('‘' + candidate.name + '’' + (state ? ' 항목이 이미 열려 있어요.' : ' 항목이 이미 접혀 있어요.'));
+          else status('‘' + candidate.name + '’' + (state ? uiText` 항목이 이미 열려 있어요.` : uiText` 항목이 이미 접혀 있어요.`));
           return;
         }
         flow.scan = null;
-        const guide = action === 'click' ? '‘' + candidate.name + '’ 항목을 누르세요.' : '‘' + candidate.name + '’ 항목이 여기 있어요.';
-        show(candidate, {action, guide, reason:'현재 화면에서 요청한 이름과 일치해요.', desired}, list);
+        const guide = action === 'click' ? uiText`‘${candidate.name}’ 항목을 누르세요.` : uiText`‘${candidate.name}’ 항목이 여기 있어요.`;
+        show(candidate, {action, guide, reason:uiText`현재 화면에서 요청한 이름과 일치해요.`, desired}, list);
       }
       const here = !explicitBrowserChange(flow.first) && (
         namedTab(flow.first, [{ name: document.title }]) ||
@@ -1864,7 +1871,7 @@
       } else if (list.length) {
         await askModel(localQuestion(), list, { retryTabs: !flow.localOnly && !here });
       } else {
-        fail(Error('지금 보이는 버튼이나 입력칸을 찾지 못했어요. 화면을 옮긴 뒤 다시 찾아 주세요.'));
+        fail(Error(uiText`지금 보이는 버튼이나 입력칸을 찾지 못했어요. 화면을 옮긴 뒤 다시 찾아 주세요.`));
       }
     }
     function clearDelivery() {
@@ -1881,7 +1888,7 @@
       const run = agent;
       if (!run) return;
       if (run.historyStarted && !run.historyFinished && !keepHandoff && !run.transferring)
-        void saveHistory(run,'historyOutcome',{outcome:'작업을 중단했어요.'});
+        void saveHistory(run,'historyOutcome',{outcome:uiText`작업을 중단했어요.`});
       agent = null;
       $('.stopTask').hidden = true;
       run.controller.abort();
@@ -1894,7 +1901,7 @@
     function traceAgent(log) {
       const box = $('.agentTrace');
       box.hidden = !log.length;
-      box.querySelector('summary').textContent = '작업 기록 (' + log.length + ')';
+      box.querySelector('summary').textContent = uiText`작업 기록 (${log.length})`;
       const items = log.map(h => {
         const li = document.createElement('li');
         li.textContent = [h.target,h.result].filter(Boolean).join(' · ');
@@ -1930,7 +1937,7 @@
         };
         const abort = () => {
           if (!settled && agent===run) cursor.idle(anchor);
-          done(new DOMException('취소','AbortError'));
+          done(new DOMException(uiText`취소`,'AbortError'));
         };
         const visibility = () => {
           if (!document.hidden) return;
@@ -1940,7 +1947,7 @@
         };
         const timer = setTimeout(() => {
           if (agent===run) cursor.idle(anchor);
-          done(Error('대상의 위치가 바뀌었어요.'));
+          done(Error(uiText`대상의 위치가 바뀌었어요.`));
         },4000);
         if (signal.aborted) { abort(); return; }
         if (document.hidden) { visibility(); return; }
@@ -1954,7 +1961,7 @@
           done(); return;
         }
         cursor.guide(el, {text:answer.guide, reason:answer.reason, stillMatches,
-          onLost:() => done(Error('안내하던 대상이 사라졌어요.')), onArrive:() => {
+          onLost:() => done(Error(uiText`안내하던 대상이 사라졌어요.`)), onArrive:() => {
           if (!settled && !signal.aborted) narrate([answer.guide, answer.reason].filter(Boolean).join(' '));
           done();
         }});
@@ -1967,7 +1974,9 @@
       const run = agent;
       showAgentPhase(run,'approval');
       unfold();
-      status(answer.guide + (['type','replace'].includes(answer.action) ? '\n입력할 내용 · ' + answer.value : '') + '\n이번 조작을 허용할까요?');
+      status(uiText`${answer.guide + (['type','replace'].includes(answer.action) ? uiText`
+입력할 내용 · ${answer.value}` : '')}
+이번 조작을 허용할까요?`);
       $('.motionApproval').hidden = false;
       return new Promise(resolve => {
         motionDecision = yes => {
@@ -1992,17 +2001,17 @@
           msg.sourceURL && msg.sourceURL!==location.href || delivery.terminal) return;
       const site=msg.site || delivery.site;
       const labels={
-        loading:'목적지 탭을 열었어요. 페이지가 로드되면 작업을 전달해요.',
-        retrying:'작업할 탭의 화면을 다시 확인하고 있어요.',
-        permission:site ? site+'에서 작업을 이어가려면 사이트 접근을 허용해 주세요. 허용하면 요기가 이어서 진행해요.' :
-          '요기가 연 새 탭에서 Chrome 오른쪽 위 퍼즐 아이콘을 누르고 요기를 선택해 주세요.',
-        'verify-site':'요청한 사이트는 이미 허용됐어요. 새 탭의 주소를 확인해 주세요. Chrome 주소 표시줄에 요기 접근 요청이 보이면 허용하거나, 그 탭에서 요기 아이콘을 누르면 이어서 확인해요.',
-        received:'요기가 목적지 탭에서 같은 작업을 이어가고 있어요. 그 탭에서 진행 상황을 볼 수 있어요.',
-        stopped:'사이트 접근을 기다리던 작업을 멈췄어요.',
-        interrupted:'탭이나 작업 상태가 바뀌어 목적지로 작업을 전달하지 못했어요.',
-        redirected:'요청한 주소와 다른 페이지가 열려 작업을 멈췄어요. 주소를 확인한 뒤 해당 탭에서 다시 요청해 주세요.',
-        expired:'새 탭에서 작업을 이어갈 시간이 지났어요. 목적지에서 다시 요청해 주세요.',
-        failed:'목적지 페이지에 작업을 전달하지 못했어요. 주소와 사이트 접근 권한을 확인해 주세요.',
+        loading:uiText`목적지 탭을 열었어요. 페이지가 로드되면 작업을 전달해요.`,
+        retrying:uiText`작업할 탭의 화면을 다시 확인하고 있어요.`,
+        permission:site ? uiText`${site}에서 작업을 이어가려면 사이트 접근을 허용해 주세요. 허용하면 요기가 이어서 진행해요.` :
+          uiText`요기가 연 새 탭에서 Chrome 오른쪽 위 퍼즐 아이콘을 누르고 요기를 선택해 주세요.`,
+        'verify-site':uiText`요청한 사이트는 이미 허용됐어요. 새 탭의 주소를 확인해 주세요. Chrome 주소 표시줄에 요기 접근 요청이 보이면 허용하거나, 그 탭에서 요기 아이콘을 누르면 이어서 확인해요.`,
+        received:uiText`요기가 목적지 탭에서 같은 작업을 이어가고 있어요. 그 탭에서 진행 상황을 볼 수 있어요.`,
+        stopped:uiText`사이트 접근을 기다리던 작업을 멈췄어요.`,
+        interrupted:uiText`탭이나 작업 상태가 바뀌어 목적지로 작업을 전달하지 못했어요.`,
+        redirected:uiText`요청한 주소와 다른 페이지가 열려 작업을 멈췄어요. 주소를 확인한 뒤 해당 탭에서 다시 요청해 주세요.`,
+        expired:uiText`새 탭에서 작업을 이어갈 시간이 지났어요. 목적지에서 다시 요청해 주세요.`,
+        failed:uiText`목적지 페이지에 작업을 전달하지 못했어요. 주소와 사이트 접근 권한을 확인해 주세요.`,
       };
       if (['permission','verify-site'].includes(delivery.state) && msg.state==='loading') return;
       if (delivery.state===msg.state && delivery.site===site) return;
@@ -2028,7 +2037,7 @@
       } catch (err) {
         if (closed || delivery!==request || request.state!=='permission' || request.sourceURL!==location.href) return;
         if (err.code==='access_expired') deliveryUpdate({...request,state:'expired'});
-        else status('사이트 접근 허용 창을 열지 못했어요. 버튼을 눌러 다시 시도해 주세요.');
+        else status(uiText`사이트 접근 허용 창을 열지 못했어요. 버튼을 눌러 다시 시도해 주세요.`);
       } finally {
         if (delivery===request) siteAccess.disabled=false;
       }
@@ -2042,12 +2051,12 @@
         const kind = ({replace:'type',press:'key',open_tab:'tab'})[action] || action;
         const op = beginControl(kind, undefined, run);
         try {
-          if (!await prepareControl(op)) throw Error('조작이 중지됐어요.');
+          if (!await prepareControl(op)) throw Error(uiText`조작이 중지됐어요.`);
           if (run.backgroundAuthorized) {
             await message('agentVerify',{runId:run.id,goal:run.goal,observedURL:location.href,expectedModelRevision:run.revision});
           }
           signal.throwIfAborted();
-          if (!current()) throw Error('조작하기 전에 화면이 바뀌었어요.');
+          if (!current()) throw Error(uiText`조작하기 전에 화면이 바뀌었어요.`);
           run.route.allow(nav);
           const outcome = await execute();
           finishControl(op,outcome.ok && outcome.changed);
@@ -2104,18 +2113,18 @@
       {
         const prefs = await message('preferences');
         signal.throwIfAborted();
-        if (!['free','pro'].includes(prefs.account?.state) || !prefs.account.defaultModel) throw Error('이용권에 포함된 AI의 준비 상태를 확인해 주세요.');
-        if (prefs.includedAI!==true || prefs.monthlyQuota!==true) throw Error('요기를 다시 로드하고 이 페이지를 새로고침해 주세요.');
+        if (!['free','pro'].includes(prefs.account?.state) || !prefs.account.defaultModel) throw Error(uiText`이용권에 포함된 AI의 준비 상태를 확인해 주세요.`);
+        if (prefs.includedAI!==true || prefs.monthlyQuota!==true) throw Error(uiText`요기를 다시 로드하고 이 페이지를 새로고침해 주세요.`);
         receiveModel(prefs,true);
         receiveApproval(prefs);
       }
       if (resume && Number.isInteger(resume.expectedModelRevision) && resume.expectedModelRevision !== modelRevision)
-        throw Error('이동 중에 모델이 바뀌었어요. 새 모델로 진행하려면 질문을 다시 보내 주세요.');
+        throw Error(uiText`이동 중에 모델이 바뀌었어요. 새 모델로 진행하려면 질문을 다시 보내 주세요.`);
       if (run.backgroundAuthorized && (run.revision !== modelRevision ||
           run.approvalRevision !== savedApproval?.revision || !automaticMode()))
-        throw Error('이용 상태나 승인 방식이 바뀌었어요. 질문을 다시 보내 주세요.');
+        throw Error(uiText`이용 상태나 승인 방식이 바뀌었어요. 질문을 다시 보내 주세요.`);
       run.revision = modelRevision;
-      if (!current() || !approvalReady || modelRevision < 0) throw Error('요기 연결과 현재 탭의 조작 방식을 확인해 주세요.');
+      if (!current() || !approvalReady || modelRevision < 0) throw Error(uiText`요기 연결과 현재 탭의 조작 방식을 확인해 주세요.`);
       showAgentPhase(run,'checking');
       run.historyStarted = true;
       if (!resume) await saveHistory(run,'historyStart',{question:run.goal,threadId:run.threadId});
@@ -2129,7 +2138,7 @@
         status(outcome); await saveHistory(run,'historyOutcome',{outcome}); return;
       }
       if (resume?.stopAfterNavigation && resume.expectedURL===location.href) {
-        const outcome='선택한 항목을 눌러 '+location.hostname+' 페이지로 이동했어요.';
+        const outcome=uiText`선택한 항목을 눌러 ${location.hostname} 페이지로 이동했어요.`;
         status(''); narrate(outcome); await saveHistory(run,'historyOutcome',{outcome}); return;
       }
       const explicit = YogiDestinations.explicitURLs(run.goal);
@@ -2138,18 +2147,18 @@
       const freshTab = /(?:새|새로운)\s*탭|\bnew tab\b/iu.test(run.goal);
       if (destination && (freshTab || destination!==location.href)) {
         if (approvalMode === 'guide') {
-          const guide='요청한 주소를 열어 주세요. ' + destination;
+          const guide=uiText`요청한 주소를 열어 주세요. ${destination}`;
           preserveGuidance=true;
           status(guide); await saveHistory(run,'historyOutcome',{outcome:guide}); return;
         }
-        if (!await agentApproval({}, {action:'click',guide:'요청한 주소를 열어요. ' + destination})) {
-          await saveHistory(run,'historyOutcome',{outcome:'탭 열기를 취소했어요.'}); return;
+        if (!await agentApproval({}, {action:'click',guide:uiText`요청한 주소를 열어요. ${destination}`})) {
+          await saveHistory(run,'historyOutcome',{outcome:uiText`탭 열기를 취소했어요.`}); return;
         }
         signal.throwIfAborted();
-        status('요청한 주소를 새 탭에서 열고 있어요…');
+        status(uiText`요청한 주소를 새 탭에서 열고 있어요…`);
         await perform('tab',async () => {
           const opened = await checkpoint('agentOpen',{runId:run.id,goal:run.goal,history:log,step:0,expectedURL:destination,freshTab});
-          if (!opened.opened) throw Error('요청한 주소를 새 탭에서 열지 못했어요.');
+          if (!opened.opened) throw Error(uiText`요청한 주소를 새 탭에서 열지 못했어요.`);
           return {ok:true,changed:true};
         });
         return;
@@ -2170,7 +2179,7 @@
               chosen && ['click','open_tab','press','type','replace','scroll','select'].includes(answer.action)) {
             run.planShown = true;
             const plan = $('.taskPlan');
-            plan.textContent = '먼저 ' + answer.guide + ' 이어서 ' + answer.reason;
+            plan.textContent = uiText`먼저 ${answer.guide} 이어서 ${answer.reason}`;
             plan.hidden = false;
           }
           // A recalled quote becomes conversation history after the runner verifies it.
@@ -2200,13 +2209,13 @@
               currentURL=location.href;
               return 'same-document';
             }
-            if (!run.route.accepts(location.href)) throw Error('요기가 누른 링크와 다른 화면으로 이동해 작업을 멈췄어요.');
+            if (!run.route.accepts(location.href)) throw Error(uiText`요기가 누른 링크와 다른 화면으로 이동해 작업을 멈췄어요.`);
             if (performance.now()>=nextCheck) {
               if (nav.newTab || nav.fragment) return 'stayed';
               const loading=await message('agentNavigationPending',{runId:run.id});
               if (delivery?.runId===run.id && delivery.state) return 'handoff';
               if (!loading.pending) return 'stayed';
-              status('페이지를 불러오고 있어요. 열리면 같은 작업을 이어갈게요.');
+              status(uiText`페이지를 불러오고 있어요. 열리면 같은 작업을 이어갈게요.`);
               nextCheck=performance.now()+3500;
             }
             await new Promise(resolve => setTimeout(resolve, 80));
@@ -2222,12 +2231,12 @@
         control:perform,
         update(update) {
           if (update.history) traceAgent(update.history);
-          if (update.message) status(update.awaitingUser ? '내 차례 · ' + update.message : update.message,!update.cursorInstruction);
+          if (update.message) status(update.awaitingUser ? uiText`내 차례 · ${update.message}` : update.message,!update.cursorInstruction);
           if (update.awaitingUser) {
             indicator.hide();
-            $('.taskLabel').textContent = '내 차례';
+            $('.taskLabel').textContent = uiText`내 차례`;
           } else if (!control && !motionDecision && typeof update.recovering === 'boolean') {
-            $('.taskLabel').textContent = '작업 진행 중';
+            $('.taskLabel').textContent = uiText`작업 진행 중`;
             showAgentPhase(run, update.recovering ? 'recovery' : 'checking');
           }
         }});
@@ -2237,7 +2246,7 @@
       if (result.status !== 'guidance') cursor.idle(anchor);
       preserveGuidance = result.status==='guidance' || result.status==='handoff';
       if (result.status==='handoff' && delivery?.state) return;
-      const prefix = result.status === 'done' ? '완료 · ' : result.status === 'blocked' ? '멈춤 · ' : '';
+      const prefix = result.status === 'done' ? uiText`완료 · ` : result.status === 'blocked' ? uiText`멈춤 · ` : '';
       if (result.evidence) chat.change(run.id,{evidence:result.evidence});
       offerSuggestions(run,result,page);
       if (result.status==='handoff') status(result.message);
@@ -2247,7 +2256,7 @@
     function submit(q, localOnly = false, arrivedId = null, resumed = null, startedHere = false, files = [], subject = null) {
       if (!resumed && !canUseAI) {
         if (!showFreeExhaustion(true) && !agent)
-          status(accountControls.limitMessage || $('.planStatus').textContent || '요기 이용 상태를 확인하고 있어요.');
+          status(accountControls.limitMessage || $('.planStatus').textContent || uiText`요기 이용 상태를 확인하고 있어요.`);
         return false;
       }
       q = q.trim();
@@ -2274,7 +2283,7 @@
       status('');
       agent = run;
       const stopWatchingFrames = watchFramePointers(run);
-      $('.taskLabel').textContent = '작업 진행 중';
+      $('.taskLabel').textContent = uiText`작업 진행 중`;
       $('.stopTask').hidden = false;
       showAgentPhase(run,'checking');
       void runGoal(run,resumed).catch(async err => {
@@ -2288,7 +2297,7 @@
             if (files.length) attachments.replace(files);
           }
           const exhausted=err.code==='monthly_limit' && accountControls.limitMessage;
-          const detail='멈춤 · ' + (exhausted || err.message || '현재 화면에서 진행할 수 없어요.');
+          const detail=uiText`멈춤 · ${exhausted || err.message || uiText`현재 화면에서 진행할 수 없어요.`}`;
           status(detail);
           if (run.historyStarted) await saveHistory(run,'historyOutcome',{outcome:detail});
           else if (run.backgroundAuthorized) await message('agentDisarm',{runId:run.id,closeRun:true}).catch(()=>{});
@@ -2345,7 +2354,7 @@
         flow = null;
         arrival = null;
         incoming = null;
-        status('페이지가 바뀌었어요. 새 화면에서 질문해 주세요.');
+        status(uiText`페이지가 바뀌었어요. 새 화면에서 질문해 주세요.`);
       }
       if (!closed) routeFrame = requestAnimationFrame(route);
     }
@@ -2356,7 +2365,7 @@
       }
       if (flow) flow.scan = null;
       reset();
-      status('스크롤 안내를 멈췄어요.');
+      status(uiText`스크롤 안내를 멈췄어요.`);
     }
     function pageInteraction(e) {
       if (!e.isTrusted) return;
@@ -2365,13 +2374,13 @@
         if (approvalMode==='guide' && agent.subject?.mode!=='act') return;
         stopAgent();
         cursor.idle(anchor);
-        status('직접 조작을 감지해 요기가 멈췄어요.');
+        status(uiText`직접 조작을 감지해 요기가 멈췄어요.`);
       }
       if (control && control.kind !== 'scroll') {
         const kind = control.kind;
         stopControl();
         if (kind === 'tab') releaseRoute();
-        status('요기 조작을 멈췄어요. 직접 조작할 수 있어요.');
+        status(uiText`요기 조작을 멈췄어요. 직접 조작할 수 있어요.`);
       }
       if (e.composedPath().includes(host)) {
         if (scrollController) stopScrolling();
@@ -2434,7 +2443,7 @@
     on(document, 'visibilitychange', () => {
       if (document.hidden) {
         if (agent && !agent.backgroundRequested && !agent.transferring) {
-          stopAgent(); cursor.idle(anchor); status('탭이 바뀌어 작업을 멈췄어요.');
+          stopAgent(); cursor.idle(anchor); status(uiText`탭이 바뀌어 작업을 멈췄어요.`);
         }
         suspendControl();
         indicator.hide();
@@ -2446,7 +2455,7 @@
     if (window.navigation) on(window.navigation,'navigate',e=>{
       // A browser Back/Forward gesture can change an SPA without a click in the page.
       if (agent && e.navigationType==='traverse' && e.userInitiated) {
-        stopAgent(); cursor.idle(anchor); status('직접 이동해서 요기가 멈췄어요.');
+        stopAgent(); cursor.idle(anchor); status(uiText`직접 이동해서 요기가 멈췄어요.`);
       }
     });
     on(window, 'blur', e => {
@@ -2485,7 +2494,7 @@
           motionDecision?.(false);
           scrollController?.abort();
           stopControl();
-          status('진행 중인 조작을 멈췄어요.');
+          status(uiText`진행 중인 조작을 멈췄어요.`);
         }
         fold(document.activeElement === host);
       },
@@ -2540,9 +2549,9 @@
     function generateDraft() {
       if (!writing) return;
       const q = question.value.trim() || lastQuestion;
-      if (!q) { status('위 질문칸에 어떤 글이나 코드가 필요한지 적어 주세요.'); question.focus(); return; }
+      if (!q) { status(uiText`위 질문칸에 어떤 글이나 코드가 필요한지 적어 주세요.`); question.focus(); return; }
       const mark = writing;
-      if (!typing.current(mark)) { status('입력칸이 바뀌었어요. 위치를 다시 선택해 주세요.'); return; }
+      if (!typing.current(mark)) { status(uiText`입력칸이 바뀌었어요. 위치를 다시 선택해 주세요.`); return; }
       const previousDraft = $('.draft').value;
       invalidate();
       lastQuestion = q;
@@ -2553,7 +2562,7 @@
     async function applyWriting() {
       if (approvalMode === 'guide' || !writing || $('.writeApply').disabled || document.hidden) return;
       const mark = writing, text = $('.draft').value;
-      if (!typing.current(mark)) { status('입력할 위치나 내용이 바뀌었어요. 위치를 다시 선택해 주세요.'); return; }
+      if (!typing.current(mark)) { status(uiText`입력할 위치나 내용이 바뀌었어요. 위치를 다시 선택해 주세요.`); return; }
       $('.writeApply').disabled = true;
       writing = null;
       applying = mark;
@@ -2577,9 +2586,9 @@
         finishControl(op, true);
         if (flow?.next) { changed(); return; }
         invalidate(); cursor.idle(anchor);
-        status('선택한 위치에 입력했어요.');
+        status(uiText`선택한 위치에 입력했어요.`);
       } catch (err) {
-        if (!closed && guard === generation && control === op) status(err.message + ' ‘위치 변경’으로 다시 고를 수 있어요.');
+        if (!closed && guard === generation && control === op) status(uiText`${err.message} ‘위치 변경’으로 다시 고를 수 있어요.`);
       } finally {
         finishControl(op, false);
         if (applying === mark) applying = null;
@@ -2626,6 +2635,7 @@
       name.textContent = label;
       hint.textContent = description;
       item.append(name, hint);
+      globalThis.YogiI18n?.bindMarkup(item);
       on(item, 'click', e => { if (e.isTrusted) void selectApproval(mode); });
       approvalMenu.append(item);
     }
@@ -2732,7 +2742,7 @@
         if (!ticket || ticket.id !== msg.requestId || ticket.url !== location.href || !flow) return;
         if (!msg.granted) {
           releaseRoute();
-          status(msg.message || 'Chrome 권한 요청이 취소됐어요.');
+          status(msg.message || uiText`Chrome 권한 요청이 취소됐어요.`);
         } else if (ticket.choice) {
           ticket.switching = false;
           void moveTo(ticket.choice, ticket);
@@ -2790,6 +2800,13 @@
     if (userOpened && !document.hidden) question.focus({ preventScroll: true });
     if (userOpened && globalThis.YogiFirstUse && !document.hidden)
       void message('firstUse').catch(() => {});
+    let languageUpdated = false;
+    globalThis.YogiI18n?.onChange(() => {
+      languageUpdated = true;
+      host.lang = globalThis.YogiI18n.language;
+      setApproval(approvalMode, approvalReady);
+    }, listeners.signal);
+    host.lang = globalThis.YogiI18n?.language || 'ko';
     const preferencesReady = (verifiedPreferences ? Promise.resolve(verifiedPreferences) : message('preferences'))
       .then((value) => {
         if (!closed) {
@@ -2799,8 +2816,9 @@
             showUpdateNotice();
             return;
           }
+          if (!languageUpdated) globalThis.YogiI18n?.set(value.language);
           if (!receiveApproval(value) && !approvalReady && !approvalSaving && !approvalSaveFailed)
-            approvalNote('승인 방식을 확인하지 못했어요. 사용할 방식을 다시 선택해 주세요.');
+            approvalNote(uiText`승인 방식을 확인하지 못했어요. 사용할 방식을 다시 선택해 주세요.`);
           if (!themeUpdated) receiveTheme(value.theme || 'system');
           if (!readingUpdated) receiveReading(value);
           colors.receive(value.color,true);
@@ -2811,7 +2829,7 @@
       .catch(() => {
         if (!closed) void accountControls.check();
         if (!closed && !approvalReady && !approvalSaving && !approvalSaveFailed)
-          approvalNote('설정을 읽지 못했어요. 이 탭에서는 조작하기 전에 물어봐요.');
+          approvalNote(uiText`설정을 읽지 못했어요. 이 탭에서는 조작하기 전에 물어봐요.`);
       });
   }
   const receivePanel = (msg, sender, respond) => {
@@ -2912,6 +2930,9 @@
     } else if (msg.type === 'color') {
       // The worker unregisters a document whose message is not answered.
       ui?.color(msg.color);
+      respond({ok:true});
+    } else if (msg.type === 'language') {
+      globalThis.YogiI18n?.set(msg.language);
       respond({ok:true});
     } else if (msg.type === 'theme') {
       if (['system','light','dark'].includes(msg.theme)) {

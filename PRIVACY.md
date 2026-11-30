@@ -1,8 +1,10 @@
 # 개인정보처리방침 (Privacy Policy)
 
+[English](PRIVACY.en.md)
+
 2026년 11월 30일 갱신
 
-대상 제품: **요기 (Yogi)** Chrome 확장 프로그램 0.27.2 및 요기 서버
+대상 제품: **요기 (Yogi)** Chrome 확장 프로그램 0.28.0 및 요기 서버
 
 요기는 Google 로그인으로 계정을 확인하고, 요기 서버를 거쳐 AI 모델을 호출합니다. 이 문서는 요기가 어떤 정보를 어디로 전송하고, 어디에 저장하며, Chrome 권한을 왜 요청하는지 실제 동작 기준으로 설명합니다.
 
@@ -25,7 +27,7 @@
 
 자동 조작 도중 사용자가 다른 탭으로 전환해도 요기는 작업을 맡긴 문서, 또는 그 작업으로 이동한 문서에서 아래 정보를 계속 읽을 수 있습니다. 사용자가 열어 보고 있는 다른 탭의 화면을 해당 작업에 캡처하지 않습니다.
 
-- 사용자가 입력한 질문 또는 목표 문장
+- 사용자가 입력한 질문 또는 목표 문장과 선택한 안내 언어
 - 사용자가 파일 선택기에서 직접 첨부한 파일의 이름과 본문 또는 이미지. 전송 버튼을 누르면 텍스트는 내용 그대로, 이미지는 기기에서 크기를 줄이고 메타데이터를 제거한 PNG로 요기 서버와 모델 제공자에게 전달됩니다. 요기 서버는 첨부 원본을 데이터베이스에 보관하지 않습니다. 답변에서 인용한 내용은 대화 기록에 포함될 수 있습니다.
 - 현재 화면의 조작 가능한 요소 메타데이터(일회용 ID, 이름, 역할, 허용 동작, 주변 제목/문맥, 선택·체크 상태)
 - 현재 화면에 보이는 글의 발췌(제목, 본문, 가격·목록·표 등). 화면에 보이는 로그인 후 내용도 포함될 수 있습니다. 입력폼, 코드, 대화창, 작성란이 있는 영역은 읽지 않으며 카드·주민·계좌번호, 이메일, 전화번호, 비밀번호 형태의 문구는 걸러냅니다
@@ -52,7 +54,7 @@
 
 ## 3. 기기 내부(로컬)에 저장되는 정보
 
-- **확장 설정과 로그인 세션 (`chrome.storage.local`)**: 로그인 세션 토큰, 이용권 상태, 승인 방식, 화면 테마, 커서 색상, 로고 위치, 안내 글자 크기, 읽어주는 목소리와 속도, 소리로 듣기 선택, 첫 사용 안내 표시 여부. 신뢰 컨텍스트(`TRUSTED_CONTEXTS`)로 접근을 제한해 일반 웹페이지의 스크립트는 읽을 수 없습니다.
+- **확장 설정과 로그인 세션 (`chrome.storage.local`)**: 로그인 세션 토큰, 이용권 상태, 승인 방식, 안내 언어, 화면 테마, 커서 색상, 로고 위치, 안내 글자 크기, 읽어주는 목소리와 속도, 소리로 듣기 선택, 첫 사용 안내 표시 여부. 신뢰 컨텍스트(`TRUSTED_CONTEXTS`)로 접근을 제한해 일반 웹페이지의 스크립트는 읽을 수 없습니다.
 - **대화 기록 (`chrome.storage.local`)**: 같은 계정의 대화 사본과 아직 서버에 반영하지 못한 변경을 보관합니다. 이전 버전에서 저장한 로컬 대화는 별도로 관리합니다. 시크릿 창에서는 대화 기록을 읽거나 저장하지 않습니다.
 - **세션 상태 (`chrome.storage.session`)**: 작업을 이어가기 위해 목표, 이동 중인 작업에 첨부한 파일의 이름 및 처리된 본문이나 이미지, 작업·탭·문서 식별자, 사용자·설정 확인 정보와 탭 이동 진행 상태를 임시 보관합니다. Chrome을 종료하면 삭제됩니다.
 
@@ -64,7 +66,7 @@
 
 Chrome의 Web Speech API로 음성을 인식하며 호출을 기다리는 동안에도 Chrome 음성 서비스가 음성을 처리할 수 있습니다. 인식 결과는 음성 입력을 요청한 탭의 해당 문서에 전달됩니다. 요기 음성 입력 탭에서 원래 문서로 돌아갈 때는 사이트 이름과 탭·문서·요청 식별자를 Chrome 세션에 잠시 보관합니다. 사용 중인 탭을 떠나거나 패널을 닫으면 듣기가 중지됩니다. 요기는 음성 녹음 파일을 저장하지 않습니다.
 
-요기가 안내를 읽을 때는 Chrome의 음성 합성을 사용합니다. 자동 선택은 기기의 한국어 음성을 사용합니다. 설정에서 온라인 목소리를 직접 선택하면 읽을 문장이 해당 음성 제공자에게 전달될 수 있습니다.
+요기가 안내를 읽을 때는 Chrome의 음성 합성을 사용합니다. 자동 선택은 기기에서 선택한 언어의 음성을 사용합니다. 설정에서 온라인 목소리를 직접 선택하면 읽을 문장이 해당 음성 제공자에게 전달될 수 있습니다.
 
 받아쓰기 결과는 사용자가 선택한 입력칸에 넣습니다. 사용자가 그 글을 다듬어 달라고 요청하면, 요기가 직전에 입력한 부분과 수정 요청을 요기 서버에 보내 수정안을 만듭니다. 화면에서 선택한 부분을 설명하거나 가리켜 달라고 요청하면 해당 영역에서 읽을 수 있는 문구와 요소의 이름·역할·주변 문맥을 모델에 보냅니다.
 
@@ -76,7 +78,7 @@ Chrome의 Web Speech API로 음성을 인식하며 호출을 기다리는 동안
 |---|---|
 | `activeTab` | 사용자가 확장 아이콘이나 단축키로 요기를 호출한 현재 탭의 화면 요소를 읽고 커서/조작을 수행하기 위해 사용합니다. |
 | `scripting` | 호출한 웹페이지에 요기 패널과 커서 UI를 표시하고 화면 요소를 관찰·조작하기 위해 사용합니다. |
-| `storage` | 로그인 세션, 이용권 상태, 승인 방식, 화면 테마, 커서 색상, 로고 위치, 대화 기록을 유지하기 위해 사용합니다. |
+| `storage` | 로그인 세션, 이용권 상태, 승인 방식, 안내 언어, 화면 테마, 커서 색상, 로고 위치, 대화 기록을 유지하기 위해 사용합니다. |
 | `alarms` | 작업 탭의 사이트 접근 확인 시간이 지나면 Chrome을 통해 요기를 깨워 대기 상태와 권한 요청 표시를 정리합니다. |
 | `offscreen` | 사용자가 마이크를 켠 동안 요기 확장 안에서 음성을 인식해 현재 문서의 요기 패널에 전달합니다. |
 | `identity` | Google 로그인 창을 열고 로그인 결과를 확장으로 돌려받기 위해 사용합니다. |
@@ -109,5 +111,5 @@ Chrome의 Web Speech API로 음성을 인식하며 호출을 기다리는 동안
 - **Local storage:** The sign-in session, preferences, and conversation history (up to the 30 most recent entries per account, never saved in incognito windows) are kept in `chrome.storage.local` (`TRUSTED_CONTEXTS`).
 - **Payments:** Card details are entered on Groble's checkout page and never reach Yogi.
 - After removal, Chrome opens the same Google Forms survey URL for every user. Respondents may submit their reasons for removing Yogi and suggestions to the operator, or close the tab.
-- **Spoken guidance:** Automatic narration uses an on-device Korean voice. If the user selects an online voice, the speech provider may receive the text being read.
+- **Spoken guidance:** Automatic narration uses an available on-device voice for the selected language. If the user selects an online voice, the speech provider may receive the text being read.
 - **Voice input:** Starting voice input or dictation activates the extension’s microphone. A persistent Chrome permission for Yogi can be reused across websites within the same profile. The website does not receive microphone access. Chrome’s speech service may process audio, including while listening for the wake word. Recognition results go to the requesting document. Capture stops when leaving the listening tab or closing the panel. Yogi does not save audio recordings.

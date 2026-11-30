@@ -1,12 +1,13 @@
 // The model supplies document content. Only Yogi's local adapters can apply it.
 (() => {
+  const uiText = globalThis.YogiI18n?.message || String.raw;
   if (globalThis.YogiTasks) return;
   const definitions = {
-    slides: {name:'발표 자료', format:'{"title":"발표 제목","slides":[{"title":"슬라이드 제목","bullets":["구체적인 핵심 내용","예시"]}]}',
+    slides: {name:uiText`발표 자료`, format:'{"title":"발표 제목","slides":[{"title":"슬라이드 제목","bullets":["구체적인 핵심 내용","예시"]}]}',
       rule:'주제에 맞는 완성된 발표를 구성하세요. 요청한 장수를 지키고 장수를 지정하지 않으면 4장으로 만드세요. 제목은 50자, 요점은 한 장에 2~5개, 각 80자 이내입니다.'},
-    graph: {name:'Desmos 수식 목록', format:'{"title":"그래프 제목","expressions":["y=x^2","y=x+1"]}',
+    graph: {name:uiText`Desmos 수식 목록`, format:'{"title":"그래프 제목","expressions":["y=x^2","y=x+1"]}',
       rule:'요청한 실제 그래프만 1~8개 수식으로 표현하세요. x,y,숫자,pi,+,-,*,/,^,=,괄호, 좌표점, sin/cos/tan/sqrt/abs/ln을 사용하세요. 거듭제곱은 ^, 곱은 *로 씁니다. LaTeX나 설명을 수식에 넣지 마세요.'},
-    code: {name:'코드 편집기', format:'{"title":"프로그램 제목","language":"python","code":"완성된 프로그램 소스"}',
+    code: {name:uiText`코드 편집기`, format:'{"title":"프로그램 제목","language":"python","code":"완성된 프로그램 소스"}',
       rule:'요구 기능을 구현한 실행 가능한 코드 원문을 해당 언어로 작성하세요. 언어를 지정했으면 따르세요. 줄바꿈과 들여쓰기를 보존하고 코드펜스, 설명, 실행 명령을 별도로 붙이지 마세요.'},
   };
   const slideTerm = /슬라이드|발표\s*(?:자료|파일)|프레젠테이션|파워포인트|\b(?:slides?|deck|pptx?|presentation)\b/iu;
@@ -59,7 +60,7 @@
     let value;
     try { value = JSON.parse(text); } catch {}
     if (!value || Array.isArray(value) || typeof value.title !== 'string' || !value.title.trim() || value.title.length > 180)
-      throw Error('결과물 형식을 읽지 못했어요. 다시 요청해 주세요.');
+      throw Error(uiText`결과물 형식을 읽지 못했어요. 다시 요청해 주세요.`);
     return value;
   }
   function slideCount(question) {
@@ -79,7 +80,7 @@
     return value.startsWith('스물') ? 20 + spokenCount[value.slice(2)] : 10 + spokenCount[value.slice(1)];
   }
   function filename(title, ext) {
-    return (title.replace(/[<>:"/\\|?*\u0000-\u001f]/gu,' ').replace(/[.\s]+$/gu,'').trim().slice(0,85) || '요기') + '.' + ext;
+    return (title.replace(/[<>:"/\\|?*\u0000-\u001f]/gu,' ').replace(/[.\s]+$/gu,'').trim().slice(0,85) || uiText`요기`) + '.' + ext;
   }
   globalThis.YogiTasks = {definitions, detect, prompt, read, slideCount, filename};
 })();

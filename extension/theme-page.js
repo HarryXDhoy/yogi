@@ -1,5 +1,6 @@
 // Extension-owned settings and permission pages can read the single appearance preference.
 (() => {
+  const uiText = globalThis.YogiI18n?.message || String.raw;
   const appearance = YogiTheme.bind(document.documentElement);
   let storageRevision = 0;
   function apply(value) {
@@ -32,7 +33,7 @@
         if (storageRevision === revision) apply(desired);
         note.textContent = '';
       } catch {
-        note.textContent = '화면 테마를 저장하지 못했어요. 다시 선택해 주세요.';
+        note.textContent = uiText`화면 테마를 저장하지 못했어요. 다시 선택해 주세요.`;
       } finally {
         picker.value = document.documentElement.dataset.theme;
         picker.disabled = false;

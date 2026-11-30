@@ -1,11 +1,12 @@
 // Runs in the extension worker. Page messages never choose the storage or RPC owner.
 globalThis.YogiHistory = (() => {
+  const uiText = globalThis.YogiI18n?.message || String.raw;
   const idPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
   const thread = row => row.threadId || row.id;
   const slot = owner => 'yogiConversations/' + owner;
   const syncSlot = owner => 'yogiHistorySync/' + owner;
   const deletedKey = (owner, id) => 'yogiDeletedRun/' + owner + '/' + id;
-  const panelChanged = () => Error('이 탭에서 대화 목록을 다시 열어 주세요.');
+  const panelChanged = () => Error(uiText`이 탭에서 대화 목록을 다시 열어 주세요.`);
   const unavailable = new Set();
   const flights = new Map();
   let pending = Promise.resolve();
@@ -140,7 +141,7 @@ globalThis.YogiHistory = (() => {
     }
     const clear = msg.type === 'panelClearHistory', whole = clear || panel || msg.wholeThread === true;
     const wanted = new Set(clear ? msg.threadIds : [msg.runId]);
-    if (clear && items.some(row => !wanted.has(thread(row)))) throw Error('대화 목록이 바뀌었어요. 다시 열어 확인해 주세요.');
+    if (clear && items.some(row => !wanted.has(thread(row)))) throw Error(uiText`대화 목록이 바뀌었어요. 다시 열어 확인해 주세요.`);
     const kept = items.filter(row => !wanted.has(whole ? thread(row) : row.id));
     const gone = removal(items,kept);
     if (!gone.runIds.length) return gone;
@@ -217,12 +218,12 @@ globalThis.YogiHistory = (() => {
     const panelDelete = ['panelClearHistory','panelDeleteThread'].includes(msg.type);
     const deleting = panelDelete || msg.type === 'historyDelete';
     const importing = msg.type === 'historyImport';
-    if (settings !== (importing || ['historyList','historyDelete'].includes(msg.type))) throw Error('설정에서 대화 기록을 열어 주세요.');
+    if (settings !== (importing || ['historyList','historyDelete'].includes(msg.type))) throw Error(uiText`설정에서 대화 기록을 열어 주세요.`);
     if (msg.type === 'panelClearHistory') {
       if (!Array.isArray(msg.threadIds) || msg.threadIds.length > 60 || new Set(msg.threadIds).size !== msg.threadIds.length || !msg.threadIds.every(id => typeof id === 'string' && idPattern.test(id)))
         throw panelChanged();
     } else if (!['historyList','panelHistory','historyImport'].includes(msg.type) && (typeof msg.runId !== 'string' || !idPattern.test(msg.runId))) {
-      throw Error('대화 기록을 확인할 수 없어요.');
+      throw Error(uiText`대화 기록을 확인할 수 없어요.`);
     }
     if (sender.tab?.incognito || chrome.extension?.inIncognitoContext) {
       if (panelDelete || importing) throw panelChanged();
