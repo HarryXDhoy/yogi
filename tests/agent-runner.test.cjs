@@ -5,8 +5,12 @@ const vm = require('node:vm');
 const path = require('node:path');
 const {webcrypto} = require('node:crypto');
 const source = fs.readFileSync(path.join(__dirname,'../extension/agent-runner.js'),'utf8');
-function harness(choose, change = true) {
+function harness(choose, change = true, language = '') {
   const ctx = vm.createContext({crypto:webcrypto,URL,TextEncoder,AbortController,setTimeout,clearTimeout,location:{origin:'',pathname:''}});
+  if (language) {
+    for (const name of ['english.js','i18n.js']) vm.runInContext(fs.readFileSync(path.join(__dirname,'../extension',name),'utf8'),ctx);
+    ctx.YogiI18n.set(language);
+  }
   vm.runInContext(fs.readFileSync(path.join(__dirname,'../extension/destinations.js'),'utf8'),ctx);
   vm.runInContext(source,ctx);
   let count=0, calls=0, value=false;
@@ -97,6 +101,45 @@ test('a foreign quote or a previous answer cannot serve as proof of a present br
   assert.equal(result.status,'done');
   assert.equal(result.evidence,'Selection is active');
   assert.equal(afterClick.ops(),1);
+});
+test('recall works after a fresh look in either display language',async()=>{
+  const conversation=[{question:'행사 이름은 달빛 산책으로 하자',answer:'',draft:''}];
+  for (const language of ['','ko','en']) {
+    const h=harness((p,n)=>n===1 ? {action:'click',targetId:'vanished'} :
+      {action:'recall',targetId:'',value:'달빛 산책',guide:'달빛 산책'},true,language);
+    const result=await h.run({goal:'아까 정한 행사 이름이 뭐였지?',conversation});
+    assert.equal(result.status,'recall',language);
+    assert.match(result.message,/달빛 산책/);
+    assert.equal(h.callsSeen.length,2);
+    assert.equal(h.ops(),0);
+  }
+});
+test('a question this conversation cannot answer ends without operating the page in either display language',async()=>{
+  const misses={ko:'현재 대화 기록에서 찾을 수 없어요.',en:'Couldn’t find that in this conversation.'};
+  for (const language of ['ko','en']) {
+    for (const reason of [misses.ko,misses.en,misses.en.replace('’',"'")]) {
+      const h=harness((p,n)=>n===1 ? {action:'blocked',targetId:'',value:'',reason} :
+        {action:'click',targetId:p.candidates[0].id},true,language);
+      const result=await h.run({goal:'아까 정한 행사 이름이 뭐였지?',conversation:[{question:'안녕',answer:''}]});
+      assert.equal(result.status,'blocked');
+      assert.equal(result.message,reason);
+      assert.equal(h.callsSeen.length,1,language+' '+reason);
+      assert.equal(h.ops(),0);
+    }
+  }
+});
+test('a long guided task still hands off with a history the destination tab accepts',async()=>{
+  const armed=[];
+  const h=harness(p=>p.candidates[0]?.actions.includes('click') ? {action:'click',targetId:p.candidates[0].id} : {action:'blocked',reason:'없어요'});
+  const history=Array.from({length:40},(_,i)=>({action:'click',target:'이전 단계 '+i,result:'확인',key:'k'+i}));
+  const page={...h.page,navigation:()=>({url:'https://example.org/next',newTab:false}),
+    waitForUser:async()=>({navigationPending:true})};
+  const result=await h.run({mode:'guide',history,step:3,page,
+    arm:async checkpoint=>{armed.push(checkpoint);},waitForNavigation:async()=>'handoff'});
+  assert.equal(result.status,'handoff');
+  assert.equal(armed.length,1);
+  assert.ok(armed[0].history.length<=32,'history rows: '+armed[0].history.length);
+  assert.equal(armed[0].history.at(-1).action,'사용자 안내');
 });
 test('replans after a no-op and never clicks a renamed snapshot ID for the same unchanged action',async()=>{
   const h=harness(p=>p.candidates.length ? {action:'click',targetId:p.candidates[0].id}
@@ -1019,4 +1062,13 @@ test('guide mode never delegates a pointer action and an ambiguous pointer mutat
   const guide=harness(p=>({action:'focus',targetId:p.candidates[0].id}));
   await guide.run({computer,mode:'guide',goal:'Where is the switch?'});
   assert.equal(examined,1);
+});
+
+test('the public page states the step limit that Yogi actually uses',()=>{
+  const fs=require('node:fs'),path=require('node:path');
+  const read=name=>fs.readFileSync(path.join(__dirname,'../landing',name),'utf8');
+  const limit=harness(()=>({})).ctx.YogiAgentRunner.maxSteps;
+  assert.equal(read('index.html').match(/한 번의 요청은 최대 (\d+)단계/u)[1],String(limit));
+  const [,ko,en]=read('english.js').match(/한 번의 요청은 최대 (\d+)단계[^"]*": "[^"]*up to (\d+) steps/u);
+  assert.deepEqual([ko,en],[String(limit),String(limit)]);
 });

@@ -242,16 +242,17 @@
     if (saveIt) void chrome.storage.local.set({ color: currentColor });
   }
   for (const [hex, name] of [
-    ['#8062E8', uiText`보라`],
-    ['#54DAB8', uiText`민트`],
-    ['#FF8A72', uiText`코랄`],
-    ['#538AE3', uiText`파랑`],
-    ['#FFFFFF', uiText`흰색`],
-    ['#17151E', uiText`먹색`],
+    ['#8062E8', () => uiText`보라`],
+    ['#54DAB8', () => uiText`민트`],
+    ['#FF8A72', () => uiText`코랄`],
+    ['#538AE3', () => uiText`파랑`],
+    ['#FFFFFF', () => uiText`흰색`],
+    ['#17151E', () => uiText`먹색`],
   ]) {
     const b = document.createElement('button');
-    b.title = name;
-    b.setAttribute('aria-label', name);
+    const label = () => { b.title = name(); b.setAttribute('aria-label', name()); };
+    label();
+    globalThis.YogiI18n?.onChange(label);
     b.dataset.hex = hex;
     b.style.backgroundColor = hex;
     b.onclick = () => color(hex, true);
@@ -286,6 +287,7 @@
   color(state.color, false);
   await accountControls.check();
 })().catch(() => {
+  const uiText = globalThis.YogiI18n?.message || String.raw;
   const out = document.getElementById('settings-error');
   out.hidden = false;
   out.textContent = uiText`설정을 열 수 없어요. 확장 프로그램을 다시 불러와 주세요.`;

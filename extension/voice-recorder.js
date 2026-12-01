@@ -55,7 +55,7 @@
       catch (error) { if (error.name!=='TypeError') throw error; rec.start(); }
       ready({started:true});
       // An explicitly enabled wake-word session can be silent for several minutes.
-      record.keepAlive=setInterval(()=>send(record,{type:'listening'}),20000);
+      if (current===record) record.keepAlive=setInterval(()=>send(record,{type:'listening'}),20000);
     } catch (error) {
       if (current!==record) return;
       ready(error.name==='NotAllowedError' ? {permissionRequired:true} : {});

@@ -5,7 +5,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const source = ['narration.js','voice.js'].map(name => fs.readFileSync(path.join(__dirname, '../extension',name), 'utf8')).join('\n');
 
-function harness({literal=false,shared=false,startCapture=async()=>({started:true})}={}) {
+function harness({literal=false,shared=false,startCapture=async()=>({started:true}),language=''}={}) {
   const sessions = [], spoken = [], asked = [], states = [], wakes=[], timers = new Map();
   let now = 0, id = 0, visible = true;
   const ctx = vm.createContext({
@@ -13,6 +13,10 @@ function harness({literal=false,shared=false,startCapture=async()=>({started:tru
     setTimeout(fn, delay) { timers.set(++id, {at:now + delay, fn}); return id; },
     clearTimeout(key) { timers.delete(key); },
   });
+  if (language) {
+    for (const name of ['english.js','i18n.js']) vm.runInContext(fs.readFileSync(path.join(__dirname,'../extension',name),'utf8'),ctx);
+    ctx.YogiI18n.set(language);
+  }
   vm.runInContext(source, ctx);
   const win = {
     isSecureContext:true,
@@ -96,6 +100,26 @@ test('wake and question may arrive separately; interim text and pauses between c
   h.results(rec, 2, '요기', '검색창에', '주간 계획 입력해 줘');
   h.tick(1600);
   assert.deepEqual(h.asked, ['검색창에 주간 계획 입력해 줘']);
+});
+
+test('English listening wakes on the name, honors a spoken cancel and explains silence in English', () => {
+  for (const word of ['Cancel','stop.','Never mind']) {
+    const h = harness({language:'en'});
+    h.voice.toggleMic();
+    const rec = h.sessions[0];
+    assert.equal(rec.lang,'en-US');
+    h.results(rec,0,'Hey Yogi',word);
+    h.tick(1600);
+    assert.deepEqual(h.asked,[],word);
+    h.results(rec,2,'Hey Yogi',word,'Hey Yogi, stop the music on this page');
+    h.tick(1600);
+    assert.deepEqual(h.asked,['stop the music on this page']);
+  }
+  const silent = harness({language:'en'});
+  silent.voice.toggleMic(true);
+  silent.tick(13000);
+  assert.ok(silent.states.at(-1).note);
+  assert.doesNotMatch(silent.states.at(-1).note,/[가-힣]/u);
 });
 
 test('spaced and split Korean calls wake once and submit the command without the name', () => {
@@ -261,6 +285,39 @@ test('an explicit enable and fold allow wake to reopen the panel, and hiding the
   doc.visibilitychange();
   assert.equal(nodes.voiceMic['aria-pressed'], 'false');
   assert.equal(h.sessions[0].aborted, true);
+  client.close();
+});
+
+test('switching the display language relabels the microphone after the tab was hidden', () => {
+  const h = harness();
+  const ctx = vm.createContext({setTimeout, clearTimeout});
+  for (const name of ['english.js','i18n.js']) vm.runInContext(fs.readFileSync(path.join(__dirname,'../extension',name),'utf8'),ctx);
+  vm.runInContext(source, ctx);
+  const doc = {defaultView:h.win, hidden:false}, opened = [];
+  const nodes = Object.fromEntries(['voiceMic','micLabel','voiceNote','voiceFold','voicePageFallback','yogi-logo'].map(key => [key, {
+    setAttribute(name, value) { this[name] = value; }, toggleAttribute() {}, focus() {},
+  }]));
+  const root = {ownerDocument:doc,host:{isConnected:true},querySelector:sel => nodes[sel.slice(1)]};
+  const client = ctx.YogiVoice.attach({root, on:(node,event,fn) => { node[event] = fn; }, ask:() => {}, maxLength:500,
+    fold() {}, unfold:() => opened.push(1), fallback() {}});
+  // Opening Settings in another tab hides this one before the language changes.
+  doc.hidden = true;
+  doc.visibilitychange();
+  assert.equal(nodes.micLabel.textContent,'말로 부탁하기');
+  ctx.YogiI18n.set('en');
+  client.refresh();
+  assert.equal(nodes.micLabel.textContent,'Speak to Yogi');
+  assert.doesNotMatch(nodes['yogi-logo']['aria-label'],/[가-힣]/u);
+  doc.hidden = false;
+  nodes.voiceMic.click({isTrusted:true});
+  client.refresh();
+  assert.equal(nodes.micLabel.textContent,'Turn off microphone');
+  client.stop('Microphone unavailable.',true);
+  const before = opened.length;
+  client.refresh();
+  assert.equal(nodes.voiceNote.textContent,'Microphone unavailable.');
+  assert.equal(nodes.voicePageFallback.hidden,false);
+  assert.equal(opened.length,before);
   client.close();
 });
 

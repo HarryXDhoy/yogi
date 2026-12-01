@@ -2,16 +2,17 @@
 globalThis.YogiDestinations = (() => {
   const uiText = globalThis.YogiI18n?.message || String.raw;
   const searchHome = 'https://www.google.com/';
+  // This file loads before the chosen language is known, so each name is read when used.
   const sites = [
-    [uiText`위키백과`, 'https://www.wikipedia.org/', /위키백과|위키피디아|wikipedia/i, /백과사전/],
-    [uiText`Desmos 그래핑 계산기`, 'https://www.desmos.com/calculator', /데스모스|desmos/i, /그래핑\s*계산기|그래프\s*(?:계산기|그릴\s*도구)|(?:함수|포물선).{0,12}(?:그리|그려|그래프)/],
-    ['Google Colab', 'https://colab.research.google.com/notebooks/intro.ipynb', /코랩|콜랩|colab/i, /(?:파이썬|python)\s*(?:노트북|실습\s*환경)/i],
-    ['GitHub', 'https://github.com/', /깃허브|깃헙|github/i],
-    ['YouTube', 'https://www.youtube.com/', /유튜브|youtube/i],
-    [uiText`Google 번역`, 'https://translate.google.com/', /구글\s*번역|google\s*translate/i],
-    [uiText`네이버`, 'https://www.naver.com/', /네이버|naver/i],
-    [uiText`Google 지도`, 'https://www.google.com/maps', /구글\s*(?:지도|맵)|google\s*maps/i],
-    [uiText`Google 검색`, 'https://www.google.com/', /구글\s*검색|google\s*search/i],
+    [() => uiText`위키백과`, 'https://www.wikipedia.org/', /위키백과|위키피디아|wikipedia/i, /백과사전/],
+    [() => uiText`Desmos 그래핑 계산기`, 'https://www.desmos.com/calculator', /데스모스|desmos/i, /그래핑\s*계산기|그래프\s*(?:계산기|그릴\s*도구)|(?:함수|포물선).{0,12}(?:그리|그려|그래프)/],
+    [() => 'Google Colab', 'https://colab.research.google.com/notebooks/intro.ipynb', /코랩|콜랩|colab/i, /(?:파이썬|python)\s*(?:노트북|실습\s*환경)/i],
+    [() => 'GitHub', 'https://github.com/', /깃허브|깃헙|github/i],
+    [() => 'YouTube', 'https://www.youtube.com/', /유튜브|youtube/i],
+    [() => uiText`Google 번역`, 'https://translate.google.com/', /구글\s*번역|google\s*translate/i],
+    [() => uiText`네이버`, 'https://www.naver.com/', /네이버|naver/i],
+    [() => uiText`Google 지도`, 'https://www.google.com/maps', /구글\s*(?:지도|맵)|google\s*maps/i],
+    [() => uiText`Google 검색`, 'https://www.google.com/', /구글\s*검색|google\s*search/i],
   ];
   const openVerb = /열어|열고|열자|열어서|띄워|띄우|방문|접속|들어가|이동|가\s*줘|가주세요|새\s*탭|\b(?:open|visit|navigate|go to|new tab)\b/i;
   const urlPattern = /(?:https?:\/\/[^\s"'“”‘’<>]+|(?:[a-z0-9-]+\.)+[a-z]{2,}(?::\d+)?(?:\/[^\s"'“”‘’<>]*)?)/gi;
@@ -134,15 +135,15 @@ globalThis.YogiDestinations = (() => {
       const [name, url, alias] = names[0];
       const tail = q.slice(q.search(alias) + q.match(alias)[0].length);
       if (opens || /^\s*(?:에서|에\s*가|으로\s*가|사이트에서|탭에서)/.test(tail) || /\b(?:on|in|using)\s+$/i.test(q.slice(0,q.search(alias))))
-        return {site:{url,name,named:true}, direct:true};
+        return {site:{url,name:name(),named:true}, direct:true};
     }
     const inferred = sites.filter(([, , ,task]) => task?.test(q));
     if (inferred.length === 1) {
       const [name,url] = inferred[0];
-      return {site:{url,name,named:true}, direct:false};
+      return {site:{url,name:name(),named:true}, direct:false};
     }
     if (/(?:도구|서비스|사이트|웹페이지)(?:를|을)?\s*(?:찾|골라|열어|띄워|추천)|(?:필요하면|필요하다면).{0,18}(?:다른|새)\s*탭|\b(?:find|open) (?:a |an )?(?:website|tool|service) (?:to|for)\b/i.test(q)) {
-      return {suggestions:sites.map(([name,url]) => ({name,url,named:true}))};
+      return {suggestions:sites.map(([name,url]) => ({name:name(),url,named:true}))};
     }
     return {};
   }

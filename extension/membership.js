@@ -65,7 +65,7 @@ globalThis.YogiMembership = (() => {
       if (account.state==='unavailable' && transientIssues.includes(account.issue) && previous.session===session &&
           previous.owner===owner && ['free','pro'].includes(previous.state)) return;
       if (previous.session===session && previous.owner===owner && previous.state===account.state && previous.issue===account.issue &&
-          previous.proEndsAt===account.proEndsAt &&
+          (previous.proEndsAt ?? null)===view.proEndsAt &&
           await selectionKey(previous)===view.modelRevisionKey) {
         // Charging or settling usage must keep the same model revision
         // so all subsequent steps can finish and other tabs see the new balance.

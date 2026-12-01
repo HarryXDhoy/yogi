@@ -113,3 +113,20 @@ test('the stop control cancels live or pending work only for an actual user clic
   stop(true);
   assert.equal(stops(),5);
 });
+
+test('every action Yogi can perform keeps its notice and stop button on screen', () => {
+  // The runner, the pointer feature and typing tools name these actions.
+  for (const action of ['scroll','click','type','select','key','tab','drag','move']) {
+    const {ui,layer,live,stop,stops,tick} = indicatorFixture();
+    ui.phase('checking');
+    ui.show(action);
+    assert.equal(layer.dataset.state,'active',action);
+    assert.match(live(),/사용하지 마세요/,action);
+    stop(true);
+    assert.equal(stops(),1,action);
+    ui.show(action);
+    ui.done(action);
+    assert.equal(layer.dataset.state,'done',action);
+    tick();
+  }
+});

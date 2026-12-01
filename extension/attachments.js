@@ -22,7 +22,8 @@
     if (!text.trim()) throw Error(uiText`${name} 파일이 비어 있어요.`);
     if (/[\u0000-\u0008\u000e-\u001f\u007f]/u.test(text)) throw Error(uiText`${name} 파일에 텍스트로 읽을 수 없는 내용이 있어요.`);
     if (text.length > maxText) throw Error(uiText`텍스트는 24,000자까지 첨부할 수 있어요. 필요한 부분을 나눠 주세요.`);
-    return text;
+    // Page and soft line breaks, which a model request cannot carry.
+    return text.replace(/[\u000b\u000c]/gu,'\n');
   }
 
   // Check dimensions before allocating a decoded canvas, including highly compressed images.

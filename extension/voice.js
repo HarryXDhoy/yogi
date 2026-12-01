@@ -151,7 +151,7 @@
       timer = setTimeout(() => { timer = undefined; callback(); }, delay);
     }
     function endSilence() {
-      if (direct) { stop('말소리를 듣지 못했어요. 입력 마이크를 확인한 뒤 다시 말씀해 주세요.', true); return; }
+      if (direct) { stop(uiText`말소리를 듣지 못했어요. 입력 마이크를 확인한 뒤 다시 말씀해 주세요.`, true); return; }
       clearQuestion();
       paint(waiting());
     }
@@ -202,7 +202,7 @@
           confirmingWake = false;
           collecting = true;
           defer(endSilence, listenTimeout);
-        } else if (/^(아니|아니요|취소)[\s.!?]*$/u.test(text)) clearQuestion();
+        } else if (/^(아니|아니요|취소|no|nope|cancel)[\s.!?]*$/iu.test(text)) clearQuestion();
         paint(waiting());
         return;
       }
@@ -222,7 +222,7 @@
         bareWake=false;
       }
       collecting = true;
-      if (/^(?:취소|그만)[.!?]?$/u.test(text)) {
+      if (/^(?:취소|그만|cancel|stop|never\s?mind)[.!?]?$/iu.test(text)) {
         clearQuestion();
         paint(waiting());
         return;
@@ -496,7 +496,13 @@
     const fallbackButton = root.querySelector('.voicePageFallback');
     const logo = root.querySelector('.yogi-logo');
     const doc = root.ownerDocument;
-    let lastMic = false;
+    let lastMic = false, painted = false;
+    // These labels follow the microphone, so a language change has to write them again.
+    function refresh() {
+      if (!painted) return;
+      logo?.setAttribute('aria-label',lastMic ? uiText`요기 펼치기 · 음성 호출 켜짐` : uiText`요기 펼치기`);
+      label.textContent = lastMic ? uiText`마이크 끄기` : uiText`말로 부탁하기`;
+    }
     const client = session({
       win: doc.defaultView, active: () => !doc.hidden && root.host.isConnected, ask, onWake:unfold, maxLength, microphone, openVoicePage,
       update(state) {
@@ -508,11 +514,9 @@
         }
         if (state.fallbackAvailable && !state.mic) unfold?.();
         mic.setAttribute('aria-pressed', String(state.mic));
-        if (logo) {
-          logo.toggleAttribute('data-mic',state.mic);
-          logo.setAttribute('aria-label',state.mic ? uiText`요기 펼치기 · 음성 호출 켜짐` : uiText`요기 펼치기`);
-        }
-        label.textContent = state.mic ? uiText`마이크 끄기` : uiText`말로 부탁하기`;
+        logo?.toggleAttribute('data-mic',state.mic);
+        painted = true;
+        refresh();
         note.hidden = !state.mic && !state.note;
         note.textContent = state.note || (state.mic ? uiText`“요기야”라고 불러 주세요.` : uiText`마이크 꺼짐`);
       },
@@ -529,7 +533,7 @@
       if (e.isTrusted && !foldButton.hidden) { client.waitForWake(); fold(); }
     });
     on(doc, 'visibilitychange', () => { if (doc.hidden) client.stop(); });
-    return client;
+    return {...client, refresh};
   }
   globalThis.YogiVoice = {attach, session, sharedMicrophone};
 })();

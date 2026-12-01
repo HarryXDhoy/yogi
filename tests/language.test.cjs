@@ -88,3 +88,19 @@ test('packaging discovers locale files when the manifest is read from disk', () 
   ].join('\n');
   execFileSync('python3',['-B','-c',code],{cwd:join(__dirname,'..')});
 });
+
+test('names written when a file loads still follow a language chosen later', () => {
+  const ctx=runtime('ko-KR');
+  ctx.location=new URL('https://workspace.test/');
+  ctx.URL=URL;
+  for (const name of ['destinations.js','typing.js','code-task.js','tasks.js'])
+    vm.runInContext(readFileSync(join(extension,name),'utf8'),ctx,{filename:name});
+  const {YogiI18n:ui,YogiDestinations:{plan},YogiTasks:{definitions}}=ctx;
+  const named=()=>[plan('위키백과 열어줘').site.name,plan('그래프 그릴 도구를 열어줘').site.name,
+    plan('도움이 될 사이트를 찾아줘').suggestions.at(-1).name,...Object.values(definitions).map(task=>task.name)];
+  assert.deepEqual(named(),['위키백과','Desmos 그래핑 계산기','Google 검색','발표 자료','Desmos 수식 목록','코드 편집기']);
+  ui.set('en');
+  assert.deepEqual(named(),['Wikipedia','Desmos Graphing Calculator','Google Search','Presentation','Desmos expression list','Code editor']);
+  ui.set('ko');
+  assert.equal(plan('위키백과 열어줘').site.name,'위키백과');
+});

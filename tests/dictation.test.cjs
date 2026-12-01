@@ -5,7 +5,7 @@ const fs=require('node:fs');
 const path=require('node:path');
 const source=fs.readFileSync(path.join(__dirname,'../extension/dictation.js'),'utf8');
 
-function harness() {
+function harness(bilingual = false) {
   const panels=[], notices=[], requests=[], responses=[], handoffs=[];
   const doc={defaultView:{},hidden:false}, location={href:'https://example.test/document'};
   const controls=new Map();
@@ -26,6 +26,8 @@ function harness() {
     voice=opts;
     return {toggleMic(){opts.update({mic:true,note:'듣고 있어요.'});},stop(){opts.update({mic:false,note:''});}};
   }}});
+  if (bilingual) for (const name of ['english.js','i18n.js'])
+    vm.runInContext(fs.readFileSync(path.join(__dirname,'../extension',name),'utf8'),ctx);
   vm.runInContext(source,ctx);
   const client=ctx.YogiDictation.attach({root,on:(el,type,fn)=>el[type]=fn,typing,safe:e=>!!e?.safe,
     active:()=>!doc.hidden,cancelCommand(){},canRevise:()=>true,openFallback:mark=>handoffs.push(mark),
@@ -45,7 +47,7 @@ function harness() {
     voice.ask(text);
     write();
   }
-  return {client,field,panels,requests,responses,node,notices,dictate,write,voice,location,doc,handoffs};
+  return {client,field,panels,requests,responses,node,notices,dictate,write,voice,location,doc,handoffs,ui:ctx.YogiI18n};
 }
 const tick=()=>new Promise(setImmediate);
 
@@ -161,4 +163,23 @@ test('first microphone permission automatically carries only the pinned dictatio
   h.field.caret=h.field.end=0;
   assert.equal(h.client.acceptVoicePage(mark,'잘못된 위치'),false);
   assert.deepEqual(h.panels,[]);
+});
+
+test('switching the display language relabels dictation without dropping the chosen position',()=>{
+  const h=harness(true), button=h.node('.dictate');
+  h.client.stop();
+  assert.equal(button.textContent,'받아쓰기');
+  h.ui.set('en'); h.client.refresh();
+  assert.equal(button.textContent,'Dictate');
+  button.click({isTrusted:true});
+  assert.equal(button.textContent,'Cancel dictation');
+  h.ui.set('ko'); h.client.refresh();
+  assert.equal(button.textContent,'받아쓰기 취소');
+  assert.ok(h.client.awaitingTarget());
+  assert.ok(h.client.pick(h.field));
+  h.ui.set('en'); h.client.refresh();
+  assert.equal(button.textContent,'Cancel dictation');
+  assert.ok(h.client.listening());
+  h.voice.ask('새 문장'); h.write();
+  assert.equal(h.field.value,'앞 새 문장뒤');
 });

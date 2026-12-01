@@ -38,6 +38,16 @@ test('UTF text is read as data, including source markup, byte order marks and sa
   await assert.rejects(readFile(file('image.svg','<svg></svg>')),/선택/);
 });
 
+test('a text file that can be attached is also accepted when it is sent',async () => {
+  const scope = vm.createContext({TextEncoder,atob,URL});
+  vm.runInContext(readFileSync(join(__dirname,'../extension/agent-model.js'),'utf8'),scope);
+  const {readFile} = moduleWith();
+  // Page breaks from RFCs and PDF exports, and soft line breaks from Word and PowerPoint.
+  const sent = scope.YogiAgentModel.checked({observationId:'11111111-1111-4111-8111-111111111111',goal:'요약해 줘',
+    observation:[],history:[],candidates:[],attachments:[await readFile(file('rfc.txt','1쪽\f2쪽\v끝'))]});
+  assert.equal(sent.attachments[0].text,'1쪽\n2쪽\n끝');
+});
+
 test('trusted native selection, cancel, remove and async clear never expose an unselected file',async () => {
   const {button,input,list,note,ui,select} = controls();
   let opened = 0;

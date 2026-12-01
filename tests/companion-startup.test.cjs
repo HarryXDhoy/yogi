@@ -315,7 +315,7 @@ function taskPanel(mode, run, grant = async () => {}, verify = async () => {}) {
   context.YogiChatPanel.attach = () => ({begin:id=>({threadId:id}),clear:noop,change:noop,refresh:noop,resume:async()=>[]});
   context.YogiVoice.attach = options => {
     ask = options.ask;
-    return {say:text=>spoken.push(text),setRate:v=>rates.push(v),setVoice:v=>voiceChoices.push(v),setSound:v=>readAloud.push(v),question:noop,stop:noop,waitForWake:noop};
+    return {say:text=>spoken.push(text),setRate:v=>rates.push(v),setVoice:v=>voiceChoices.push(v),setSound:v=>readAloud.push(v),question:noop,stop:noop,waitForWake:noop,refresh:()=>{context.relabeled=(context.relabeled || 0)+1;}};
   };
   context.YogiControlIndicator = {create:() => ({phase:noop,hide:noop,done:noop,show:kind=>displayed.push(kind)})};
   context.YogiAccountUI = {bind:(_node,{onChange}) => ({apply:onChange,check:noop})};
@@ -553,6 +553,20 @@ test('multiline composer sends once on Enter and preserves Korean composition an
   assert.equal(starts.length, 1);
   assert.equal(starts[0].question, '두 줄 요청이에요.\n다음 줄도 읽어줘');
   assert.equal(field.value, '');
+});
+
+test('a request pasted with Word or PowerPoint line breaks is one the model can accept', async () => {
+  const goals = [];
+  const panel = taskPanel('auto', async run => { goals.push(run.goal); return {status:'done',message:'완료'}; });
+  panel.send({type:'toggle'});
+  await turn();
+  const field = panel.root().querySelector('.question');
+  field.value = '발표 제목\u000b둘째 줄\f셋째 줄\u0001을 써줘\u000b';
+  field.dispatchEvent(trustedEvent('keydown',{key:'Enter'}));
+  await turn();
+  assert.deepEqual(goals,['발표 제목\n둘째 줄\n셋째 줄 을 써줘']);
+  assert.equal(panel.calls.find(msg => msg.type === 'agentBegin').goal,goals[0]);
+  assert.equal(panel.calls.find(msg => msg.type === 'historyStart').question,goals[0]);
 });
 
 test('only activations originating in the companion stop at its bubble boundary; native defaults and local handlers remain',async()=>{
@@ -868,6 +882,63 @@ test('automatic panel run survives switching tabs before the worker responds and
   await turn();
   assert.match(panel.calls.find(msg=>msg.type==='historyOutcome').outcome,/완료/);
   assert.deepEqual(panel.spoken,[]);
+});
+
+test('an approval change that cannot be saved names the fallback mode in the display language',async()=>{
+  for (const [language,expected] of [['ko','저장하지 못했어요. 이 탭은 ‘항상 확인’으로 진행해요. 다시 선택해 주세요.'],
+    ['en','Couldn’t save. This tab will use “Ask every time.” Choose again to retry.']]) {
+    const panel=taskPanel('auto',async()=>assert.fail('unexpected run'));
+    panel.prefs.language=language;
+    const send=panel.context.chrome.runtime.sendMessage;
+    panel.context.chrome.runtime.sendMessage=async msg=>{
+      if (msg.type==='setApprovalMode') return {ok:false,message:'unavailable'};
+      return send(msg);
+    };
+    panel.send({type:'toggle'}); await turn();
+    const item=panel.root().querySelector('.approvalMenu').children.find(node=>node.dataset.approvalMode==='browser');
+    item.dispatchEvent(trustedEvent('click')); await turn();
+    assert.equal(panel.root().querySelector('.approvalNotice').textContent,expected);
+  }
+});
+
+test('an open panel relabels its voice and dictation controls when the display language changes',async()=>{
+  const panel=taskPanel('auto',async()=>assert.fail('unexpected run'));
+  panel.send({type:'toggle'}); await turn();
+  const button=panel.root().querySelector('.dictate');
+  panel.visibility(true);
+  assert.equal(button.textContent,'받아쓰기');
+  panel.send({type:'language',language:'en'});
+  assert.equal(button.textContent,'Dictate');
+  assert.equal(panel.context.relabeled,1);
+  panel.send({type:'language',language:'ko'});
+  assert.equal(button.textContent,'받아쓰기');
+  assert.equal(panel.context.relabeled,2);
+});
+
+test('saved outcomes keep the same markers whichever display language is chosen',async()=>{
+  for (const language of ['ko','en']) {
+    const results=[['완료 · Found it.',async()=>({status:'done',message:'Found it.'})],
+      ['멈춤 · Sign in first.',async()=>({status:'blocked',message:'Sign in first.'})],
+      ['멈춤 · Lost the page.',async()=>{throw Error('Lost the page.');}],
+      ['Here it is.',async()=>({status:'answer',message:'Here it is.'})]];
+    for (const [expected,run] of results) {
+      const panel=taskPanel('auto',run);
+      panel.prefs.language=language;
+      panel.send({type:'toggle'}); await turn();
+      assert.equal(panel.context.YogiI18n.language,language);
+      panel.ask('목록을 찾아줘'); await turn();
+      assert.equal(panel.calls.find(msg=>msg.type==='historyOutcome').outcome,expected,language);
+      if (expected.endsWith('page.'))
+        assert.equal(panel.root().querySelector('.status').textContent,(language==='en' ? 'Paused · ' : '멈춤 · ')+'Lost the page.');
+    }
+    const stopped=taskPanel('auto',()=>new Promise(()=>{}));
+    stopped.prefs.language=language;
+    stopped.send({type:'toggle'}); await turn();
+    stopped.ask('목록을 찾아줘'); await turn();
+    stopped.root().querySelector('.stopTask').dispatchEvent(trustedEvent('click'));
+    await turn();
+    assert.equal(stopped.calls.find(msg=>msg.type==='historyOutcome')?.outcome,'작업을 중단했어요.',language);
+  }
 });
 
 for (const mode of ['ask','guide']) {

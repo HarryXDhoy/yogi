@@ -113,6 +113,14 @@ test('a source tab stopping after a handoff cannot replace the completed answer 
   await h.send('historyOutcome',{runId,outcome:'완료 · 12월 3일이에요.'});
   await h.send('historyOutcome',{runId,outcome:'작업을 중단했어요.'});
   assert.equal((await h.list())[0].outcome,'완료 · 12월 3일이에요.');
+  // English-mode versions 0.27–0.28.1 saved the translated word.
+  const english=randomUUID();
+  await h.send('historyStart',{runId:english,question:'When is it?'});
+  await h.send('historyOutcome',{runId:english,outcome:'Done · December 3.'});
+  await h.send('historyOutcome',{runId:english,outcome:'Task stopped.'});
+  assert.equal((await h.list()).find(row=>row.id===english).outcome,'Done · December 3.');
+  await h.send('historyOutcome',{runId:english,outcome:'완료 · December 3.'});
+  assert.equal((await h.list()).find(row=>row.id===english).outcome,'완료 · December 3.');
 });
 
 test('an enrolled panel deletes a whole thread including late starts, follow-ups, replies and outcomes',async()=>{

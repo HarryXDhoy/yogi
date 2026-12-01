@@ -107,6 +107,8 @@
   }
 
   const manualBoundary = /(?:로그인|전송|발송|제출|본인\s*인증|인증\s*코드|캡차|비밀번호|민감\s*정보|결제|송금|삭제|권한(?:이|을)?\s*(?:필요|요청)|사용자\s*(?:동의|승인)|직접\s*(?:승인|인증)|\b(?:captcha|password|sign[ -]?in|log[ -]?in|two[ -]factor|authentication|permission|approval|consent|payment|purchase|submit|send|transfer funds|delete)\b)/iu;
+  // The planner's exact reply when nothing in the conversation answers a recall question.
+  const memoryMiss = /^(?:현재 대화 기록에서 찾을 수 없어요|Couldn[’']t find that in this conversation)\.?$/iu;
   const temporary = /(?:아직|잠시|대기|로딩|나타나|표시되지|보이지|찾지\s*못|준비되지|화면.{0,12}갱신|\b(?:wait|loading|pending|yet|refreshing|not visible|not found)\b)/iu;
   function requiresUser(reason) {
     // A planner can explicitly rule out sign-in while reporting that public results are loading.
@@ -419,7 +421,7 @@
         // An archived quote answers a question about the conversation. It cannot
         // establish that an in-progress browser operation has succeeded.
         if (inThread && answer.targetId === '' && arrivalStep === 0 &&
-            log.every(entry => entry.action === '재관찰')) {
+            log.every(entry => entry.action === '재관찰' || entry.action === uiText`재관찰`)) {
           return {status:'recall',message:uiText`이 대화에서 찾은 내용이에요.
 ${quote}`,history:log};
         }
@@ -430,7 +432,7 @@ ${quote}`,history:log};
       if (answer.action === 'blocked') {
         const reason = [answer.reason,answer.guide].join(' ');
         lastObstacle=clip(answer.reason || answer.guide || uiText`요청한 결과를 화면에서 확인하지 못했어요.`,160);
-        if (answer.reason === '현재 대화 기록에서 찾을 수 없어요.' || requiresUser(reason))
+        if (memoryMiss.test(String(answer.reason).trim()) || requiresUser(reason))
           return {status:'blocked',message:lastObstacle,history:log};
         if (blockedReplans < 2) {
           const firstLook=!waitedViews.has(view);
@@ -547,7 +549,7 @@ ${quote}`,history:log};
           if (nav && !nav.fragment) {
             await arm({runId,goal,step,expectedURL:nav.url,newTab:nav.newTab,
               ...(answer.action==='press' ? {keyboardKey:answer.value} : {}),...(!allowNewTabs ? {allowPageTab:false} : {}),
-              history:[...log,{action:uiText`사용자 안내`,target:clip(row.name,110),result:uiText`목적지 화면에서 이동 결과를 확인하세요.`}]});
+              history:[...log,{action:uiText`사용자 안내`,target:clip(row.name,110),result:uiText`목적지 화면에서 이동 결과를 확인하세요.`}].slice(-32)});
             armed=true;
             check();
           }

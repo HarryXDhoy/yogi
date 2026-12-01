@@ -327,6 +327,18 @@ test('unavailable or signed-out accounts cannot make hosted requests, even with 
   }
 });
 
+test('checking an account again while nothing has changed keeps the revision that other tabs work with',async()=>{
+  // YogiAccount reports only these fields when there is no plan to describe.
+  for (const status of [{state:'signed_out'},{state:'setup'},{state:'unavailable',issue:'invalid'}]) {
+    const f=fixture({plan:status.state==='unavailable' ? 'free' : status.state});
+    f.state.readStatus=async()=>({...status});
+    const first=await f.rpc({type:'accountStatus'});
+    assert.equal(first.account.state,status.state);
+    for (const type of ['accountStatus','preferences','accountStatus'])
+      assert.equal((await f.rpc({type})).modelRevision,first.modelRevision,status.state+' '+type);
+  }
+});
+
 test('only verified checkout upgrades the model for enrolled tabs and invalidates previous steps',async()=>{
   const f=fixture({plan:'free'});
   f.session.data['other-doc']=42;
