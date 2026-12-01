@@ -11,25 +11,6 @@ function load(name, globals = {}) {
   return ctx;
 }
 
-test('only an explicit no-match response may start wider tab lookup', () => {
-  const provider = load('providers.js').YogiProviders;
-  const local = { id: 'current_0', name: '도움말', role: 'button' };
-  const tab = { id: 'current_1', name: '시간표', role: 'browser tab' };
-  const decode = (targetId) => provider.parse(JSON.stringify({
-    targetId, action: 'focus', guide: '시간표를 살펴봐요.', reason: '출발 시간을 확인할 수 있어요.',
-  }), [local, tab]);
-  assert.equal(decode(tab.id).targetId, tab.id);
-  assert.throws(() => decode(''), { code: 'no_match' });
-  assert.throws(() => provider.parse(JSON.stringify({
-    targetId: '', action: 'focus', guide: '', reason: '',
-  }), [local, tab]), { code: 'no_match' });
-  for (const wrong of ['previous_1', 'current_9', ' current_1', '시간표', 1, null, undefined]) {
-    assert.throws(() => decode(wrong), { code: 'target_mismatch' });
-  }
-  assert.doesNotMatch(provider.prompt({ question: '도움말', candidates: [local] }), /browser tab/);
-  assert.match(provider.prompt({ question: '시간표', candidates: [local, tab] }), /browser tab/);
-});
-
 const { webcrypto } = require('node:crypto');
 
 function fixture() {

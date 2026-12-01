@@ -118,7 +118,7 @@ Windows, macOS, Linux에서 데스크톱 **Google Chrome 116 이상**을 사용�
 
 ## 함께 개발하기
 
-- `./run-tests.sh`는 확장의 Node 테스트와 도우미의 Python 테스트를 한 번에 실행합니다(Node.js 18 이상, Python 3.11 이상). 실제 Chrome을 띄우는 `tests/live-chrome.cjs`와 `tests/blind_trials.py`는 포함하지 않습니다.
+- `./run-tests.sh`는 확장과 배포 패키지의 오프라인 테스트를 실행합니다(Node.js 18 이상, Python 3.11 이상). 실제 Chrome을 띄우는 `tests/live-chrome.cjs`와 `tests/blind_trials.py`는 포함하지 않습니다.
 - `./package-extension.sh`는 테스트 통과 후 배포용 ZIP을 만듭니다. 세 ZIP 모두 `manifest.json`이 불러오는 파일만 담습니다.
   - `./package-extension.sh` — 저장소의 `extension.zip`을 다시 만듭니다. `main`에 `extension/` 변경이 올라오면 GitHub Actions(`.github/workflows/package.yml`)가 테스트를 통과한 뒤 자동으로 만들어 커밋하므로 직접 실행하지 않아도 됩니다. `extension.zip`은 바이너리라서 Git이 두 사람의 변경을 합치지 못하니 다른 브랜치에서는 커밋하지 마세요. `extension/`의 변경이 모두 커밋된 상태에서만 만들어집니다.
   - `./package-extension.sh --store` — Chrome Web Store 업로드용 `dist/yogi-chrome-web-store.zip`을 만듭니다(루트에 `manifest.json` 배치, `"key"` 필드 제거). 스토어가 발급한 항목 ID를 요기 서버 허용 목록과 Supabase 로그인 리디렉션에 추가합니다. [스토어 등록정보 및 심사 절차](docs/chrome-web-store.md)
@@ -136,7 +136,7 @@ Windows, macOS, Linux에서 데스크톱 **Google Chrome 116 이상**을 사용�
 
 0.15.0 검증에서 일반 Chrome으로 Django 문서를 열고 “모델 필드 레퍼런스에서 DateField 설명 찾아줘”를 시험했습니다. 단축키로 요기 패널을 열 수 없어 목표를 입력하는 단계에서 중단됐습니다. 해당 과제의 페이지 이동·완료와 실제 마이크로 부른 “요기야”의 인식률은 미검증입니다. 자동 테스트에서는 전체 문서 이동, 단일 페이지 앱의 주소 변경, 동일 작업 복구와 분할된 한국어 음성 결과 처리를 확인했습니다.
 
-`python3 tests/blind_trials.py freeze`는 실행에 쓰이는 확장과 도우미를 SHA-256으로 식별하고 ZIP 사본을 보관합니다. 그 뒤 실제 사이트와 성공 조건을 정합니다. `draw`는 외부 목록에서 기존에 추첨한 사이트를 제외하고 무작위로 하나를 고릅니다. `task`는 사용자가 지정한 목표를 그대로 등록하거나 후보 중 하나를 추첨합니다. 일반 Chrome에서 요기 패널에 한 번 입력하고 사이트에 남은 결과를 확인한 뒤, `result`로 성공·실패·차단·사람 개입을 구분합니다. 실패 사례를 고친 뒤에는 기존 사례 재시험과 새 사이트 시험을 각각 기록합니다. 실행별 원문은 `tests/field-runs/journal.jsonl`에 쌓입니다.
+`python3 tests/blind_trials.py freeze`는 확장 파일을 SHA-256으로 식별하고 ZIP 사본을 보관합니다. 그 뒤 실제 사이트와 성공 조건을 정합니다. `draw`는 외부 목록에서 기존에 추첨한 사이트를 제외하고 무작위로 하나를 고릅니다. `task`는 사용자가 지정한 목표를 그대로 등록하거나 후보 중 하나를 추첨합니다. 일반 Chrome에서 요기 패널에 한 번 입력하고 사이트에 남은 결과를 확인한 뒤, `result`로 성공·실패·차단·사람 개입을 구분합니다. 실패 사례를 고친 뒤에는 기존 사례 재시험과 새 사이트 시험을 각각 기록합니다. 실행별 원문은 `tests/field-runs/journal.jsonl`에 쌓입니다.
 
 ### 11월 29일 일반 Chrome 실사용 결과
 

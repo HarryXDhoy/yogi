@@ -160,6 +160,5 @@
     window.addEventListener('pagehide', remove, {once:true, signal:events.signal});
     document.documentElement.append(host);
   }
-  function returnToPage(hex, theme) { dismissed = false; offer(hex, undefined, theme); }
-  globalThis.YogiDock = {button, color, place, offer, dismiss, returnToPage};
+  globalThis.YogiDock = {button, color, place, offer, dismiss};
 })();

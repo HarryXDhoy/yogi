@@ -1,4 +1,4 @@
-// Opt-in end-to-end check. Sends real questions using the signed-in local Codex helper.
+// Opt-in end-to-end checks in installed Google Chrome. Model scenarios use a Yogi account.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -7,7 +7,6 @@ const { chromium } = require('playwright-core');
 
 const extension = path.resolve(__dirname, '../extension');
 const id = 'pkdhonmhnimkehmfdklgkgjieaeiiolc';
-const hostManifest = 'com.yogi.codex.json';
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function waitFor(read, why, timeout = 85000) {
@@ -18,6 +17,23 @@ async function waitFor(read, why, timeout = 85000) {
     await pause(100);
   }
   throw Error(why);
+}
+
+async function signInForModelChecks(context, extensionId) {
+  const settings = await context.newPage();
+  try {
+    await settings.goto('chrome-extension://' + extensionId + '/settings.html');
+    const login = settings.getByRole('button', {name: /^(Google로 로그인|Sign in with Google)$/i});
+    const logout = settings.getByRole('button', {name: /^(로그아웃|Sign out)$/i});
+    await login.or(logout).first().waitFor({state: 'visible'});
+    if (await login.isVisible()) {
+      console.log('실제 모델 검증에 사용할 요기 계정으로 열린 Google 창에서 로그인해 주세요.');
+      await login.click();
+      await logout.waitFor({state: 'visible', timeout: 180000});
+    }
+  } finally {
+    await settings.close();
+  }
 }
 
 async function companion(context, page, invoke = true, host = '[data-yogi]') {
@@ -518,23 +534,6 @@ async function run() {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'yogi-live-'));
   let context;
   try {
-    // Windows resolves native hosts via the user registry. Other platforms put a
-    // user-level manifest under Chrome's data directory, which this profile isolates.
-    if (process.platform !== 'win32') {
-      const data =
-        process.platform === 'darwin'
-          ? path.join(os.homedir(), 'Library/Application Support/Google/Chrome')
-          : path.join(
-              process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'),
-              'google-chrome',
-            );
-      const registered = path.join(data, 'NativeMessagingHosts', hostManifest);
-      if (fs.existsSync(registered)) {
-        const dest = path.join(profile, 'NativeMessagingHosts');
-        fs.mkdirSync(dest);
-        fs.copyFileSync(registered, path.join(dest, hostManifest));
-      }
-    }
     const onboarding = process.argv.includes('--onboarding') || process.argv.includes('--onboarding-skip');
     const launchOptions = {
       channel: 'chrome',
@@ -578,6 +577,7 @@ async function run() {
     await worker.evaluate(() => chrome.storage.local.set({firstUseShown:true}));
     if (process.argv.includes('--chat-history')) return await checkChatHistory(context,page,worker);
     if (process.argv.includes('--editing-keys')) return await checkEditingKeys(context, page);
+    await signInForModelChecks(context, id);
     if (process.argv.includes('--logo')) return await checkLogo(context, page);
     if (process.argv.includes('--new-tabs')) return await checkNewTabs(context, page);
     await checkScrolling(context, page);
@@ -646,7 +646,8 @@ async function run() {
     fs.rmSync(profile, { recursive: true, force: true });
   }
 }
-run().catch((e) => {
+module.exports = {signInForModelChecks};
+if (require.main === module) run().catch((e) => {
   console.error(e.message);
   process.exitCode = 1;
 });

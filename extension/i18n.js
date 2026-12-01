@@ -28,7 +28,6 @@
     return String.raw({raw:parts}, ...values);
   }
   const locale = () => language === 'ko' ? 'ko-KR' : 'en-US';
-  function date(value, options) { return new Intl.DateTimeFormat(locale(), options).format(value); }
   function onChange(listener, signal) {
     if (signal?.aborted) return;
     listeners.add(listener);
@@ -97,6 +96,6 @@
     for (const node of root.querySelectorAll?.('textarea') || [])
       for (const name of ['placeholder','aria-label']) if (node.hasAttribute(name)) bind(node, name, node.getAttribute(name));
   }
-  globalThis.YogiI18n = Object.freeze({normalize, resolve, set, text, message, date, locale, onChange, connectStorage, bindMarkup,
+  globalThis.YogiI18n = Object.freeze({normalize, resolve, set, text, message, locale, onChange, connectStorage, bindMarkup,
     get language() { return language; }, get preference() { return preference; }});
 })();

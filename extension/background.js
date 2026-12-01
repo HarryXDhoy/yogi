@@ -421,25 +421,9 @@ async function handle(msg, sender) {
     const state = await configStore.read();
     return { language:state.language, color: state.color, theme:state.theme, logoCorner:state.logoCorner, guideTextSize:state.guideTextSize, speechRate:state.speechRate, narrationVoice:state.narrationVoice, readAloud:state.readAloud, showSuggestions:state.showSuggestions, computerControl:state.computerControl, ...publicSelection(state,access), ...configStore.approval(state) };
   }
-  if (msg.type === 'setTheme') {
-    if (!configStore.themes.includes(msg.theme)) throw Error(uiText`화면 테마를 다시 선택해 주세요.`);
-    await chrome.storage.local.set({theme:msg.theme});
-    return {theme:msg.theme};
-  }
-  if (msg.type === 'setReadingOption') {
-    const valid = (msg.key === 'guideTextSize' && [18, 22].includes(msg.value)) ||
-      (msg.key === 'speechRate' && [0.8, 1, 1.15].includes(msg.value));
-    if (!valid) throw Error(uiText`글자 크기나 읽는 속도를 다시 선택해 주세요.`);
-    await chrome.storage.local.set({[msg.key]:msg.value});
-    return {};
-  }
   if (msg.type === 'setApprovalMode') return saveApproval(msg.approvalMode);
   if (msg.type === 'setLogoCorner' && configStore.logoCorners.includes(msg.corner)) {
     await chrome.storage.local.set({logoCorner:msg.corner});
-    return {};
-  }
-  if (msg.type === 'setColor' && /^#[\da-f]{6}$/i.test(msg.color)) {
-    await chrome.storage.local.set({ color: msg.color.toUpperCase() });
     return {};
   }
   if (msg.type === 'settings' && content) {

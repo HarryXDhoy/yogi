@@ -239,5 +239,5 @@
         lastGuided=el ? capture([el],null,location.href,page.describeSubject,makeRoom) : null;
       }};
   }
-  globalThis.YogiSubjectSelection=Object.freeze({goals,capture,panelPlacement,attach});
+  globalThis.YogiSubjectSelection=Object.freeze({capture,panelPlacement,attach});
 })();

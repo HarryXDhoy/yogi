@@ -825,7 +825,8 @@ test('automatic modes recover from a stuck control using a fresh real scroll can
       if(n===1) return {action:'click',targetId:p.candidates.find(c=>c.name==='펼치기').id};
       if(p.observation[0]==='현재 목록 100') return {action:'done',value:p.observation[0]};
       assert.ok(p.candidates.every(c=>c.name!=='펼치기'),'no-op click was offered again');
-      return {action:'blocked',reason:'다른 단서가 필요해요.'};
+      if(n===2) return {action:'blocked',reason:'다른 단서가 필요해요.'};
+      return ({action:'scroll',targetId:p.candidates.find(c=>c.role==='scrollbar').id,value:'down'});
     },{controls:()=>['펼치기']});
     const pointed=[],acted=[],states=[];
     const result=await h.run({mode,authorize:()=>assert.fail('asked during automatic recovery'),
@@ -861,29 +862,48 @@ test('a model that gives up can replan toward a different visible control before
   assert.deepEqual(clicked,['필터']);
 });
 
-test('repeated unverifiable answers trigger bounded scroll discovery without accepting false completion or oscillating',async()=>{
+test('repeated unverifiable answers cannot move the page or claim completion',async()=>{
   const h=scrollingHarness(()=>({action:'done',value:'보이지 않는 결과'}),{max:3000});
   const result=await h.run();
   assert.equal(result.status,'blocked');
   assert.equal(result.evidence,undefined);
-  assert.deepEqual(h.movements.map(move=>move.top),[0,100,200]);
+  assert.deepEqual(h.movements,[]);
+  assert.ok(h.callsSeen.length<=5);
   const bottom=scrollingHarness(()=>({action:'blocked',reason:'단서가 부족해요.'}),{top:200,max:200});
   assert.equal((await bottom.run()).status,'blocked');
-  assert.deepEqual(bottom.movements.map(move=>move.top),[200,100]);
+  assert.deepEqual(bottom.movements,[]);
 });
 
-test('discovery from the middle reverses only when it can reach unseen content within the remaining moves',async()=>{
+test('scroll from an outdated position requests a new decision without moving the page',async()=>{
+  const h=scrollingHarness((p,n)=>n===1
+    ? {action:'scroll',targetId:p.candidates.find(row=>row.role==='scrollbar').id,value:'down'}
+    : {action:'blocked',reason:'The user must log in.'});
+  const position=h.page.scrollPosition;
+  let userScrolled=false;
+  h.page.scrollPosition=id=>userScrolled ? {top:80,max:800} : position(id);
+  await h.run({control:(kind,execute)=>{userScrolled=true;return execute();}});
+  assert.deepEqual(h.movements,[]);
+  assert.ok(h.callsSeen.length>=2);
+});
+
+test('a failed model request cannot trigger any local substitute action',async()=>{
+  const h=scrollingHarness(()=>{throw Error('model unavailable');});
+  await assert.rejects(h.run(), /model unavailable/);
+  assert.deepEqual(h.movements,[]);
+});
+
+test('only a planner-selected direction moves the page from its initial position',async()=>{
   const lookForStart=p=>p.observation.includes('현재 목록 100') ?
-    {action:'done',value:'현재 목록 100'} : {action:'blocked',reason:'목표를 더 찾아야 해요.'};
+    {action:'done',value:'현재 목록 100'} : ({action:'scroll',targetId:p.candidates.find(c=>c.role==='scrollbar').id,value:'up'});
   const reachable=scrollingHarness(lookForStart,{top:200,max:300});
   const result=await reachable.run();
   assert.equal(result.status,'done');
   assert.equal(result.evidence,'현재 목록 100');
-  assert.deepEqual(reachable.movements.map(move=>move.top),[200,300,200]);
+  assert.deepEqual(reachable.movements.map(move=>move.top),[200]);
 
   const distant=scrollingHarness(()=>({action:'blocked',reason:'목표를 더 찾아야 해요.'}),{top:100,max:300});
   assert.equal((await distant.run()).status,'blocked');
-  assert.deepEqual(distant.movements.map(move=>move.top),[100,200]);
+  assert.deepEqual(distant.movements,[]);
 });
 
 test('recovery respects manual-only operations, non-automatic modes, final read-only checks and cancellation',async()=>{
@@ -893,7 +913,7 @@ test('recovery respects manual-only operations, non-automatic modes, final read-
     assert.equal(result.status,'blocked');
     assert.equal(h.movements.length,0);
   }
-  const h=scrollingHarness(()=>({action:'blocked',reason:'다른 단서가 필요해요.'}));
+  const h=scrollingHarness(p=>({action:'scroll',targetId:p.candidates.find(c=>c.role==='scrollbar').id,value:'down'}));
   await assert.rejects(h.run({point:async()=>h.controller.abort()}),{name:'AbortError'});
   assert.equal(h.movements.length,0);
 });
@@ -905,8 +925,8 @@ test('public results can still be explored when the model explicitly rules out a
     ['로그인은 필요 없지만 결제를 직접 승인해야 해요.','blocked'],
     ['로그인 없이는 계속 진행할 수 없어요.','blocked'],
   ]) {
-    const h=scrollingHarness(p=>p.observation[0]==='현재 목록 100'
-      ? {action:'done',value:p.observation[0]} : {action:'blocked',reason});
+    const h=scrollingHarness((p,n)=>p.observation[0]==='현재 목록 100'
+      ? {action:'done',value:p.observation[0]} : n===1 ? {action:'blocked',reason} : ({action:'scroll',targetId:p.candidates.find(c=>c.role==='scrollbar').id,value:'down'}));
     assert.equal((await h.run()).status,expected,reason);
     assert.equal(h.movements.length,expected==='done'?1:0,reason);
   }
@@ -962,7 +982,7 @@ test('a rerendered unresponsive button stays suppressed through unrelated clock 
     if(retry) return {action:retry.actions.includes('click')?'click':'press',targetId:retry.id,
       value:retry.actions.includes('click')?'':'Enter'};
     return p.observation.includes('현재 목록 100') ? {action:'done',value:'현재 목록 100'} :
-      {action:'blocked',reason:'조작 경로가 불분명해요.'};
+      ({action:'scroll',targetId:p.candidates.find(c=>c.role==='scrollbar').id,value:'down'});
   },{controls:()=>['다음']});
   const observe=h.page.observe, resolve=h.page.resolve;
   let tick=0;
@@ -993,8 +1013,8 @@ test('invalid choices on a continuously updating screen still trigger bounded re
   const observe=h.page.observe;
   let tick=0;
   h.page.observe=()=>{const view=observe();view.evidence.push('다른 사용자의 최근 활동 '+(++tick));return view;};
-  assert.equal((await h.run()).status,'done');
-  assert.deepEqual(h.movements.map(m=>m.action),['scroll']);
+  assert.equal((await h.run()).status,'blocked');
+  assert.deepEqual(h.movements,[]);
   assert.ok(h.callsSeen.length<=8);
 });
 

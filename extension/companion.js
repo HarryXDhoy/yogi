@@ -776,13 +776,16 @@
         approvalToggle.removeAttribute('aria-busy');
       }
     }
-    function setColor(color) {
+    let hasCursorColor = false;
+    function setColor(hex, initial = false) {
+      if (closed || (initial && hasCursorColor) || typeof hex !== 'string' || !/^#[a-f0-9]{6}$/i.test(hex)) return;
+      hasCursorColor = true;
+      const color = hex.toUpperCase();
       cursor.color(color);
       YogiDock.color(logo, color);
       indicator.color(color);
       $('.panel').style.setProperty('--cursor', color);
     }
-    const colors=YogiCursor.colorSelection({render:color=>{ if (!closed) setColor(color); }});
     function showAgentPhase(run, phase) {
       if (run && agent === run && !run.controller.signal.aborted && approvalReady && (approvalMode !== 'guide' || run.subject?.mode==='act') && !document.hidden)
         indicator.phase(phase);
@@ -1172,23 +1175,10 @@
       const allowNewTabs = !mustStay(run.goal);
       const destination = allowNewTabs && !resume && !run.startedHere && !run.attachments.length && explicit.length===1 && explicit[0];
       const freshTab = /(?:새|새로운)\s*탭|\bnew tab\b/iu.test(run.goal);
-      if (destination && (freshTab || destination!==location.href)) {
-        if (approvalMode === 'guide') {
-          const guide=uiText`요청한 주소를 열어 주세요. ${destination}`;
-          preserveGuidance=true;
-          status(guide); await saveHistory(run,'historyOutcome',{outcome:guide}); return;
-        }
-        if (!await agentApproval({}, {action:'click',guide:uiText`요청한 주소를 열어요. ${destination}`})) {
-          await saveHistory(run,'historyOutcome',{outcome:uiText`탭 열기를 취소했어요.`}); return;
-        }
-        signal.throwIfAborted();
-        status(uiText`요청한 주소를 새 탭에서 열고 있어요…`);
-        await perform('tab',async () => {
-          const opened = await checkpoint('agentOpen',{runId:run.id,goal:run.goal,history:log,step:0,expectedURL:destination,freshTab});
-          if (!opened.opened) throw Error(uiText`요청한 주소를 새 탭에서 열지 못했어요.`);
-          return {ok:true,changed:true};
-        });
-        return;
+      if (approvalMode === 'guide' && destination && (freshTab || destination!==location.href)) {
+        const guide=uiText`요청한 주소를 열어 주세요. ${destination}`;
+        preserveGuidance=true;
+        status(guide); await saveHistory(run,'historyOutcome',{outcome:guide}); return;
       }
       const page = YogiPageAgent.create({host,signal,backgroundAllowed:background,subject:run.subject});
       const mode=approvalMode==='guide' && run.subject?.mode==='act' ? 'ask' : approvalMode;
@@ -1209,13 +1199,9 @@
           run.observedChoices = payload.candidates;
           const chosen = payload.candidates.find(row => row.id === answer.targetId);
           if (chosen) run.lastChoice = chosen;
-          if (!run.planShown && automaticMode() && !run.subject && !YogiAgentRunner.asksForControlLocation?.(run.goal) &&
-              chosen && ['click','open_tab','press','type','replace','scroll','select'].includes(answer.action)) {
-            run.planShown = true;
-            const plan = $('.taskPlan');
-            plan.textContent = uiText`먼저 ${answer.guide} 이어서 ${answer.reason}`;
-            plan.hidden = false;
-          }
+          const plan = $('.taskPlan');
+          plan.hidden = !chosen || !automaticMode() || !!run.subject || YogiAgentRunner.asksForControlLocation?.(run.goal);
+          if (!plan.hidden) plan.textContent = [answer.guide, answer.reason].filter(Boolean).join(' ');
           // A recalled quote becomes conversation history after the runner verifies it.
           if (answer.action !== 'recall') {
             await saveHistory(run,'historyReply',{replyId:payload.observationId,guide:answer.guide,reason:answer.reason,action:answer.action,
@@ -1671,7 +1657,7 @@
           }
         });
       },
-      color: colors.receive,
+      color: setColor,
       theme(value) { themeUpdated = true; receiveTheme(value); },
       reading(value) { readingUpdated = true; receiveReading(value); },
       corner: value => YogiDock.place(root, value),
@@ -1711,7 +1697,7 @@
             approvalNote(uiText`승인 방식을 확인하지 못했어요. 사용할 방식을 다시 선택해 주세요.`);
           if (!themeUpdated) receiveTheme(value.theme || 'system');
           if (!readingUpdated) receiveReading(value);
-          colors.receive(value.color,true);
+          setColor(value.color,true);
           YogiDock.place(root, value.logoCorner);
           accountControls.apply(value);
         }

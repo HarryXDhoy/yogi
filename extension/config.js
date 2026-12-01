@@ -20,5 +20,5 @@ globalThis.YogiConfig = (() => {
       speechRate:[0.8, 1, 1.15].includes(state.speechRate) ? state.speechRate : 1,
       color: state.color || firstColor, logoCorner:logoCorners.includes(state.logoCorner) ? state.logoCorner : 'bottom-right', ...approval(state) };
   }
-  return {firstColor, logoCorners, approval, approvalModes, themes, theme, read};
+  return {logoCorners, approval, approvalModes, theme, read};
 })();

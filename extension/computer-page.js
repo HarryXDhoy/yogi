@@ -152,7 +152,7 @@
       notes.push((e.name+' '+e.kind+' [x,y,width,height]='+xy.join(',')+' '+e.state+val).slice(0,225));
     }
     notes.sort((a,b)=>Number(b.startsWith('Drawing surface'))-Number(a.startsWith('Drawing surface')));
-    return {entries,layers,width,height,scaleX,scaleY,canvasImage,clips,notes:notes.slice(0,60)};
+    return {entries,width,height,scaleX,scaleY,canvasImage,clips,notes:notes.slice(0,60)};
   }
   function stateOf(e) {
     if (e.kind==='slider') return String(e.el.value ?? e.el.getAttribute('aria-valuenow'));

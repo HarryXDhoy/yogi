@@ -13,7 +13,6 @@ function workerFiles() {
   const worker = vm.createContext({
     importScripts() {},
     YogiConfig: {},
-    YogiProviders: {},
     chrome: {
       action: { onClicked: event },
       storage: { onChanged: event },
@@ -140,7 +139,6 @@ function surveyWorker(setUninstallURL) {
     URL,
     URLSearchParams,
     YogiConfig: { defaults: { chatgpt: { mode: 'subscription' } } },
-    YogiProviders: {},
     chrome: {
       action: { onClicked: event },
       storage: { onChanged: event },
@@ -268,7 +266,7 @@ const turn = () => new Promise(resolve => setImmediate(resolve));
 function taskPanel(mode, run, grant = async () => {}, verify = async () => {}) {
   const tab = page();
   const { context } = tab;
-  const calls = [], spoken = [], displayed = [], focuses = [], cursorMoves = [];
+  const calls = [], spoken = [], displayed = [], focuses = [], cursorMoves = [], cursorColors = [];
   let guide, pointedElement, ask, pageOptions, root;
   const readAloud = [], rates = [], voiceChoices = [];
   class Node extends EventTarget {
@@ -309,15 +307,15 @@ function taskPanel(mode, run, grant = async () => {}, verify = async () => {}) {
     requestAnimationFrame:()=>1,getComputedStyle:()=>({getPropertyValue:()=> '18px'}),clearTimeout,setTimeout,performance});
   tab.inject(files.filter(name=>name!=='companion.js'));
   context.YogiTyping = {...context.YogiTyping,capture:noop,surface:noop};
-  context.YogiDock = {dismiss:noop,button:()=>new Node(),place:noop};
+  context.YogiDock = {dismiss:noop,button:()=>new Node(),place:noop,color:noop};
   context.YogiCursor = {create:()=>({idle:()=>cursorMoves.push('idle'),
-    guide:(el,options)=>{cursorMoves.push('guide');pointedElement=el;guide=options;},hide:noop}),colorSelection:()=>({receive:noop})};
+    guide:(el,options)=>{cursorMoves.push('guide');pointedElement=el;guide=options;},hide:noop,color:hex=>cursorColors.push(hex)})};
   context.YogiChatPanel.attach = () => ({begin:id=>({threadId:id}),clear:noop,change:noop,refresh:noop,resume:async()=>[]});
   context.YogiVoice.attach = options => {
     ask = options.ask;
     return {say:text=>spoken.push(text),setRate:v=>rates.push(v),setVoice:v=>voiceChoices.push(v),setSound:v=>readAloud.push(v),question:noop,stop:noop,waitForWake:noop,refresh:()=>{context.relabeled=(context.relabeled || 0)+1;}};
   };
-  context.YogiControlIndicator = {create:() => ({phase:noop,hide:noop,done:noop,show:kind=>displayed.push(kind)})};
+  context.YogiControlIndicator = {create:() => ({phase:noop,hide:noop,done:noop,color:noop,show:kind=>displayed.push(kind)})};
   context.YogiAccountUI = {bind:(_node,{onChange}) => ({apply:onChange,check:noop})};
   context.YogiPageAgent = {...context.YogiPageAgent,create:options => { pageOptions = options; return {}; }};
   context.YogiAgentRunner = {...context.YogiAgentRunner,run:run ?? context.YogiAgentRunner.run,documentError:() => null};
@@ -341,7 +339,7 @@ function taskPanel(mode, run, grant = async () => {}, verify = async () => {}) {
     doc.hidden=hidden;
     doc.dispatchEvent(new Event('visibilitychange'));
   }
-  return { send, visibility, calls, displayed, spoken, focuses, cursorMoves, doc, context, prefs, readAloud, rates, voiceChoices,
+  return { send, visibility, calls, displayed, spoken, focuses, cursorMoves, cursorColors, doc, context, prefs, readAloud, rates, voiceChoices,
     ask:q=>ask(q), guide:()=>guide, pointed:()=>pointedElement, pageOptions:()=>pageOptions, root:()=>root };
 }
 
@@ -594,6 +592,17 @@ test('only activations originating in the companion stop at its bubble boundary;
     assert.equal(seen.at(-1),outer,type); assert.equal(outer.defaultPrevented,false,type);
   }
   assert.equal(panel.calls.filter(msg=>msg.type==='settings').length,1);
+});
+
+test('a color change reaches the open cursor and wins over a late initial preference', async () => {
+  const panel = taskPanel('guide');
+  panel.prefs.color = '#8062E8';
+  panel.send({type:'toggle'});
+  panel.send({type:'color',color:'#54dab8'});
+  await turn();
+  panel.send({type:'color',color:'invalid'});
+  panel.send({type:'color',color:'#111111'});
+  assert.deepEqual(panel.cursorColors,['#54DAB8','#111111']);
 });
 
 test('header settings opens preferences and the panel follows theme and reading changes', async () => {

@@ -536,9 +536,9 @@ test('appearance is independent of entitlement and broadcasts only the validated
   const f = fixture({plan:'signed_out'});
   assert.equal((await f.rpc({type:'preferences'})).theme,'system');
   const before = f.local.data.modelRevision;
-  await assert.rejects(f.rpc({type:'setTheme',theme:'unexpected'}));
-  assert.equal(f.local.data.theme,undefined);
-  assert.deepEqual(await f.rpc({type:'setTheme',theme:'dark'}), {theme:'dark'});
+  await f.local.set({theme:'unexpected'});
+  assert.equal((await f.rpc({type:'preferences'})).theme,'system');
+  await f.local.set({theme:'dark'});
   assert.equal((await f.rpc({type:'preferences'},f.options)).theme,'dark');
   assert.equal(f.local.data.modelRevision,before);
   for (const fn of f.changed) fn({theme:{newValue:'dark'}},'local');

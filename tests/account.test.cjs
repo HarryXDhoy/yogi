@@ -321,7 +321,7 @@ test('release ZIP is reproducible, carries only runtime assets, and preserves th
     assert.notEqual(run('--zip',archive).status,0);
     assert.equal(readFileSync(archive,'utf8'),'previous release');
     const initial=readFileSync(join(folder,'account-config.js'),'utf8');
-    const files=readdirSync(folder,{recursive:true,withFileTypes:true}).filter(f=>f.isFile() && !f.name.startsWith('.') && !['providers.js','model-picker.js'].includes(f.name))
+    const files=readdirSync(folder,{recursive:true,withFileTypes:true}).filter(f=>f.isFile() && !f.name.startsWith('.'))
       .map(f=>'extension/'+join(f.parentPath || f.path,f.name).slice(folder.length+1).replaceAll('\\','/')).sort();
     writeFileSync(join(folder,'.env'),'PRIVATE_TEST_VALUE');
     writeFileSync(join(folder,'unused-debug.js'),'PRIVATE_TEST_VALUE');

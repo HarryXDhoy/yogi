@@ -17,7 +17,6 @@ OUT = ROOT / "tests" / "field-runs"
 
 def runtime():
     parts = sorted(p for p in (ROOT / "extension").rglob("*") if p.is_file() and not p.name.startswith("."))
-    parts += sorted((ROOT / "helper").glob("*.py"))
     return {p.relative_to(ROOT).as_posix(): p.read_bytes() for p in parts if not p.name.startswith("test_")}
 
 

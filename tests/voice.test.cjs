@@ -249,16 +249,16 @@ test('denied permission and a hidden or closed panel discard pending results and
 
 test('read-aloud works without the microphone, and an explicit mute survives microphone activation', () => {
   const h = harness();
-  h.voice.toggleSound();
-  h.spoken[0].onend();
+  h.voice.setSound(true);
   h.voice.question('검색창은 어디 있어?');
-  assert.equal(h.spoken[1].text, '검색창은 어디 있어?');
+  assert.equal(h.spoken[0].text, '검색창은 어디 있어?');
   assert.equal(h.sessions.length, 0);
-  h.voice.toggleSound();
+  h.spoken[0].onend();
+  h.voice.setSound(false);
   h.voice.toggleMic();
   assert.equal(h.states.at(-1).sound, false);
   h.voice.say('안내');
-  assert.equal(h.spoken.length, 2);
+  assert.equal(h.spoken.length, 1);
 });
 
 test('an explicit enable and fold allow wake to reopen the panel, and hiding the tab disables it', () => {

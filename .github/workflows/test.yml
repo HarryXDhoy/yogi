@@ -19,5 +19,5 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Run offline extension and helper tests
+      - name: Run offline extension and packaging tests
         run: ./run-tests.sh

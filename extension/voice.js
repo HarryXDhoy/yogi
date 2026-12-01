@@ -451,14 +451,6 @@
       if (!sound) { cancelSpeech(); listen(); }
       if (!fallbackAvailable) paint(mic ? waiting() : '');
     }
-    function toggleSound() {
-      if (!canSpeak) { paint(uiText`이 환경에서는 한국어 읽어주기를 사용할 수 없어요.`); return; }
-      chosenSound = true;
-      sound = !sound;
-      if (sound) say(uiText`소리로 듣기를 켰어요.`);
-      else { cancelSpeech(); listen(); }
-      paint(mic ? waiting() : '');
-    }
     function repeat(text) {
       if (!ready() || !text) return;
       if (!canSpeak) { paint(uiText`이 환경에서는 소리를 재생할 수 없어요.`); return; }
@@ -485,7 +477,7 @@
       closed = true;
       stop();
     }
-    return {toggleMic, resumeWake, toggleSound, setSound, say, repeat, setRate, setVoice, waitForWake, question, stop, close};
+    return {toggleMic, resumeWake, setSound, say, repeat, setRate, setVoice, waitForWake, question, stop, close};
   }
 
   function attach({root, on, ask, maxLength, fold, unfold, fallback, onMicChange, microphone, openVoicePage, beforeMic}) {

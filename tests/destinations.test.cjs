@@ -7,7 +7,7 @@ test('standalone starts use explicit web addresses or locally selected public ho
   const {startURL,searchHome}=YogiDestinations;
   assert.equal(startURL('naver.com'),'https://naver.com/');
   assert.equal(startURL('https://example.org/guide에서 설명을 찾아줘'),'https://example.org/guide');
-  assert.equal(startURL('위키백과에서 거미 종류를 찾아줘'),'https://www.wikipedia.org/');
+  assert.equal(startURL('위키백과에서 거미 종류를 찾아줘'),searchHome);
   assert.equal(startURL('한 달 여행 예산 30만원으로 계획을 세워줘'),searchHome);
   assert.equal(startURL('메모에 "https://example.org/private" 라고 입력해줘'),searchHome);
   for (const goal of ['','a'.repeat(1001),'chrome://settings 열어줘','file:///tmp/a','https://password:private@example.org/',
@@ -15,8 +15,8 @@ test('standalone starts use explicit web addresses or locally selected public ho
 });
 
 test('a requested site or URL opens at its own destination while quoted writing stays private', () => {
-  assert.equal(startURL('위키백과에서 고래를 찾고 싶어'), 'https://www.wikipedia.org/');
-  assert.equal(startURL('그래프 그릴 도구를 열어줘'), 'https://www.desmos.com/calculator');
+  assert.equal(startURL('위키백과에서 고래를 찾고 싶어'), searchHome);
+  assert.equal(startURL('그래프 그릴 도구를 열어줘'), searchHome);
   assert.equal(startURL('python.org/doc/ 열어줘'), 'https://python.org/doc/');
   assert.equal(startURL('“https://www.python.org/” 열어줘'), 'https://www.python.org/');
   assert.equal(startURL('“위키백과 열어줘”라고 작성해줘'), searchHome);
@@ -28,12 +28,12 @@ test('only requested web URLs are eligible as new destinations', () => {
   for (const url of ['javascript:alert(1)', 'data:text/html,example.com', 'file:///tmp/example.com',
     'chrome://settings', 'https://user:secret@example.com', 'ftp://example.com'])
     assert.equal(startURL(url + ' 열어줘'), '', url);
-  assert.equal(startURL('Desmos 열어줘'), 'https://www.desmos.com/calculator');
+  assert.equal(startURL('Desmos 열어줘'), searchHome);
   assert.equal(startURL('https://example.org/page-a 열어줘'), 'https://example.org/page-a');
 });
 
 test('the starter chooses a public homepage for an unspecified tool and does not guess a private document', () => {
-  assert.equal(startURL('Colab 열어줘'), 'https://colab.research.google.com/notebooks/intro.ipynb');
+  assert.equal(startURL('Colab 열어줘'), searchHome);
   assert.equal(startURL('새 탭 열어줘'), searchHome);
   assert.equal(startURL('문장을 번역할 수 있는 도구를 찾아줘'), searchHome);
 });
@@ -44,6 +44,7 @@ test('new tab choices reflect only goal URLs, or a query-free public search when
   const next='https://example.net/next?q=hello';
   assert.deepEqual(tabDestinations('compare '+here+' and '+next,here).map(s=>s.url),[next]);
   assert.ok(!tabDestinations('compare '+here+' and '+next,here)[0].name.includes('hello'));
+  assert.deepEqual(tabDestinations('Open '+here+' in a new tab',here).map(s=>s.url),[here]);
   assert.deepEqual(tabDestinations('자료 좀 찾아줘',here).map(s=>s.url),[searchHome]);
   assert.deepEqual(tabDestinations('검색해 줘',searchHome+'search?q=hello'),[]);
 });

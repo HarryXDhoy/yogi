@@ -190,38 +190,6 @@
   const activationRole=role=>['button','link','tab','menuitem','option','checkbox','radio','switch'].includes(role);
   const activationKey=key=>['Enter',' ','Space'].includes(key);
 
-  // Only scroll fallback is local. Menus, edits and destinations must still be
-  // chosen for the user's goal by the planner using a freshly issued candidate.
-  function discoverScroll(candidates, page, url, explored, remaining) {
-    for (const row of candidates) {
-      if (row.role!=='scrollbar' || !row.actions.includes('scroll')) continue;
-      const position=page.scrollPosition?.(row.id);
-      if (!position) continue;
-      const region=JSON.stringify([url,page.key(row.id)]);
-      const attempts=explored.get(region) || [];
-      let direction=attempts.at(-1)?.direction || (position.top < position.max-1 ? 'down' : 'up');
-      if (direction==='down' ? position.top>=position.max-1 : position.top<=1) {
-        const start=attempts[0];
-        if (!start || start.direction!==direction) continue;
-        const roomBeyondStart=direction==='down' ? start.top : position.max-start.top;
-        if (roomBeyondStart<=1) continue;
-        // Use the observed travel per move. A clipped last step only
-        // underestimates how far the same scroll action can go on its return.
-        const path=[...attempts.map(move=>move.top),position.top];
-        const stride=Math.max(...path.slice(1).map((top,i)=>Math.abs(top-path[i])));
-        if (remaining*stride<=Math.abs(position.top-start.top)) continue;
-        direction=direction==='down' ? 'up' : 'down';
-      }
-      if (attempts.some(move=>move.top===position.top && move.direction===direction)) continue;
-      attempts.push({top:position.top,direction});
-      explored.set(region,attempts);
-      return {action:'scroll',targetId:row.id,value:direction,from:position.top,
-        guide:direction==='down' ? uiText`아래쪽 화면을 살펴보고 있어요.` : uiText`위쪽 화면을 살펴보고 있어요.`,
-        reason:uiText`다른 화면 요소와 결과 단서를 찾아요.`};
-    }
-    return null;
-  }
-
   // Reading a chosen file defaults to a response without control of the page.
   // Only the user's own request, never a file body or filename, can opt into web work.
   function requestsPageAction(goal) {
@@ -307,8 +275,8 @@
     const failedClicks=new Map();
     const visitedSurfaces=new Set();
     const automatic=mode==='auto' || mode==='browser';
-    const replannedSteps=new Set(), waitedViews=new Set(), explored=new Map();
-    let stalls=0, blockedReplans=0, explorationSteps=0, lastNonScrollStep=step, lastVerifiedStep=step;
+    const replannedSteps=new Set(), waitedViews=new Set();
+    let stalls=0, blockedReplans=0, lastNonScrollStep=step, lastVerifiedStep=step;
     let arrivedURL='', previousView='', lastObstacle='';
     while (step <= maxSteps) {
       check();
@@ -363,13 +331,13 @@
       const routes = new Map();
       if (!finalCheck) {
         for (const site of destinations) {
-          if ((site.url && site.url===observedURL) || log.some(previous=>previous.key===site.key) || candidates.length>=100) continue;
+          if (log.some(previous=>previous.key===site.key) || candidates.length>=100) continue;
           const id = 'tab_'+frameId+'_'+routes.size;
           routes.set(id,site);
           candidates.push({id,role:'browser',name:site.name,actions:[site.action]});
         }
       }
-      let recoveryMove=null, recovering=false;
+      let recovering=false;
       if (freshLook && !finalCheck) {
         blockedReplans++;
         recovering=true;
@@ -377,26 +345,21 @@
       } else if (stalls>=3 && !finalCheck) {
         if (!automatic) break;
         recovering=true;
-        const hasAlternative=candidates.some(c=>c.role!=='scrollbar');
-        if (hasAlternative && !replannedSteps.has(lastVerifiedStep) && replannedSteps.size<3) {
-          replannedSteps.add(lastVerifiedStep);
-          record(uiText`다른 방법 찾기`,'',uiText`현재 보이는 메뉴·검색·편집기 중 목표와 관련된 다른 경로를 선택하거나 화면에 생긴 결과를 확인하세요.`);
-        } else {
-          recoveryMove=explorationSteps<3 && discoverScroll(candidates,page,observedURL,explored,3-explorationSteps);
-          if (!recoveryMove) break;
-          explorationSteps++;
-          record(uiText`다른 방법 찾기`,'',recoveryMove.guide);
-        }
+        if (replannedSteps.has(lastVerifiedStep) || replannedSteps.size>=3) break;
+        replannedSteps.add(lastVerifiedStep);
+        record(uiText`다른 방법 찾기`,'',[lastObstacle,uiText`현재 보이는 메뉴·검색·편집기 중 목표와 관련된 다른 경로를 선택하거나 화면에 생긴 결과를 확인하세요.`].filter(Boolean).join(' · '));
       }
       const payload = {goal, ...(guideOnly ? {actor:'user'} : {}), observationId:frameId, observation, candidates, conversation,
         ...(attachments.length ? {attachments} : {}),
         history:log.slice(-12).map(h => clip([h.action, h.target, h.result].filter(Boolean).join(' · ')))};
-      update({recovering,message:recovering ? (recoveryMove?.guide || uiText`다른 방법을 찾고 있어요…`) :
+      update({recovering,message:recovering ? uiText`다른 방법을 찾고 있어요…` :
         finalCheck ? uiText`마지막 조작의 결과를 확인하고 있어요…` : uiText`${step}단계 · 현재 화면을 읽고 있어요…`});
+      const scrollOrigins=new Map(candidates.filter(row=>row.role==='scrollbar')
+        .map(row=>[row.id,page.scrollPosition?.(row.id)?.top]));
       let answer;
       try {
         check();
-        answer = recoveryMove ? {...recoveryMove,observationId:frameId} : await decide(payload, frame.viewportMap, frame.layoutMap);
+        answer = await decide(payload, frame.viewportMap, frame.layoutMap);
       } catch (err) {
         check();
         if (!['invalid','unverified','target_mismatch','no_match'].includes(err.code)) throw err;
@@ -666,7 +629,7 @@ ${quote}`,history:log};
         check();
         result = await control(move.action, async () => {
           check();
-          if (recoveryMove && (location.href!==observedURL || page.scrollPosition(row.id)?.top!==recoveryMove.from))
+          if (move.action==='scroll' && (location.href!==observedURL || page.scrollPosition?.(row.id)?.top!==scrollOrigins.get(row.id)))
             return {ok:false,changed:false,reason:uiText`탐색할 영역이 이미 움직여 새 화면을 다시 확인해요.`};
           if (scripted) {
             await arm(checkpoint);
@@ -772,9 +735,8 @@ ${quote}`,history:log};
     const lastTarget=log.at(-1)?.target;
     const obstacle=lastObstacle || (lastTarget ? uiText`‘${lastTarget}’ 이후 요청한 결과를 화면에서 확인하지 못했어요.` :
       uiText`현재 화면에서 요청한 결과를 확인하거나 이어서 조작할 대상을 찾지 못했어요.`);
-    const attempted=explorationSteps ? uiText`스크롤 탐색을 ${explorationSteps}번 시도했어요. ` : '';
     return {status:'blocked',message:step>maxSteps ? uiText`단계 한도에 도달했어요. 아래 기록에서 마지막으로 확인한 화면을 볼 수 있어요.` :
-      attempted+obstacle,history:log};
+      obstacle,history:log};
   }
   globalThis.YogiAgentRunner = Object.freeze({run,maxSteps,documentError,errorMessage,documentRoute,asksForControlLocation});
 })();

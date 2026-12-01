@@ -11,5 +11,5 @@ const {startURL,searchHome} = page.YogiDestinations;
 test('site names and commands inside requested text do not switch tabs', () => {
   assert.equal(startURL('입력칸에 “위키백과 열어줘”를 입력해줘'), searchHome);
   assert.equal(startURL('type "open https://example.org" here'), searchHome);
-  assert.equal(startURL('위키백과에서 “Colab 열어줘”를 입력해줘'), 'https://www.wikipedia.org/');
+  assert.equal(startURL('위키백과에서 “Colab 열어줘”를 입력해줘'), searchHome);
 });

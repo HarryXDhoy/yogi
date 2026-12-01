@@ -206,5 +206,5 @@
     return {pick,stop,clear,refresh,intercept,canApply,committed,acceptVoicePage,
       awaitingTarget:()=>choosing, listening:()=>!!target};
   }
-  globalThis.YogiDictation=Object.freeze({attach,revisionIntent,revisionRequest,replacement});
+  globalThis.YogiDictation=Object.freeze({attach,revisionRequest,replacement});
 })();

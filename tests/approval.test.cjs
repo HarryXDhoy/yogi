@@ -18,7 +18,6 @@ function worker(state = {}) {
       storage: { local, onChanged: event },
     },
     importScripts() {},
-    YogiProviders: {},
   });
   for (const file of ['config.js', 'background.js']) {
     const source = readFileSync(path.join(__dirname, '../extension', file), 'utf8');

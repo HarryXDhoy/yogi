@@ -98,7 +98,7 @@ test('new tab choices follow the selected language even when loaded before setti
   assert.deepEqual(names(),['요청한 주소 1 · example.org','새 탭에서 웹 검색 시작']);
   ui.set('en');
   assert.deepEqual(names(),['Requested address 1 · example.org','Search the web in a new tab']);
-  assert.equal(startURL('위키백과 열어줘'), 'https://www.wikipedia.org/');
+  assert.equal(startURL('위키백과 열어줘'), ctx.YogiDestinations.searchHome);
   ui.set('ko');
   assert.equal(names()[1],'새 탭에서 웹 검색 시작');
 });
