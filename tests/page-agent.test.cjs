@@ -628,6 +628,38 @@ test('auto can draft in a verified empty code surface without executing it, whil
   assert.equal(page.canReplace(row.id,'browser',goal),false);
 });
 
+test('typing into an unlabeled text field verifies the exact text and excludes sensitive fields',async()=>{
+  const {node,page}=environment();
+  const field=node('input','',{type:'text'});
+  node('input','',{type:'text',autocomplete:'one-time-code'});
+  const goal='Écris un petit bonjour';
+  const fields=page.observe(goal).candidates.filter(c=>c.actions.includes('type'));
+  assert.equal(fields.length,1);
+  const result=await page.execute({id:fields[0].id,action:'type',value:'안녕, Chrome!'},{mode:'auto',allowWrite:true});
+  assert.equal(field.value,'안녕, Chrome!');
+  assert.equal(result.changed,true);
+});
+
+test('the model gets separate caret and end targets and only its issued end target appends',async()=>{
+  const {node,page,context}=environment(), editor=node('div','',{'aria-label':'Source',class:'cm-editor'});
+  const area=node('div','existing',{class:'cm-content'},editor);
+  editor.value='existing';node('input','',{type:'text'},editor);
+  const writes=[];
+  context.YogiCodeTask={
+    capture:mark=>({mark,codeMirrorText:area.textContent}),
+    prepare:(_text,_snapshot,{append})=>({append,requiresConfirmation:true}),
+    insert:async({append},value)=>{writes.push(append);area.textContent=editor.value=editor.value+value;},
+  };
+  const first=page.observe('ajoute à la fin').candidates;
+  const end=first.find(row=>row.state.includes('맨 끝'));
+  assert.ok(end);assert.notEqual(end.id,first[0].id);
+  assert.equal(page.canType(end.id,'auto'),false);
+  const result=await page.execute({id:end.id,action:'type',value:' more'},{mode:'browser',allowExisting:true,allowWrite:true});
+  assert.equal(result.changed,true);assert.deepEqual(writes,[true]);
+  page.observe('continue');
+  assert.equal(page.resolve(end.id),null);
+});
+
 test('an SVG role=button neither crashes observation nor loses its click (SVG has no innerText or click())',async()=>{
   const {node,page,context}=environment();
   context.window=context;context.MouseEvent=class MouseEvent extends Event {};

@@ -1,5 +1,7 @@
 // English equivalents of Yogi-authored strings. Page text, files and chat messages never enter this catalog.
 globalThis.YogiEnglish ??= Object.freeze({
+  "검색 입력칸": "Search field",
+  "입력 위치 · 편집기 맨 끝": "Insertion point · end of editor",
   "이 조작은 사용자가 화면에서 직접 확인해야 해요.": "Check this action on the page yourself.",
   "화면 이미지가 너무 복잡해요.": "The page image is too complex.",
   "그림판과 슬라이더에서 클릭·드래그 허용": "Allow clicks and drags on drawing surfaces and sliders",

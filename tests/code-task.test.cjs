@@ -58,7 +58,8 @@ test('an existing caret can append with review; changing the selection or cell i
   assert.equal(el.contents,'old = 1\nchanged\n'+program.code);
 });
 test('read-only and virtualized cells, renamed targets, and oversized model output are handled conservatively',async()=>{
-  const f=setup('colab.research.google.com');const el=f.add('colab','코드 셀 1','',{virtual:true});
+  const f=setup();const el=f.add('cm','코드 셀 1','',{virtual:true});
+  assert.equal(f.capture(f.add('colab','이름만 있는 셀')),null);
   const ignored=f.add('cm','읽기 전용');ignored.blocked=true;
   const choice=f.capture(el);assert.equal(f.capture(ignored),null);
   const draft=f.api.prepare(program.code,choice);assert.equal(draft.requiresConfirmation,true);
@@ -104,7 +105,7 @@ test('the real typing adapter inserts plain source at a captured textarea caret 
   assert.deepEqual(commands,['insertText']);
 });
 
-const appendQuestion='현재 편집기 맨 끝에 숫자 목록의 평균을 구하는 자바스크립트 함수를 추가해줘';
+
 // The fixture models CM6's public contenteditable DOM. It does not expose a site editor API.
 function codeMirror(initial) {
   const doc={visibilityState:'visible',activeElement:null}, edits=[];
@@ -148,7 +149,7 @@ function codeMirror(initial) {
   const api=ctx.YogiCodeTask;
   const observe=()=>api.capture(ctx.YogiTyping.capture(editor));
   return {ctx,doc,api,editor,field,edits,render,full,observe,
-    prepare:(choice=observe())=>api.prepare(program.code,choice,{question:appendQuestion})};
+    prepare:(choice=observe())=>api.prepare(program.code,choice,{append:true})};
 }
 test('explicit end append is a code task even when the panel, not the nonempty CodeMirror, has focus',async()=>{
   const f=codeMirror('const old = 1;\n// keep indentation');
@@ -159,16 +160,12 @@ test('explicit end append is a code task even when the panel, not the nonempty C
   assert.equal(f.full(),'const old = 1;\n// keep indentation\n'+revised);
   assert.deepEqual(f.edits,['\n'+revised]);await assert.rejects(f.api.insert(draft,revised),/바뀌어/);
 });
-test('a trailing function return condition retains the explicit append position, not an instruction inside code',()=>{
+test('append is selected by the issued insertion target, independent of the words in the request',()=>{
   const f=codeMirror('const old = 1;'), choice=f.observe();
-  const question=appendQuestion+'. 빈 배열이면 0을 반환해줘.';
-  const prepared=f.api.prepare(program.code,choice,{question});
-  assert.equal(prepared.appendBefore,'const old = 1;');assert.equal(prepared.requiresConfirmation,true);
-  for(const other of [appendQuestion+'. 그다음 실행 버튼을 눌러줘.',
-    '다음 코드의 의미를 설명해줘: `'+question+'`',
-    '편집기의 내용을 참고해줘. 빈 배열이면 "맨 끝에 코드를 추가해줘"를 반환해줘.']) {
-    assert.equal(f.api.prepare(program.code,choice,{question:other}).appendBefore,undefined,other);
+  for(const question of ['맨 끝에 추가해줘','append at the end','añádelo al final']) {
+    assert.equal(f.api.prepare(program.code,choice,{question}).appendBefore,undefined);
   }
+  assert.equal(f.api.prepare(program.code,choice,{append:true}).appendBefore,'const old = 1;');
   assert.deepEqual(f.edits,[]);
 });
 test('ordinary generation cannot assume the end; line changes, virtual gaps and hidden tabs prevent explicit append',async()=>{

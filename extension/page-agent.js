@@ -16,7 +16,7 @@
   const secretText = /[\w.+-]+@[\w.-]+\.[\w-]+|\b(?:sk-|gh[pousr]_|eyJ)[\w.-]{8,}|\b01[016789][- ]?\d{3,4}[- ]?\d{4}\b|[\w-]{48,}/u;
   const secret = text => globalThis.YogiDestinations.longNumber(text) || secretText.test(text);
   const dangerous = /삭제|제거|탈퇴|해지|송금|전송|이체|출금|결제|구매|주문|제출|게시|공유|승인|동의|인증|로그(?:인|아웃)|실행|배포|저장|계정|구독|권한|보내|\b(?:delete|remove|erase|transfer|pay(?:ment)?|purchase|checkout|order|send|submit|publish|share|authorize|approve|confirm|agree|sign[ -]?(?:in|out|up)|log[ -]?(?:in|out)|logout|subscribe|unsubscribe|deploy|execute|run|save|account|grant|permissions?|disconnect|install|download|upload|reset)\b/iu;
-  const editorSelector = '.cm-editor,.CodeMirror,.monaco-editor,.cell.code .inputarea > .editor';
+  const editorSelector = '.cm-editor,.CodeMirror,.monaco-editor';
   const structuralTriggers = '[aria-expanded],[popovertarget],[aria-controls][tabindex],label[for],div[onclick],span[onclick],div[tabindex],span[tabindex]';
   const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
   const failure = reason => ({ok:false, changed:false, evidence:[], reason});
@@ -245,7 +245,7 @@
   }
   function textSize(el) {
     if (el.matches(editorSelector)) {
-      const content = el.querySelector('.view-lines,.cm-content,.CodeMirror-code,pre.monaco-colorized,pre.lazy-virtualized');
+      const content = el.querySelector('.view-lines,.cm-content,.CodeMirror-code,pre.monaco-colorized');
       return content?.textContent.length || 0;
     }
     return el.matches('input,textarea') ? (el.value || '').length : el.isContentEditable ? el.textContent.length : 0;
@@ -347,7 +347,7 @@
     const implicit=el.matches(textbox) || el.matches('textarea') && !/[\r\n]/u.test(el.value) &&
       (/^(?:combobox|searchbox)$/u.test(el.getAttribute('role') || '') || form?.getAttribute('role')==='search');
     if (!form || !implicit && (!el.matches('button,input[type=submit]') || el.type!=='submit') ||
-        (el.getAttribute('formmethod') || form.method).toLowerCase() !== 'get') return null;
+        (el.getAttribute('formmethod') || form.method || '').toLowerCase() !== 'get') return null;
     if (implicit && ['formaction','formmethod','formtarget','formenctype'].some(k=>el.hasAttribute(k))) return null;
     if (implicit && [...form.elements].some(b=>b!==el && (!b.disabled && b.type==='image' || b.type==='submit' &&
         (['formaction','formmethod','formtarget','formenctype'].some(k=>b.hasAttribute(k)) || blocked(b,E.label(b)))))) return null;
@@ -730,6 +730,9 @@
       if (subject) return describeSubject(el)?.name || '';
       if (el.matches(editorSelector)) return clean(T.name(el)) || uiText`코드 편집기`;
       const name=rawName || E.label(el);
+      if (!name && el.matches('input,textarea') && T?.allowed(el)) {
+        return el.type==='search' ? uiText`검색 입력칸` : uiText`텍스트 입력칸`;
+      }
       if (!name && glyphBox({element:el,name:''})) return uiText`이름 없는 아이콘`;
       return clean(name) || (el.isContentEditable ? uiText`본문 편집기` : '');
     }
@@ -796,7 +799,7 @@
         seen.add(el);
         const anchor = E.anchor(el);
         if (!anchor || !E.visible(anchor)) continue;
-        const editor = el.matches(editorSelector);
+        const editor = el.matches(editorSelector) || globalThis.YogiCodeTask?.isCodeSurface?.(el) === true;
         const name = modelName(el);
         if (!name) continue;
         const role = editor ? 'textbox' : structuralButton(el) ? 'button' : el.getAttribute('role')==='option' ? 'option' : E.role(el), context = relatedContext(el);
@@ -834,6 +837,7 @@
         if (!scrollKeys.has(el)) scrollKeys.set(el,keyOf('scroll '+nextScrollKey++));
         shown.push({element:el,anchor:el,name,context,role:'scrollbar',scroll:true,key:scrollKeys.get(el)});
       }
+      const endTargets=[];
       for (const r of shown) {
         const id = batch+'_'+candidates.length;
         rows.set(id,r);
@@ -866,7 +870,17 @@
           const mark = T.capture(r.element);
           const editor = r.editor ? globalThis.YogiCodeTask?.capture(mark) : null;
           lastObserved.set(r.element, {batch, mark, editor});
+          if (editor && textSize(r.element)>0 && (typeof editor.codeMirrorText==='string' ||
+              r.element.matches('textarea') && Number.isInteger(mark.start))) {
+            endTargets.push({row:r,id:id+'_end',name:r.name,context:r.context,state:candidateState});
+          }
         }
+      }
+      for (const target of endTargets.slice(0,Math.max(0,90-candidates.length))) {
+        const {row,id,name,context,state}=target;
+        rows.set(id,{...row,key:row.key+'_end',atEnd:true});
+        candidates.push({id,name,context,role:'textbox',actions:['type'],
+          state:[uiText`입력 위치 · 편집기 맨 끝`,state].filter(Boolean).join(', ').slice(0,200)});
       }
       if (selected) return {candidates,evidence:[...selectedEvidence,...evidence].slice(0,20)};
       return {candidates, evidence:pageEvidence(host, terms, evidence, recentFacts()), ...visualMaps(candidates)};
@@ -1265,7 +1279,7 @@
           } else if (r.editor) {
             const code=globalThis.YogiCodeTask;
             if (!observed.editor) return failure(uiText`코드 편집기를 다시 확인해 주세요.`);
-            const prepared = code.prepare(value, observed.editor, {append:step.append, question:originalQuestion});
+            const prepared = code.prepare(value, observed.editor, {append:r.atEnd===true});
             if (prepared.requiresConfirmation && !opts.allowExisting) return failure(uiText`기존 코드 입력을 확인해 주세요.`);
             remember(); await code.insert(prepared,value,current);
           } else {

@@ -605,7 +605,7 @@
           if (info) rows.push({...info,element:el});
         }
       }
-      const choices = YogiFollowups.choose(rows,run.goal,result.evidence || result.message,previous);
+      const choices = YogiFollowups.choose(rows,previous);
       const url = location.href;
       for (const row of choices) {
         const el = row.element || page.resolve(row.id)?.element;
@@ -1363,9 +1363,6 @@
     function route() {
       if (location.href!==currentURL) subjectPicker?.clear();
       if (location.href!==currentURL && (!document.hidden || backgroundAllowed(agent)) && agent?.route.accepts(location.href)) currentURL=location.href;
-      if (location.href !== currentURL && !agent && typing.sameCellLocation(writing?.el || applying?.el, currentURL)) {
-        currentURL = location.href;
-      }
       if (location.href !== currentURL) {
         dictation?.clear();
         currentURL = location.href;

@@ -3,15 +3,11 @@
   if (globalThis.YogiTyping) return;
   const fields =
     'input,textarea,[contenteditable="true" i],[contenteditable=""],[contenteditable="plaintext-only" i]';
-  const colab =
-    location.hostname === 'colab.research.google.com' ? '.cell.code .inputarea > .editor' : '';
-  const editors = ['.cm-editor', '.CodeMirror', '.monaco-editor:not(.gutter)', colab]
-    .filter(Boolean)
-    .join(',');
+  const editors = '.cm-editor,.CodeMirror,.monaco-editor:not(.gutter)';
   const maxLength = 6000;
   function surface(el) {
     if (!(el instanceof Element)) return null;
-    return (colab && el.closest(colab)) || el.closest(editors) || el.closest(fields);
+    return el.closest(editors) || el.closest(fields);
   }
   function receiver(el) {
     if (el.matches(editors))
@@ -31,7 +27,7 @@
     )
       return false;
     const field = receiver(el);
-    if (!field) return !!colab && el.matches(colab) && !!el.querySelector('pre.lazy-virtualized');
+    if (!field) return false;
     if (
       field.disabled ||
       field.readOnly ||
@@ -46,10 +42,6 @@
     return el.matches(editors) || field.matches('textarea,input') || field.isContentEditable;
   }
   function name(el) {
-    if (colab && el.matches(colab)) {
-      const number = el.closest('.cell.code')?.getAttribute('aria-label')?.match(/\d+/)?.[0];
-      return number ? uiText`Colab 코드 셀 ${number}` : uiText`Colab 코드 셀`;
-    }
     if (el.matches(editors)) return YogiElements.label(receiver(el) || el) || uiText`코드 편집기`;
     return YogiElements.label(el) || (el.matches('input') ? uiText`텍스트 입력칸` : uiText`본문 입력칸`);
   }
@@ -76,17 +68,10 @@
     return mark;
   }
   const stale = () => Error(uiText`입력할 위치나 내용이 바뀌었어요. 입력칸을 다시 선택해 주세요.`);
-  function sameCellLocation(el, oldURL) {
-    if (!colab || !el?.matches(colab) || !oldURL) return false;
-    const url = new URL(location.href);
-    const anchor = new URLSearchParams(url.hash.slice(1)).get('scrollTo');
-    const id = el.closest('.cell.code')?.id;
-    return !!anchor && id === 'cell-' + anchor && url.href.split('#')[0] === oldURL.split('#')[0];
-  }
   function current(mark) {
     return (
       mark &&
-      (mark.url === location.href || sameCellLocation(mark.el, mark.url)) &&
+      mark.url === location.href &&
       allowed(mark.el) &&
       name(mark.el) === mark.name &&
       contents(mark.el) === mark.before &&
@@ -154,7 +139,7 @@
       const samples = [lines[0]?.slice(0, 48), lines.at(-1)?.slice(-48)].filter(Boolean);
       for (let i = 0; i < 12; i++) {
         await new Promise((resolve) => setTimeout(resolve, 35));
-        if (!canContinue() || !el.isConnected || (location.href !== mark.url && !sameCellLocation(el, mark.url))) throw stale();
+        if (!canContinue() || !el.isConnected || location.href !== mark.url) throw stale();
         const rendered = contents(el);
         if (
           rendered !== mark.before &&
@@ -194,7 +179,6 @@
     allowed,
     capture,
     current,
-    sameCellLocation,
     name,
     insert,
   };
