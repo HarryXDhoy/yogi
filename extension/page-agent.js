@@ -601,6 +601,66 @@
     if (!name || secret(name) || sensitive.test(name)) return null;
     return {name, role:control ? E.role(el) : 'text', context:relatedContext(el), control};
   }
+  function pageEvidence(host, terms, evidence, retained) {
+    const structure = [], content=[], passages=[], readouts=[], screen=[], safeAreas=new Map(), budget={ranges:600,readouts:60};
+    // A search box is not a place where private messages are written.
+    const safe=area=>{
+      if (!safeAreas.has(area)) safeAreas.set(area,![...area.querySelectorAll(composer)].some(el=>
+        !el.matches('textarea[role=combobox],[role=searchbox]') && !el.closest('[role=search],search') && painted(el)));
+      return safeAreas.get(area);
+    };
+    const screenBudget={ranges:900};
+    for (const tree of E.roots(host)) {
+      if (screen.length<12) screen.push(...screenText(tree,safe,screenBudget).slice(0,12-screen.length));
+      // Public calculators sometimes render a numeric result in a plain div.
+      for (const node of tree.querySelectorAll('[id*="result" i],.result,.results,[role=meter]')) {
+        if (readouts.length>=4 || budget.readouts--<=0) break;
+        if (node.childElementCount>3 || node.closest(nonReading) || !E.visible(node)) continue;
+        const value=visibleText(node);
+        if (value && /^(?:results?\s*:?\s*|결과\s*:?\s*)?[-+\d.,]/iu.test(value) &&
+            /\d\s*(?:[=:%°×÷]|[\p{L}]{1,20}\b)/u.test(value) && !readouts.includes(value)) readouts.push(value);
+      }
+      for (const node of tree.querySelectorAll(readings)) {
+        if (passages.length>=8 || !budget.ranges) break;
+        const area=node.closest('main,[role=main]') || node.closest(documentArea);
+        const table=node.matches('tr,[role=row]');
+        if (!area && !table || node.closest(privateArea+','+nonReading)) continue;
+        // Editable documents and conversation threads frequently use ordinary
+        // article/list/paragraph markup for private text alongside a composer.
+        if (area && !safe(area)) continue;
+        for (const text of visiblePassages(node,budget)) {
+          if (!area && !terms.some(t=>text.toLowerCase().includes(t))) continue;
+          if (!passages.includes(text)) passages.push(text);
+          if (passages.length>=8) break;
+        }
+      }
+      if (content.length<8) {
+        for (const node of tree.querySelectorAll(outputs)) {
+          if (!E.visible(node) || node.closest(nonReading)) continue;
+          const text=visibleText(node);
+          if (!text || content.includes(text)) continue;
+          content.push(text);
+          if (content.length>=8) break;
+        }
+      }
+      for (const node of tree.querySelectorAll(headings+',dialog[open],[role=dialog],[role=menu]')) {
+        if (structure.length>=12) break;
+        if (node.matches(headings) && node.closest(nonReading)) continue;
+        const label = node.matches(headings) ? headingName(node) : E.visible(node) && !privateElement(node) &&
+          (clean(node.getAttribute('aria-label')) || headingName(node.querySelector(headings)));
+        if (label && !structure.includes(label)) structure.push(label);
+      }
+      if (structure.length>=12) break;
+    }
+    const edited=evidence.filter(s=>s.includes(' · 입력 확인 '));
+    const active=evidence.filter(s=>/checked=true|selected=true| · 선택 |현재 값 /.test(s)).slice(0,5);
+    const summary=retained.length>1 ? [uiText`조작 결과 재확인 · ${retained.slice(0,4).join(' / ').slice(0,276)}`] : [];
+    const moreText = [...passages,...content,...structure].filter(text=>!screen.some(line=>line.includes(text)));
+    const ordered = [...summary, ...readouts, ...retained, ...edited, ...active,
+      ...content.slice(0,4), ...screen, ...moreText, ...evidence];
+    return [...new Set(ordered)].slice(0,24);
+  }
+
   function create({host,signal:scopeSignal,backgroundAllowed,subject} = {}) {
     let rows = new Map(), batch = '', url = '', originalQuestion = '', busy = false;
     const attempts = new WeakMap(), marks = new WeakMap(), lastObserved = new WeakMap(), writes = new WeakMap();
@@ -671,22 +731,25 @@
       if (!name && glyphBox({element:el,name:''})) return uiText`이름 없는 아이콘`;
       return clean(name) || (el.isContentEditable ? uiText`본문 편집기` : '');
     }
+    function candidateNavigation(row) {
+      if (row.scroll || row.section || structuralButton(row.element) || blocked(row.element,row.name)) return null;
+      return navigation(row.element);
+    }
     function resolve(id) {
-      const r = rows.get(id);
-      if (!r || !current() || !r.element.isConnected || privateElement(r.element)) return null;
+      const row = rows.get(id);
+      if (!row || !current() || !row.element.isConnected || privateElement(row.element)) return null;
       if (subject && !subject.read().length) return null;
-      const el = r.element;
-      if (!r.scroll && r.dismissal !== dismissal(el,r.name)) return null;
-      if (!r.scroll && (!E.visible(r.anchor) || modelName(el) !== r.name || relatedContext(el) !== r.context || selectionState(el)!==r.initialState)) return null;
-      if (r.scroll) {
-        const modal=document.querySelector('dialog:modal,[aria-modal=true]');
+      const el = row.element;
+      if (row.scroll) {
+        const modal = document.querySelector('dialog:modal,[aria-modal=true]');
         if (modal && E.visible(modal) && !modal.contains(el)) return null;
-        if (el!==document.scrollingElement && !E.visible(el)) return null;
-      }
-      if (!r.scroll && sectionHeading(el,r.name)!==r.section) return null;
-      const nav = !r.scroll && !r.section && !structuralButton(el) && !blocked(el,r.name) ? navigation(el) : null;
-      if (r.issuedNav?.url!==nav?.url || r.issuedNav?.newTab!==nav?.newTab) return null;
-      return {...r, existing:!r.scroll && textSize(el)>0, navigation:nav};
+        if (el !== document.scrollingElement && !E.visible(el)) return null;
+      } else if (!E.visible(row.anchor) || modelName(el) !== row.name || relatedContext(el) !== row.context ||
+          selectionState(el) !== row.initialState || dismissal(el,row.name) !== row.dismissal ||
+          sectionHeading(el,row.name) !== row.section) return null;
+      const nav = candidateNavigation(row);
+      if (row.issuedNav?.url!==nav?.url || row.issuedNav?.newTab!==nav?.newTab) return null;
+      return {...row, existing:!row.scroll && textSize(el)>0, navigation:nav};
     }
     function observe(question = '') {
       if (url!==location.href) confirmed.clear();
@@ -777,7 +840,7 @@
           r.section=sectionHeading(r.element,r.name);
         }
         r.initialState=selectionState(r.element);
-        r.issuedNav = !r.scroll && !r.section && !structuralButton(r.element) && !blocked(r.element,r.name) ? navigation(r.element) : null;
+        r.issuedNav = candidateNavigation(r);
         const opts = r.element.tagName === 'SELECT' ? options(r.element) : undefined;
         const range = rangeOf(r.element);
         const state = r.scroll ? scrollState(r.element) : stateText(r.element);
@@ -804,61 +867,10 @@
         }
       }
       if (selected) return {candidates,evidence:[...selectedEvidence,...evidence].slice(0,20)};
-      const structure = [], content=[], passages=[], readouts=[], screen=[], safeAreas=new Map(), budget={ranges:600,readouts:60};
-      // A search box is not a place where private messages are written.
-      const safe=area=>{
-        if (!safeAreas.has(area)) safeAreas.set(area,![...area.querySelectorAll(composer)].some(el=>
-          !el.matches('textarea[role=combobox],[role=searchbox]') && !el.closest('[role=search],search') && painted(el)));
-        return safeAreas.get(area);
-      };
-      const screenBudget={ranges:900};
-      for (const tree of E.roots(host)) {
-        if (screen.length<12) screen.push(...screenText(tree,safe,screenBudget).slice(0,12-screen.length));
-        // Public calculators sometimes render a numeric result in a plain div.
-        for (const node of tree.querySelectorAll('[id*="result" i],.result,.results,[role=meter]')) {
-          if (readouts.length>=4 || budget.readouts--<=0) break;
-          if (node.childElementCount>3 || node.closest(nonReading) || !E.visible(node)) continue;
-          const value=visibleText(node);
-          if (value && /^(?:results?\s*:?\s*|결과\s*:?\s*)?[-+\d.,]/iu.test(value) &&
-              /\d\s*(?:[=:%°×÷]|[\p{L}]{1,20}\b)/u.test(value) && !readouts.includes(value)) readouts.push(value);
-        }
-        for (const node of tree.querySelectorAll(readings)) {
-          if (passages.length>=8 || !budget.ranges) break;
-          const area=node.closest('main,[role=main]') || node.closest(documentArea);
-          const table=node.matches('tr,[role=row]');
-          if (!area && !table || node.closest(privateArea+','+nonReading)) continue;
-          // Editable documents and conversation threads frequently use ordinary
-          // article/list/paragraph markup for private text alongside a composer.
-          if (area && !safe(area)) continue;
-          for (const text of visiblePassages(node,budget)) {
-            if (!area && !terms.some(t=>text.toLowerCase().includes(t))) continue;
-            if (!passages.includes(text)) passages.push(text);
-            if (passages.length>=8) break;
-          }
-        }
-        if (content.length<8) {
-          for (const node of tree.querySelectorAll(outputs)) {
-            if (!E.visible(node) || node.closest(nonReading)) continue;
-            const text=visibleText(node);
-            if (!text || content.includes(text)) continue;
-            content.push(text);
-            if (content.length>=8) break;
-          }
-        }
-        for (const node of tree.querySelectorAll(headings+',dialog[open],[role=dialog],[role=menu]')) {
-          if (structure.length>=12) break;
-          if (node.matches(headings) && node.closest(nonReading)) continue;
-          const label = node.matches(headings) ? headingName(node) : E.visible(node) && !privateElement(node) &&
-            (clean(node.getAttribute('aria-label')) || headingName(node.querySelector(headings)));
-          if (label && !structure.includes(label)) structure.push(label);
-        }
-        if (structure.length>=12) break;
-      }
-      const edited=evidence.filter(s=>s.includes(' · 입력 확인 '));
-      const active=evidence.filter(s=>/checked=true|selected=true| · 선택 |현재 값 /.test(s)).slice(0,5);
-      const retained=recentFacts();
-      const summary=retained.length>1 ? [uiText`조작 결과 재확인 · ${retained.slice(0,4).join(' / ').slice(0,276)}`] : [];
-      const result={candidates,evidence:[...new Set([...summary,...readouts,...retained,...edited,...active,...content.slice(0,4),...screen,...[...passages,...content,...structure].filter(text=>!screen.some(line=>line.includes(text))),...evidence])].slice(0,24)};
+      return {candidates, evidence:pageEvidence(host, terms, evidence, recentFacts()), ...visualMaps(candidates)};
+    }
+    function visualMaps(candidates) {
+      const result = {};
       if (typeof innerWidth==='number' && typeof innerHeight==='number' && innerWidth>0 && innerHeight>0) {
         const items=[];
         for (const c of candidates) {

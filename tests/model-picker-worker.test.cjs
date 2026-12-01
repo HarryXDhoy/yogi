@@ -321,10 +321,18 @@ test('unavailable or signed-out accounts cannot make hosted requests, even with 
     const f=fixture();
     f.account.state=plan;
     if (['setup','signed_out'].includes(plan)) Object.assign(f.account,{owner:'',session:''});
-    for(const msg of [agentMessage(),{type:'agentArm'},{type:'agentFollow'},{type:'routeSwitch'}])
+    for(const msg of [agentMessage(),{type:'agentArm'},{type:'agentFollow'},{type:'agentOpen'},{type:'agentReturn'}])
       await assert.rejects(f.rpc(msg),{code:plan});
     assert.equal(f.hosted.length,0);
   }
+});
+
+test('retired tab-picker messages cannot inspect or switch tabs even on an authorized page',async()=>{
+  const f=fixture();
+  for (const type of ['routeOptions','routeSwitch','routeCancel','routePermissionInfo','routePermissionFinish'])
+    await assert.rejects(f.rpc({type}), /지원하지 않는 요청/);
+  assert.deepEqual(f.opens,[]);
+  assert.deepEqual(f.hosted,[]);
 });
 
 test('only verified checkout upgrades the model for enrolled tabs and invalidates previous steps',async()=>{

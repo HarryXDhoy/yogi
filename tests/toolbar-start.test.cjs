@@ -9,7 +9,7 @@ const manifest = require('../extension/manifest.json');
 const startURL = 'chrome-extension://yogi/start.html';
 
 function toolbar(url, options = {}) {
-  const calls = {navigation:[], scripts:[], messages:[], enrolled:[], sources:[]};
+  const calls = {navigation:[], scripts:[], messages:[], verified:[], sources:[]};
   const sender = {id:'yogi',url:startURL};
   const event = {addListener() {}};
   const chrome = {
@@ -43,7 +43,7 @@ function toolbar(url, options = {}) {
       },
       popupFailure:async () => options.failure,
       resume:async () => false,
-      enroll:async (tabId,documentId) => calls.enrolled.push([tabId,documentId]),
+      verifyPanel:async (tabId,documentId) => calls.verified.push([tabId,documentId]),
     },
   });
   vm.runInContext(background,ctx,{filename:'background.js'});
@@ -75,7 +75,7 @@ test('a page with no links or no disclosed URL can open the regular in-page pane
     const ui = toolbar(url);
     assert.deepEqual(await ui.open(),{inline:true});
     assert.deepEqual(ui.calls.messages,[[7,'toggle','page-7']]);
-    assert.deepEqual(ui.calls.enrolled,[[7,'page-7']]);
+    assert.deepEqual(ui.calls.verified,[[7,'page-7']]);
     assert.deepEqual(ui.calls.sources,[undefined,'popup-3']);
   }
 });
@@ -94,7 +94,7 @@ test('the popup cannot toggle a document after switching tabs or closing the pop
   const ui = toolbar('https://example.org/',{dismiss:true});
   assert.equal((await ui.open()).inline,false);
   assert.deepEqual(ui.calls.messages,[]);
-  assert.deepEqual(ui.calls.enrolled,[]);
+  assert.deepEqual(ui.calls.verified,[]);
 });
 
 test('a resumable task continues in place and protected tabs in different windows stay independent', async () => {

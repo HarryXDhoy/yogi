@@ -79,7 +79,7 @@ function setup() {
     return [{frameId:0,documentId:t.doc,result:vm.runInContext('('+func.toString()+')(...args)',page)}];
   }}};
   function worker() {
-    const scope=vm.createContext({chrome,URL,URLSearchParams,files:['companion.js'],YogiTabs:{enroll:async()=>{}},
+    const scope=vm.createContext({chrome,URL,URLSearchParams,files:['companion.js'],YogiTabs:{verifyPanel:async()=>{}},
       setTimeout:fn=>{ctx.timers.set(fn,fn);return fn;},clearTimeout:id=>ctx.timers.delete(id),
       YogiRunGrants:{
         forSource:async(sender,id,goal)=>{

@@ -239,16 +239,12 @@ input#hex {
 #account-controls .planStatus { font-size: 16px; margin: 4px 0 10px; }
 .planSummary {
   display: grid;
-  grid-template-columns: 1fr auto;
-  align-items: baseline;
-  gap: 5px 10px;
+  gap: 5px;
   margin: 0 0 14px;
   color: var(--ink);
   overflow-wrap: anywhere;
 }
-.planSummary strong { font-size: 20px; }
-.planSummary span { font-size: 16px; font-variant-numeric: tabular-nums; }
-.planSummary progress, .planSummary small { grid-column: 1 / -1; }
+.planSummary strong { font-size: 20px; font-variant-numeric: tabular-nums; }
 .planSummary progress { width: 100%; height: 8px; accent-color: var(--ink); }
 .planSummary small { color: var(--muted); font-size: 14px; }
 .planButtons { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -293,3 +289,10 @@ main > p a { color: var(--focus); text-underline-offset:3px; }
 @media (max-width:420px) {
   .narration-row { grid-template-columns:minmax(0,1fr); gap:0; }
 }
+
+.permission-page #status { color:var(--muted); line-height:1.6; }
+.permission-page #allow[hidden], .permission-page #only-site[hidden] { display:none; }
+.permission-page .primary, .permission-page .text { min-height:40px; border-radius:7px; padding:7px 12px; font:inherit; }
+.permission-page .primary { color:var(--button-ink); background:var(--ink); border:1px solid var(--ink); }
+.permission-page .text { color:var(--muted); background:transparent; border:0; }
+.permission-page .text:hover { background:var(--hover); color:var(--ink); }

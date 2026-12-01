@@ -367,7 +367,7 @@ async function checkLogo(context, page) {
 }
 
 async function checkNewTabs(context, page) {
-  const permissionURL = 'chrome-extension://' + id + '/tab-picker.html?';
+  const permissionURL = 'chrome-extension://' + id + '/handoff-access.html?';
   const permissionOnly = process.argv.includes('--permission-prompt-only');
   const wikiURL = 'https://www.wikipedia.org/';
   const question = '위키백과를 열고 고래를 검색하려면 어느 칸을 눌러야 하는지 알려줘';
@@ -389,17 +389,18 @@ async function checkNewTabs(context, page) {
         notified.add(popup);
         if (options.checkFirstPrompt) {
           assert(prompt.includes('www.wikipedia.org'), prompt);
-          assert(!pages.some(p => matches(new URL(p.url()))), '허용 전에 목적지 탭이 열렸어요.');
+          for (const target of pages.filter(p => matches(new URL(p.url()))))
+            assert.equal(await target.locator('[data-yogi]').count(), 0, '권한을 받기 전에 요기가 목적지에 표시됐어요.');
           console.log('위키백과 접근 권한과 허용 전 대기를 확인했습니다. Chrome 승인과 그 이후 동작은 이번 검사에서 생략합니다.');
           return null;
         }
         deadline = Date.now() + 120000;
-        console.log(prompt + ' 테스트 창에서 ‘권한 확인하고 계속’을 누른 뒤 Chrome의 기본 권한 창에서 허용해 주세요. 이 단계의 제한 시간은 2분입니다.');
+        console.log(prompt + ' 테스트 창에서 ‘허용하고 계속’을 누른 뒤 Chrome의 기본 권한 창에서 허용해 주세요. 이 단계의 제한 시간은 2분입니다.');
       }
       const found = pages.find(p => (!before.has(p) || p === options.existing) && matches(new URL(p.url())));
       if (found && await found.evaluate(() => document.visibilityState === 'visible').catch(() => false) &&
-          !await source.locator('[data-yogi]').count()) {
-        assert(!options.checkFirstPrompt, '새 프로필에서 사이트 권한 요청을 확인하기 전에 탭이 열렸어요.');
+          (found.url().startsWith('chrome://') || await found.locator('[data-yogi]').count())) {
+        assert(!options.checkFirstPrompt, '새 사이트 접근 권한을 확인하기 전에 작업이 시작됐어요.');
         return found;
       }
       await pause(120);

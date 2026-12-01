@@ -9,7 +9,7 @@ function ensureUninstallSurvey() {
 }
 ensureUninstallSurvey();
 
-importScripts('english.js', 'i18n.js', 'config.js', 'account-config.js', 'account.js', 'membership.js', 'agent-model.js', 'agent-vision.js', 'agent-layout.js', 'destinations.js', 'tab-routing.js', 'tab-picker.js', 'agent-session.js', 'presence.js');
+importScripts('english.js', 'i18n.js', 'config.js', 'account-config.js', 'account.js', 'membership.js', 'agent-model.js', 'agent-vision.js', 'agent-layout.js', 'destinations.js', 'tab-routing.js', 'agent-session.js', 'presence.js');
 importScripts('conversation-history.js');
 importScripts('browser-driver.js','computer-worker.js');
 importScripts('handoff-permission.js');
@@ -212,7 +212,7 @@ async function openFromToolbar(msg, sender) {
     if (!documentId) return fallback;
     // Injection can finish after the user switches tabs or dismisses the popup.
     await currentPopupTab();
-    await YogiTabs.enroll(tab.id, documentId);
+    await YogiTabs.verifyPanel(tab.id, documentId);
     const reply = await chrome.tabs.sendMessage(tab.id, {type:'toggle'}, {documentId});
     if (reply?.ok !== true) return fallback;
   } catch {
@@ -307,9 +307,6 @@ async function handle(msg, sender) {
       ['getStartPermission','finishStartPermission','cancelStartPermission'].includes(msg.type)) {
     return YogiTabs[msg.type](msg, sender);
   }
-  const picker = sender.frameId === 0 && sender.url?.startsWith(chrome.runtime.getURL('tab-picker.html') + '?');
-  if (picker && ['routePermissionInfo', 'routePermissionFinish'].includes(msg.type))
-    return YogiTabPicker.handle(msg, sender);
   if (sender.frameId===0 && sender.url?.startsWith(chrome.runtime.getURL('handoff-access.html')+'?') &&
       ['agentAccessInfo','agentAccessFinish','agentAccessCancel'].includes(msg.type)) return YogiHandoffPermission.handle(msg,sender);
   if (!trusted && !content) throw Error(uiText`허용되지 않은 화면이에요.`);
@@ -393,17 +390,14 @@ async function handle(msg, sender) {
         catch { throw Object.assign(Error(uiText`현재 문서에 접근할 수 없어요.`),{code:'permission'}); }
       }
       try {
-        await YogiTabs.enroll(tab.id, sender.documentId);
+        await YogiTabs.verifyPanel(tab.id, sender.documentId);
         const opened=await chrome.tabs.sendMessage(tab.id, {type:'expandLogo'}, {documentId:sender.documentId});
         if (!opened?.ok) throw Error();
       } catch { throw Object.assign(Error(uiText`요기 업데이트를 적용한 뒤 페이지를 새로고침해 주세요.`),{code:'update'}); }
       return {};
     }
-    if (['routeOptions','routeSwitch','agentArm','agentOpen','agentFollow','agentReturn'].includes(msg.type))
+    if (['agentArm','agentOpen','agentFollow','agentReturn'].includes(msg.type))
       YogiMembership.check(await YogiMembership.read());
-    if (msg.type === 'routeOptions') return YogiTabs.options(msg, sender);
-    if (msg.type === 'routeSwitch') return YogiTabs.switchTo(msg, sender);
-    if (msg.type === 'routeCancel') return YogiTabs.cancel(sender, msg.requestId);
     if (msg.type==='agentDisarm' && msg.closeRun===true) await YogiRunGrants.end(sender,msg.runId);
     if (['agentArm','agentDisarm','agentOpen','agentFollow','agentReturn','agentNavigationPending','agentHandoffStatus'].includes(msg.type)) return YogiAgentSession.handle(msg,sender);
   }
@@ -415,7 +409,7 @@ async function handle(msg, sender) {
   if (msg.type === 'closed' && content) {
     inflight.get(documentKey)?.controller.abort();
     await Promise.all([chrome.storage.session.remove(documentKey),
-      YogiTabs.cancel(sender, undefined, msg.departedRequestId), !msg.pagehide && YogiAgentSession.closed(sender),
+      !msg.pagehide && YogiAgentSession.closed(sender),
       !msg.pagehide && YogiRunGrants.end(sender)]);
     return {};
   }

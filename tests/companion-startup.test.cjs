@@ -113,7 +113,7 @@ test('a standby receiver and a stale loaded flag still allow exactly one panel l
 });
 
 test('opening the tab picker as a local file does not initialize the companion', () => {
-  const doc = page('file:///tmp/extension/tab-picker.html');
+  const doc = page('file:///tmp/extension/handoff-access.html');
   doc.inject();
   assert.equal(doc.listeners.length, 0);
   assert.notEqual(doc.context.__yogiLoaded, true);

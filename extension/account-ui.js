@@ -2,17 +2,38 @@
 (() => {
   const uiText = globalThis.YogiI18n?.message || String.raw;
   if (globalThis.YogiAccountUI) return;
+  function usageSummary(account, formatDate) {
+    const {used, limit, resetsAt} = account.usage;
+    const left = Math.max(0, limit - used);
+    const percent = left ? 100 * left / limit : 0;
+    const heading = percent > 0 && percent < 1
+      ? uiText`남은 사용량 1% 미만`
+      : uiText`남은 사용량 ${Math.floor(percent)}%`;
+    const end = formatDate.format(Date.parse(resetsAt));
+    const free = account.state === 'free';
+    const monthlyReset = account.billingIntervalMonths === 12 && Date.parse(resetsAt) < Date.parse(account.proEndsAt);
+    let details = free || monthlyReset ? uiText`${end} 갱신` : uiText`이번 이용 기간 ${end}까지`;
+    if (left > 0) return {heading, percent, details, exhausted: false};
+
+    const reason = limit === 0 ? uiText`이번 회차에 쓸 수 있는 Pro 사용량이 없어요`
+      : free ? uiText`이번 달 무료 사용량을 다 썼어요` : uiText`이번 회차의 Pro 사용량을 다 썼어요`;
+    if (free) details = uiText`${end}부터 새 요청을 보낼 수 있어요.`;
+    else if (monthlyReset) details = uiText`${end}에 다음 달 AI 예산이 채워져요.`;
+    else details = uiText`이번 이용 기간은 ${end}까지예요. 다음 구독 결제가 완료되면 새 사용량이 생겨요.`;
+    return {heading, percent, details: reason + '. ' + details, exhausted: true};
+  }
   function bind(box,{send,settings=false,onChange,summary,signal}) {
     const text=document.createElement('p'), buttons=document.createElement('div'), note=document.createElement('p');
     text.className='planStatus'; text.setAttribute('role','status'); text.tabIndex=-1;
     buttons.className='planButtons'; note.className='planNote'; note.setAttribute('role','status'); note.hidden=true;
     box.append(text,buttons,note);
-    const amount=document.createElement('strong'), share=document.createElement('span');
+    const amount=document.createElement('strong');
     const meter=document.createElement('progress'), period=document.createElement('small');
     amount.setAttribute('role','status');
     // The adjacent text describes the same balance, including values below 1%.
     meter.setAttribute('aria-hidden','true');
-    summary?.append(amount,share,meter,period);
+    meter.max=100;
+    summary?.append(amount,meter,period);
     let view=null, busy=false, pendingUntil=0, timer, checking=null, generation=0, revision=-1, usageRevision=0, checkedEnd=0;
     let limitMessage='';
     const locale = () => globalThis.YogiI18n?.locale() || 'ko-KR';
@@ -68,46 +89,15 @@
           label+=uiText` · 이번 이용 기간에 쓸 수 있는 AI 예산이 없어요.`;
         else label+=uiText` · 지금은 요기에 요청을 보낼 수 없어요. 잠시 후 다시 확인해 주세요.`;
       }
-      const showUsage=active && !!account.usage;
-      limitMessage='';
-      if (summary) summary.hidden=!showUsage;
-      if (showUsage) {
-        const {used,limit,unit,resetsAt}=account.usage;
-        const monetary=unit==='krw', left=Math.max(0,limit-used);
-        const percent=limit ? Math.floor(100*left/limit) : 0;
-        const nextMonthlyBudget=account.billingIntervalMonths===12 && Date.parse(resetsAt)<cutoff;
-        const displayLeft = left.toLocaleString(locale());
-        let remaining = monetary ? uiText`AI 예산 ${displayLeft}원 남음` : uiText`요청 ${displayLeft}건 남음`;
-        let portion=monetary ? (left>0 && percent===0 ? uiText`1% 미만` : percent+'%') : uiText`월 ${limit.toLocaleString(locale())}건`;
-        const end=dateTime().format(Date.parse(resetsAt));
-        let dates=(monetary ? uiText`총 ${limit.toLocaleString(locale())}원 · ` : '')+
-          (state==='free' || nextMonthlyBudget ? uiText`${end} 갱신` : uiText`이번 이용 기간 ${end}까지`);
-        if (left===0) {
-          if (state==='free') {
-            remaining=uiText`이번 달 무료 요청 ${limit}건을 다 썼어요`;
-            dates=uiText`${end}부터 새 요청을 보낼 수 있어요.`;
-          } else {
-            remaining=limit===0 ? uiText`이번 회차에 쓸 수 있는 Pro 사용량이 없어요`
-              : monetary ? uiText`이번 회차의 Pro AI 예산을 다 썼어요` : uiText`이번 회차의 Pro 요청을 다 썼어요`;
-            if (nextMonthlyBudget) {
-              remaining=uiText`이번 달 Pro AI 예산을 다 썼어요`;
-              dates=uiText`${end}에 다음 달 AI 예산이 채워져요.`;
-            } else dates=uiText`이번 이용 기간은 ${end}까지예요. 다음 구독 결제가 완료되면 새 사용량이 생겨요.`;
-          }
-          portion=monetary ? uiText`0원 남음` : uiText`0건 남음`;
-          limitMessage=remaining+'. '+dates;
-        }
-        if (summary) {
-          if (amount.textContent!==remaining) amount.textContent=remaining;
-          if (share.textContent!==portion) share.textContent=portion;
-          if (period.textContent!==dates) period.textContent=dates;
-          meter.max=limit || 1;
-          meter.value=left;
-        } else label+=' · '+remaining+' · '+portion+' · '+dates;
-      } else if (summary && amount.textContent) {
-        amount.textContent=share.textContent=period.textContent='';
-        meter.value=0;
-      }
+      const usage = active && account.usage ? usageSummary(account, dateTime()) : null;
+      limitMessage = usage?.exhausted ? usage.details : '';
+      if (summary) {
+        summary.hidden = !usage;
+        const heading = usage?.heading || '', details = usage?.details || '';
+        if (amount.textContent !== heading) amount.textContent = heading;
+        if (period.textContent !== details) period.textContent = details;
+        meter.value = usage?.percent || 0;
+      } else if (usage) label += ' · ' + usage.heading + ' · ' + usage.details;
       const canBuy=state==='free';
       const price=account.monthlyPriceKrw;
       const included=account.proAllowance;

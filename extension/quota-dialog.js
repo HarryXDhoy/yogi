@@ -69,7 +69,7 @@
       <svg class="yj-quota-symbol" viewBox="0 0 24 24" aria-hidden="true" fill="none">
         <path d="m3 2 18 8-8 2.1 4.3 6.2-3.2 2.2-4.3-6.2-3.6 5.2z" fill="currentColor"/>
       </svg>
-      <span>요기 무료</span>
+      <span>요기 무료 · 남은 사용량 0%</span>
     </div>
     <button class="yj-quota-close" type="button" aria-label="이용 안내 닫기">
       <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="m3.5 3.5 9 9m0-9-9 9"/></svg>

@@ -361,7 +361,7 @@ globalThis.YogiAgentSession = (() => {
       }
       return injectionFailure(tab,record,error,invoked);
     }
-    await YogiTabs.enroll(tab.id, frame.documentId);
+    await YogiTabs.verifyPanel(tab.id, frame.documentId);
     const live = await chrome.tabs.get(tab.id);
     if (!await usableTab(live,record)) { await clear(record); return false; }
     if (record.targetTab===record.sourceTab) {

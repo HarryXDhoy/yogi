@@ -32,7 +32,7 @@ test('system theme follows OS changes, an explicit choice persists, and closing 
 });
 
 test('settings and permission pages share a persisted theme and reject late stale reads', async () => {
-  for (const file of ['settings.html','tab-picker.html','handoff-access.html']) {
+  for (const file of ['settings.html','start.html','voice-page.html','handoff-access.html']) {
     const html = source(file);
     assert.ok(html.indexOf('src="theme.js"') >= 0);
     assert.ok(html.indexOf('src="theme-page.js"') > html.indexOf('src="theme.js"'));

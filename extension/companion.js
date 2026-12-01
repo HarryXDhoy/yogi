@@ -76,9 +76,9 @@
       .tools svg,.voiceMic svg{width:18px;height:18px;flex:none}
       .panelBody,.firstUse{flex:0 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
       .panelBody{padding:15px 18px 9px}
-      .planSummary{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;column-gap:8px;row-gap:3px;margin:0 0 16px;line-height:1.4;overflow-wrap:anywhere}
-      .planSummary strong{font-size:14px;font-weight:600}.planSummary span,.planSummary small{color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
-      .planSummary small,.planSummary progress{grid-column:1/-1}.planSummary progress{width:100%;height:4px;appearance:none;overflow:hidden;border:0;border-radius:4px;background:var(--line)}
+      .planSummary{display:grid;gap:3px;margin:0 0 16px;line-height:1.4;overflow-wrap:anywhere}
+      .planSummary strong{font-size:14px;font-weight:600;font-variant-numeric:tabular-nums}.planSummary small{color:var(--muted);font-size:12px}
+      .planSummary progress{width:100%;height:4px;appearance:none;overflow:hidden;border:0;border-radius:4px;background:var(--line)}
       .planSummary progress::-webkit-progress-bar{background:var(--line)}.planSummary progress::-webkit-progress-value{background:var(--progress);border-radius:4px}
       .planSummary:not(:has(progress[value="0"])) small{display:none}
       .planSummary:has(progress[value="0"]) strong{color:var(--danger)}
@@ -1349,18 +1349,18 @@
       });
       return true;
     }
-    function close(departedRequestId, replacingPanel=false) {
+    function close(event, replacingPanel=false) {
       if (closed) return;
       closed = true;
       quotaDialog?.destroy();
       dictation?.clear();
-      const pagehide = departedRequestId?.type === 'pagehide';
+      const pagehide = event?.type === 'pagehide';
       stopAgent(pagehide && (agent?.transferring || (delivery && !delivery.terminal)));
       if (pagehide) clearDelivery();
       attachments.clear();
       voice.close();
       incoming = null;
-      if (!replacingPanel) void message('closed', {pagehide, departedRequestId: typeof departedRequestId === 'string' ? departedRequestId : undefined }).catch(() => {});
+      if (!replacingPanel) void message('closed', {pagehide}).catch(() => {});
       listeners.abort();
       surfaceTheme?.destroy();
       reset();
