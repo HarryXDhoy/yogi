@@ -90,7 +90,7 @@
         else label+=uiText` · 지금은 요기에 요청을 보낼 수 없어요. 잠시 후 다시 확인해 주세요.`;
       }
       const usage = active && account.usage ? usageSummary(account, dateTime()) : null;
-      limitMessage = usage?.exhausted ? usage.details : '';
+      limitMessage = usage?.exhausted ? usage.heading + ' · ' + usage.details : '';
       if (summary) {
         summary.hidden = !usage;
         const heading = usage?.heading || '', details = usage?.details || '';

@@ -173,7 +173,7 @@
         note.textContent = '';
       }
       model = next;
-      find('.yj-quota-reset').textContent = uiText`${resetDate().format(when)}에 무료 요청 ${won.format(next.limit)}건이 다시 채워져요.`;
+      find('.yj-quota-reset').textContent = uiText`${resetDate().format(when)}에 무료 사용량이 100%로 채워져요.`;
       renderOffer();
       if (!dialog.open) {
         focusBefore = root.activeElement || doc.activeElement;

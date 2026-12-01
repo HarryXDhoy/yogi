@@ -45,7 +45,7 @@ test('displays the server quote, exact allowance and reset, then restores focus 
   assert.equal(f.api.open,true);
   assert.equal(f.dialog.attributes['aria-labelledby'],'yj-quota-title');
   assert.equal(f.root.activeElement,f.control('#yj-quota-title'));
-  assert.match(f.control('.yj-quota-reset').textContent,/10건/);
+  assert.match(f.control('.yj-quota-reset').textContent,/에 무료 사용량이 100%로 채워져요/);
   assert.equal(f.control('.yj-quota-price strong').textContent,'4,900원');
   assert.equal(f.control('.yj-quota-allowance').textContent,'결제 회차마다 AI 이용 예산 4,500원');
   f.control('.yj-quota-wait').emit('click');

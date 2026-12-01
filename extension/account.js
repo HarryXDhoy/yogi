@@ -29,10 +29,10 @@ globalThis.YogiAccount = (() => {
   });
   const problem = code => Object.assign(new Error(errors[code]), {code});
   const quotaMessages = Object.freeze({
-    get free_exhausted() { return uiText`이번 달 무료 요청 10건을 다 썼어요.`; },
-    get pro_budget_exhausted() { return uiText`이번 이용 기간의 Pro AI 예산을 다 썼어요.`; },
-    get pro_tasks_exhausted() { return uiText`이번 이용 기간의 Pro 요청을 다 썼어요.`; },
-    get no_allowance() { return uiText`이번 이용 기간에 쓸 수 있는 Pro 사용량이 없어요.`; },
+    get free_exhausted() { return uiText`남은 사용량 0% · 이번 달 무료 사용량을 다 썼어요.`; },
+    get pro_budget_exhausted() { return uiText`남은 사용량 0% · 이번 회차의 Pro 사용량을 다 썼어요.`; },
+    get pro_tasks_exhausted() { return this.pro_budget_exhausted; },
+    get no_allowance() { return uiText`남은 사용량 0% · 이번 이용 기간에 쓸 수 있는 Pro 사용량이 없어요.`; },
     get insufficient_budget() { return errors.monthly_limit; },
   });
   const config = globalThis.YogiAccountConfig || {};

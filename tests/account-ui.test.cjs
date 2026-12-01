@@ -249,7 +249,7 @@ test('same-revision usage updates the balance and reset date for successive mont
   assert.equal(ui.amount.textContent,'남은 사용량 0%');
   assert.match(ui.period.textContent,/이번 달 무료 사용량을 다 썼어요/);
   assert.match(ui.period.textContent,/2099.*부터 새 요청을 보낼 수 있어요/);
-  assert.equal(ui.binding.limitMessage,ui.period.textContent);
+  assert.equal(ui.binding.limitMessage,ui.amount.textContent+' · '+ui.period.textContent);
   assert.equal(ui.button('Pro로 업그레이드').hidden,false);
   const next=snapshot('free',2);next.account.usage.resetsAt='2100-01-01T00:00:00Z';
   ui.binding.apply(next);
@@ -321,7 +321,7 @@ test('paid balances use percentages and checkout still quotes the original won a
   assert.equal(ui.amount.textContent,'남은 사용량 0%');
   assert.match(ui.period.textContent,/Pro 사용량을 다 썼어요/);
   assert.match(ui.period.textContent,/2099.*다음 구독 결제가 완료되면 새 사용량/);
-  assert.equal(ui.binding.limitMessage,ui.period.textContent);
+  assert.equal(ui.binding.limitMessage,ui.amount.textContent+' · '+ui.period.textContent);
   assert.equal(ui.button('Pro로 업그레이드').hidden,true);
   ui.binding.apply(snapshot('signed_out',3));
   assert.equal(ui.summary.hidden,true);
