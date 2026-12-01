@@ -21,13 +21,53 @@ Google 계정으로 로그인하면 매달 10건을 무료로 사용할 수 있�
 
 ### English listing
 
-**Name** Yogi
+**Item** `klhgppkgfeldolidgodhgfnchoakdbol` · **Language** English · **Name** Yogi · **Category** Workflow & Planning
 
-Tell Yogi what you want to do on a webpage. For example, ask “Where is the search box?” and follow the cursor, or ask “Find the registration deadline” and let Yogi open menus, search and read the result. You choose how much control to give it and can stop at any time. Yogi offers spoken requests and guidance in English and Korean.
+**Short description from the uploaded package**
 
-Google sign-in includes 10 free requests a month. Optional Pro costs KRW 4,900 monthly or KRW 53,900 annually, including VAT. Both include a KRW 4,500 AI usage budget each month. Check your remaining usage and renewal date in Settings.
+Tell Yogi what you need on a webpage. Let it click, type and search, or follow its cursor and do it yourself.
 
-Yogi’s server and its AI provider process your request and relevant parts of the task page. Follow-ups can include excerpts of the current conversation. With voice input enabled, Chrome’s speech service may process your audio. [Privacy policy in English](https://github.com/HarryXDhoy/yogi/blob/main/PRIVACY.en.md)
+**Detailed description**
+
+Open Yogi on a webpage and tell it what you want to do in English or Korean. If you ask “Where is the search box?”, its colored cursor points to the field so you can take it from there. If you ask “Type ‘otter’ in the search box and stop there,” Yogi can enter the word and leave the search button for you.
+
+For tasks with several steps, Yogi reads the controls on the page, takes an allowed action, and checks what changed before continuing. You choose how much it can do. Press Esc to stop. Payments, sending messages, and deletion stay in your hands.
+
+You can type a request or speak it, hear guidance aloud, and adjust the cursor color, text size, and voice speed. Sign in with Google for 10 free requests each month. An optional Pro subscription provides a monthly usage allowance. You can see what remains in Yogi.
+
+To carry out a request, Yogi sends the request and relevant page content to the Yogi service and its AI provider. When you enable visual control, this can include cropped controls or drawings from the task tab. Your conversation history syncs to your Yogi account.
+
+**Single purpose**
+
+Help users complete a requested task on a webpage by pointing to the relevant controls or operating those controls with the user's permission.
+
+**Reviewer's typing check**
+
+Sign in with Google, open www.wikipedia.org, open Yogi, select automatic browser control, and enter “Type otter in the search box and stop there.” Check that the search field contains `otter` and the page stays on the Wikipedia home screen. A free account is sufficient.
+
+**Privacy practices — permission justifications**
+
+Paste each explanation into the field with the matching name.
+
+| Field | English explanation |
+| --- | --- |
+| activeTab | When a user opens Yogi from the toolbar or its shortcut, Yogi needs temporary access to that tab to identify visible controls, display its cursor and guide the user through the requested task. |
+| alarms | A task can pause while Yogi waits for the user to allow access to a destination site. An alarm wakes the extension when that request expires so Yogi can clear it, even if the background worker went to sleep. |
+| debugger | When the user enables visual control, Yogi attaches to the task tab to capture its visible surface and send pointer or keyboard input. This lets it click or drag controls such as sliders and drawing canvases. Yogi processes the capture locally to prepare task imagery and detaches when control ends. |
+| Host permission | The required Supabase host handles Google sign-in, synced conversations, plan and usage checks, checkout setup and AI requests. Optional HTTP and HTTPS site access lets Yogi display its panel on approved sites and continue a requested task after a page or tab change. |
+| identity | Yogi starts a Google sign-in flow through Supabase and uses Chrome's identity API to receive the sign-in result in the extension. This connects the user to their saved conversations and usage allowance. |
+| offscreen | When the user turns on voice input, an offscreen extension document handles microphone input and speech recognition. It returns the recognized request to the listening panel so the user can speak a task on a webpage. |
+| scripting | Yogi injects its packaged scripts into the permitted task page to read visible controls, draw the guide cursor and perform actions the user requested, such as entering text or selecting a button. |
+| storage | Yogi stores the sign-in session, preferences and a local copy of conversations. It also keeps temporary task state so it can resume the correct task after navigation. |
+| tabs | With this optional permission, Yogi can read tab URLs in the working window to find a requested destination or identify a tab opened by the task, then continue on the matching tab. |
+
+**Publisher data-use review**
+
+Review Google's data categories against the linked privacy policy and the uploaded build. In particular, account and sign-in data, subscription and order records, requests and attachments, task-page URLs and content, interactions, visual-control captures and voice input all have data flows to consider. The publisher should confirm the policy certifications after checking the statements on the dashboard. Save the draft on both the Store listing and Privacy practices tabs.
+
+**Privacy policy** [Yogi privacy policy in English](https://yogi-yogi.vercel.app/privacy.html)
+
+**Support** [Yogi support](https://github.com/HarryXDhoy/yogi/issues)
 
 ### 개인정보 및 권한
 

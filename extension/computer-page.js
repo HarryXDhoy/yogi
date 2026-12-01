@@ -204,7 +204,13 @@
     if(visitedSurfaces.has(signature))return null;
     visitedSurfaces.add(signature);
     const s={id,current,scene,step:crypto.randomUUID(),active:null};live=s;
-    let ticket, sent=false, acted=false, effect=false, dragged=false, dragEffect=false, previous=null, missed=0;
+    let ticket, sent=false, acted=false, unverifiedDrag=false, previous=null, missed=0;
+    let lastEffect=null, reconsidered=false;
+    // A receipt belongs to one live target and one observed value.
+    function readEffect(entry, fresh) {
+      if(!fresh?.entries.some(item=>item.el===entry.el && item.kind===entry.kind))return null;
+      return entry.kind==='canvas' ? fresh.canvasImage : stateOf(entry);
+    }
     let turns=0;
     const blocked=message=>({status:'blocked',message,turns});
     const say=(ko,en)=>language==='en'?en:ko;
@@ -227,9 +233,10 @@
         if(!scene || !current()) return acted?fail():pass();
         s.scene=scene;s.step=crypto.randomUUID();
         if(previous) {
-          const changed=previous.e.kind==='canvas' ? previous.picture!==scene.canvasImage : stateOf(previous.e)!==previous.before;
-          if(changed)effect=true;
-          if(previous.action==='drag')dragEffect=changed;
+          const value=readEffect(previous.e,scene);
+          const changed=value!==null && value!==(previous.e.kind==='canvas' ? previous.picture : previous.before);
+          lastEffect=changed ? {entry:previous.e,value} : null;
+          if(previous.action==='drag')unverifiedDrag=!changed;
           const receipt=changed ? say('조작 후 화면의 변화를 확인했어요.','Observed the change on the page.') :
             say('조작 결과를 화면에서 확인할 수 없었어요.','Could not verify a change on the page.');
           record(previous.action,previous.e.name,receipt);
@@ -242,13 +249,23 @@
         signal.throwIfAborted();
         if(answer.status==='handoff')return acted?fail():pass();
         if(answer.status==='blocked')return blocked(globalThis.YogiI18n?.text(answer.message) ?? answer.message);
-        if(answer.status==='done')return acted && effect && (!dragged || dragEffect) ? {status:'done',message:answer.message,turns} : acted?fail():pass();
+        if(answer.status==='done') {
+          if(!acted)return pass();
+          if(!current())return fail();
+          if(lastEffect && !unverifiedDrag && readEffect(lastEffect.entry,makeScene(page,goal))===lastEffect.value)
+            return {status:'done',message:answer.message,turns};
+          if(reconsidered)return fail();
+          reconsidered=true;
+          history.push('The last requested change could not be confirmed. Read the current state and correct it before finishing.');
+          continue;
+        }
         if(answer.status!=='actions' || !answer.ticket || !Array.isArray(answer.actions))return fail();
         ticket=answer.ticket;
-        if(answer.actions.some(action=>action.type==='drag')){dragged=true;dragEffect=false;}
+        if(answer.actions.some(action=>action.type==='drag'))unverifiedDrag=true;
         for (const [index,action] of answer.actions.entries()) {
           if (['wait','screenshot'].includes(action.type)) continue;
           if (!['click','drag','move'].includes(action.type))return acted?fail():pass();
+          if(action.type!=='move')lastEffect=null;
           const a=plan(s,action);
           if(!a){
             history.push('Target was covered or outside the allowed surface. Choose another visible point.');

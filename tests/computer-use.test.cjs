@@ -55,8 +55,34 @@ function pointerPage({reply,language='ko',decide,prepare=()=>({ok:true}),input=(
   const task=extra=>ctx.YogiAgentRunner.run({goal:'목표',runId:'run',page,signal,current:()=>true,computer,control:(_kind,go)=>go(),
     point:async()=>{},authorize:async()=>true,arm:async()=>{},disarm:async()=>{},update(){},
     decide:async payload=>{payloads.push(payload);return {observationId:payload.observationId,targetId:'',value:'',guide:'안내',reason:'이유',...decide(payload,payloads.length)};},...extra});
-  return {task,sent,payloads};
+  return {task,sent,payloads,slider};
 }
+
+test('a visual task completes only on a current, observed result',async t=>{
+  const click={status:'actions',ticket:'ticket',actions:[{type:'click',x:20,y:20}]};
+  const done={status:'done',message:'Volume updated.'};
+  for (const scenario of ['changed','unchanged final click','reverted during reply','target missed','recovers']) {
+    await t.test(scenario,async()=>{
+      let turn=0, inputs=0;
+      const f=pointerPage({input:()=>{
+        inputs++;
+        if(inputs===1)f.slider.value='40';
+        if(scenario==='recovers' && inputs===3)f.slider.value='60';
+        return {ok:true};
+      }, reply:()=>{
+        turn++;
+        if(turn===1)return click;
+        if(turn===2 && scenario==='target missed')return {...click,actions:[{type:'click',x:500,y:400}]};
+        if(turn===2 && ['unchanged final click','recovers'].includes(scenario))return click;
+        if(turn===2 && scenario==='reverted during reply')f.slider.value='20';
+        if(turn===4 && scenario==='recovers')return click;
+        return done;
+      }});
+      assert.equal((await f.task()).status,['changed','recovers'].includes(scenario)?'done':'blocked');
+      assert.equal(inputs,scenario==='recovers'?3:scenario==='unchanged final click'?2:1);
+    });
+  }
+});
 
 test('a question about the conversation is still answered after the pointer was not needed',async()=>{
   for (const language of ['ko','en']) {
