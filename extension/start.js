@@ -1,6 +1,7 @@
 (() => {
   const uiText = globalThis.YogiI18n?.message || String.raw;
   if (window.location.hash === '#permission') {
+    delete document.documentElement.dataset.toolbar;
     void openPermission();
     return;
   }
@@ -143,6 +144,7 @@
     try {
       const ownTab = await chrome.tabs.getCurrent();
       if (Number.isInteger(ownTab?.id)) {
+        delete document.documentElement.dataset.toolbar;
         failureKey = 'start-failure:' + ownTab.id;
       } else {
         // A toolbar popup has no tab of its own. Bind to the tab the user invoked it on.

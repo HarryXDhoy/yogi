@@ -8,7 +8,7 @@ const read = name => readFileSync(join(__dirname, '../extension', name), 'utf8')
 async function fixture({popup=false, hash='', historyLength=2, openReply={ok:true,value:{inline:false,popupDocumentId:'popup-doc'}},
     permissionReply={ok:true,value:{requestId:'permission-1',hostname:'iana.org',origins:['https://iana.org/*'],goal:'도메인 찾아줘'}}} = {}) {
   const elements = {};
-  const document = {documentElement:{dataset:{}},addEventListener() {},getElementById:id => elements[id],createElement() {
+  const document = {documentElement:{dataset:{toolbar:''}},addEventListener() {},getElementById:id => elements[id],createElement() {
     return {ownerDocument:document,value:'',maxLength:1000,children:[],addEventListener(type, handle) { this[type] = handle; },
       setAttribute(key,value) { this[key]=value; }, append(...children) { this.children.push(...children); }, replaceChildren(...children) { this.children = children; },focus() {}};
   }};
@@ -279,4 +279,12 @@ test('a fresh tab returns to blank even when its permission request expired befo
   assert.equal(f.backs(),0);
   assert.equal(f.restoredURL(),'about:blank');
   assert.deepEqual(f.messages.map(m=>m.type),['getStartPermission','cancelStartPermission']);
+});
+
+test('the native popup starts at toolbar size while standalone and permission pages release it',async()=>{
+  assert.match(read('start.html'),/<html\b[^>]*\bdata-toolbar\b/);
+  for (const [options,toolbar] of [[{popup:true},true],[{},false],[{hash:'#permission'},false]]) {
+    const {document}=await fixture(options);
+    assert.equal(Object.hasOwn(document.documentElement.dataset,'toolbar'),toolbar);
+  }
 });
