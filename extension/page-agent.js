@@ -690,6 +690,26 @@
       else detail=stateText(el);
       return detail ? r.name+' · '+detail : '';
     }
+    // Read applied values from their owning controls. Menu option text alone is never a receipt.
+    function valueEvidence(expected) {
+      if(!current())return [];
+      const result=new Set();
+      for (const r of rows.values()) {
+        const el=r.element;
+        if (!el?.isConnected || privateElement(el) || modelName(el)!==r.name || relatedContext(el)!==r.context || !el.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})) continue;
+        const written=writes.get(el);
+        let actual;
+        if (el.tagName==='SELECT') actual=el.selectedOptions?.[0]?.label;
+        else if (el.matches('input[type=range],input[type=number]')) actual=el.value;
+        else if (el.matches('[role=slider],[role=spinbutton]')) actual=el.getAttribute('aria-valuetext') || el.getAttribute('aria-valuenow');
+        else if (written && writtenContent(el)===written.after) actual=written.after;
+        else if (el.matches('[role=combobox]') && !el.matches('input,textarea')) actual=el.getAttribute('aria-valuetext');
+        if (actual==null || !r.name || clean(actual)!==clean(expected)) continue;
+        result.add(([r.context,r.name].filter(Boolean).join(' · ').slice(0,135)+' · '+uiText`현재 값 `+clean(actual)).slice(0,300));
+        if (result.size===20) break;
+      }
+      return [...result];
+    }
     function rememberFact(r,edit) {
       const fact=liveFact(r,edit);
       confirmed.delete(r.element);
@@ -1305,7 +1325,7 @@
     }
     activeClick=canArmClick;
     scopeSignal?.addEventListener('abort',()=>{ if (activeClick===canArmClick) activeClick=()=>false; },{once:true});
-    return {observe,resolve,scrollPosition,verify,destinationMarker,waitForUser,guidedReplacement,execute,canType,canReplace,canArmClick,navigation:stepNavigation,key:id=>resolve(id)?.key || ''};
+    return {valueEvidence,observe,resolve,scrollPosition,verify,destinationMarker,waitForUser,guidedReplacement,execute,canType,canReplace,canArmClick,navigation:stepNavigation,key:id=>resolve(id)?.key || ''};
   }
   globalThis.YogiPageAgent=Object.freeze({create,visualControlAllowed:el=>el.isConnected && !privateElement(el) && !blocked(el,E.label(el)),dictationField,navigationFor,searchNavigation,publicNavigationURL,subjectControls,subjectText,describeSubject,canArmClick:id=>activeClick(id),visualMap:(...args)=>checkVisual(...args)});
 })();

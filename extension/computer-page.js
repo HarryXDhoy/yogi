@@ -194,7 +194,7 @@
         Math.abs(event.clientX-a.path[0].x)>1 || Math.abs(event.clientY-a.path[0].y)>1 || !own(a.e.el,event.composedPath()[0])) return false;
     a.pressed=true;return true;
   }
-  async function run({page,goal,id,current,signal,send,control,report,language,frame,visitedSurfaces,history,remaining,record}) {
+  async function run({page,goal,contract,id,current,signal,send,control,report,language,frame,visitedSurfaces,history,remaining,record}) {
     // A new batch of DOM IDs alone does not create a new drawing surface.
     // An actual canvas or slider may first appear midway through an ordinary task.
     if(!document.querySelector('canvas,'+sliders))return null;
@@ -204,7 +204,8 @@
     if(visitedSurfaces.has(signature))return null;
     visitedSurfaces.add(signature);
     const s={id,current,scene,step:crypto.randomUUID(),active:null};live=s;
-    let ticket, sent=false, acted=false, effect=false, dragged=false, dragEffect=false, previous=null, missed=0;
+    let ticket, sent=false, acted=false, previous=null, lastResult=null, missed=0;
+    const ineffective=new Map();
     let turns=0;
     const blocked=message=>({status:'blocked',message,turns});
     const say=(ko,en)=>language==='en'?en:ko;
@@ -227,9 +228,12 @@
         if(!scene || !current()) return acted?fail():pass();
         s.scene=scene;s.step=crypto.randomUUID();
         if(previous) {
-          const changed=previous.e.kind==='canvas' ? previous.picture!==scene.canvasImage : stateOf(previous.e)!==previous.before;
-          if(changed)effect=true;
-          if(previous.action==='drag')dragEffect=changed;
+          const liveEntry=scene.entries.find(e=>e.el===previous.e.el && e.name===previous.e.name && e.kind===previous.e.kind);
+          const value=liveEntry && (liveEntry.kind==='canvas' ? scene.canvasImage : stateOf(liveEntry));
+          const changed=!!liveEntry && sameRect(previous.e.box,liveEntry.box) &&
+            value!==(liveEntry.kind==='canvas' ? previous.picture : previous.before);
+          lastResult=changed ? {entry:liveEntry,value} : null;
+          if(!changed)ineffective.set(previous.e.el,previous.signature);
           const receipt=changed ? say('조작 후 화면의 변화를 확인했어요.','Observed the change on the page.') :
             say('조작 결과를 화면에서 확인할 수 없었어요.','Could not verify a change on the page.');
           record(previous.action,previous.e.name,receipt);
@@ -242,10 +246,24 @@
         signal.throwIfAborted();
         if(answer.status==='handoff')return acted?fail():pass();
         if(answer.status==='blocked')return blocked(globalThis.YogiI18n?.text(answer.message) ?? answer.message);
-        if(answer.status==='done')return acted && effect && (!dragged || dragEffect) ? {status:'done',message:answer.message,turns} : acted?fail():pass();
+        if(answer.status==='done') {
+          if(!acted)return pass();
+          // Only the canvas requires visual verification. The DOM planner reads actual control values.
+          if(lastResult?.entry.kind!=='canvas' || ['set_value','drag_value'].includes(contract?.action))return {status:'continue',turns};
+          const observed=makeScene(page,goal);
+          const matches=fresh=>current() && fresh?.canvasImage===lastResult.value &&
+            fresh.entries.some(e=>e.el===lastResult.entry.el && sameRect(e.box,lastResult.entry.box));
+          if(!matches(observed))return fail();
+          if(turn+1>=Math.min(16,remaining))return fail();
+          s.step=crypto.randomUUID();s.scene=observed;
+          const check=await send('computerStep',{step:s.step,base:observed.canvasImage,clips:observed.clips,
+            width:observed.width,height:observed.height,notes:observed.notes,history:[],ticket,verifyOnly:true});
+          signal.throwIfAborted();
+          if(check.status==='done' && matches(makeScene(page,goal)))return {status:'done',message:check.message,turns:turns+1};
+          return fail();
+        }
         if(answer.status!=='actions' || !answer.ticket || !Array.isArray(answer.actions))return fail();
         ticket=answer.ticket;
-        if(answer.actions.some(action=>action.type==='drag')){dragged=true;dragEffect=false;}
         for (const [index,action] of answer.actions.entries()) {
           if (['wait','screenshot'].includes(action.type)) continue;
           if (!['click','drag','move'].includes(action.type))return acted?fail():pass();
@@ -255,6 +273,8 @@
             if(++missed>=2)return acted?fail():pass();
             break;
           }
+          a.signature=JSON.stringify([action.type,a.path,a.before,a.e.kind==='canvas' ? scene.canvasImage : null]);
+          if(ineffective.get(a.e.el)===a.signature) return {status:'continue',turns};
           missed=0;
           report(action.type,a.e.name);
           const result=await control(action.type,async()=>{

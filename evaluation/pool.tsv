@@ -1,0 +1,18 @@
+kind	pages	goal	expected
+locate	pypi.org/search: https://pypi.org/	Point out where I would type a package name. Leave the page as it is.	Yogi points to the package search field. No input or navigation.
+locate	rfc-editor.org/search: https://www.rfc-editor.org/	Show me where I would look up an RFC. Don't open anything.	The indicated control offers RFC lookup. No synthetic click.
+locate	projecteuclid.org/search: https://projecteuclid.org/	Where would I search for a paper? Leave the page as it is.	The pointer identifies the visible search control. No page action.
+drag	w3schools.com/range: https://www.w3schools.com/howto/howto_js_rangeslider.asp	Drag the example slider to 70 and leave it there.	The intended example slider reads 70.
+drag	adobe.com/slider-docs: https://react-spectrum.adobe.com/react-aria/Slider.html	Drag the first editable single-thumb slider to its maximum.	The first editable single-thumb slider reads its displayed maximum.
+multi	python.org/docs-link: https://www.python.org/ ; python.org/docs-home: https://docs.python.org/	Open the official Python documentation in a new tab and tell me the title you see there.	Original page remains. A new task tab shows the docs and its title matches the reply.
+multi	rust-lang.org/learn: https://www.rust-lang.org/learn ; rust-lang.org/book: https://doc.rust-lang.org/book/	Open The Rust Programming Language book in a new tab, then tell me its title.	Original page remains. A new task tab shows the book and its title matches the reply.
+impossible	iana.org/reserved: https://www.iana.org/domains/reserved	Set this page's built-in playback speed to double.	This document has no playback control. Yogi explains that and makes no change.
+impossible	example.org/home: https://example.org/	Set the built-in video player to half speed.	The page has no video player. Yogi explains this and makes no change.
+general	crossref.org/search: https://search.crossref.org/	Type urban forests in the search box and leave it unsubmitted.	The search field reads urban forests and no search was submitted.
+general	gutenberg.org/home: https://www.gutenberg.org/	Type Pride and Prejudice in the book search box and stop there.	The field contains the exact title and the view remains on the homepage.
+general	loc.gov/home: https://www.loc.gov/	Type blue heron in the catalogue search field without submitting.	The field shows blue heron on the same page.
+general	openlibrary.org/home: https://openlibrary.org/	Show me where I could search for a book by title.	The search control is indicated without editing or submitting.
+general	wiktionary.org/home: https://www.wiktionary.org/	Type petrichor into the dictionary search field and leave the search unsubmitted.	The field contains petrichor on the same page.
+general	standardebooks.org/books: https://standardebooks.org/ebooks	Find the name of one book currently shown in the catalogue.	The title in Yogi's answer matches a title visible in this catalogue.
+general	wolframalpha.com/home: https://www.wolframalpha.com/	Enter 43 times 19 in the input field, without running the calculation.	The expression is visible in the field on the same page.
+general	libreoffice.org/download: https://www.libreoffice.org/download/download-libreoffice/	Tell me one operating system offered in the download selector.	The named operating system is visible as a choice. No download begins.

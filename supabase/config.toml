@@ -3,6 +3,9 @@ project_id = "yogi"
 [auth]
 additional_redirect_urls = ["https://pkdhonmhnimkehmfdklgkgjieaeiiolc.chromiumapp.org/supabase"]
 
+[functions.yogi-assess]
+verify_jwt = true
+
 [functions.yogi-api]
 verify_jwt = true
 

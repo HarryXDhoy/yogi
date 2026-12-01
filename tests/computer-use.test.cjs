@@ -137,3 +137,15 @@ test('a safety check asks the person to look at the page in their language',asyn
     assert.match(result.message,words);
   }
 });
+
+test('final drawing verification has no input tools, old screenshot or previous model verdict',async()=>{
+  const {computerInput,computerResult}=await load();
+  const {ticket}=await computerResult({status:'completed',output:[call]},ctx);
+  const check=await computerInput({...ctx,payload:{...payload,history:['false earlier claim']},
+    part:{ticket,verifyOnly:true},image:'fresh final image'});
+  assert.equal(check.request.tools,undefined);
+  assert.equal(check.request.input.length,1);
+  assert.doesNotMatch(JSON.stringify(check.request),/false earlier claim|call_123/);
+  assert.equal(check.request.input[0].content[1].image_url,'fresh final image');
+  await assert.rejects(computerResult({status:'completed',output:[call]},{...ctx,verifyOnly:true}));
+});

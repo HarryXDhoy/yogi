@@ -282,6 +282,8 @@ globalThis.YogiEnglish ??= Object.freeze({
   "한 곳을 누르거나 영역을 드래그하세요. Esc로 취소": "Click an item or drag to select an area. Press Esc to cancel.",
   "새 대화": "New chat",
   "대화 목록": "Chat history",
+  "무엇을 하고 싶으세요?": "What would you like to do?",
+  "여기에 요청을 적어 주세요": "Type your request here",
   "이 페이지에서 무엇을 할까요?": "What would you like to do on this page?",
   "최근 대화": "Recent chats",
   "취소": "Cancel",

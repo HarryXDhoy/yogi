@@ -209,7 +209,7 @@
         <div class="chatWorkspace">
           <div class="chatHome">
             <p class="pageLocation"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="2" y="3" width="16" height="14" rx="2.5"/><path d="M2 7h16"/></svg><span></span></p>
-            <h2>이 페이지에서 무엇을 할까요?</h2>
+            <h2>무엇을 하고 싶으세요?</h2>
             <p class="recentLabel" hidden>최근 대화</p><div class="recentChats"></div>
           </div>
           <section class="chatArchive" aria-label="대화 목록" id="yj-chats" hidden>
@@ -264,7 +264,7 @@
           <div class="yogi-file-list" role="group" aria-label="첨부 파일"></div>
           <p class="yogi-file-note" role="status"></p>
           <label class="questionLabel visuallyHidden" for="yj-question">요기에게 부탁하기</label>
-          <textarea class="question" id="yj-question" rows="1" maxlength="1000" placeholder="요기에게 무엇을 부탁할까요?" autocomplete="off" aria-describedby="yj-compose-help"></textarea>
+          <textarea class="question" id="yj-question" rows="1" maxlength="1000" placeholder="여기에 요청을 적어 주세요" autocomplete="off" aria-describedby="yj-compose-help"></textarea>
           <span id="yj-compose-help" class="visuallyHidden">Enter로 보내기, Shift와 Enter로 줄 바꾸기</span>
           <div class="composerTools">
             <button class="subjectPick" type="button" title="화면에서 선택" aria-label="화면에서 선택"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M3 9V4h5m8 0h5v5M3 15v5h5m13-5v5h-5M9 9l6 3-3 1-1 3z"/></svg></button>
@@ -945,12 +945,12 @@
     async function decideAgent(run, payload, viewportMap, layoutMap) {
       run.observationId = payload.observationId;
       const observedURL=location.href;
-      const result = await message('agentStep', {taskId:run.id,payload,viewportMap,layoutMap,observedURL,expectedModelRevision:run.revision,backgroundAuthorized:run.backgroundAuthorized});
+      const result = await message('agentStep', {taskId:run.id,payload,viewportMap,layoutMap,observedURL,expectedModelRevision:run.revision,backgroundAuthorized:run.backgroundAuthorized && payload.actor!=='user'});
       run.controller.signal.throwIfAborted();
       if (typeof result.usedImage === 'boolean') host.dataset.yogiObservation = result.usedImage ? 'elements-and-image' : 'elements';
       return result.answer;
     }
-    function pointAgent(hit, answer, signal, stillMatches) {
+    function pointAgent(hit, answer, signal, stillMatches, reacquire) {
       const run = agent;
       return new Promise((resolve,reject) => {
         let settled = false;
@@ -987,9 +987,9 @@
           narrate([answer.guide, answer.reason].filter(Boolean).join(' '));
           done(); return;
         }
-        cursor.guide(el, {text:answer.guide, reason:answer.reason, stillMatches,
+        cursor.guide(el, {text:answer.guide, reason:reacquire ? '' : answer.reason, stillMatches,reacquire,
           onLost:() => done(Error(uiText`안내하던 대상이 사라졌어요.`)), onArrive:() => {
-          if (!settled && !signal.aborted) narrate([answer.guide, answer.reason].filter(Boolean).join(' '));
+          if (!settled && !signal.aborted) narrate(reacquire ? answer.guide : [answer.guide, answer.reason].filter(Boolean).join(' '));
           done();
         }});
       });
@@ -1191,6 +1191,7 @@
         : undefined;
       const result = await YogiAgentRunner.run({goal:run.goal,runId:run.id,history:log,conversation,attachments:run.attachments,step:resume?.step || 0,subjectMode:run.subject?.mode,computer,
         page, signal,current,mode,guideOnly:mode === 'guide',
+        assess:payload=>decideAgent(run,payload),
         authorize:agentApproval,point:pointAgent,
         expectRoute:nav=>run.route.allow(nav),
         async decide(payload,icons,layout) {
@@ -1203,7 +1204,7 @@
           plan.hidden = !chosen || !automaticMode() || !!run.subject || YogiAgentRunner.asksForControlLocation?.(run.goal);
           if (!plan.hidden) plan.textContent = [answer.guide, answer.reason].filter(Boolean).join(' ');
           // A recalled quote becomes conversation history after the runner verifies it.
-          if (answer.action !== 'recall') {
+          if (!['recall','done'].includes(answer.action)) {
             await saveHistory(run,'historyReply',{replyId:payload.observationId,guide:answer.guide,reason:answer.reason,action:answer.action,
               draft:['type','replace'].includes(answer.action) ? answer.value : ''});
           }

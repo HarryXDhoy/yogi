@@ -365,6 +365,8 @@ test('select accepts only a unique enabled option and verifies the live selected
   });
   select.selectedIndex=0;Object.defineProperty(select,'selectedOptions',{get:()=>[select.options[select.selectedIndex]]});
   const c=page.observe('글꼴').candidates[0];
+  assert.equal(page.valueEvidence('명조').length,0);
+  assert.ok(page.valueEvidence('고딕').some(line=>line.includes('글꼴') && line.includes('고딕')));
   for (const v of ['숨김','중복','없음']) assert.equal((await page.execute({id:c.id,action:'select',value:v})).ok,false);
   assert.equal((await page.execute({id:c.id,action:'select',value:'명조'})).ok,true);
   assert.deepEqual(select.events,['input','change']);assert.equal(select.selectedIndex,1);
