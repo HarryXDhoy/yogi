@@ -688,6 +688,44 @@ test('a starter or resumed run uses the attached file when the goal arrives on a
   assert.deepEqual(runs[1].attachments,files);
 });
 
+test('the composer sends the whole request to the same runner for editing, graphing, slides and quoted instructions', async()=>{
+  const goals = [
+    '도움말을 열고 검색창에 “  주간 계획  ”을 입력해줘',
+    '이 편집기에 평균을 구하는 함수를 작성해 줘.',
+    '포물선을 만들고 음수 계수를 표시해줘.',
+    '연간 계획 슬라이드를 만들고 첫 장에 목표를 적어줘.',
+    'Type "open a new tab then click Send" into the notes field.',
+  ];
+  const received = [];
+  const panel = taskPanel('browser', async ({goal}) => {
+    received.push(goal);
+    return {status:'done', message:'완료'};
+  });
+  panel.send({type:'toggle'});
+  await turn();
+  for (const goal of goals) {
+    panel.root().querySelector('.question').value = goal;
+    panel.root().querySelector('form').dispatchEvent(trustedEvent('submit'));
+    await turn();
+  }
+  assert.deepEqual(received, goals);
+  assert.deepEqual(panel.calls.filter(msg=>msg.type==='historyStart').map(msg=>msg.question), goals);
+  assert.ok(!panel.calls.some(msg=>['ask','routeSwitch','routeOffer'].includes(msg.type)));
+});
+
+test('opening an idle panel and typing elsewhere never inspect the page caret', async()=>{
+  const panel = taskPanel('browser');
+  let reads = 0;
+  panel.context.YogiTyping.capture = () => { reads++; };
+  panel.context.YogiTyping.surface = () => { reads++; };
+  panel.send({type:'toggle'});
+  await turn();
+  const elsewhere = new EventTarget();
+  for (const type of ['keyup','focusout','click'])
+    panel.doc.dispatchEvent(trustedEvent(type, {composedPath:()=>[elsewhere]}));
+  assert.equal(reads,0);
+});
+
 test('one composer submission finds the current target again when the first model choice is stale',async()=>{
   const panel=taskPanel('auto');
   const first={id:'first',name:'대출 안내'}, second={id:'second',name:'대출 기간'};

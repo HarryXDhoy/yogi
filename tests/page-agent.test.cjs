@@ -574,8 +574,8 @@ test('auto can draft in a verified empty code surface without executing it, whil
   const area=node('div','',{class:'cm-content'},editor);node('input','',{type:'text'},editor);
   const writes=[];
   context.YogiCodeTask={
-    targets:()=>({choices:[{element:editor}]}),
-    materialize:result=>result,
+    capture:mark=>({mark}),
+    prepare:(_text,snapshot)=>snapshot,
     insert:async(result,text)=>{writes.push(text);area.textContent=editor.value=text;},
   };
   const goal='매일 읽을 문장을 표시하는 짧은 예시 하나면 좋겠어';

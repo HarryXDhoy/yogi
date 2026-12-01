@@ -23,7 +23,7 @@
       inset:var(--dock-top) var(--dock-right) var(--dock-bottom) var(--dock-left)}
     :host([data-yogi-corner^="top-"]) :is(.yogi-logo,.panel){--dock-top:var(--dock-gap);--dock-bottom:auto}
     :host([data-yogi-corner$="-left"]) :is(.yogi-logo,.panel){--dock-right:auto;--dock-left:var(--dock-gap)}
-    .panel.away,.panel.picking{inset:var(--dock-bottom) var(--dock-left) var(--dock-top) var(--dock-right)}
+    .panel.away{inset:var(--dock-bottom) var(--dock-left) var(--dock-top) var(--dock-right)}
     .yogi-logo[data-dragging]{inset:var(--drag-top) auto auto var(--drag-left);transform:none;transition:none;cursor:grabbing}
     @media(max-width:420px){.yogi-logo,.panel{--dock-gap:10px}}
     @media(prefers-reduced-motion:reduce){.yogi-logo{transition:none}.yogi-logo:hover,.yogi-logo:active{transform:none}}

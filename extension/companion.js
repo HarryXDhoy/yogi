@@ -11,8 +11,6 @@
     YogiCursor, YogiControlIndicator, YogiDestinations } = globalThis;
   if (!elements || !typing || !scroll || !YogiCursor || !YogiControlIndicator || !YogiDestinations) return;
   if (!globalThis.YogiVoice || !globalThis.YogiDock || !globalThis.YogiChatPanel) return;
-  const {YogiTasks: tasks, YogiCodeTask: codeTask, YogiGraphTask: graphTask, YogiSlidesTask: slidesTask} = globalThis;
-  if (!tasks || !codeTask || !graphTask || !slidesTask) return;
   async function message(type, data = {}) {
     let r;
     try {
@@ -26,114 +24,8 @@
     if (!r?.ok) throw Object.assign(Error(r?.message || uiText`요기를 다시 열어 주세요.`), {code:r ? r.code : 'missing_reply'});
     return r.value;
   }
-  function wantsAnotherTab(q) {
-    q = typing.literalRequest(q)?.instruction ?? q;
-    if (typing.intents.test(q)) q = q.replace(/["“‘'`][^"”’'`]*["”’'`]/gu, ' ');
-    if (/탭\s*키|\btab key\b/iu.test(q)) return false;
-    return /다른\s*(탭|페이지)|원래\s*(탭|페이지)|이전\s*탭|처음\s*탭|브라우저\s*탭|탭\s*(?:으로|에서|에\s*(?:있는|가)|을?\s*(?:열|이동|전환))|\b(?:tabs?|switch back)\b/iu.test(q)
-      && !/^(?:현재|지금|이)\s*탭(?:에서|의)|\b(?:this|current) tab only\b/iu.test(q);
-  }
   function mustStay(q) {
     return /(?:새|다른)\s*탭(?:을|은)?\s*(?:열|띄우|만들)지\s*(?:말|마|않)|다른\s*탭(?:은|으로)?\s*말고|(?:현재|지금|이)\s*(?:브라우저\s*)?(?:탭|페이지|화면)(?:\s*(?:에서|안에서))?(?:만(?![가-힣])|만(?:은|을|으로|요|이라도)(?![가-힣])|\s+만(?=[\s,.!?]|$)(?!\s*(?:원|명|개|건|번|점|보|년|달러|[\d천백])))|탭(?:을|은)?\s*(?:바꾸|옮기|전환하|이동하|변경하)지\s*(?:말|마|않)|다른\s*탭(?:으로|에)?\s*(?:가|이동하|전환하)지\s*(?:말|마|않)|\bstay (?:on|in) (?:this|the current) tab\b|\b(?:only (?:on|in) (?:this|the current) tab|(?:this|current) tab only)\b|\b(?:do not|don['’]t) (?:switch|change|leave|move to another|open (?:a )?new) tabs?\b/iu.test(q);
-  }
-  function asksForPrevious(q) {
-    return /원래\s*(?:탭|페이지)|이전\s*탭|처음\s*탭|\b(?:original|previous|starting) tab\b|\bback to (?:the )?(?:first|original)\b/iu.test(q);
-  }
-  function outsideQuotes(q) {
-    // Preserve UTF-16 offsets so literal text is copied from the untouched question.
-    return q.replace(/```[\s\S]*?(?:```|$)|“[^”]*(?:”|$)|‘[^’]*(?:’|$)|"(?:\\[\s\S]|[^"\\])*(?:"|$)|(?<![\p{L}\p{N}])'(?:\\[\s\S]|[^'\\])*(?:'|$)|`[^`]*(?:`|$)/gu,
-      text => '_'.repeat(text.length));
-  }
-  function splitSteps(q) {
-    const single = { first:q, next:'' };
-    const literal = typing.literalRequest?.(q);
-    let text = outsideQuotes(q);
-    // Unquoted "검색창에 … 입력해줘" can also contain literal action words.
-    if (Number.isInteger(literal?.start) && Number.isInteger(literal.end)) {
-      text = text.slice(0,literal.start) + '_'.repeat(literal.end - literal.start) + text.slice(literal.end);
-    } else if (literal?.text) text = text.replaceAll(literal.text, '_'.repeat(literal.text.length));
-    if (guidanceOnly(text)) return single;
-    if (!literal && /^(?:검색창|검색칸|검색란|검색\s*입력칸|입력칸|메모란)\s*에\s+/u.test(text) &&
-        typing.intents.test(text) && /(?:열고|펼치고|누르고|클릭하고|선택하고|\bthen\b)[\s,，]/iu.test(text)) {
-      return {...single, ambiguousText:true};
-    }
-    const verbs = {열고:'열어줘',연:'열어줘',펼치고:'펼쳐줘',펼친:'펼쳐줘',누르고:'눌러줘',누른:'눌러줘',
-      클릭하고:'클릭해줘',클릭한:'클릭해줘',선택하고:'선택해줘',선택한:'선택해줘',접고:'접어줘',접은:'접어줘',
-      이동하고:'이동해줘',이동한:'이동해줘',전환하고:'전환해줘',전환한:'전환해줘'};
-    const connectors = /(?:^|\s)(?:(열고|펼치고|누르고|클릭하고|선택하고|접고|이동하고|전환하고)(?:\s+나서)?|(연|펼친|누른|클릭한|선택한|접은|이동한|전환한)\s+(?:다음|뒤|후)(?:에)?)[\s,，]+(?:그\s*다음(?:에)?[\s,，]+)?|[\s,，]+(?:(?:그\s*)?다음(?:에)?|그\s*후(?:에)?|(?:and\s+)?then\b)[\s,，]+/giu;
-    let steps;
-    for (const match of text.matchAll(connectors)) {
-      const tail = text.slice(match.index + match[0].length).trim();
-      if (!tail || /^(?:있는|있던|싶은|있는데|있지만)\s/u.test(tail)) continue;
-      if (!(typing.intents.test(tail) || wantsAnotherTab(tail) || requestsClick(tail) || /찾아\s*줘[.!\s]*$/u.test(tail))) continue;
-      const prefix = q.slice(0, match.index).trim();
-      const verb = verbs[match[1] || match[2]];
-      if (!prefix || (!verb && !wantsAnotherTab(tail) && !requestsClick(outsideQuotes(prefix)))) continue;
-      if (steps) return {...single, tooMany:true};
-      steps = {first:verb ? prefix + ' ' + verb : prefix, next:q.slice(match.index + match[0].length).trim()};
-    }
-    return steps || single;
-  }
-  function requestsDestination(q) {
-    const instruction = typing.literalRequest?.(q)?.instruction || q;
-    return wantsAnotherTab(instruction) || !!YogiDestinations.plan(instruction).direct;
-  }
-  const compact = (s) => s.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
-  function guidanceOnly(q) {
-    const instruction = q.replace(/“[^”]*”|‘[^’]*’|"[^"]*"|'[^']*'|`[^`]*`/gu, ' ');
-    return /어디|어느\s*(?:칸|버튼|탭)|어떻게|알려\s*줘|설명해|가리켜|위치만|안내만|대신.{0,12}말|(?:누르|클릭하|입력하|작성하|쓰|옮기|이동하|열|조작하|실행하)지\s*(?:는\s*)?(?:말|마|않)|(?:해야|러야|어야|아야)\s*(?:해|하|할|돼|되)|(?:해|러|어|아|워|줘)도\s*(?:돼|되|될|괜찮)|(?:누르|클릭하|열|쓰|입력하)면.{0,20}(?:뭐|어떻|될까|되나|돼)|\b(?:where|how (?:do|can|should) I|(?:can|should|may) I|what (?:if|happens)|show me where|guide me|do not|don't)\b/iu.test(instruction);
-  }
-  function requestsClick(q) {
-    if (guidanceOnly(q)) return false;
-    return /(?:눌러|클릭\s*해|펼쳐|접어|열어|선택해|전환해)(?:\s*(?:줘|주라|주세요|줘요|주실래요?|줄래요?|줄\s*수\s*있(?:어|나요)|봐))?[.!?\s]*$/iu.test(q) ||
-      /^(?:(?:please|could you|can you|would you)\s+)*(?:click|press|expand|collapse|toggle|select|open)\b/iu.test(q);
-  }
-  // A unique visible label in a short direct request can be resolved on this page.
-  // Keep punctuation significant (e.g. C and C++) and leave paraphrases to the model.
-  function namedControl(question, candidates) {
-    const q = question.trim().replace(/[.!?。？！]+$/u, '').trim();
-    const click = q.match(/^(.+?)\s*(?:좀\s*)?(눌러|클릭해|펼쳐|접어|열어|선택해)(?:\s*(?:줘|주세요|주라|봐|줄래요?))?$/u);
-    const locate = !click && q.match(/^(.+?)\s*(?:좀\s*)?(?:어디(?:에)?\s*(?:있(?:어|나요|지)|야)?|찾아\s*줘|가리켜\s*줘|위치(?:를)?\s*알려\s*줘)$/u);
-    const enClick = !click && q.match(/^(?:please\s+)?(click|open|expand|collapse)\s+(?:on\s+)?(?:the\s+)?(.+)$/iu);
-    const enLocate = !locate && q.match(/^(?:where (?:is|can I find)|point (?:me )?to|show me where to find)\s+(?:the\s+)?(.+)$/iu);
-    if (!click && !locate && !enClick && !enLocate) return null;
-    const label = (click?.[1] || locate?.[1] || enClick?.[2] || enLocate[1]).trim();
-    const normalize = text => text.normalize('NFKC').toLowerCase().replace(/\s+/gu, ' ').trim();
-    const query = normalize(label);
-    const terms = [query, query.replace(/[을를이가은는]$/u, '').trim()];
-    function unquote(term) {
-      const match = /^(?:“(.+)”|‘(.+)’|"(.+)"|'(.+)')$/u.exec(term);
-      return match ? match.slice(1).find(Boolean) : term;
-    }
-    const roleTags = {button:'버튼', link:'링크', tab:'탭', textbox:'입력칸', searchbox:'검색창', slider:'슬라이더'};
-    const matches = candidates.filter(c => {
-      const name = normalize(c.name);
-      const tag = enClick || enLocate ? ({textbox:'field',searchbox:'search box'}[c.role] || c.role) : roleTags[c.role];
-      return terms.some(term => unquote(term) === name ||
-        (tag && term.endsWith(' ' + tag) && unquote(term.slice(0, -tag.length).trimEnd()) === name));
-    });
-    return matches.length ? {matches, action:click || enClick ? 'click' : 'focus', verb:click?.[2] || enClick?.[1].toLowerCase()} : null;
-  }
-  function expandedState(el) {
-    if (el.matches('details > summary:first-of-type')) return el.parentElement.open;
-    const aria = el.getAttribute('aria-expanded');
-    return aria === 'true' ? true : aria === 'false' ? false : null;
-  }
-  function namedTab(q, tabs) {
-    if (asksForPrevious(q)) {
-      const previous = tabs.filter((t) => t.previous);
-      if (previous.length === 1) return previous[0];
-    }
-    const text = compact(q);
-    const matches = tabs.filter((tab) => {
-      const names = [tab.name, ...tab.name.split(/[|·—–:»›]|\s-\s|\s+/u)].map(compact).filter(Boolean);
-      return names.some((name) => text.includes(name + '탭') || text.includes(name + 'tab') ||
-        text.includes('tab' + name) || (name.length > 1 && text.includes(name + '에서')));
-    });
-    return matches.length === 1 ? matches[0] : null;
-  }
-  function explicitBrowserChange(q) {
-    return /다른\s*(?:브라우저\s*)?탭|원래\s*(?:탭|페이지)|이전\s*탭|처음\s*탭|브라우저\s*탭|\b(?:other|another|previous|original|browser) tab\b/iu.test(q);
   }
   function requestUuid() {
     if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
@@ -142,11 +34,6 @@
     b[8] = (b[8] & 63) | 128;
     const hex = Array.from(b, (v) => v.toString(16).padStart(2, '0')).join('');
     return [hex.slice(0,8), hex.slice(8,12), hex.slice(12,16), hex.slice(16,20), hex.slice(20)].join('-');
-  }
-  function onlySwitch(q) {
-    if (/[,&;]|(?:하고|해서|한 뒤|다음|한 다음|그리고|\band\b|\bthen\b)/iu.test(q)) return false;
-    return /탭(?:으로|으?로|에)?\s*(?:(?:이동|전환)(?:해|하자|하기|시켜)?|돌아가|가|열어)(?:\s*(?:줘|주세요|요|자))?[.!?\s]*$/u.test(q)
-      || /^(?:please\s+)?(?:switch|go|return|move|jump)(?:\s+back)?\s+to\s+[^?]+\btab[.!\s]*$/iu.test(q);
   }
   const approvalModes = {
     ask: ['항상 확인', '매 단계에서 허용하면 요기가 대신 조작해요.'],
@@ -213,7 +100,7 @@
       .chatArchiveTitle h2{margin:0}.allChats{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:0 4px}.allChats>.chatHint{grid-column:1/-1}
       .chatDeleteRow,.chatClearHistory,.chatCancelDelete,.chatConfirmDelete,.link{min-height:40px;padding:6px 9px;border:0;border-radius:5px;background:none;font-size:14px}
       .panel :is(.chatDeleteRow,.chatClearHistory){color:var(--danger)}.panel :is(.chatDeleteRow,.chatClearHistory):hover{background:var(--danger-hover)}
-      .chatDeleteBox,.result,.writer{margin:9px 0;padding:12px;border:1px solid var(--line);border-radius:7px;overflow-wrap:anywhere}
+      .chatDeleteBox,.writer{margin:9px 0;padding:12px;border:1px solid var(--line);border-radius:7px;overflow-wrap:anywhere}
       .chatDeletePrompt,.chatDeleteNotice{margin:0 0 8px;font-size:15px;overflow-wrap:anywhere}.chatDeleteNotice:empty{margin:0}.chatDeletePrompt{max-height:min(22vh,7em);overflow:auto}
       .chatDeleteActions{justify-content:flex-end}.panel .chatConfirmDelete{background:var(--danger);color:var(--paper)}
       .voiceBar,.choices,.foot{flex-wrap:wrap}.voiceBar:has(button:not([hidden])),.choices:has(button:not([hidden])){margin:7px 0}
@@ -222,7 +109,6 @@
       .panel :is(.secondary,.voiceBar button,.planButtons button,.tourBack,.tourSkip):hover{background:var(--hover)}
       .draft{border:1px solid var(--edge);border-radius:6px;padding:6px;background:var(--paper)}
       .draft{display:block;width:100%;min-height:64px;margin:5px 0;resize:vertical;white-space:pre;tab-size:4;font:14px/1.5 ui-monospace,monospace}
-      .resultItems{padding-left:20px;margin:5px 0}.resultItems:empty{display:none}.download{display:inline-block;margin-top:5px;color:var(--focus);font-weight:600}
       .approvalMenu{background:var(--paper);border:1px solid var(--line);border-radius:11px}
       .panelBody>.accountControls[data-ready=true]{display:none}
       .planStatus,.planNote,.approvalNotice{margin:5px 0 9px;overflow-wrap:anywhere}
@@ -275,7 +161,6 @@
       .panel .status{margin:0;max-height:min(22dvh,8em);overflow:auto;white-space:pre-line;overflow-wrap:anywhere;font-size:var(--yj-guide-size,18px)}
       .panel .stopTask{display:inline-flex;align-items:center;gap:6px;align-self:flex-start;flex:none;min-height:40px;padding:5px 10px;border:1px solid var(--edge);border-radius:6px;background:var(--paper);color:var(--danger);font-weight:600}.stopTask::before{content:'';width:9px;height:9px;border-radius:1px;background:currentColor}
       .historyOpen .panelBody>:not(.chatWorkspace),.historyOpen .composerArea,.tourOpen .chatNew,.tourOpen .chatHistory{display:none!important}
-      .panel.picking{pointer-events:none}.panel.picking .panelBody,.panel.picking .composerArea>:not(.taskRow),.panel.picking .tools>:not(.close){display:none}.panel.picking .close{pointer-events:auto}
       .firstUse{padding:14px 17px}.tourTop,.tourNav{display:flex;align-items:center;justify-content:space-between;gap:8px}
       .tourCount{color:var(--muted);font-size:14px}.tourTitle:focus{outline:none}.tourBody{font-size:var(--yj-guide-size,18px);line-height:1.55;overflow-wrap:anywhere}
       .firstUse :is(.tourSkip,.tourBack,.tourNext,.tourExample){min-height:44px;padding:6px 11px;border:0;border-radius:5px;background:var(--surface);font-weight:600}
@@ -298,7 +183,7 @@
         100%{transform:scale(1) rotate(0)}
       }
       .panel.initialFold,.panel.initialFold[inert]{transition:none}
-      .panel.tourOpen>:not(header):not(.firstUse):not(.feedbackLink),.panel.picking>.feedbackLink{display:none!important}
+      .panel.tourOpen>:not(header):not(.firstUse):not(.feedbackLink){display:none!important}
       .panel[inert] *{pointer-events:none!important}
       /* The live cursor positions itself with inline visibility; folding takes precedence. */
       .panel[inert]~[data-yj-cursor]{visibility:hidden!important}
@@ -343,14 +228,12 @@
         <section class="writer" aria-label="대신 입력" hidden>
           <label class="writeLabel" for="yj-draft"></label>
           <textarea id="yj-draft" class="draft" maxlength="6000" rows="4" aria-label="입력할 내용" placeholder="글이나 코드를 입력하세요" spellcheck="false"></textarea>
-          <div class="choices"><button class="cta writeApply" type="button">여기에 입력</button><button class="secondary generate" type="button">AI로 작성</button><button class="link retarget" type="button">위치 변경</button></div>
+          <div class="choices"><button class="cta writeApply" type="button">여기에 입력</button></div>
         </section>
         <p class="taskPlan" hidden></p>
         <details class="agentTrace" hidden><summary>작업 기록</summary><ol></ol></details>
-        <section class="result" aria-label="요기 작업 결과" hidden><b class="resultTitle"></b><ol class="resultItems"></ol><textarea class="resultCode draft" aria-label="생성한 코드" readonly hidden></textarea><a class="download" hidden></a></section>
         <div class="choices motionApproval" hidden><button type="button" class="cta allowMove">이번만 허용</button><button type="button" class="secondary skipMove">취소</button></div>
-        <div class="choices tabChoices" hidden aria-label="이동할 탭"></div>
-        <div class="choices"><button class="cta once" hidden>한 번 보여줘</button><button class="secondary retry" hidden>다시 찾기</button></div>
+        <div class="choices"><button class="secondary retry" hidden>다시 찾기</button></div>
         <div class="voiceBar">
           <button class="dictate" type="button" aria-pressed="false" title="선택한 웹페이지 입력칸에 말한 문장을 입력">받아쓰기</button>
           <button class="editDictation" type="button" hidden>받아쓴 글 수정</button>
@@ -507,8 +390,7 @@
     }
     const anchor = $('.anchor'),
       question = $('.question'),
-      siteAccess = $('.siteAccess'),
-      once = $('.once');
+      siteAccess = $('.siteAccess');
     function resizeQuestion() {
       if (globalThis.CSS?.supports('field-sizing', 'content')) return;
       question.style.height = 'auto';
@@ -521,8 +403,6 @@
     on(window, 'resize', resizeQuestion);
     $('.pageLocation span').textContent = location.hostname;
     let generation = 0,
-      target = null,
-      pending = null,
       currentURL = location.href;
     let info = { model: '' },
       lastQuestion = '',
@@ -534,34 +414,19 @@
       list:$('.yogi-file-list'),note:$('.yogi-file-note'),onChange:syncSend});
     const subjectPicker=globalThis.YogiSubjectSelection?.attach({root,host,on,signal:listeners.signal,
       ask:(goal,mode)=>askFromPanel(goal,false,mode),notice:text=>status(text,false)});
-    let modelRevision = -1, needsModelRefresh = false;
+    let modelRevision = -1;
     let approvalMode = 'ask';
     let approvalReady = false;
     let savedApproval = null, approvalSaving = false, approvalSaveFailed = false;
     const approvalToggle = $('.approvalToggle'), approvalMenu = $('.approvalMenu');
     let dictation;
-    let lastCaret = null, writing = null, applying = null, picking = false, pickText = '', pickCell = null;
-    let preparedCode = null, fileURL = null;
-    let activeField = document.activeElement;
-    while (activeField?.shadowRoot?.activeElement) activeField = activeField.shadowRoot.activeElement;
-    lastCaret = typing.capture(typing.surface(activeField));
-    let scrollController = null, lastPageElement = activeField;
+    let writing = null, applying = null;
     const indicator = YogiControlIndicator.create(root, stopRequested);
     let control = null;
-    let flow = null, routing = null, arrival = null, agent = null, delivery = null;
+    let arrival = null, agent = null, delivery = null;
     let motionDecision = null;
-    let retryCount = 0,
-      verify = null,
-      stopWatchingClick = null,
-      pendingControlChange = false,
-      routeFrame = 0;
-    const cursor = YogiCursor.create({
-      root,
-      onLost: (el) =>
-        queueMicrotask(() => {
-          if (target?.anchor === el) lost();
-        }),
-    });
+    let routeFrame = 0;
+    const cursor = YogiCursor.create({root});
     cursor.idle(anchor);
     const chat = YogiChatPanel.attach({root,on,focusInput:()=>question.focus({preventScroll:true}),
       getModelRevision:()=>modelRevision,
@@ -577,7 +442,7 @@
       const model = freeExhaustion && accountControls.freeExhaustion;
       if (!model) { quotaDialog?.hide(); return false; }
       if (closed || panel.inert || document.hidden || agent || control || delivery && !delivery.terminal) return false;
-      if (!requested && (!quotaPanelOpened || preserveGuidance || pending || writing || picking ||
+      if (!requested && (!quotaPanelOpened || preserveGuidance || writing ||
           subjectPicker?.picking || dictation?.listening() || (shownQuotaKey === model.key && !quotaDialog?.open))) return false;
       if (!globalThis.YogiQuotaDialog) return false;
       quotaDialog ??= YogiQuotaDialog.mount(root, {
@@ -671,8 +536,8 @@
       fold:() => fold(true), unfold, fallback:openVoicePage});
     dictation=globalThis.YogiDictation?.attach({root,on,typing,microphone,safe:YogiPageAgent.dictationField,
       active:()=>!closed && !document.hidden, status:text=>status(text,false), preview, openFallback:openVoicePage,
-      canRevise:()=>canUseAI && !needsModelRefresh && modelRevision>=0,
-      cancelCommand(){ reset(); flow=arrival=incoming=null; voice.stop(); }, revise:reviseDictation});
+      canRevise:()=>canUseAI && modelRevision>=0,
+      cancelCommand(){ reset(); arrival=incoming=null; voice.stop(); }, revise:reviseDictation});
     async function reviseDictation(instruction,text) {
       const id=requestUuid(), payload=YogiDictation.revisionRequest(id,instruction,text);
       const {answer}=await message('agentStep',{payload,taskId:id,observedURL:location.href,expectedModelRevision:modelRevision});
@@ -795,7 +660,7 @@
       if (selected?.mode==='act' && selected.read().filter(row=>row.control).length!==1) {
         status(uiText`대신 누를 버튼 하나를 선택하거나 원하는 작업을 적어 주세요.`,false); return;
       }
-      if (submit(goal, false, null, null, false, files, selected)) {
+      if (submit(goal, {files, subject:selected})) {
         setQuestion('');
         attachments.clear();
       }
@@ -809,7 +674,7 @@
     on($('.voiceRepeat'), 'click', e => { if (e.isTrusted && lastGuide) voice.repeat(lastGuide); });
     function stopRequested() {
       reset();
-      flow = arrival = incoming = null;
+      arrival = incoming = null;
       voice.stop();
       status(uiText`멈췄어요. 다른 부탁을 말씀하거나 적어 주세요.`);
     }
@@ -823,7 +688,7 @@
     }
     function clearModelWork() {
       reset();
-      flow = arrival = incoming = null;
+      arrival = incoming = null;
       lastQuestion = '';
       status('');
     }
@@ -836,13 +701,7 @@
         next.model !== info.model);
       if (changed && !startingQuestion) clearModelWork();
       modelRevision = revision;
-      needsModelRefresh = false;
       info = next;
-    }
-    function staleModel() {
-      clearModelWork();
-      needsModelRefresh = true;
-      status(uiText`이용 상태가 바뀌었어요. 질문을 다시 보내 주세요.`);
     }
     function approvalNote(text = '') {
       $('.approvalNotice').textContent = text;
@@ -859,9 +718,9 @@
         item.setAttribute('aria-checked', String(item.dataset.approvalMode === mode));
     }
     function cancelApprovalWork() {
-      const active = !!(agent || control || flow || pending || target || writing || picking || delivery && !delivery.terminal);
+      const active = !!(agent || control || writing || delivery && !delivery.terminal);
       reset();
-      flow = incoming = arrival = null;
+      incoming = arrival = null;
       if (active) status(uiText`승인 방식이 바뀌었어요. 계속하려면 질문을 다시 보내 주세요.`);
     }
     function receiveApproval(value) {
@@ -903,7 +762,7 @@
         const saved = await message('setApprovalMode', { approvalMode: mode });
         if (closed) return;
         if (!receiveApproval(saved)) throw Error();
-        if (approvalMode !== savedApproval.mode && (agent || flow || control || pending || target || writing || picking))
+        if (approvalMode !== savedApproval.mode && (agent || control || writing))
           cancelApprovalWork();
         setApproval(savedApproval.mode, true);
         approvalNote();
@@ -923,18 +782,6 @@
       $('.panel').style.setProperty('--cursor', color);
     }
     const colors=YogiCursor.colorSelection({render:color=>{ if (!closed) setColor(color); }});
-    function clearVerify() {
-      stopWatchingClick?.();
-      stopWatchingClick = null;
-      pendingControlChange = false;
-      verify?.disconnect();
-      verify = null;
-    }
-    function releaseRoute() {
-      const old = routing;
-      routing = null;
-      if (old) void message('routeCancel', { requestId: old.id }).catch(() => {});
-    }
     function showAgentPhase(run, phase) {
       if (run && agent === run && !run.controller.signal.aborted && approvalReady && (approvalMode !== 'guide' || run.subject?.mode==='act') && !document.hidden)
         indicator.phase(phase);
@@ -953,9 +800,9 @@
       return !!run && run.backgroundAuthorized && agent === run && !closed && !run.controller.signal.aborted &&
         automaticMode() && modelRevision === run.revision && savedApproval.revision === run.approvalRevision;
     }
-    function beginControl(kind, controller = new AbortController(), run = null) {
+    function beginControl(kind, run = null) {
       stopControl();
-      control = { kind, controller, run, url: location.href, ready: false };
+      control = { kind, controller:new AbortController(), run, url:location.href, ready:false };
       if (!document.hidden) indicator.show(kind);
       return control;
     }
@@ -995,39 +842,15 @@
       if (continuing) clearDelivery();
       lastGuide = '';
       $('.voiceRepeat').hidden = true;
-      preparedCode = null;
-      if (fileURL) URL.revokeObjectURL(fileURL);
-      fileURL = null;
-      $('.result').hidden = true;
-      $('.download').removeAttribute('href');
-      $('.download').hidden = true;
-      $('.resultCode').hidden = true;
-      $('.resultCode').value = '';
-      $('.resultItems').replaceChildren();
       motionDecision?.(false);
-      $('.tabChoices').replaceChildren();
-      $('.tabChoices').hidden = true;
       stopControl();
       indicator.hide();
-      scrollController?.abort();
-      scrollController = null;
-      releaseRoute();
-      if (pending)
-        void message('cancel', { id: pending.payload.candidates[0].id }).catch(() => {});
       generation++;
-      pending = null;
-      target = null;
-      clearVerify();
-      picking = false;
-      $('.panel').classList.remove('away', 'picking');
-      pickCell = null;
+      panel.classList.remove('away');
       applying = null;
-      pickText = '';
       writing = null;
       $('.writer').hidden = true;
       $('.draft').value = '';
-      once.hidden = true;
-      once.disabled = false;
       $('.retry').hidden = true;
     }
     function reset(handoffRunId) {
@@ -1037,244 +860,29 @@
       cursor.idle(anchor);
     }
     function fail(error) {
-      once.hidden = true;
       status(error.message || uiText`다시 시도해 주세요.`);
       $('.retry').hidden = false;
     }
-    function permitMotion(label, manualInstruction) {
-      if (closed || document.hidden) return false;
-      if (approvalMode === 'guide') {
-        status(manualInstruction);
-        return false;
-      }
-      if (automaticActions()) return true;
-      status(uiText`${label} · 진행할까요?`);
-      $('.motionApproval').hidden = false;
-      return new Promise(resolve => {
-        motionDecision = granted => {
-          motionDecision = null;
-          $('.motionApproval').hidden = true;
-          resolve(granted && !closed && !document.hidden && approvalMode !== 'guide');
-        };
-      });
-    }
-    function automaticActions() {
-      return approvalReady && !panel.inert && (approvalMode === 'auto' || approvalMode === 'browser') && !flow?.interrupted;
-    }
     on($('.allowMove'), 'click', e => { if (e.isTrusted) motionDecision?.(true); });
     on($('.skipMove'), 'click', e => {
-      if (e.isTrusted && motionDecision) { reset(); flow = null; status(uiText`요청을 취소했어요.`); }
+      if (e.isTrusted && motionDecision) { reset(); status(uiText`요청을 취소했어요.`); }
     });
-    function lost() {
-      if (closed || !target || pendingControlChange) return;
-      if (flow && lastQuestion && retryCount++ === 0) {
-        void askGeneral();
-        return;
-      }
-      reset();
-      status(uiText`가리키던 항목이 화면에서 사라졌어요.`);
-    }
-    function changed() {
-      if (flow?.next) {
-        if (closed || document.hidden || flow.interrupted || flow.modelRevision !== modelRevision) return;
-        const next = flow.next;
-        const localOnly = flow.keepHere || !requestsDestination(next);
-        submit(next, localOnly);
-      } else {
-        invalidate();
-        cursor.idle(anchor);
-        status(uiText`화면이 바뀌었어요. 다음 질문을 입력해 주세요.`);
-      }
-    }
-    function watchClick(el) {
-      const pageRoot = el.getRootNode();
-      const controlled = el.matches('summary')
-        ? el.parentElement
-        : pageRoot.getElementById(el.getAttribute('aria-controls'));
-      const next = flow?.next;
-      const opening = next && /(?:열어줘|펼쳐줘)$/.test(flow.first);
-      const folding = next && /접어줘$/.test(flow.first);
-      const nextWrite = next && !requestsDestination(next) && typing.intents.test(next);
-      const hint = nextWrite ? compact(typing.literalRequest?.(next)?.instruction || outsideQuotes(next)) : '';
-      const expectsSearch = /검색(?:창|칸|란)|search(?:field|box)/iu.test(hint);
-      const expanded = () => controlled?.matches('details') ? controlled.open :
-        el.hasAttribute('aria-expanded') ? el.getAttribute('aria-expanded') === 'true' : null;
-      function hasNextField() {
-        if (!nextWrite) return false;
-        return typing.candidates().some(({element}) => {
-          const name = compact(typing.name(element));
-          return (name.length > 1 && hint.includes(name)) || (expectsSearch &&
-            (element.matches('input[type=search],[role=searchbox]') || /검색|search/iu.test(name)));
-        });
-      }
-      if (opening || folding) {
-        target.stepAlreadyDone = () => {
-          if (!el.isConnected || !controlled?.isConnected || expanded() !== !!opening) return false;
-          return controlled.matches('details') || controlled.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) === !!opening;
-        };
-      }
-      const readState = () => {
-        if (next) {
-          if (!el.isConnected || controlled && !controlled.isConnected) return null;
-          return JSON.stringify([expanded(), el.getAttribute('aria-selected'), el.getAttribute('aria-checked'),
-            el.getAttribute('aria-pressed'), controlled?.checkVisibility({ checkOpacity:true, checkVisibilityCSS:true })]);
-        }
-        if (!controlled) {
-          if (!el.isConnected) return 'removed';
-          return JSON.stringify([elements.label(el), el.getAttribute('aria-expanded'),
-            el.getAttribute('aria-selected'), el.getAttribute('aria-pressed'), el.getAttribute('aria-checked')]);
-        }
-        if (!controlled.isConnected) return 'removed';
-        const r = controlled.getBoundingClientRect();
-        return JSON.stringify([
-          controlled.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }),
-          Math.round(r.width),
-          Math.round(r.height),
-          controlled.innerText,
-          controlled.matches('details') && controlled.open,
-        ]);
-      };
-      function observeClick(event) {
-        if (target?.el !== el || (!event.isTrusted && !target.clickRequested)) return;
-        const before = readState();
-        const hadNextField = hasNextField();
-        const confirm = () => {
-          if (target?.el !== el || document.hidden) return;
-          const after = readState();
-          if (after === null || before === null) return;
-          const open = expanded();
-          if ((opening && open === false) || (folding && open === true)) return;
-          if ((opening || folding) && controlled && !controlled.matches('details') &&
-              controlled.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) !== !!opening) return;
-          const hasField = nextWrite && hasNextField();
-          if (expectsSearch && !hasField) return;
-          if (after !== before || (!hadNextField && hasField)) changed();
-        };
-        once.hidden = true;
-        once.disabled = true;
-        status(uiText`화면이 바뀌는지 확인하고 있어요.`);
-        verify?.disconnect();
-        verify = new MutationObserver(confirm);
-        verify.observe(pageRoot, {
-          subtree: true,
-          childList: true,
-          characterData: true,
-          attributes: true,
-          attributeFilter: ['open', 'aria-expanded', 'aria-selected', 'aria-pressed', 'aria-checked', 'aria-label', 'hidden', 'style', 'class'],
-        });
-        requestAnimationFrame(confirm);
-      }
-      el.addEventListener('click', observeClick, true);
-      stopWatchingClick = () => el.removeEventListener('click', observeClick, true);
-    }
-    function watchNewControls(candidate, data, previous) {
-      const surface = candidate.anchor;
-      const oldElements = new Set(previous.map(c => c.element));
-      const signature = c => c.role + '\n' + c.name;
-      const oldNames = new Set(previous.map(signature));
-      const events = data.action === 'input' ? ['input', 'keyup', 'compositionend'] : ['pointerdown', 'click', 'keyup'];
-      let debounce, expiry, observer, lastEdit = 0;
-      function inspect() {
-        debounce = null;
-        if (!pendingControlChange || target?.el !== candidate.element) return;
-        const controls = elements.collect(flow.first, host);
-        const controlsWithChanges = controls.map(c => ({
-          ...c, appeared: !oldElements.has(c.element) && !oldNames.has(signature(c)),
-        }));
-        if (!controlsWithChanges.some(c => c.appeared)) return;
-        const action = data.action === 'input' ? uiText`입력` : uiText`클릭`;
-        const prompt = uiText`${flow.first}
-사용자가 안내한 위치에서 ${action}한 뒤 화면이 바뀌었습니다. 방금 나타난 후보는 이름 뒤에 표시했습니다. 원래 목표에 다음 행동이 필요하면 지금 할 행동 하나만 안내하고, 끝났으면 targetId를 비우세요.`;
-        invalidate();
-        cursor.idle(anchor);
-        void askModel(prompt, controlsWithChanges, {followUp: true});
-      }
-      function schedule() {
-        if (!debounce) debounce = setTimeout(inspect, Math.max(90, lastEdit + 700 - performance.now()));
-      }
-      function interact(e) {
-        if (!e.isTrusted || e.isComposing || (e.type === 'keyup' && e.key.length !== 1 && !['Enter','Backspace','Delete'].includes(e.key))) return;
-        lastEdit = data.action === 'input' ? performance.now() : 0;
-        clearTimeout(debounce);
-        debounce = null;
-        if (!pendingControlChange) {
-          pendingControlChange = true;
-          observer = new MutationObserver(schedule);
-          observer.observe(surface.getRootNode(), {subtree:true, childList:true, attributes:true, attributeFilter:['hidden','role','aria-hidden','aria-label']});
-        }
-        schedule();
-        clearTimeout(expiry);
-        expiry = setTimeout(() => {
-          observer.disconnect();
-          pendingControlChange = false;
-          if (target?.el === candidate.element && !surface.getClientRects().length) lost();
-        }, 4500);
-      }
-      for (const event of events) surface.addEventListener(event, interact, true);
-      stopWatchingClick = () => {
-        for (const event of events) surface.removeEventListener(event, interact, true);
-        observer?.disconnect();
-        clearTimeout(expiry);
-        clearTimeout(debounce);
-      };
-    }
-    function show(candidate, data, previous) {
-      const el = candidate.element;
-      target = { el, anchor: candidate.anchor, data, name: candidate.name };
-      if (data.action === 'click' && (elements.safeButton(el) || flow?.next)) watchClick(el);
-      else if (flow?.next && ['input', 'drag'].includes(data.action)) {
-        const value = () => el.getAttribute('aria-valuenow') ?? (typeof el.value === 'string' ? el.value : null);
-        const before = value();
-        const afterEdit = e => { if (e.isTrusted && target?.el === el && before !== null && value() !== before) changed(); };
-        el.addEventListener('change', afterEdit);
-        stopWatchingClick = () => el.removeEventListener('change', afterEdit);
-      }
-      if (!stopWatchingClick && ['click', 'input'].includes(data.action))
-        watchNewControls(candidate, data, previous);
-      cursor.guide(candidate.anchor, {
-        text: data.guide,
-        reason: data.reason,
-        onArrive: () => {
-          if (target?.el !== el) return;
-          if (target.stepAlreadyDone?.()) { changed(); return; }
-          narrate([data.guide, data.reason].filter(Boolean).join(' '));
-          const canClick = data.action === 'click' && elements.safeButton(el) && approvalMode !== 'guide';
-          once.hidden = !canClick;
-          if (canClick && automaticActions() && requestsClick(flow?.first || '')) {
-            void clickTarget();
-          } else if (canClick && approvalMode === 'ask' && requestsClick(flow?.first || '')) {
-            once.textContent = uiText`이번 클릭 허용`;
-          } else once.textContent = uiText`한 번 보여줘`;
-        },
-      });
-    }
-    function validCandidate(c) {
-      return c && elements.anchor(c.element) === c.anchor &&
-        elements.label(c.element) === c.name && elements.role(c.element) === c.role;
-    }
-    function snapshot(el) {
-      return lastCaret?.el === el && typing.current(lastCaret) ? lastCaret : typing.capture(el);
-    }
     function labelPosition(mark) {
       const replacing = mark.end > mark.start || (mark.range && !mark.range.collapsed);
       $('.writeLabel').textContent = mark.name + (replacing ? uiText` · 선택한 글 바꾸기` : uiText` · 입력할 내용`);
     }
-    function preview(mark, text, automatic = false, code = null) {
+    function preview(mark, text, automatic = false) {
       if (!typing.current(mark)) throw Error(uiText`입력칸이 바뀌었어요. 현재 화면에서 다시 요청해 주세요.`);
-      preparedCode = code;
-      $('.retarget').hidden=!!dictation?.owns(mark);
-      $('.generate').hidden=!!dictation?.owns(mark);
       writing = mark;
       $('.writer').hidden = false;
       labelPosition(mark);
       $('.draft').value = text;
       $('.writeApply').disabled = !text || !mark.field;
       $('.writeApply').hidden = approvalMode === 'guide';
-      const canAutoWrite = automatic && automaticActions() && !!mark.field && !!text &&
-        (code ? !code.requiresConfirmation : (approvalMode === 'browser' || (mark.el.matches('input, textarea') && mark.before === '')));
+      const canAutoWrite = () => automatic && automaticMode() && !panel.inert && !!text &&
+        (approvalMode === 'browser' || (mark.el.matches('input, textarea') && mark.before === ''));
       const inGuide = approvalMode === 'guide';
-      const panel = $('.panel');
-      panel.classList.remove('picking', 'away');
+      panel.classList.remove('away');
       const box = panel.getBoundingClientRect(), field = mark.el.getBoundingClientRect();
       if (box.left < field.right && box.right > field.left && box.top < field.bottom && box.bottom > field.top)
         panel.classList.add('away');
@@ -1282,600 +890,12 @@
       cursor.guide(mark.el, {
         text:inGuide ? uiText`이곳에 입력하세요.` : uiText`이곳에 입력할게요.`,
         reason:inGuide ? uiText`필요한 내용을 초안에서 복사해 직접 넣을 수 있어요.` :
-          canAutoWrite ? uiText`요청한 내용을 이 위치에 입력해요.` : uiText`내용을 확인하고 ‘여기에 입력’을 누르세요.`,
+          canAutoWrite() ? uiText`요청한 내용을 이 위치에 입력해요.` : uiText`내용을 확인하고 ‘여기에 입력’을 누르세요.`,
         onArrive:() => {
-          if (canAutoWrite && writing === mark && guard === generation && !flow?.interrupted &&
-              $('.draft').value === text && automaticActions()) void applyWriting();
+          if (writing === mark && guard === generation && $('.draft').value === text && canAutoWrite()) void applyWriting();
         }
       });
-      status(mark.field ? '' : uiText`코드 셀 본문에서 입력할 위치를 한 번 클릭해 주세요.`);
-    }
-    function pick(text) {
-      reset();
-      flow = null;
-      picking = true;
-      $('.panel').classList.add('picking');
-      pickText = text;
-      status(uiText`원하는 입력칸이나 코드 셀 안에서 글을 넣을 위치를 클릭하세요.`);
-    }
-    async function useAnswer(reply, req) {
-      if (req.generation !== generation || location.href !== req.url) return;
-      const c = req.map.get(reply?.targetId);
-      if (!c) throw Object.assign(Error(uiText`답변의 대상 ID가 이번 후보와 달라요.`), { code: 'target_mismatch' });
-      if (req.task) {
-        const result = tasks.read(reply.text);
-        await applyTask(req, c, result);
-        if (req.generation === generation) pending = null;
-        return;
-      }
-      if (req.payload.draft) {
-        if (!typing.current(c.mark)) {
-          await recoverMismatch(req);
-          return;
-        }
-        pending = null;
-        preview(c.mark, reply.text, req.previousDraft === null && certainField(req.payload.question, [...req.map.values()]) === c);
-        return;
-      }
-      if (c.browserTab) {
-        if (!['focus', 'click'].includes(reply.action) || !routing || req.route !== routing)
-          throw Error(uiText`이번 질문에서 선택한 탭을 다시 확인해 주세요.`);
-        await moveTo(c, routing);
-        return;
-      }
-      if (!validCandidate(c)) {
-        await recoverMismatch(req);
-        return;
-      }
-      pending = null;
       status('');
-      $('.retry').hidden = true;
-      releaseRoute();
-      if (flow) flow.scan = null;
-      show(c, reply, Array.from(req.map.values()).filter(item => item.element));
-    }
-    async function askModel(q, list, { route = null, retryTabs = false, draft = false, task = null, previousDraft = null, correcting = false, followUp = false, scrollSearch = false, taskId } = {}) {
-      const expectedModelRevision = flow?.modelRevision ?? modelRevision;
-      if (needsModelRefresh || expectedModelRevision < 0 || expectedModelRevision !== modelRevision) {
-        status(uiText`요기 연결을 확인하지 못했어요. 질문을 다시 보내 주세요.`);
-        return;
-      }
-      // Decimal digits are easier for text models to copy. Every snapshot has
-      // its own random prefix, including a fresh reference to each browser tab.
-      const [nonce] = crypto.getRandomValues(new BigUint64Array(1));
-      const id = nonce.toString().padStart(20, '0');
-      const map = new Map();
-      for (const [i, c] of list.entries()) map.set(id + '_' + i, c);
-      const payload = {
-        observationId: requestUuid(),
-        draft,
-        question: q,
-        candidates: Array.from(map, ([id, c]) => ({
-          id, name: c.appeared ? uiText`${c.name} (방금 나타남)` : c.name, role: c.role,
-        })),
-      };
-      const req = { payload, map, generation, expectedModelRevision, url: location.href, route, retryTabs, task, previousDraft, correcting, followUp, scrollSearch,
-        taskId:taskId ?? (agent?.goal === q ? agent.id : payload.observationId) };
-      pending = req;
-      status(
-        correcting ? uiText`현재 화면에서 대상을 다시 확인하고 있어요…` : (task ? uiText`${tasks.definitions[task].name}에 넣을 내용을 준비하고 있어요…` : draft ? uiText`입력할 내용을 작성하고 있어요…` : uiText`다음 행동을 고르고 있어요…`),
-      );
-      try {
-        const result = await message('ask', {taskId:req.taskId,payload,observedURL:req.url,expectedModelRevision});
-        if (closed || pending !== req || req.generation !== generation || req.url !== location.href) return;
-        await useAnswer(result.answer, req);
-      } catch (e) {
-        if (!closed && req.generation === generation) await answerError(e, req);
-      }
-    }
-    async function moveTo(tab, ticket) {
-      if (routing !== ticket || ticket.switching || ticket.url !== location.href) return;
-      const duplicate = !ticket.picked && ticket.tabs?.some((other) => other.id !== tab.id && compact(other.name) === compact(tab.name));
-      if (duplicate && !(tab.previous && asksForPrevious(flow.first))) {
-        releaseRoute();
-        pending = null;
-        fail(Error(uiText`이름이 같은 참여 탭이 여러 개예요. 원하는 탭을 직접 열고 거기서 질문해 주세요.`));
-        return;
-      }
-      if (Number.isInteger(tab.linkIndex)) {
-        const link = ticket.links[tab.linkIndex];
-        if (!link?.element.isConnected || link.element.href !== link.url || elements.label(link.element) !== link.name ||
-            !elements.visible(link.element) || link.element.hasAttribute('download')) {
-          releaseRoute();
-          status(uiText`링크가 바뀌었어요. 현재 화면에서 다시 질문해 주세요.`);
-          return;
-        }
-      }
-      if (ticket.approved !== tab.id) {
-        const allowed = await permitMotion(uiText`탭 이동 · ${tab.name}`, uiText`${tab.name} 탭을 직접 열어 주세요.`);
-        if (!allowed || routing !== ticket || ticket.url !== location.href || document.hidden) return;
-        ticket.approved = tab.id;
-      }
-      ticket.switching = true;
-      pending = null;
-      status(uiText`${tab.name} · 이동하고 있어요.`);
-      try {
-        ticket.choice = tab;
-        const result = await message('routeSwitch', { requestId: ticket.id, id: tab.id, question: ticket.question });
-        if (routing === ticket && result?.permissionPending) {
-          ticket.switching = false;
-          status(uiText`Chrome에서 이 사이트 접근을 허용하면 요청을 이어가요.`);
-        } else if (routing === ticket && result?.reselect) {
-          ticket.switching = false;
-          ticket.approved = null;
-          ticket.choice = null;
-          if (result.tabs?.length) {
-            ticket.tabs = result.tabs;
-            presentChoices(uiText`어느 탭에서 할까요?`, ticket.tabs, choice => {
-              if (routing === ticket) { ticket.picked = true; void moveTo(choice, ticket); }
-            });
-          } else await withTabs(elements.collect(flow.first, host), 'explicit');
-        }
-      } catch (err) {
-        if (routing === ticket) {
-          releaseRoute();
-          fail(err);
-        }
-      } finally {
-        if (control?.ticket === ticket) finishControl(control, false);
-      }
-    }
-    function offerTabs(text) {
-      releaseRoute();
-      pending = null;
-      status(uiText`${text} 이동할 탭의 이름이나 사이트 주소를 질문에 넣어 주세요.`);
-      $('.retry').hidden = false;
-    }
-    function localQuestion() {
-      return flow?.arrivedHere
-        ? uiText`이미 요청한 탭으로 이동했어요. 현재 페이지에서 남은 행동 한 가지만 안내해 주세요.
-${flow.first}`
-        : flow.first;
-    }
-    function linksToOpen(q) {
-      if (!/(?:새(?:로운)?\s*탭|new tab)/iu.test(q) || typing.intents.test(q)) return [];
-      return elements.collect(q, host).filter(c => c.role === 'link' && c.element instanceof HTMLAnchorElement &&
-        !c.element.hasAttribute('download') && YogiDestinations.webURL(c.element.href) &&
-        !/(?:로그아웃|탈퇴|결제|삭제|sign out|log out|checkout|delete)/iu.test(c.name)).slice(0, 24);
-    }
-    async function withTabs(list, why) {
-      const ticket = { id: requestUuid(), question: flow?.destinationQuestion || lastQuestion, url: location.href, generation };
-      releaseRoute();
-      routing = ticket;
-      ticket.links = linksToOpen(flow.first).map(c => ({element:c.element, name:c.name, url:c.element.href}));
-      try {
-        const result = await message('routeOptions', { requestId: ticket.id, question: ticket.question, explicit:why === 'explicit', guideOnly:approvalMode === 'guide', links:ticket.links.map(({name,url}) => ({name,url})) });
-        if (closed || routing !== ticket || ticket.url !== location.href) return;
-        if (result?.permissionPending) {
-          status(uiText`Chrome에서 열린 탭 확인을 허용하면 요청을 이어가요.`);
-          return;
-        }
-        const tabs = (result?.tabs || []).slice(0, 80).map((tab) => ({ ...tab, browserTab: true, role: 'browser tab' }));
-        ticket.tabs = tabs;
-        if (result?.ambiguous && tabs.length) {
-          presentChoices(uiText`어느 탭에서 할까요?`, tabs, tab => {
-            if (routing === ticket) { ticket.picked = true; void moveTo(tab, ticket); }
-          });
-          return;
-        }
-        if (!tabs.length) {
-          releaseRoute();
-          offerTabs(why === 'explicit' ? uiText`현재 함께 안내할 다른 탭이 없어요.` : uiText`현재 화면에서 맞는 대상을 찾지 못했어요.`);
-          return;
-        }
-        // A named destination can be resolved locally without disclosing tab labels to a provider.
-        const direct = tabs.find(t => t.preferred) || namedTab(flow.first, tabs);
-        if (direct) {
-          await moveTo(direct, ticket);
-          return;
-        }
-        if (onlySwitch(flow.first)) {
-          if (tabs.length === 1 && /다른\s*탭|\b(?:other|another) tab\b/iu.test(flow.first)) {
-            await moveTo(tabs[0], ticket);
-          } else {
-            presentChoices(uiText`어느 탭으로 이동할까요?`, tabs, tab => {
-              if (routing === ticket) { ticket.picked = true; void moveTo(tab, ticket); }
-            });
-          }
-          return;
-        }
-        const local = why === 'explicit' && (explicitBrowserChange(flow.first) || tabs.some(t => Number.isInteger(t.linkIndex))) ? [] : list.slice(0, 80 - tabs.length);
-        await askModel(localQuestion(), [...local, ...tabs], { route: ticket });
-      } catch (err) {
-        if (!closed && routing === ticket && ticket.url === location.href) {
-          releaseRoute();
-          if (why === 'explicit' || why === 'noMatch' || !list.length) fail(err);
-          else await askModel(localQuestion(), list);
-        }
-      }
-    }
-    function freshFields() {
-      return typing.candidates(lastCaret?.el).map((c) => ({ ...c, mark: snapshot(c.element) })).filter((c) => c.mark);
-    }
-    function offerFile(blob, title, ext, label) {
-      if (fileURL) URL.revokeObjectURL(fileURL);
-      fileURL = URL.createObjectURL(blob);
-      const a = $('.download');
-      a.href = fileURL;
-      a.download = tasks.filename(title, ext);
-      a.textContent = label;
-      a.hidden = false;
-    }
-    function pointAtExpression(progress, signal) {
-      return new Promise((resolve, reject) => {
-        function finish(error) {
-          clearTimeout(deadline);
-          signal.removeEventListener('abort', cancelled);
-          if (error) reject(error);
-          else resolve();
-        }
-        const cancelled = () => finish(new Error(uiText`그래프 작성을 중지했어요.`));
-        const deadline = setTimeout(() => finish(new Error(uiText`수식칸의 위치를 다시 확인해 주세요.`)), 4000);
-        if (signal.aborted) { cancelled(); return; }
-        signal.addEventListener('abort', cancelled, {once:true});
-        cursor.guide(progress.element, {text:progress.expression, reason:uiText`이 칸에 수식을 입력해요.`, onArrive:() => finish()});
-      });
-    }
-    async function startTask(kind) {
-      const questionText = flow.first;
-      const count = kind === 'slides' && tasks.slideCount(questionText);
-      if (count !== null && kind === 'slides' && (count < 1 || count > 12)) {
-        status(uiText`한 번에 만들 슬라이드 수를 1~12장으로 정해 주세요.`);
-        return;
-      }
-      const ask = candidate => askModel(tasks.prompt(kind, questionText), [candidate], {draft:true, task:kind});
-      const output = {element:$('.result'), name:tasks.definitions[kind].name, role:'document'};
-      if (kind === 'code') {
-        const {choices, selected} = codeTask.targets({preferred:lastCaret});
-        if (selected) await ask(selected);
-        else if (choices.length) presentChoices(uiText`프로그램을 작성할 편집기를 골라 주세요.`, choices, c => void ask(c));
-        else await ask(output);
-      } else if (kind === 'graph') {
-        if (!graphTask.isSupported()) {
-          if (flow.localOnly) { status(uiText`그래프를 추가할 Desmos 계산기 탭에서 요기를 열어 주세요.`); return; }
-          flow.destinationQuestion = uiText`Desmos에서 ${lastQuestion}`;
-          await withTabs([], 'explicit');
-          return;
-        }
-        const element = graphTask.anchor();
-        if (!element) { status(uiText`Desmos의 수식 목록을 열고 다시 요청해 주세요.`); return; }
-        await ask({element, name:uiText`현재 Desmos 계산기의 수식 목록`, role:'textbox'});
-      } else await ask(output);
-    }
-    async function applyTask(req, candidate, result) {
-      if (document.hidden || !candidate.element?.isConnected || req.generation !== generation ||
-          req.url !== location.href || req.expectedModelRevision !== modelRevision)
-        throw Error(uiText`작성할 화면이 바뀌었어요. 현재 탭에서 다시 요청해 주세요.`);
-      const panel = $('.result');
-      const title = $('.resultTitle');
-      title.textContent = result.title;
-      $('.resultItems').replaceChildren();
-      if (req.task === 'slides') {
-        const expected = tasks.slideCount(flow.first);
-        if (!Array.isArray(result.slides) || result.slides.length > 12 || (expected && result.slides.length !== expected))
-          throw Error(uiText`모델이 만든 슬라이드 장수가 요청과 달라요. 다시 시도해 주세요.`);
-        const file = slidesTask.create(result);
-        for (const slide of result.slides) {
-          const item = document.createElement('li');
-          item.textContent = slide.title;
-          $('.resultItems').append(item);
-        }
-        offerFile(file, result.title, 'pptx', uiText`PowerPoint 파일 받기`);
-        panel.hidden = false;
-        status(uiText`${result.slides.length}장의 편집 가능한 발표 파일을 만들었어요.`);
-      } else if (req.task === 'code') {
-        if (candidate.mark) {
-          const code = codeTask.materialize(result, candidate, {question:flow.first});
-          preview(code.mark, code.code, !code.requiresConfirmation && !flow.interrupted, code);
-          return;
-        }
-        if (typeof result.code !== 'string' || !result.code.trim() || result.code.length > 6000 || typeof result.language !== 'string')
-          throw Error(uiText`생성된 코드의 형식을 확인하지 못했어요.`);
-        const extensions = new Map(Object.entries({python:'py',javascript:'js',typescript:'ts',html:'html',css:'css',java:'java',rust:'rs',cpp:'cpp'}));
-        $('.resultCode').value = result.code;
-        $('.resultCode').hidden = false;
-        offerFile(new Blob([result.code], {type:'text/plain;charset=utf-8'}), result.title,
-          extensions.get(result.language.trim().toLowerCase()) || 'txt', uiText`소스 파일 받기`);
-        panel.hidden = false;
-        status(uiText`현재 탭에서 코드 편집기를 찾지 못해 소스 파일로 준비했어요.`);
-      } else {
-        const expressions = graphTask.validate(result.expressions);
-        for (const expr of expressions) {
-          const item = document.createElement('li');
-          item.textContent = expr;
-          $('.resultItems').append(item);
-        }
-        panel.hidden = false;
-        if (!await permitMotion(uiText`Desmos 수식 ${expressions.length}개 추가`, uiText`수식 목록에 표시된 식을 차례로 입력하세요.`) ||
-            req.generation !== generation || document.hidden) return;
-        const op = beginControl('type');
-        try {
-          if (!await prepareControl(op)) return;
-          const summary = await graphTask.run(expressions, {signal:op.controller.signal, async onProgress(p) {
-            status(uiText`Desmos에서 수식 ${p.completed}/${p.total}개 확인`);
-            if (p.phase === 'writing') await pointAtExpression(p, op.controller.signal);
-          }});
-          if (control !== op || req.generation !== generation) return;
-          finishControl(op, true);
-          cursor.idle(anchor);
-          status(uiText`Desmos에서 수식 ${summary.completed}개를 확인했어요. 새로 추가한 식은 ${summary.inserted}개예요.`);
-        } catch (err) {
-          if (req.generation === generation && !op.controller.signal.aborted) {
-            cursor.idle(anchor);
-            throw Error(uiText`${(err.completed || 0) + '/' + expressions.length}개 확인. ${err.message}`);
-          }
-        } finally { finishControl(op, false); }
-      }
-    }
-    function certainField(q, list) {
-      const instruction = typing.literalRequest(q)?.instruction ?? q;
-      const hint = compact(instruction);
-      if (/검색(?:창|칸|란)|search(?:box|field)/iu.test(hint)) {
-        const fields = list.filter(c => c.mark.el.matches('input[type=search],[role=searchbox]') || /검색|search/iu.test(c.mark.name));
-        const named = fields.filter(c => compact(c.mark.name).length > 1 && hint.includes(compact(c.mark.name)));
-        if (named.length === 1) return named[0];
-        return fields.length === 1 ? fields[0] : null;
-      }
-      const named = list.filter(c => compact(c.mark.name).length > 1 && hint.includes(compact(c.mark.name)));
-      if (named.length) return named.length === 1 ? named[0] : null;
-      if (/여기|이곳|방금|선택한|이\s*(?:칸|셀)|\b(?:here|selected|this field)\b/i.test(instruction) && typing.current(lastCaret))
-        return list.find(c => c.mark.el === lastCaret.el);
-      // A named location absent from the page is ambiguous even when a different field is the only one visible.
-      const specified = instruction.match(/([\p{L}\p{N}]+)\s+(?:입력칸|입력창|필드|란)(?:에|\s|$)/u);
-      if (specified && !/^(?:이|그|빈|현재|여기|보이는|선택한|하나뿐인)$/.test(specified[1])) return null;
-      return list.length === 1 ? list[0] : null;
-    }
-    function presentChoices(prompt, choices, select) {
-      const box = $('.tabChoices'), guard = generation, url = location.href;
-      box.replaceChildren(); box.setAttribute('aria-label', prompt); box.hidden = false;
-      status(prompt);
-      for (const choice of choices) {
-        const button = document.createElement('button');
-        button.type = 'button'; button.className = 'secondary'; button.textContent = choice.name;
-        button.addEventListener('click', e => {
-          if (!e.isTrusted || closed || generation !== guard || location.href !== url || document.hidden) return;
-          box.replaceChildren(); box.hidden = true;
-          select(choice);
-        });
-        box.append(button);
-      }
-    }
-    async function recoverMismatch(req) {
-      if (pending !== req || closed || generation !== req.generation || location.href !== req.url) return;
-      pending = null;
-      cursor.idle(anchor);
-      releaseRoute();
-      if (document.hidden) return;
-      const original = [...req.map.values()];
-      if (req.route && !original.some((c) => !c.browserTab)) {
-        status(uiText`이번 답변에서 이동할 탭을 확인하지 못했어요. 원하는 탭 이름을 넣어 다시 질문해 주세요.`);
-        return;
-      }
-      if (req.correcting) {
-        status(uiText`화면을 다시 확인했지만 요청에 맞는 대상을 찾지 못했어요.`);
-        return;
-      }
-      let list;
-      if (!req.payload.draft) {
-        list = elements.collect(req.payload.question, host);
-      } else if (req.previousDraft !== null) {
-        // A user-picked insertion range belongs to that exact field and original contents.
-        const chosen = original[0];
-        list = typing.current(chosen?.mark) && typing.candidates(chosen.element).some((c) => c.element === chosen.element)
-          ? [chosen] : [];
-      } else {
-        list = freshFields();
-      }
-      if (!list.length) {
-        status(req.previousDraft !== null ? uiText`초안을 요청한 뒤 입력칸이 바뀌어 입력을 멈췄어요.` : uiText`현재 화면에서 요청에 맞는 대상을 찾지 못했어요.`);
-        return;
-      }
-      // Retry with new element IDs while preserving the caller's original goal and billing identity.
-      await askModel(req.payload.question, list, { correcting:true, taskId:req.taskId, draft:req.payload.draft,
-        previousDraft:req.previousDraft, followUp:req.followUp, scrollSearch:req.scrollSearch });
-    }
-    async function answerError(err, req) {
-      if (closed || pending !== req || generation !== req.generation || location.href !== req.url) return;
-      if (err.code === 'stale') { staleModel(); return; }
-      if (req.task) { pending = null; fail(err); return; }
-      if (err.code === 'target_mismatch' || (req.correcting && err.code === 'no_match')) { await recoverMismatch(req); return; }
-      if (req.followUp && err.code === 'no_match') {
-        reset();
-        status(uiText`화면이 바뀌었어요. 더 필요한 일이 있으면 질문해 주세요.`);
-        return;
-      }
-      if (req.previousDraft !== null) {
-        const c = req.map.values().next().value;
-        if (typing.current(c?.mark)) {
-          pending = null;
-          preview(c.mark, req.previousDraft);
-          status(err.message);
-          return;
-        }
-      }
-      if (err.code !== 'no_match') { fail(err); return; }
-      pending = null;
-      if (req.scrollSearch || (!req.route && flow?.scan)) {
-        await scanFurther();
-      } else if (req.retryTabs && !flow?.localOnly) {
-        await withTabs(elements.collect(flow.first, host), 'noMatch');
-      } else if (req.route) {
-        offerTabs(uiText`함께 안내 중인 탭에서도 맞는 대상을 찾지 못했어요.`);
-      } else {
-        fail(Error(uiText`현재 화면에서 맞는 대상을 찾지 못했어요. 화면을 바꾸거나 질문을 더 구체적으로 입력해 주세요.`));
-      }
-    }
-    async function withScroll(run) {
-      const guard = generation;
-      if (!await permitMotion(uiText`화면 스크롤`, uiText`원하는 위치까지 화면을 직접 스크롤해 주세요.`) ||
-          guard !== generation || document.hidden) return null;
-      const controller = new AbortController();
-      scrollController = controller;
-      let op;
-      try {
-        const changed = await run(controller.signal, () => {
-          if (!op && !controller.signal.aborted) op = beginControl('scroll', controller);
-        });
-        finishControl(op, changed);
-        return guard === generation && !controller.signal.aborted ? changed : null;
-      } catch (err) {
-        if (guard === generation && err.name !== 'AbortError') fail(err);
-        return null;
-      } finally {
-        finishControl(op, false);
-        if (scrollController === controller) scrollController = null;
-      }
-    }
-    async function movePage(cmd, area = scroll.container(cmd, lastPageElement, host)) {
-      if (!area?.isConnected || (area !== document.scrollingElement && !elements.visible(area))) {
-        if (flow) flow.scan = null;
-        status(uiText`스크롤할 영역을 찾지 못했어요. 원하는 목록 안을 클릭한 뒤 다시 요청해 주세요.`);
-        return null;
-      }
-      return withScroll((signal, onStart) => scroll.move(area, cmd, signal, onStart));
-    }
-    // Each scan examines freshly visible controls. A long or infinite feed is
-    // bounded per question, and never sends individual scroll offsets to the model.
-    async function scanFurther() {
-      const job = flow?.scan;
-      while (job && job.remaining > 0) {
-        job.remaining--;
-        status(uiText`다음 화면에서 대상을 찾고 있어요…`);
-        const moved = await movePage(job.command, job.pane);
-        if (moved === null || flow?.scan !== job) return;
-        if (!moved) break;
-        const list = elements.collect(flow.first, host, job.pane);
-        if (list.length) { await askModel(localQuestion(), list, {scrollSearch:true}); return; }
-      }
-      if (flow) flow.scan = null;
-      if (job?.tryTabs && !flow?.localOnly) {
-        await withTabs(elements.collect(flow.first, host), 'noMatch');
-        return;
-      }
-      fail(Error(uiText`확인한 화면에서 맞는 대상을 찾지 못했어요. 대상 이름이나 찾을 위치를 더 알려 주세요.`));
-    }
-    async function handleScroll(cmd) {
-      if (cmd.direct) {
-        status(uiText`화면을 스크롤하고 있어요…`);
-        const moved = await movePage(cmd);
-        if (moved === null) return;
-        if (moved && flow?.next) { changed(); return; }
-        if (moved) status(cmd.sign > 0 ? uiText`아래로 스크롤했어요.` : uiText`위로 스크롤했어요.`);
-        else status(cmd.sign > 0 ? uiText`이 영역에서는 더 아래로 내려갈 수 없어요.` : uiText`이 영역에서는 더 위로 올라갈 수 없어요.`);
-        return;
-      }
-      const scoped = ['sidebar', 'toc', 'pane'].includes(cmd.scope);
-      const pane = scoped ? scroll.container(cmd, lastPageElement, host) : undefined;
-      if (scoped && !pane) {
-        status(uiText`찾을 목록을 확인하지 못했어요. 원하는 목록 안을 클릭하고 다시 요청해 주세요.`);
-        return;
-      }
-      const match = scroll.destination(flow.first, host, pane);
-      const job = {command:cmd, pane, remaining:cmd.edge || match ? 0 : 2, tryTabs:!scoped && !cmd.located && !match};
-      if (match?.visible || (!match && !cmd.located)) {
-        if (!match || scoped) flow.scan = job;
-        if (!scoped) return false;
-        const list = elements.collect(flow.first, host, pane);
-        if (list.length) await askModel(localQuestion(), list, {scrollSearch:true});
-        else await scanFurther();
-        return;
-      }
-      flow.scan = job;
-      status(uiText`화면을 옮겨 대상을 확인하고 있어요…`);
-      const moved = match ? await withScroll((signal, onStart) => scroll.reveal(match, signal, pane, onStart)) : await movePage(cmd, pane);
-      if (moved === null || flow?.scan !== job) return;
-      if (match && !moved) {
-        flow.scan = null;
-        fail(Error(uiText`대상이 바뀌었거나 화면에 가려져 있어요. 위치를 확인하고 다시 찾아 주세요.`));
-        return;
-      }
-      const list = elements.collect(flow.first, host, pane);
-      if (match && !list.some(c => c.element === match.el)) {
-        const anchor = elements.anchor(match.el);
-        if (anchor && elements.label(match.el) === match.name)
-          list.unshift({element:match.el, anchor, role:elements.role(match.el), name:match.name});
-      }
-      if (list.length) await askModel(localQuestion(), list, {scrollSearch:true});
-      else await scanFurther();
-    }
-    async function askGeneral() {
-      invalidate();
-      cursor.idle(anchor);
-      if (!flow) return;
-      const instruction = typing.literalRequest(flow.first)?.instruction ?? flow.first;
-      const plan = YogiDestinations.plan(instruction);
-      const task = tasks.detect(flow.first);
-      const needsSite = plan.direct && plan.site && !YogiDestinations.matches(plan.site, location.href);
-      if (task && (flow.arrivedHere || !wantsAnotherTab(instruction)) && (!needsSite || flow.localOnly || flow.arrivedHere)) {
-        await startTask(task);
-        return;
-      }
-      if (!flow.localOnly && (plan.blank || plan.suggestions || (plan.site && !YogiDestinations.matches(plan.site, location.href)) || linksToOpen(flow.first).length)) {
-        await withTabs(elements.collect(flow.first, host), 'explicit');
-        return;
-      }
-      const local = flow.arrivedHere || !wantsAnotherTab(flow.first);
-      if (local) {
-        const cmd = scroll.parse(instruction);
-        if (cmd.direct || (cmd.search && !typing.intents.test(flow.first) && !flow.checkedScroll)) {
-          flow.checkedScroll = true;
-          if (await handleScroll(cmd) !== false) return;
-        }
-      }
-      if (!guidanceOnly(instruction) && typing.intents.test(flow.first) && (flow.arrivedHere || !wantsAnotherTab(flow.first))) {
-        const list = freshFields();
-        if (!list.length) { status(uiText`지금 보이는 화면에 입력할 수 있는 칸이 없어요. 입력칸을 연 뒤 다시 요청해 주세요.`); return; }
-        const chosen = certainField(flow.first, list);
-        const literal = typing.literalText(flow.first);
-        if (literal !== null) {
-          const write = field => {
-            if (typing.current(field.mark)) preview(field.mark, literal, true);
-            else status(uiText`입력칸이 바뀌었어요. 다시 요청해 주세요.`);
-          };
-          if (chosen) write(chosen);
-          else presentChoices(uiText`어느 칸에 입력할까요?`, list, write);
-        } else await askModel(localQuestion(), chosen ? [chosen] : list, {draft:true});
-        return;
-      }
-      const visible = elements.collect(flow.first, host, undefined, Infinity);
-      const list = visible.slice(0, 75);
-      const named = local && !explicitBrowserChange(flow.first) && namedControl(flow.first, visible);
-      if (named) {
-        const {matches} = named;
-        if (matches.length > 1) {
-          const ordered = matches.map(c => ({c, rect:c.anchor.getBoundingClientRect()}))
-            .sort((a,b) => a.rect.top - b.rect.top || a.rect.left - b.rect.left);
-          presentChoices(uiText`같은 이름의 항목이 여러 개예요. 어떤 항목인지 골라 주세요.`,
-            ordered.map(({c}, i) => ({name:uiText`${c.name} · 화면 순서 ${i + 1}`, candidate:c})),
-            choice => display(choice.candidate));
-        } else display(matches[0]);
-        return;
-      }
-      function display(candidate) {
-        if (!validCandidate(candidate)) { status(uiText`선택한 항목이 바뀌었어요. 현재 화면에서 다시 요청해 주세요.`); return; }
-        const {action, verb} = named;
-        const desired = ['열어', '펼쳐', 'open', 'expand'].includes(verb) ? true : ['접어','collapse'].includes(verb) ? false : null;
-        const state = expandedState(candidate.element);
-        if (desired !== null && state === desired) {
-          if (flow.next) changed();
-          else status('‘' + candidate.name + '’' + (state ? uiText` 항목이 이미 열려 있어요.` : uiText` 항목이 이미 접혀 있어요.`));
-          return;
-        }
-        flow.scan = null;
-        const guide = action === 'click' ? uiText`‘${candidate.name}’ 항목을 누르세요.` : uiText`‘${candidate.name}’ 항목이 여기 있어요.`;
-        show(candidate, {action, guide, reason:uiText`현재 화면에서 요청한 이름과 일치해요.`, desired}, list);
-      }
-      const here = !explicitBrowserChange(flow.first) && (
-        namedTab(flow.first, [{ name: document.title }]) ||
-        list.some((c) => c.role === 'tab' && namedTab(flow.first, [c])));
-      if (!list.length && flow.scan) { await scanFurther(); return; }
-      if (!flow.localOnly && ((!here && wantsAnotherTab(flow.first)) || !list.length)) {
-        await withTabs(list, wantsAnotherTab(flow.first) ? 'explicit' : 'noMatch');
-      } else if (list.length) {
-        await askModel(localQuestion(), list, { retryTabs: !flow.localOnly && !here });
-      } else {
-        fail(Error(uiText`지금 보이는 버튼이나 입력칸을 찾지 못했어요. 화면을 옮긴 뒤 다시 찾아 주세요.`));
-      }
     }
     function clearDelivery() {
       delivery=null;
@@ -2052,7 +1072,7 @@ ${flow.first}`
         (run.backgroundAuthorized ? background() : !document.hidden) && run.route.accepts(location.href);
       async function perform(action, execute, nav) {
         const kind = ({replace:'type',press:'key',open_tab:'tab'})[action] || action;
-        const op = beginControl(kind, undefined, run);
+        const op = beginControl(kind, run);
         try {
           if (!await prepareControl(op)) throw Error(uiText`조작이 중지됐어요.`);
           if (run.backgroundAuthorized) {
@@ -2266,7 +1286,7 @@ ${flow.first}`
       else { status(''); if (result.status!=='guidance') narrate(result.message); }
       if (result.status!=='handoff') await saveHistory(run,'historyOutcome',{outcome:prefix + result.message});
     }
-    function submit(q, localOnly = false, arrivedId = null, resumed = null, startedHere = false, files = [], subject = null) {
+    function submit(q, {arrivedId = null, resumed = null, startedHere = false, files = [], subject = null} = {}) {
       if (!resumed && !canUseAI) {
         if (!showFreeExhaustion(true) && !agent)
           status(accountControls.limitMessage || $('.planStatus').textContent || uiText`요기 이용 상태를 확인하고 있어요.`);
@@ -2277,7 +1297,6 @@ ${flow.first}`
       quotaDialog?.hide();
       subjectPicker?.rememberGuidance(null);
       reset(resumed?.runId);
-      flow = null;
       incoming = null;
       arrival = arrivedId;
       lastQuestion = q;
@@ -2354,7 +1373,7 @@ ${flow.first}`
     function route() {
       if (location.href!==currentURL) subjectPicker?.clear();
       if (location.href!==currentURL && (!document.hidden || backgroundAllowed(agent)) && agent?.route.accepts(location.href)) currentURL=location.href;
-      if (location.href !== currentURL && !agent && typing.sameCellLocation(writing?.el || applying?.el || pickCell, currentURL)) {
+      if (location.href !== currentURL && !agent && typing.sameCellLocation(writing?.el || applying?.el, currentURL)) {
         currentURL = location.href;
       }
       if (location.href !== currentURL) {
@@ -2364,21 +1383,11 @@ ${flow.first}`
         else voice.stop();
         reset();
         lastQuestion = '';
-        flow = null;
         arrival = null;
         incoming = null;
         status(uiText`페이지가 바뀌었어요. 새 화면에서 질문해 주세요.`);
       }
       if (!closed) routeFrame = requestAnimationFrame(route);
-    }
-    function stopScrolling() {
-      if (!scrollController && !pending?.scrollSearch) {
-        if (pending && flow) flow.scan = null;
-        return;
-      }
-      if (flow) flow.scan = null;
-      reset();
-      status(uiText`스크롤 안내를 멈췄어요.`);
     }
     function pageInteraction(e) {
       if (!e.isTrusted || globalThis.YogiComputerPage?.expectedPointer(e)) return;
@@ -2390,19 +1399,9 @@ ${flow.first}`
         status(uiText`직접 조작을 감지해 요기가 멈췄어요.`);
       }
       if (control && control.kind !== 'scroll') {
-        const kind = control.kind;
         stopControl();
-        if (kind === 'tab') releaseRoute();
         status(uiText`요기 조작을 멈췄어요. 직접 조작할 수 있어요.`);
       }
-      if (e.composedPath().includes(host)) {
-        if (scrollController) stopScrolling();
-        return;
-      }
-      const node = e.composedPath().find(n => n instanceof Element);
-      if (node) lastPageElement = node;
-      if (flow) flow.interrupted = true;
-      stopScrolling();
     }
     // Frame input does not bubble into the parent. Observe only a real pointer
     // press in accessible frames; focus changes can be caused by a page script.
@@ -2428,10 +1427,6 @@ ${flow.first}`
       run.controller.signal.addEventListener('abort',stop,{once:true,signal:events.signal});
       return stop;
     }
-    on(document, 'focusin', e => {
-      const node = e.composedPath()[0];
-      if (e.isTrusted && !e.composedPath().includes(host) && node instanceof Element) lastPageElement = node;
-    }, {capture:true});
     for (const kind of ['wheel','touchstart','pointerdown'])
       on(document, kind, pageInteraction, {capture:true, passive:true});
     on(document, 'keydown', e => {
@@ -2443,10 +1438,9 @@ ${flow.first}`
         e.metaKey && (e.altKey && ['ArrowLeft','ArrowRight'].includes(e.key) ||
           e.shiftKey && ['BracketLeft','BracketRight'].includes(e.code))
       )) return;
-      if (agent || control || ['PageDown','PageUp','Home','End','ArrowDown','ArrowUp',' '].includes(e.key)) pageInteraction(e);
+      if (agent || control) pageInteraction(e);
     }, {capture:true});
     function suspendControl() {
-      if (scrollController || pending?.scrollSearch) stopScrolling();
       if (control && !backgroundAllowed(control.run)) {
         // Hiding the source is expected once Chrome accepts a tab switch.
         if (control.kind === 'tab' && control.ready) indicator.hide();
@@ -2476,7 +1470,7 @@ ${flow.first}`
       if (control) suspendControl();
       // Clicks inside an embedded document do not bubble into its parent.
       requestAnimationFrame(() => {
-        if (!closed && !picking && !document.hidden && document.activeElement instanceof HTMLIFrameElement) fold();
+        if (!closed && !document.hidden && document.activeElement instanceof HTMLIFrameElement) fold();
       });
     });
     on(window, 'pageshow', (e) => {
@@ -2490,22 +1484,18 @@ ${flow.first}`
         if (!e.isTrusted || e.key !== 'Escape' || e.isComposing || e.keyCode === 229) return;
         if (quotaDialog?.open) return;
         if (subjectPicker?.picking) { e.preventDefault(); e.stopImmediatePropagation(); subjectPicker.cancel(true); return; }
-        const transferring = routing && (!routing.tabs || routing.switching || routing.choice);
-        const running = agent || control || scrollController || motionDecision || transferring || delivery && !delivery.terminal;
+        const running = agent || control || motionDecision || delivery && !delivery.terminal;
         if (panel.inert && !running) return;
         e.preventDefault();
         e.stopImmediatePropagation();
         if (!running && !approvalMenu.hidden) { closeApprovalMenu(true); return; }
-        if (flow) flow.interrupted = true;
         incoming = arrival = null;
         // Leave the question, response and draft in place. Stop browser actions
         // separately so minimizing never discards the conversation's UI.
         if (running) {
           stopAgent();
           cursor.idle(anchor);
-          if (transferring) releaseRoute();
           motionDecision?.(false);
-          scrollController?.abort();
           stopControl();
           status(uiText`진행 중인 조작을 멈췄어요.`);
         }
@@ -2513,69 +1503,17 @@ ${flow.first}`
       },
       { capture: true },
     );
-    on($('.retarget'), 'click', e => { if (e.isTrusted) pick($('.draft').value); });
-    on(document, 'pointerdown', e => {
-      if (e.isTrusted && picking && !e.composedPath().includes(host)) pickCell = typing.surface(e.composedPath()[0]);
-    }, {capture:true});
-    function clickedField(e) {
-      if (!e.isTrusted || e.composedPath().includes(host)) return;
-      const el = (picking && pickCell) || typing.surface(e.composedPath()[0]);
-      if (!el || !typing.allowed(el)) return;
-      const choosing = picking;
-      const guard = generation;
-      requestAnimationFrame(async () => {
-        if (closed || generation !== guard) return;
-        const mark = await typing.caretAfterClick(el);
-        if (!mark || closed || generation !== guard) return;
-        lastCaret = mark;
-        if (choosing && picking) {
-          const text = pickText;
-          picking = false;
-          preview(mark, text);
-        } else if (writing?.el === el && !writing.field && mark.field) {
-          preview(mark, $('.draft').value);
-        }
-      });
-    }
     on(document, 'click', e => {
-      const path = e.composedPath();
-      if (e.isTrusted && !path.includes(host)) {
-        if (dictation?.pick(typing.surface(path[0]))) return;
-        if (dictation?.listening()) dictation.stop();
-      }
-      const followingGuide = agent && approvalMode==='guide' || target && (path.includes(target.el) || path.includes(target.anchor));
-      if (e.isTrusted && !path.includes(host) && !picking && !followingGuide) fold();
-      clickedField(e);
-    }, {capture:true});
-    on(document, 'keyup', clickedField, {capture:true});
-    on(document, 'focusout', e => {
       if (!e.isTrusted || e.composedPath().includes(host)) return;
-      const mark = typing.capture(typing.surface(e.composedPath()[0]));
-      if (!mark) return;
-      lastCaret = mark;
-      if (writing?.el === mark.el && !dictation?.owns(writing) && typing.current(writing)) {
-        writing = mark;
-        labelPosition(mark);
-      }
+      if (dictation?.awaitingTarget() && dictation.pick(typing.surface(e.composedPath()[0]))) return;
+      if (dictation?.listening()) dictation.stop();
+      if (!(agent && approvalMode === 'guide')) fold();
     }, {capture:true});
     on($('.draft'), 'input', () => { $('.writeApply').disabled = !writing?.field || !$('.draft').value; });
-    function generateDraft() {
-      if (!writing) return;
-      const q = question.value.trim() || lastQuestion;
-      if (!q) { status(uiText`위 질문칸에 어떤 글이나 코드가 필요한지 적어 주세요.`); question.focus(); return; }
-      const mark = writing;
-      if (!typing.current(mark)) { status(uiText`입력칸이 바뀌었어요. 위치를 다시 선택해 주세요.`); return; }
-      const previousDraft = $('.draft').value;
-      invalidate();
-      lastQuestion = q;
-      setQuestion('');
-      void askModel(q, [{element:mark.el, name:mark.name, role:'textbox', mark}], {draft:true, previousDraft});
-    }
-    on($('.generate'), 'click', e => { if (e.isTrusted) generateDraft(); });
     async function applyWriting() {
       if (approvalMode === 'guide' || !writing || $('.writeApply').disabled || document.hidden) return;
       const mark = writing, text = $('.draft').value;
-      if (!typing.current(mark)) { status(uiText`입력할 위치나 내용이 바뀌었어요. 위치를 다시 선택해 주세요.`); return; }
+      if (!dictation?.canApply(mark, text)) { status(uiText`입력할 위치나 내용이 바뀌었어요. 입력칸을 다시 선택해 주세요.`); return; }
       $('.writeApply').disabled = true;
       writing = null;
       applying = mark;
@@ -2589,19 +1527,15 @@ ${flow.first}`
           }
           return;
         }
-        if (preparedCode?.mark === mark) await codeTask.insert(preparedCode, text);
-        else if (dictation?.owns(mark)) {
-          await typing.insert(mark,text,()=>!closed && !document.hidden && control===op &&
-            guard===generation && dictation.canApply(mark,text));
-          dictation.committed(mark,text);
-        } else await typing.insert(mark, text);
+        await typing.insert(mark, text, () => !closed && !document.hidden && control === op &&
+          guard === generation && dictation.canApply(mark, text));
+        dictation.committed(mark, text);
         if (closed || guard !== generation || control !== op) return;
         finishControl(op, true);
-        if (flow?.next) { changed(); return; }
         invalidate(); cursor.idle(anchor);
         status(uiText`선택한 위치에 입력했어요.`);
       } catch (err) {
-        if (!closed && guard === generation && control === op) status(uiText`${err.message} ‘위치 변경’으로 다시 고를 수 있어요.`);
+        if (!closed && guard === generation && control === op) status(err.message);
       } finally {
         finishControl(op, false);
         if (applying === mark) applying = null;
@@ -2627,15 +1561,13 @@ ${flow.first}`
     on(question, 'input', e => {
       if (e.isTrusted) voiceTicket = null;
       resizeQuestion();
-      if (e.isTrusted && !freeExhaustion && (flow || agent) && question.value.trim() !== lastQuestion) {
-        if (flow && writing && !control) { flow.interrupted = true; return; }
+      if (e.isTrusted && !freeExhaustion && agent && question.value.trim() !== lastQuestion) {
         reset();
-        flow = null;
         status('');
       }
     });
     on($('.retry'), 'click', (e) => {
-      if (e.isTrusted) submit(lastQuestion, flow?.localOnly, arrival);
+      if (e.isTrusted) submit(lastQuestion, {arrivedId:arrival});
     });
     for (const [mode, [label, description]] of Object.entries(approvalModes)) {
       const item = document.createElement('button');
@@ -2680,42 +1612,6 @@ ${flow.first}`
         if (!e.composedPath().includes(host)) closeApprovalMenu();
       }, {capture:true});
     }
-    async function clickTarget() {
-      if (approvalMode === 'guide' || !cursor.isArrived() || !target || once.disabled || document.hidden) return;
-      const { el, data, name } = target;
-      const ok = name === elements.label(el) && elements.safeButton(el);
-      if (!ok || data.action !== 'click') {
-        lost();
-        return;
-      }
-      once.disabled = true;
-      once.hidden = true;
-      const selected = target;
-      const op = beginControl('click');
-      try {
-        if (!await prepareControl(op)) {
-          if (!closed && selected === target && cursor.isArrived() && elements.safeButton(el)) {
-            once.disabled = false;
-            once.hidden = false;
-          }
-          return;
-        }
-        if (target !== selected || !cursor.isArrived() || !elements.safeButton(el) || name !== elements.label(el)) {
-          if (selected === target) lost();
-          return;
-        }
-        if (typeof data.desired === 'boolean' && expandedState(el) === data.desired) {
-          changed();
-          return;
-        }
-        selected.clickRequested = true;
-        el.click();
-        finishControl(op, true);
-      } finally {
-        finishControl(op, false);
-      }
-    }
-    on(once, 'click', e => { if (e.isTrusted) void clickTarget(); });
     ui = {
       close,
       expectsVoice, receiveVoice, captureEvent:microphone.receive,
@@ -2737,7 +1633,7 @@ ${flow.first}`
         unfold();
         const pageError=YogiAgentRunner.documentError(()=>msg.backgroundAuthorized===true);
         if (pageError) { status(YogiAgentRunner.errorMessage(pageError));return {ok:false,pageError}; }
-        return {ok:submit(msg.goal,true,msg.runId,msg)};
+        return {ok:submit(msg.goal,{arrivedId:msg.runId, resumed:msg})};
       },
       deliveryUpdate,
       clearChat(){
@@ -2750,31 +1646,6 @@ ${flow.first}`
       deletedChat:chat.deleted,
       toggle() { if (panel.inert) unfold(true); else close(); },
       expand() { unfold(true); },
-      permissionResult(msg) {
-        const ticket = routing;
-        if (!ticket || ticket.id !== msg.requestId || ticket.url !== location.href || !flow) return;
-        if (!msg.granted) {
-          releaseRoute();
-          status(msg.message || uiText`Chrome 권한 요청이 취소됐어요.`);
-        } else if (ticket.choice) {
-          ticket.switching = false;
-          void moveTo(ticket.choice, ticket);
-        } else void withTabs(elements.collect(flow.first, host), 'explicit');
-      },
-      async beforeNavigating(id) {
-        const ticket = routing;
-        if (!ticket?.switching || ticket.id !== id || document.hidden) return false;
-        const op = beginControl('tab');
-        op.ticket = ticket;
-        return await prepareControl(op) && routing === ticket;
-      },
-      leave(id) {
-        if (routing?.id !== id) return false;
-        routing = null;
-        close(id);
-        YogiDock.returnToPage(panel.style.getPropertyValue('--cursor'),host.dataset.theme);
-        return true;
-      },
       abort(id) {
         if (arrival === id) close();
       },
@@ -2789,7 +1660,7 @@ ${flow.first}`
           if (closed || generation !== guard || arrival !== msg.requestId || location.href !== msg.expectedURL) return;
           if (msg.starter) setQuestion(msg.question);
           const files = msg.attachments || [];
-          const started = submit(msg.question, true, msg.requestId, null, msg.starter === true, files);
+          const started = submit(msg.question, {arrivedId:msg.requestId, startedHere:msg.starter === true, files});
           if (msg.starter) {
             if (started) { setQuestion(''); attachments.clear(); }
             else if (files.length) attachments.replace(files);
@@ -2889,10 +1760,9 @@ ${flow.first}`
     } else if (msg.type==='agentDelivery') {
       ui?.deliveryUpdate(msg);
       respond({ok:true});
-    } else if (msg.type === 'routeControlStart') {
-      if (!ui || location.href !== msg.expectedURL) { respond({ok:false}); return; }
-      ui.beforeNavigating(msg.requestId).then(ok => respond({ok}), () => respond({ok:false}));
-      return true;
+    } else if (msg.type === 'routeControlStart' || msg.type === 'routeLeave') {
+      // Old workers may still ask this document to release a legacy tab switch.
+      respond({ok:false});
     } else if (msg.type === 'routeReady') {
       const ok = typeof msg.question === 'string' && !!msg.question.trim() && location.href === msg.expectedURL;
       if (ok) incoming = { id:msg.requestId, question:msg.question, url:msg.expectedURL, starter:msg.starter === true };
@@ -2921,10 +1791,7 @@ ${flow.first}`
       if (incoming?.id === msg.requestId) incoming = null;
       ui?.abort(msg.requestId);
       respond({ ok: true });
-    } else if (msg.type === 'routeLeave') {
-      respond({ ok: location.href === msg.expectedURL && !!ui?.leave(msg.requestId) });
     } else if (msg.type === 'routePermissionResult') {
-      ui?.permissionResult(msg);
       respond({ ok: true });
     } else if (msg.type === 'expandLogo') {
       if (ui) ui.expand();

@@ -62,6 +62,19 @@ test('literal dictation is scoped to the selected caret and revision only includ
   assert.equal(h.field.value,'앞 두 문장뒤');
 });
 
+test('only the active dictation preview can authorize typing',()=>{
+  const h=harness();
+  h.node('.dictate').click({isTrusted:true});
+  assert.ok(h.client.pick(h.field));
+  h.voice.ask('그대로 적어줘');
+  const [mark,text]=h.panels.at(-1);
+  assert.ok(h.client.canApply(mark,text));
+  assert.equal(h.client.canApply({...mark},text),false);
+  h.client.stop();
+  assert.equal(h.client.canApply(mark,text),false);
+  assert.equal(h.field.value,'앞 뒤');
+});
+
 test('a changed field requires exact reselection in the original input, and a response after another edit cannot write',async()=>{
   const h=harness();
   h.dictate('내 문장');

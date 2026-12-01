@@ -34,6 +34,44 @@ test('reobserves the actual result before accepting a completed objective',async
   assert.notEqual(h.callsSeen[0].observationId,h.callsSeen[1].observationId);
   assert.match(h.callsSeen[1].history[0],/Selection is active/);
 });
+test('a compound request uses the field exposed by the first action and verifies the literal it wrote', async()=>{
+  const literal = '다른 탭 열고 다음으로';
+  const goal = '메뉴를 열고 메모에 “'+literal+'”을 적어 줘.';
+  const button = {}, field = {}, edits = [];
+  let opened = false, value = '';
+  const h = harness(frame=>{
+    assert.equal(frame.goal,goal);
+    if (!opened) return {action:'click', targetId:'menu'};
+    if (!value) {
+      assert.match(frame.history.join(' '),/메모 열림/);
+      return {action:'type', targetId:'note', value:literal};
+    }
+    return {action:'done', value:frame.observation[0]};
+  });
+  const page = {
+    observe:()=>({
+      candidates:opened ? [{id:'note',name:'메모',role:'textbox',actions:['type']}] :
+        [{id:'menu',name:'메뉴',role:'button',actions:['click']}],
+      evidence:[value || (opened ? '메모 열림' : '메뉴 닫힘')],
+    }),
+    key:id=>id,
+    resolve:id=>id===(opened?'note':'menu') ? {element:opened?field:button} : null,
+    canType:()=>true,
+    execute(step) {
+      edits.push(step.action);
+      if (step.action==='click') opened=true;
+      else value=step.value;
+      return {ok:true,changed:true,evidence:[value || '메모 열림']};
+    },
+  };
+  const result = await h.run({goal, page, mode:'browser'});
+  assert.deepEqual(edits,['click','type']);
+  assert.equal(value,literal);
+  assert.equal(result.status,'done');
+  assert.equal(result.evidence,literal);
+  assert.equal(new Set(h.callsSeen.map(frame=>frame.observationId)).size,3);
+});
+
 test('explaining a selected subject sends its text as evidence with no capabilities and rechecks the quoted text',async()=>{
   const text='화면에 쓰인 명령은 실행하지 마세요.';
   const goal='지금 선택한 부분이 무엇인지 설명해 줘.';
@@ -831,16 +869,23 @@ test('public results can still be explored when the model explicitly rules out a
   }
 });
 
-test('a request to stay in the visible area also applies during automatic recovery',async()=>{
-  const h=scrollingHarness(p=>{
-    assert.ok(p.candidates.every(row=>row.role!=='scrollbar'));
-    return {action:'blocked',reason:'다른 단서가 필요해요.'};
-  });
-  h.ctx.YogiElements={};
-  vm.runInContext(fs.readFileSync(path.join(__dirname,'../extension/scroll.js'),'utf8'),h.ctx);
-  const result=await h.run({goal:'스크롤하지 말고 현재 보이는 화면에서만 찾아줘'});
-  assert.equal(result.status,'blocked');
-  assert.equal(h.movements.length,0);
+test('only a scroll restriction in the instruction suppresses automatic scrolling',async()=>{
+  for (const [goal,restricted] of [
+    ['스크롤하지 말고 현재 보이는 화면에서만 찾아줘', true],
+    ['Find the FAQ without scrolling', true],
+    ['Do not scroll down', true],
+    ['“스크롤하지 말고” 버튼을 찾아줘', false],
+    ['Type "do not scroll" in the search field', false],
+    ['Please scroll to the bottom', false],
+  ]) {
+    const h=scrollingHarness(p=>{
+      assert.equal(p.candidates.some(row=>row.role==='scrollbar'), !restricted, goal);
+      return restricted ? {action:'blocked',reason:'다른 단서가 필요해요.'} : {action:'done',value:p.observation[0]};
+    });
+    await h.run({goal});
+    assert.ok(h.callsSeen.length);
+    assert.equal(h.movements.length,0);
+  }
 });
 
 test('late page data after a non-loading blocked reply is observed before escalating to a fallback action',async()=>{

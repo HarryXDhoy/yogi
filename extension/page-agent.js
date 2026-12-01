@@ -797,7 +797,11 @@
         if (guided && guided.after===writtenContent(r.element))
           evidence.unshift(uiText`${r.name} · 입력 확인 ${clean(guided.expected).slice(0,65)}`);
         if (details && !r.scroll && !r.section && evidence.length<14) evidence.push(r.name+' · '+details);
-        if (actions.includes('type')) lastObserved.set(r.element,{batch, mark:T.capture(r.element)});
+        if (actions.includes('type')) {
+          const mark = T.capture(r.element);
+          const editor = r.editor ? globalThis.YogiCodeTask?.capture(mark) : null;
+          lastObserved.set(r.element, {batch, mark, editor});
+        }
       }
       if (selected) return {candidates,evidence:[...selectedEvidence,...evidence].slice(0,20)};
       const structure = [], content=[], passages=[], readouts=[], screen=[], safeAreas=new Map(), budget={ranges:600,readouts:60};
@@ -1246,10 +1250,8 @@
             el.dispatchEvent(new Event('change',{bubbles:true}));
           } else if (r.editor) {
             const code=globalThis.YogiCodeTask;
-            const choice=code?.targets({preferred:el}).choices.find(c=>c.element===el);
-            if (!choice || !T.current(caret)) return failure(uiText`코드 편집기를 다시 확인해 주세요.`);
-            const prepared=code.materialize({title:uiText`코드 입력`,language:'text',code:value}, choice,
-              {question:step.append ? '기존 코드 맨 끝에 추가해줘' : originalQuestion});
+            if (!observed.editor) return failure(uiText`코드 편집기를 다시 확인해 주세요.`);
+            const prepared = code.prepare(value, observed.editor, {append:step.append, question:originalQuestion});
             if (prepared.requiresConfirmation && !opts.allowExisting) return failure(uiText`기존 코드 입력을 확인해 주세요.`);
             remember(); await code.insert(prepared,value,current);
           } else {
@@ -1263,7 +1265,7 @@
         } else if (action==='scroll') {
           if (!['up','down'].includes(step.direction)) return failure(uiText`스크롤 방향을 확인해 주세요.`);
           remember();
-          await globalThis.YogiScroll.move(el,{sign:step.direction==='up'?-1:1,pages:1,small:false},signal,undefined,current);
+          await globalThis.YogiScroll.move(el, step.direction, {signal, canContinue:current});
         }
         const result=await verify(mark,{signal});
         if (result.ok && m.written) writes.set(el,m.written);

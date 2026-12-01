@@ -44,7 +44,6 @@
     const doc=root.ownerDocument, button=root.querySelector('.dictate'), edit=root.querySelector('.editDictation');
     const fallback=root.querySelector('.dictationFallback');
     let choosing=false, target=null, failedMark=null, staged=null, last=null, revision=0, revising=null, requestEdit=false;
-    const issued = new WeakSet();
     const speech=globalThis.YogiVoice.session({
       win:doc.defaultView, active, literal:true, maxLength:6000, microphone,
       openVoicePage() {
@@ -84,12 +83,10 @@
       if (!Number.isInteger(start) || !Number.isInteger(end)) throw changed();
       if (!plain(mark.field) && /[\r\n]/u.test(text)) throw Error(uiText`여러 줄 받아쓰기는 일반 텍스트 입력칸에서 사용할 수 있어요.`);
       staged={mark,start,end,before:textOf(mark.field)};
-      issued.add(mark);
       preview(mark,text,automatic);
     }
     function canApply(mark,text) {
-      if (!issued.has(mark)) return true;
-      return active() && staged?.mark===mark && safe(mark.el) && typing.current(mark) &&
+      return !!staged && staged.mark===mark && active() && safe(mark.el) && typing.current(mark) &&
         (plain(mark.field) || !/[\r\n]/u.test(text));
     }
     function committed(mark,text) {
@@ -203,7 +200,7 @@
     }
     for (const name of ['pointerdown','keydown','focusin']) on(doc,name,userInput,{capture:true});
     on(doc,'visibilitychange',() => { if (doc.hidden) stop(); });
-    return {pick,stop,clear,intercept,canApply,committed,acceptVoicePage,owns:mark=>!!mark && issued.has(mark),
+    return {pick,stop,clear,intercept,canApply,committed,acceptVoicePage,
       awaitingTarget:()=>choosing, listening:()=>!!target};
   }
   globalThis.YogiDictation=Object.freeze({attach,revisionIntent,revisionRequest,replacement});

@@ -4,12 +4,11 @@ const read=name=>fs.readFileSync(path.join(__dirname,'../extension',name+'.js'),
 function setup(host='editor.test') {
   const doc={activeElement:null}, ctx=vm.createContext({document:doc,location:new URL('https://'+host+'/notebook'),URL,
     window:{getSelection:()=>null}});
-  vm.runInContext(read('typing'),ctx); // Use the product's actual literal-intent contract.
-  const fields=[], insertions=[];
+  vm.runInContext(read('typing'),ctx);
+  const insertions=[];
   const typing=ctx.YogiTyping;
   Object.assign(typing,{
-    name:el=>el.label, surface:el=>el?.editor || el || null,
-    candidates:()=>fields.filter(el=>el.isConnected).map(element=>({element,name:element.label,role:'textbox'})),
+    name:el=>el.label,
     capture:el=>el.blocked?null:{el, name:el.label,field:el.field,before:el.contents},
     current:mark=>mark.el.isConnected && !mark.el.blocked && mark.el.label===mark.name &&
       mark.el.contents===mark.before && mark.el.field===mark.field,
@@ -23,34 +22,23 @@ function setup(host='editor.test') {
       getAttribute:n=>opts[n]??null,
     };
     const field={selectionStart:body.length,selectionEnd:body.length,editor:el,closest:()=>null};
-    el.field=opts.virtual?null:field;fields.push(el);return el;
+    el.field=opts.virtual?null:field;return el;
   }
   vm.runInContext(read('code-task'),ctx);
-  return {api:ctx.YogiCodeTask,doc,add,fields,insertions};
+  return {api:ctx.YogiCodeTask,doc,add,insertions, capture:el=>ctx.YogiCodeTask.capture(typing.capture(el))};
 }
 const program={title:'날짜별 합계',language:'python',code:'from collections import Counter\n\ndef totals(items):\n    return Counter(items)\n'};
-test('creation requests are separate from explanations, search text, and requests to execute existing code',()=>{
-  const {api}=setup();
-  for(const q of ['코딩 작업을 대신 해줘','Colab에서 표의 평균을 계산하는 파이썬 코드를 만들어줘',
-    '이 페이지의 편집기에 두 숫자를 더하는 함수를 구현해줘','Build a Python program that groups CSV rows',
-    'Please code a small HTML app']) assert.equal(api.request(q),true,q);
-  for(const q of ['이 코드는 어떻게 실행하는 거야?','이 파이썬 코드를 설명해줘','편집기에 있는 코드를 실행해줘',
-    '검색창에 “파이썬 코드를 만들어줘”를 입력해줘','검색어로 프로그램을 만들어줘라고 써줘',
-    'Explain how to build a Python application','Run the current code']) assert.equal(api.request(q),false,q);
-});
-test('a supported editor is selected over ordinary fields; actual focus or explicit choice resolves multiple editors',()=>{
-  const f=setup();
-  f.add('input','검색');f.add('textarea','인증 코드 편집기');f.add('textarea','댓글');
-  f.add('monaco','Terminal','',{excluded:true});
-  const a=f.add('cm','Python 코드 셀 1'), b=f.add('monaco','Python 코드 셀 2');
-  assert.equal(f.api.targets().choices.length,2);assert.equal(f.api.targets().selected,null);
-  assert.equal(f.api.targets({preferred:b}).selected.element,b);
-  f.doc.activeElement=a.field;assert.equal(f.api.targets({preferred:b}).selected.element,a);
-  assert.equal(f.insertions.length,0);
+test('the issued editor remains the target when a different editor has focus', async()=>{
+  const f=setup(), other=f.add('cm','다른 코드 셀'), issued=f.add('cm','선택한 코드 셀');
+  for(const field of [f.add('input','검색'), f.add('textarea','인증 코드 편집기'), f.add('textarea','댓글'),
+    f.add('monaco','Terminal','',{excluded:true})]) assert.equal(f.capture(field),null);
+  f.doc.activeElement=other.field;
+  await f.api.insert(f.api.prepare(program.code,f.capture(issued)));
+  assert.equal(issued.contents,program.code);assert.equal(other.contents,'');
 });
 test('materializing a complete program writes no page data until insertion; indentation and literal text survive',async()=>{
   const f=setup();const editor=f.add('textarea','Source code editor');
-  const choice=f.api.targets().selected;const draft=f.api.materialize(program,choice);
+  const draft=f.api.prepare(program.code,f.capture(editor));
   assert.equal(draft.requiresConfirmation,false);assert.equal(editor.contents,'');
   await f.api.insert(draft);
   assert.equal(editor.contents,program.code);assert.equal(f.insertions.length,1);
@@ -58,7 +46,7 @@ test('materializing a complete program writes no page data until insertion; inde
 });
 test('an existing caret can append with review; changing the selection or cell interrupts',async()=>{
   const f=setup();const el=f.add('textarea','소스 코드','old = 1\n');
-  const prepare=()=>f.api.materialize(program,f.api.targets().selected);
+  const prepare=()=>f.api.prepare(program.code,f.capture(el));
   const draft=prepare();assert.equal(draft.requiresConfirmation,true);
   el.field.selectionStart=0;await assert.rejects(f.api.insert(draft),/덮어쓸/);
   assert.equal(el.contents,'old = 1\n');assert.equal(f.insertions.length,0);
@@ -72,11 +60,11 @@ test('an existing caret can append with review; changing the selection or cell i
 test('read-only and virtualized cells, renamed targets, and oversized model output are handled conservatively',async()=>{
   const f=setup('colab.research.google.com');const el=f.add('colab','코드 셀 1','',{virtual:true});
   const ignored=f.add('cm','읽기 전용');ignored.blocked=true;
-  const choice=f.api.targets().selected;assert.equal(choice.element,el);
-  const draft=f.api.materialize(program,choice);assert.equal(draft.requiresConfirmation,true);
+  const choice=f.capture(el);assert.equal(f.capture(ignored),null);
+  const draft=f.api.prepare(program.code,choice);assert.equal(draft.requiresConfirmation,true);
   await assert.rejects(f.api.insert(draft),/편집기를 연 뒤/);
-  assert.throws(()=>f.api.materialize({...program,code:'a'.repeat(6001)},choice),/6,000/);
-  el.label='다른 셀';assert.throws(()=>f.api.materialize(program,choice),/바뀌/);
+  assert.throws(()=>f.api.prepare('a'.repeat(6001),choice),/6,000/);
+  el.label='다른 셀';assert.throws(()=>f.api.prepare(program.code,choice),/바뀌/);
   assert.equal(f.insertions.length,0);
 });
 
@@ -103,14 +91,15 @@ test('the real typing adapter inserts plain source at a captured textarea caret 
     YogiElements:{visible:()=>true,label:()=> 'Source code editor'},window:{getSelection:()=>null}});
   vm.runInContext(read('typing'),ctx);vm.runInContext(read('code-task'),ctx);
   const api=ctx.YogiCodeTask, result={title:'Counts',language:'javascript',code:'function count(items) {\n  return items.length;\n}\n'};
-  const choice = api.targets().selected, prepared=api.materialize(result,choice);
+  const observe=()=>api.capture(ctx.YogiTyping.capture(field));
+  const prepared=api.prepare(result.code,observe());
   assert(prepared.requiresConfirmation);
   await api.insert(prepared);
   assert.equal(field.value,'// existing\n'+result.code);assert.deepEqual(commands,['insertText']);
   field.setSelectionRange(0,4);
-  const selectedChoice=api.targets().selected;
+  const selectedChoice=observe();
   field.setSelectionRange(4,4);
-  const changed=api.materialize(result,selectedChoice);
+  const changed=api.prepare(result.code,selectedChoice);
   await assert.rejects(api.insert(changed),/덮어쓸/);
   assert.deepEqual(commands,['insertText']);
 });
@@ -155,16 +144,14 @@ function codeMirror(initial) {
   doc.activeElement=new FixtureElement('yogi-panel');
   const ctx=vm.createContext({URL,location:known,document:doc,window:{getSelection:()=>selection},Element:FixtureElement,
     YogiElements:{visible:()=>true,label:()=> '코드 편집기'},setTimeout:callback=>setTimeout(callback,0)});
-  for(const name of ['typing','code-task','tasks']) vm.runInContext(read(name),ctx);
+  for(const name of ['typing','code-task']) vm.runInContext(read(name),ctx);
   const api=ctx.YogiCodeTask;
-  return {ctx,doc,api,editor,field,edits,render,full,
-    prepare:(choice=api.targets().selected)=>api.materialize(program,choice,{question:appendQuestion})};
+  const observe=()=>api.capture(ctx.YogiTyping.capture(editor));
+  return {ctx,doc,api,editor,field,edits,render,full,observe,
+    prepare:(choice=observe())=>api.prepare(program.code,choice,{question:appendQuestion})};
 }
 test('explicit end append is a code task even when the panel, not the nonempty CodeMirror, has focus',async()=>{
   const f=codeMirror('const old = 1;\n// keep indentation');
-  assert.equal(f.ctx.YogiTasks.detect(appendQuestion),'code');
-  assert(!f.api.request('편집기 맨 끝에 코드를 추가하는 방법을 설명해줘'));
-  assert(!f.api.request('‘편집기 맨 끝에 코드를 추가해줘’라고 검색창에 입력해줘'));
   const draft=f.prepare();
   assert.equal(draft.requiresConfirmation,true);assert.equal(f.edits.length,0);
   const revised='function mean(xs) {\n  return xs.reduce((a,b) => a+b) / xs.length;\n}';
@@ -173,22 +160,20 @@ test('explicit end append is a code task even when the panel, not the nonempty C
   assert.deepEqual(f.edits,['\n'+revised]);await assert.rejects(f.api.insert(draft,revised),/바뀌어/);
 });
 test('a trailing function return condition retains the explicit append position, not an instruction inside code',()=>{
-  const f=codeMirror('const old = 1;'), choice=f.api.targets().selected;
+  const f=codeMirror('const old = 1;'), choice=f.observe();
   const question=appendQuestion+'. 빈 배열이면 0을 반환해줘.';
-  assert.equal(f.api.request(question),true);
-  assert.equal(f.ctx.YogiTasks.detect(question),'code');
-  const prepared=f.api.materialize(program,choice,{question});
+  const prepared=f.api.prepare(program.code,choice,{question});
   assert.equal(prepared.appendBefore,'const old = 1;');assert.equal(prepared.requiresConfirmation,true);
   for(const other of [appendQuestion+'. 그다음 실행 버튼을 눌러줘.',
     '다음 코드의 의미를 설명해줘: `'+question+'`',
     '편집기의 내용을 참고해줘. 빈 배열이면 "맨 끝에 코드를 추가해줘"를 반환해줘.']) {
-    assert.equal(f.api.materialize(program,choice,{question:other}).appendBefore,undefined,other);
+    assert.equal(f.api.prepare(program.code,choice,{question:other}).appendBefore,undefined,other);
   }
   assert.deepEqual(f.edits,[]);
 });
 test('ordinary generation cannot assume the end; line changes, virtual gaps and hidden tabs prevent explicit append',async()=>{
-  const f=codeMirror('abcd\nef'), chosen=f.api.targets().selected;
-  const ordinary=f.api.materialize(program,chosen);
+  const f=codeMirror('abcd\nef'), chosen=f.observe();
+  const ordinary=f.api.prepare(program.code,chosen);
   await assert.rejects(f.api.insert(ordinary),/입력 위치/);
   const prepared=f.prepare(chosen);
   f.render('ab\ncdef'); // Identical flattened textContent, different document.

@@ -4,9 +4,6 @@
   if (globalThis.YogiCodeTask) return;
   const editor = '.cm-editor,.CodeMirror,.monaco-editor:not(.gutter)';
   const excluded = '.xterm,.terminal-wrapper,[role="log"],[role="search"],[data-terminal],.monaco-workbench .terminal';
-  const tools = '.find-widget,.cm-panels,.CodeMirror-dialog,[role=toolbar],[role=search]';
-  const topic = /코딩|코드|프로그램|스크립트|애플리케이션|알고리즘|함수|(?:웹\s*)?앱|파이썬|자바스크립트|타입스크립트|\b(?:code|coding|program|script|application|app|function|algorithm|python|javascript|typescript|html|css|java|rust|sql)\b/iu;
-  const creation = /(?:만들어|구현해|작성해|코딩해|개발해|생성해|완성해|짜\s*(?:줘|주|봐)|써\s*(?:줘|주))|(?:코딩|프로그래밍)(?:\s*작업)?(?:을|를)?\s*(?:대신\s*)?해\s*(?:줘|주|봐)|\b(?:build|implement|write|create|develop|generate|code)\b/iu;
   const outsideQuotes = text => text.replace(/“[^”]*”|‘[^’]*’|"[^"]*"|'[^']*'|`[^`]*`/gu,' ');
   function endAppend(text) {
     if (typeof text !== 'string') return false;
@@ -22,17 +19,6 @@
       /(?:추가해|덧붙여|이어\s*(?:써|붙여)|붙여\s*넣어)\s*(?:줘요?|주세요|주라|줄래|봐)?[.!?。\s]*$/u.test(editing) ||
       /\bappend\b.{0,250}\b(?:at|to) the (?:very )?end\b/iu.test(instruction);
   }
-  function request(question) {
-    if (typeof question !== 'string' || !question.trim() || globalThis.YogiTyping.literalRequest(question)) return false;
-    const text = outsideQuotes(question);
-    if (/(?:검색창|검색칸|검색란|검색어).{0,140}(?:입력해|검색해|넣어)\s*(?:줘|주세요)?[.?!\s]*$/u.test(text) ||
-        /(?:이?라고|라는\s*(?:글|문구)).{0,12}(?:입력|검색|적어|써|넣어)/u.test(text) ||
-        /(?:설명|해설|리뷰|원리|차이|의미|방법|예시만).{0,15}(?:알려|해\s*(?:줘|주)|보여)|(?:어떻게|뭐야|무엇인가|무슨\s*뜻)|(?:만들|작성하|코딩하|구현하|짜)지\s*(?:마|말|않)|\b(?:how (?:do|can|should|would) I|explain|review|what is|(?:do not|don't) (?:write|build|code))\b/iu.test(text)) return false;
-    // Noun “code” alone is not an instruction to create a program (e.g. “run this code”).
-    const actionable = creation.test(text.replace(/\bcode\b/giu,' ')) || /^\s*(?:please\s+)?code\s+(?:an?|me|the)\s/iu.test(text);
-    return topic.test(text) && (actionable || endAppend(question));
-  }
-
   function isCodeSurface(el) {
     if (!el?.isConnected || el.closest(excluded)) return false;
     if (el.matches(editor)) return true;
@@ -44,22 +30,9 @@
       /^(?:python|py|javascript|js|typescript|ts|jsx|tsx|html|css|java|rust|sql|cpp|csharp|go)$/iu.test(el.getAttribute('data-language') || '');
   }
 
-  function targets({preferred} = {}) {
-    const typing = globalThis.YogiTyping;
-    let active = document.activeElement;
-    while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
-    const focused = !active?.closest?.(tools) && typing.surface(active);
-    const preferredEl = preferred?.el ? (typing.current(preferred) ? preferred.el : null) :
-      !preferred?.closest?.(tools) && typing.surface(preferred);
-    const choices = [];
-    for (const c of typing.candidates(focused || preferredEl)) {
-      if (!isCodeSurface(c.element)) continue;
-      const mark = typing.capture(c.element);
-      if (mark) choices.push({...c, mark, codeMirrorText: readCodeMirror(mark)});
-    }
-    const selected = choices.find(c => c.element === focused) || choices.find(c => c.element === preferredEl) ||
-      (choices.length === 1 ? choices[0] : null);
-    return {choices, selected};
+  function capture(mark) {
+    if (!mark || !isCodeSurface(mark.el)) return null;
+    return {mark, position:caret(mark.field), codeMirrorText:readCodeMirror(mark)};
   }
 
   function caret(field) {
@@ -90,24 +63,22 @@
     return lines.map(line => line.textContent).join('\n');
   }
 
-  function materialize(result, choice, {question} = {}) {
-    if (!result || typeof result.title !== 'string' || typeof result.language !== 'string' ||
-        !result.title.trim() || result.title.length > 180 || !result.language.trim() || result.language.length > 80 ||
-        typeof result.code !== 'string' || !result.code.trim() || result.code.length > 6000 || result.code.includes('\0'))
+  function prepare(text, snapshot, {append = false, question} = {}) {
+    if (typeof text !== 'string' || !text.trim() || text.length > 6000 || text.includes('\0'))
       throw Error(uiText`편집기에 넣을 프로그램 형식을 확인할 수 없어요. 6,000자 이내의 소스 코드로 다시 요청해 주세요.`);
-    const mark = choice?.mark;
-    if (!mark || choice.element !== mark.el || !isCodeSurface(mark.el) || !globalThis.YogiTyping.current(mark))
+    const mark = snapshot?.mark;
+    if (!mark || !isCodeSurface(mark.el) || !globalThis.YogiTyping.current(mark))
       throw Error(uiText`코드 편집기나 내용이 바뀌었어요. 사용할 셀을 다시 선택해 주세요.`);
-    if (endAppend(question)) {
+    if (append || endAppend(question)) {
       let before;
       if (mark.el.matches('textarea') && typeof mark.start === 'number') before = mark.before;
-      else if (typeof choice.codeMirrorText === 'string' && choice.codeMirrorText === readCodeMirror(mark)) before = choice.codeMirrorText;
+      else if (typeof snapshot.codeMirrorText === 'string' && snapshot.codeMirrorText === readCodeMirror(mark)) before = snapshot.codeMirrorText;
       else throw Error(uiText`이 편집기의 마지막 줄과 전체 원문을 확인할 수 없어요. 빈 코드 셀을 선택해 주세요.`);
-      return {title:result.title.trim(), language:result.language.trim(), code:result.code, mark, appendBefore:before,
+      return {code:text, mark, appendBefore:before,
         requiresConfirmation:!!before};
     }
-    const position = caret(mark.field);
-    return {title:result.title.trim(), language:result.language.trim(), code:result.code, mark, position,
+    const position = snapshot.position;
+    return {code:text, mark, position,
       requiresConfirmation: !!(mark.before || !mark.field || selectionPresent(position) || capturedSelection(mark))};
   }
 
@@ -172,5 +143,5 @@
     }
     return typing.insert(mark,text,canContinue);
   }
-  globalThis.YogiCodeTask = {request, targets, materialize, insert};
+  globalThis.YogiCodeTask = {capture, prepare, insert};
 })();

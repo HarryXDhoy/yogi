@@ -135,6 +135,14 @@
     if (action === 'replace') return page.canReplace?.(id,mode,goal) === true;
     return true;
   }
+  function keepPosition(question) {
+    const instruction = normalize(question).toLowerCase()
+      .replace(/["'“‘`「][^"'”’`」]+["'”’`」]/gu, ' ');
+    const compact = instruction.replace(/\s+/gu, '');
+    return /스크롤(?:은|을|은아예)?(?:없이|금지|하지|하진|하지는|말고)|(?:내리|올리|움직이)지(?:말|마|않)|(?:지금|현재)?보이는(?:화면|내용|영역)(?:안|에서)?만|현재화면에서만/.test(compact) ||
+      /\b(?:without scrolling|no scrolling|do not scroll|don['’]t scroll|visible (?:controls|elements) only)\b/i.test(instruction);
+  }
+
   // A location question asks for the cursor itself as the result, in any approval mode.
   // Leave compound goals and ambiguous requests to the normal planner.
   function asksForControlLocation(goal) {
@@ -240,7 +248,7 @@
     const pointOnly = subjectMode==='locate' || asksForControlLocation(goal);
     if (pointOnly) mode = 'guide';
     guideOnly = mode === 'guide';
-    const keepScrollPosition=globalThis.YogiScroll?.parse?.(goal)?.stay === true;
+    const keepScrollPosition=keepPosition(goal);
     const log = history.slice();
     const check = () => {
       signal.throwIfAborted();

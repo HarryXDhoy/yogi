@@ -19,7 +19,7 @@ const uiText = globalThis.YogiI18n?.message || String.raw;
 const configStore = YogiConfig;
 const languageReady = globalThis.YogiI18n?.connectStorage();
 const files = ['english.js', 'i18n.js', 'attachments.js', 'theme.js', 'dock.js', 'destinations.js', 'cursor.js', 'control-indicator.js', 'elements.js', 'scroll.js', 'typing.js', 'narration.js', 'voice.js', 'dictation.js', 'subject-selection.js',
-  'code-task.js', 'graph-task.js', 'slides-task.js', 'tasks.js', 'account-ui.js', 'quota-dialog.js', 'agent-keys.js', 'page-agent.js', 'agent-model.js', 'agent-runner.js', 'computer-page.js', 'first-use.js', 'chat-panel.js', 'followups.js', 'companion.js'];
+  'code-task.js', 'account-ui.js', 'quota-dialog.js', 'agent-keys.js', 'page-agent.js', 'agent-model.js', 'agent-runner.js', 'computer-page.js', 'first-use.js', 'chat-panel.js', 'followups.js', 'companion.js'];
 const inflight = new Map();
 const settingsURL = chrome.runtime.getURL('settings.html');
 let firstUseWrite = Promise.resolve();

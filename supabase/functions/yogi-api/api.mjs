@@ -171,7 +171,9 @@ function modelContent(payload,pageImage,responses) {
   });
   return content;
 }
-function responsesInput(config,payload,image) {
+function responsesInput(config,payload,image,computer) {
+  if (computer) return {model:config.model, ...computer.request};
+  if (!countedSol(config)) return null;
   const content = modelContent(payload, config.vision && image, true);
   return {model:config.model,instructions:protocol.instructionsFor(payload),
     input:[{role:'user',content}],text:{format:{type:'json_object'}}};
@@ -202,14 +204,19 @@ function providerBilling(res,detail) {
     /^(?:insufficient_quota|billing_(?:not_active|hard_limit_reached|limit_exceeded)|insufficient_credits?|credit_balance_too_low|credits_exhausted)$/i.test(code));
 }
 
-async function providerRequest(send,url,options,{config,counting=false,billing,useResponses=false}) {
+async function providerRequest(send, url, body, {config, signal, counting = false, billing, useResponses = false}) {
+  const options = {
+    method:'POST', redirect:'error', cache:'no-store', signal,
+    headers:{authorization:'Bearer '+config.key, 'content-type':'application/json'},
+    body:JSON.stringify(body),
+  };
   const official=config.url.origin==='https://api.openai.com';
   // Retries share this step's single reservation, body and overall deadline.
   // A network failure could be a lost generation receipt and must never be replayed.
   for (let attempt=0; ; attempt++) {
-    if (options.signal.aborted) {
+    if (signal.aborted) {
       await billing?.unused();
-      options.signal.throwIfAborted();
+      signal.throwIfAborted();
     }
     let res;
     try { res=await send(url,options); }
@@ -228,7 +235,7 @@ async function providerRequest(send,url,options,{config,counting=false,billing,u
     if (!billingIssue && res.status===429 && attempt<2 && (counting || retryableRejection)) {
       const delay=backoff(res,attempt);
       if (delay<=3000) {
-        try { await waitForProvider(delay,options.signal); }
+        try { await waitForProvider(delay,signal); }
         catch (error) { await billing?.unused(); throw error; }
         continue;
       }
@@ -246,13 +253,13 @@ async function providerRequest(send,url,options,{config,counting=false,billing,u
 }
 
 async function countedRequest(send,config,payload,image,signal,env,available,computer) {
-  const input=computer ? {model:config.model,...computer.request} : responsesInput(config,payload,image);
+  const input = responsesInput(config,payload,image,computer);
   const minimumOutput = 512;
   if (reserveCost(env,config,1,minimumOutput)>available) throw monthlyLimit();
   const address = new URL('/v1/responses/input_tokens',config.url);
-  const res = await providerRequest(send,address,{method:'POST',redirect:'error',cache:'no-store',
-    signal:AbortSignal.any([signal,AbortSignal.timeout(15_000)]),
-    headers:{authorization:'Bearer '+config.key,'content-type':'application/json'},body:JSON.stringify(input)},{config,counting:true});
+  const res = await providerRequest(send, address, input, {
+    config, counting:true, signal:AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
+  });
   if ([401,403,404].includes(res.status)) throw setup();
   if (!res.ok) throw problem(502,'network','이번 단계의 AI 사용량을 확인하지 못했어요.');
   const receipt = JSON.parse(await limitedText(res,8192));
@@ -280,7 +287,7 @@ function providerUsage(reply,useResponses) {
 async function modelStep(send, config, payload, image, signal,billing,counted,computer) {
   const official = config.url.origin === 'https://api.openai.com';
   const picture = image && config.vision;
-  const input = counted?.input ?? (computer ? {model:config.model,...computer.request} : countedSol(config) ? responsesInput(config,payload,image) : null);
+  const input = counted?.input ?? responsesInput(config,payload,image,computer);
   // Both plans use the same Sol endpoint. Only KRW-based entitlements count
   // tokens first and lower max_output_tokens to fit the remaining balance.
   const body = input ? {...input,max_output_tokens:counted?.maxOutput ?? MAX_COMPLETION_TOKENS,
@@ -294,9 +301,7 @@ async function modelStep(send, config, payload, image, signal,billing,counted,co
   };
   const upstreamSignal = AbortSignal.any([signal,AbortSignal.timeout(60_000)]);
   const url = input ? new URL('/v1/responses',config.url) : config.url;
-  const res = await providerRequest(send,url,{method:'POST',redirect:'error',cache:'no-store',
-    headers:{authorization:'Bearer '+config.key,'content-type':'application/json'},
-    body:JSON.stringify(body),signal:upstreamSignal},{config,billing,useResponses:Boolean(input)});
+  const res = await providerRequest(send, url, body, {config, billing, signal:upstreamSignal, useResponses:Boolean(input)});
   if ([400,401,403,404].includes(res.status)) throw setup();
   if (!res.ok) throw problem(502,'network','요기 모델에 연결하지 못했어요.');
   // A dropped body or timed-out stream is a connection failure. Only a
@@ -432,23 +437,20 @@ export function createHandler(env, send = fetch) {
             throw problem(503,'network','요기 모델 이용 권한을 확인하지 못했어요.');
           }
           const paidByCost = reservation.plan==='pro' && reservation.usage?.unit==='krw';
-          // A task-counted step that fails here gave the user nothing, so its
-          // slot goes back. A lost ACK or a failed report leaves it counted.
-          const release = async () => {
-            if (paidByCost) return;
-            const args = {p_user_id:userId,p_observation_id:payload.observationId};
-            try { await db.rpc('yogi_fail_monthly_step',args); }
-            catch { await db.rpc('yogi_fail_monthly_step',args).catch(()=>{}); }
+          // Both reports are idempotent for the same observation. Keep the original
+          // charge if neither acknowledgement arrives. Never repeat model generation.
+          const report = async (name, fields = {}) => {
+            const args = {p_user_id:userId, p_observation_id:payload.observationId, ...fields};
+            try { await db.rpc(name, args); }
+            catch { await db.rpc(name, args).catch(()=>{}); }
           };
+          const release = () => paidByCost ? undefined : report('yogi_fail_monthly_step');
           const config = reservation.plan==='pro' ? pro : reservation.plan==='free' ? free : null;
           if (!config) { await release(); throw setup(); }
           if (paidByCost && !hold) throw setup();
-          const settle = async charge => {
-            if (!Number.isSafeInteger(charge) || charge < 0 || charge > hold) return;
-            // A lost ACK or a failed settlement leaves the original hold in place.
-            const args = {p_user_id:userId,p_observation_id:payload.observationId,p_actual_micro_krw:charge};
-            try { await db.rpc('yogi_settle_monthly_step',args); }
-            catch { await db.rpc('yogi_settle_monthly_step',args).catch(()=>{}); }
+          const settle = charge => {
+            if (Number.isSafeInteger(charge) && charge >= 0 && charge <= hold)
+              return report('yogi_settle_monthly_step', {p_actual_micro_krw:charge});
           };
           let counted;
           if (paidByCost && useCounter) {

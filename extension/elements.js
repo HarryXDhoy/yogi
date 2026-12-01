@@ -128,29 +128,11 @@
         if (node !== host && node.shadowRoot) pending.push(node.shadowRoot);
     }
   }
-  function withinRegion(el, within) {
-    if (!within) return true;
-    for (let node = el; node; node = node.getRootNode().host)
-      if (within.contains(node)) return true;
-    return false;
-  }
-  function* controls(host, within) {
+  function* controls(host) {
     for (const root of roots(host)) {
       for (const el of root.querySelectorAll(selector))
-        if (el !== host && el.type !== 'password' && withinRegion(el, within)) yield el;
+        if (el !== host && el.type !== 'password') yield el;
     }
-  }
-  function collect(question, host, within, limit = 75) {
-    const result = [], words = question.toLowerCase().match(/[\p{L}\d]{2,}/gu) || [];
-    for (const el of controls(host, within)) {
-      const surface = anchor(el);
-      if (!surface) continue;
-      const name = label(el);
-      if (!name) continue;
-      const relevance = words.filter(w => name.toLowerCase().includes(w)).length;
-      result.push({ element: el, anchor: surface, name, role: role(el), relevance });
-    }
-    return result.sort((a, b) => b.relevance - a.relevance).slice(0, limit);
   }
   function safeButton(el) {
     if (!visible(el) || el.isContentEditable || el.form || el.closest('form,a[href]')) return false;
@@ -179,5 +161,5 @@
       panel.getAttribute('role') === 'region' &&
       (panel.getAttribute('aria-labelledby') || '').split(/\s+/).includes(el.id);
   }
-  return void (globalThis.YogiElements = { visible, anchor, label, role, collect, safeButton, roots, controls });
+  globalThis.YogiElements = {visible, anchor, label, role, safeButton, roots, controls};
 })();
