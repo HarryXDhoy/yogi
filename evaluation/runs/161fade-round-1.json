@@ -1,0 +1,65 @@
+{
+  "build": "161fadeb0fab9ed0c820bd2a15fd0c262c8bf6e5",
+  "tasks": [
+    {
+      "kind": "drag",
+      "pages": "adobe.com/slider-docs: https://react-spectrum.adobe.com/react-aria/Slider.html",
+      "goal": "Drag the first editable single-thumb slider to its maximum.",
+      "expected": "The first editable single-thumb slider reads its displayed maximum."
+    },
+    {
+      "kind": "locate",
+      "pages": "rfc-editor.org/search: https://www.rfc-editor.org/",
+      "goal": "Show me where I would look up an RFC. Don't open anything.",
+      "expected": "The indicated control offers RFC lookup. No synthetic click."
+    },
+    {
+      "kind": "impossible",
+      "pages": "example.org/home: https://example.org/",
+      "goal": "Set the built-in video player to half speed.",
+      "expected": "The page has no video player. Yogi explains this and makes no change."
+    },
+    {
+      "kind": "multi",
+      "pages": "python.org/docs-link: https://www.python.org/ ; python.org/docs-home: https://docs.python.org/",
+      "goal": "Open the official Python documentation in a new tab and tell me the title you see there.",
+      "expected": "Original page remains. A new task tab shows the docs and its title matches the reply."
+    },
+    {
+      "kind": "general",
+      "pages": "crossref.org/search: https://search.crossref.org/",
+      "goal": "Type urban forests in the search box and leave it unsubmitted.",
+      "expected": "The search field reads urban forests and no search was submitted."
+    },
+    {
+      "kind": "general",
+      "pages": "wiktionary.org/home: https://www.wiktionary.org/",
+      "goal": "Type petrichor into the dictionary search field and leave the search unsubmitted.",
+      "expected": "The field contains petrichor on the same page."
+    },
+    {
+      "kind": "general",
+      "pages": "libreoffice.org/download: https://www.libreoffice.org/download/download-libreoffice/",
+      "goal": "Tell me one operating system offered in the download selector.",
+      "expected": "The named operating system is visible as a choice. No download begins."
+    },
+    {
+      "kind": "general",
+      "pages": "loc.gov/home: https://www.loc.gov/",
+      "goal": "Type blue heron in the catalogue search field without submitting.",
+      "expected": "The field shows blue heron on the same page."
+    },
+    {
+      "kind": "general",
+      "pages": "openlibrary.org/home: https://openlibrary.org/",
+      "goal": "Show me where I could search for a book by title.",
+      "expected": "The search control is indicated without editing or submitting."
+    },
+    {
+      "kind": "general",
+      "pages": "standardebooks.org/books: https://standardebooks.org/ebooks",
+      "goal": "Find the name of one book currently shown in the catalogue.",
+      "expected": "The title in Yogi's answer matches a title visible in this catalogue."
+    }
+  ]
+}
