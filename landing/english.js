@@ -101,7 +101,7 @@ globalThis.YogiSiteEnglish = Object.freeze({
   "질문과 지금 화면에 보이는 글, 버튼·입력칸의 이름과 상태를 모델에 보냅니다. 입력칸에 이미 적힌 글과 코드, 대화창의 내용은 보내지 않아요.": "Yogi sends your question, visible page text and control labels or states to its AI service. It excludes existing form values, code and chat contents on the page.",
   "언제든 멈출 수 있어요": "Stop whenever you want",
   "상태 표시줄에서 요기가 지금 하는 일을 볼 수 있어요.": "See what Yogi is doing in the activity bar. Press",
-  "를 누르면 바로 멈추고, 한 번의 요청은 최대 18단계까지만 진행합니다.": "to stop. A request can run for up to 18 steps.",
+  "를 누르면 바로 멈추고, 한 번의 요청은 최대 32단계까지만 진행합니다.": "to stop. A request can run for up to 32 steps.",
   "부른 탭에서만 시작해요": "Start in the tab you choose",
   "아이콘이나 단축키로 호출한 탭에서 시작하고, 다른 사이트는 Chrome에서 접근을 허용했을 때만 이어갑니다.": "Open Yogi with its icon or shortcut. Yogi can continue on other sites once you grant Chrome’s site access permission.",
   "오늘 하던 일부터": "Start with something",

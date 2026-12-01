@@ -44,6 +44,8 @@
     const doc=root.ownerDocument, button=root.querySelector('.dictate'), edit=root.querySelector('.editDictation');
     const fallback=root.querySelector('.dictationFallback');
     let choosing=false, target=null, failedMark=null, staged=null, last=null, revision=0, revising=null, requestEdit=false;
+    let recording=false;
+    function refresh() { button.textContent=recording || choosing ? uiText`받아쓰기 취소` : uiText`받아쓰기`; }
     const speech=globalThis.YogiVoice.session({
       win:doc.defaultView, active, literal:true, maxLength:6000, microphone,
       openVoicePage() {
@@ -53,8 +55,9 @@
         openFallback(mark);
       },
       update(state) {
-        button.setAttribute('aria-pressed',String(state.mic || choosing));
-        button.textContent=state.mic || choosing ? uiText`받아쓰기 취소` : uiText`받아쓰기`;
+        recording=state.mic;
+        button.setAttribute('aria-pressed',String(recording || choosing));
+        refresh();
         if (state.note) status(state.note);
         if (!state.mic && state.note) {
           failedMark=state.fallbackAvailable ? target : null;
@@ -172,7 +175,7 @@
       cancelCommand();
       stop();
       choosing=true;
-      button.textContent=uiText`받아쓰기 취소`;
+      refresh();
       button.setAttribute('aria-pressed','true');
       status(uiText`웹페이지에서 받아쓸 입력 위치를 클릭한 뒤 말씀해 주세요.`);
     });
@@ -200,7 +203,7 @@
     }
     for (const name of ['pointerdown','keydown','focusin']) on(doc,name,userInput,{capture:true});
     on(doc,'visibilitychange',() => { if (doc.hidden) stop(); });
-    return {pick,stop,clear,intercept,canApply,committed,acceptVoicePage,
+    return {pick,stop,clear,refresh,intercept,canApply,committed,acceptVoicePage,
       awaitingTarget:()=>choosing, listening:()=>!!target};
   }
   globalThis.YogiDictation=Object.freeze({attach,revisionIntent,revisionRequest,replacement});

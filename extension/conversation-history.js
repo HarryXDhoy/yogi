@@ -3,6 +3,8 @@ globalThis.YogiHistory = (() => {
   const uiText = globalThis.YogiI18n?.message || String.raw;
   const idPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
   const thread = row => row.threadId || row.id;
+  // Saved with the same marker in every language. Versions 0.27–0.28.1 could save the English word.
+  const completed = row => /^(?:완료|Done) · /u.test(row.outcome);
   const slot = owner => 'yogiConversations/' + owner;
   const syncSlot = owner => 'yogiHistorySync/' + owner;
   const deletedKey = (owner, id) => 'yogiDeletedRun/' + owner + '/' + id;
@@ -79,7 +81,7 @@ globalThis.YogiHistory = (() => {
     const replies = new Map(remote.replies.map(r => [r.id,r]));
     for (const r of mine.replies) if (!replies.has(r.id)) replies.set(r.id,r);
     return {...remote,replies:[...replies.values()].slice(0,32),
-      outcome:remote.outcome?.startsWith('완료 · ') && !mine.outcome?.startsWith('완료 · ') ? remote.outcome : mine.outcome || remote.outcome};
+      outcome:completed(remote) && !completed(mine) ? remote.outcome : mine.outcome || remote.outcome};
   }
   async function exchange(owner) {
     do {
@@ -183,7 +185,7 @@ globalThis.YogiHistory = (() => {
           draft:typeof msg.draft === 'string' ? msg.draft.slice(0,6000) : '',
           ...(msg.action === 'blocked' ? {action:'blocked'} : {})});
       } else if (msg.type === 'historyOutcome' && typeof msg.outcome === 'string') {
-        if (existing.outcome?.startsWith('완료 · ') && !msg.outcome.startsWith('완료 · ')) return false;
+        if (completed(existing) && !completed(msg)) return false;
         existing.outcome = msg.outcome.slice(0,640);
       } else return false;
     }

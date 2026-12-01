@@ -652,8 +652,10 @@
       }
       if (structure.length>=12) break;
     }
-    const edited=evidence.filter(s=>s.includes(' · 입력 확인 '));
-    const active=evidence.filter(s=>/checked=true|selected=true| · 선택 |현재 값 /.test(s)).slice(0,5);
+    // These lines were written above in the display language.
+    const inputLine=uiText`${''} · 입력 확인 ${''}`, chosen=' · '+uiText`선택 ${''}`, value=uiText`현재 값 ${''}`;
+    const edited=evidence.filter(s=>s.includes(inputLine));
+    const active=evidence.filter(s=>/checked=true|selected=true/.test(s) || s.includes(chosen) || s.includes(value)).slice(0,5);
     const summary=retained.length>1 ? [uiText`조작 결과 재확인 · ${retained.slice(0,4).join(' / ').slice(0,276)}`] : [];
     const moreText = [...passages,...content,...structure].filter(text=>!screen.some(line=>line.includes(text)));
     const ordered = [...summary, ...readouts, ...retained, ...edited, ...active,
@@ -799,7 +801,7 @@
         if (!name) continue;
         const role = editor ? 'textbox' : structuralButton(el) ? 'button' : el.getAttribute('role')==='option' ? 'option' : E.role(el), context = relatedContext(el);
         const relevance = terms.filter(t => (name+' '+context).toLowerCase().includes(t)).length;
-        pool.push({element:el,anchor,name,role,context,editor,relevance,unnamed:name==='이름 없는 아이콘' && !E.label(el)});
+        pool.push({element:el,anchor,name,role,context,editor,relevance,unnamed:name===uiText`이름 없는 아이콘` && !E.label(el)});
         findScrollArea(el.parentElement);
       }
       const occurrences = new Map();

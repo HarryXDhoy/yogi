@@ -6,6 +6,7 @@
   const sliders='input[type=range],[role=slider]';
   const unsafe=/captcha|\/checkout|\/payment|\/billing|\/login|\/signin|\/oauth|verification|비밀번호|결제|본인.?인증/iu;
   const artTool=/rectangle|ellipse|freehand|draw|pencil|brush|polygon|shape|사각형|타원|그리기|연필|브러시|도형/iu;
+  const unavailable=['authorization_denied','command_failed','invalid','observation_unavailable','owner_conflict','permission_missing','setup','timeout'];
   const own=(el,node)=>!!node && (el===node || el.contains(node) || (el.labels && [...el.labels].some(l=>l.contains(node))));
   const rect=el=>{const b=el.getBoundingClientRect();return {x:b.x,y:b.y,w:b.width,h:b.height};};
   const inside=(r,p)=>p.x>=r.x && p.x<r.x+r.w && p.y>=r.y && p.y<r.y+r.h;
@@ -203,12 +204,13 @@
     if(visitedSurfaces.has(signature))return null;
     visitedSurfaces.add(signature);
     const s={id,current,scene,step:crypto.randomUUID(),active:null};live=s;
-    let ticket, acted=false, effect=false, dragged=false, dragEffect=false, previous=null, missed=0;
+    let ticket, sent=false, acted=false, effect=false, dragged=false, dragEffect=false, previous=null, missed=0;
     let turns=0;
     const blocked=message=>({status:'blocked',message,turns});
     const say=(ko,en)=>language==='en'?en:ko;
     const pass=()=>{
-      record(say('화면 다시 읽기','Read the page again'),'',say('화면 입력을 보류하고 현재 페이지 요소를 다시 확인해요.','Use a fresh set of controls before deciding on another action.'));
+      // Nothing was operated. The planner treats this like its own second look at the page.
+      record(globalThis.YogiI18n?.text('재관찰') ?? '재관찰','',say('화면 입력을 보류하고 현재 페이지 요소를 다시 확인해요.','Use a fresh set of controls before deciding on another action.'));
       return {status:'continue',turns:Math.max(1,turns)};
     };
     const fail=()=>blocked(say('화면 조작 결과를 확인할 수 없어 멈췄어요.','I stopped because I could not verify the effect on the page.'));
@@ -239,7 +241,7 @@
           notes:scene.notes,history:history.slice(-8),...(ticket?{ticket}:{})});
         signal.throwIfAborted();
         if(answer.status==='handoff')return acted?fail():pass();
-        if(answer.status==='blocked')return blocked(answer.message);
+        if(answer.status==='blocked')return blocked(globalThis.YogiI18n?.text(answer.message) ?? answer.message);
         if(answer.status==='done')return acted && effect && (!dragged || dragEffect) ? {status:'done',message:answer.message,turns} : acted?fail():pass();
         if(answer.status!=='actions' || !answer.ticket || !Array.isArray(answer.actions))return fail();
         ticket=answer.ticket;
@@ -257,7 +259,7 @@
           report(action.type,a.e.name);
           const result=await control(action.type,async()=>{
             if(!current() || !valid(s,a))return {ok:false,changed:false};
-            s.active=a;
+            s.active=a;sent=true;
             try {
               const r=await send('computerInput',{step:s.step,actionId:a.id,kind:action.type,target:{ticket:a.id,...a.path[0]},...(action.type==='drag'?{path:a.path}:{})});
               return {ok:r.ok===true,changed:false};
@@ -274,6 +276,10 @@
         await new Promise(resolve=>setTimeout(resolve,180));
       }
       return fail();
+    } catch(error) {
+      // Chrome or the server refused this view before any input. The task can still use the page elements.
+      if(sent || signal.aborted || !current() || !unavailable.includes(error.code))throw error;
+      return pass();
     } finally {signal.removeEventListener('abort',cancel);if(live===s)live=null;await send('computerClose',{}).catch(()=>{});}
   }
   globalThis.YogiComputerPage={run,expectedPointer,probe};

@@ -6,7 +6,7 @@ const vm = require('node:vm');
 const {webcrypto} = require('node:crypto');
 
 // In-memory DOM contract doubles. No browser, fixture website, file or HTTP server.
-function environment() {
+function environment(language = '') {
   const location=new URL('https://reading.example/articles/intro'), nodes=[];
   function matches(el,spec) {
     return spec.split(',').some(part=>{
@@ -62,6 +62,10 @@ function environment() {
     MutationObserver:class {observe(){}disconnect(){}takeRecords(){return [];}},
     getComputedStyle:()=>({display:'block',visibility:'visible',cursor:'default',backgroundImage:'none',maskImage:'none',filter:'none'}),
     YogiElements:elements,YogiTyping:typing,YogiScroll:{move:n=>{n.scrollTop+=20;}}});
+  if (language) {
+    for (const name of ['english.js','i18n.js']) vm.runInContext(readFileSync(path.join(__dirname,'../extension',name),'utf8'),context);
+    context.YogiI18n.set(language);
+  }
   vm.runInContext(readFileSync(path.join(__dirname,'../extension/destinations.js'),'utf8'),context);
   vm.runInContext(readFileSync(path.join(__dirname,'../extension/agent-keys.js'),'utf8'),context);
   vm.runInContext(readFileSync(path.join(__dirname,'../extension/page-agent.js'),'utf8'), context);
@@ -567,6 +571,42 @@ test('vision geometry requires a small isolated visible SVG, current IDs and a v
   assert.equal(page.observe('메뉴').viewportMap,undefined);
   document.hit=icon;node('image','',{},svg);assert.equal(page.observe('메뉴').viewportMap,undefined);
   assert.equal(api.visualMap(frame.viewportMap.batch,'after','request'),null);
+});
+
+test('an unlabeled icon keeps its restrictions and reaches local vision in either display language',()=>{
+  for (const language of ['','ko','en']) {
+    const {node,page,document}=environment(language),b=node('button','',{type:'button'}),svg=node('svg','',{},b);
+    document.hit=node('path','',{},svg);
+    const frame=page.observe('메뉴를 열어줘');
+    assert.equal(frame.candidates.length,1,language);
+    // Nothing says what this icon does, so it cannot be pressed before vision describes it.
+    assert.deepEqual([...frame.candidates[0].actions],[],language);
+    assert.equal(frame.viewportMap?.items.length,1,language);
+    b.attrs['aria-haspopup']='menu';
+    assert.deepEqual([...page.observe('메뉴를 열어줘').candidates[0].actions],['click'],language);
+  }
+});
+
+test('confirmed edits and current selections outrank page text in either display language',async()=>{
+  for (const language of ['','ko','en']) {
+    const {node,page}=environment(language);
+    for (let i=0;i<12;i++) node('h2','제목 '+i);
+    for (let i=0;i<8;i++) node('output','알림 '+i);
+    for (let i=0;i<10;i++) node('input','선택지 '+i,{type:'checkbox'}).checked=false;
+    const input=node('input','검색창',{type:'search'});
+    node('input','밝기',{type:'range',value:'7',min:'1',max:'9',step:'1'});
+    const select=node('select','글꼴');
+    select.options=['고딕','명조'].map((label,index)=>({label,index,disabled:false,hidden:false,closest:()=>null,get selected(){return select.selectedIndex===index;}}));
+    select.selectedIndex=1;
+    Object.defineProperty(select,'selectedOptions',{get:()=>[select.options[select.selectedIndex]]});
+    const field=page.observe('검색').candidates.find(c=>c.name==='검색창');
+    assert.ok((await page.execute({id:field.id,action:'type',value:'점검'},{allowWrite:true})).ok,language);
+    const seen=page.observe('확인').evidence.slice(0,8);
+    const expected=language==='en' ? ['검색창 · Input verified 점검','밝기 · Current value 7','글꼴 · Selected 명조'] :
+      ['검색창 · 입력 확인 점검','밝기 · 현재 값 7','글꼴 · 선택 명조'];
+    for (const line of expected) assert.ok(seen.includes(line),language+' lacks '+line+' in '+seen.join(' | '));
+    assert.equal(input.value,'점검');
+  }
 });
 
 test('auto can draft in a verified empty code surface without executing it, while existing code needs the higher mode',async()=>{

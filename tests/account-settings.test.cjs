@@ -14,7 +14,7 @@ function element() {
   };
 }
 
-async function openSettings(permissions = {}, {window = new EventTarget(), saved = {}} = {}) {
+async function openSettings(permissions = {}, {window = new EventTarget(), saved = {}, unreadable = false, translated = false} = {}) {
   // Simulate opening an old bookmarked connection link after upgrading the extension.
   const row = {provider:'custom', personalModel:true, modelRevision:4, profiles:{custom:{model:'previous-model'}}, ...saved};
   const account = {state:'pro', defaultModel:'included-pro-model'};
@@ -25,7 +25,10 @@ async function openSettings(permissions = {}, {window = new EventTarget(), saved
   const chrome = {
     storage:{local:{
       setAccessLevel:async()=>{}, set:async changes=>Object.assign(row,changes),
-      get:async keys => Object.fromEntries([keys].flat().map(k=>[k,structuredClone(row[k])])),
+      get:async keys => {
+        if (unreadable) throw Error('storage is unavailable');
+        return Object.fromEntries([keys].flat().map(k=>[k,structuredClone(row[k])]));
+      },
     },onChanged:{addListener:f=>changes.push(f)}},
     permissions:{contains:async()=>false,onAdded:noEvents,onRemoved:noEvents,...permissions},
     runtime:{sendMessage:async msg=>{
@@ -40,8 +43,8 @@ async function openSettings(permissions = {}, {window = new EventTarget(), saved
   const ctx = vm.createContext({chrome,document:doc,window,location:{hash:'#provider=custom&mode=api'},
     clearTimeout, setTimeout, queueMicrotask, YogiCursor:{create:()=>({idle(){},color(){}})},
   });
-  for (const file of ['config.js','account-ui.js','narration.js','settings.js']) await vm.runInContext(source(file),ctx);
-  return {calls, nodes, row, account, doc, async change(details) {
+  for (const file of [...(translated ? ['english.js','i18n.js'] : []),'config.js','account-ui.js','narration.js','settings.js']) await vm.runInContext(source(file),ctx);
+  return {calls, nodes, row, account, doc, ui:ctx.YogiI18n, async change(details) {
     for (const listener of changes) listener(details,'local');
     await settled();
   }};
@@ -203,4 +206,21 @@ test('switching away from the settings tab cancels its preview once and does not
   preview.onclick();
   assert.equal(speech.spoken.length,2);
   preview.onclick();
+});
+
+test('settings that cannot be opened say so instead of showing an empty alert',async()=>{
+  const app=await openSettings({}, {unreadable:true});
+  const alert=app.nodes.get('settings-error');
+  assert.equal(alert.hidden,false);
+  assert.equal(alert.textContent,'설정을 열 수 없어요. 확장 프로그램을 다시 불러와 주세요.');
+});
+
+test('color names follow a language chosen while settings are open',async()=>{
+  const app=await openSettings({}, {translated:true});
+  const names=()=>app.nodes.get('presets').children.map(button=>button.title);
+  assert.deepEqual(names(),['보라','민트','코랄','파랑','흰색','먹색']);
+  app.ui.set('en');
+  assert.deepEqual(names(),['Purple','Mint','Coral','Blue','White','Ink']);
+  app.ui.set('ko');
+  assert.deepEqual(names(),['보라','민트','코랄','파랑','흰색','먹색']);
 });

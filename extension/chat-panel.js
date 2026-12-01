@@ -2,6 +2,12 @@
 (() => {
   const uiText = globalThis.YogiI18n?.message || String.raw;
   if (globalThis.YogiChatPanel) return;
+  // Saved outcomes start with the same marker in every language. Versions 0.27–0.28.1 saved it in the display language.
+  const done = /^(?:완료|Done) · /u, paused = /^(?:멈춤|Paused) · /u, stopped = /^(?:작업을 중단했어요|Task stopped)\./u;
+  function outcomeText(outcome) {
+    if (paused.test(outcome)) return uiText`멈춤 · ${outcome.replace(paused,'')}`;
+    return done.test(outcome) ? outcome.replace(done,'') : outcome.replace(stopped,() => uiText`작업을 중단했어요.`);
+  }
   function attach({root, on, read, resetWork, pauseWork, focusInput, getModelRevision = () => undefined}) {
     const find = key => root.querySelector('.' + key);
     const panel = find('panel'), home = find('chatHome'), log = find('chatLog');
@@ -21,7 +27,7 @@
       return node;
     }
     function answer(row) {
-      return (row.outcome || row.replies?.at(-1)?.guide || '').replace(/^완료 · /u,'');
+      return outcomeText(row.outcome || row.replies?.at(-1)?.guide || '');
     }
     function paint(scroll = false) {
       panel.classList.toggle('historyOpen',archiveOpen);
@@ -223,12 +229,11 @@
     }
     function memoryTurn(row) {
       const replies = row.replies || [];
-      const outcome = excerpt(row.outcome,640).replace(/^완료 · /u,'');
+      const outcome = excerpt(row.outcome,640).replace(done,'');
       const useful = replies.findLast(r => r.action !== 'blocked' && r.guide);
       const guide = useful?.guide;
       const prior = replies.findLast(r => r.action !== 'blocked' && r.guide && r.guide !== guide);
-      const stopped = /^(멈춤 · |작업을 중단했어요\.)/u.test(outcome);
-      const parts = stopped ? [guide, outcome, useful?.reason] :
+      const parts = paused.test(outcome) || stopped.test(outcome) ? [guide, outcome, useful?.reason] :
         [outcome, guide, useful?.reason, prior?.guide];
       const answer = [...new Set(parts.map(part => excerpt(part,400)).filter(Boolean))].join('\n');
       const draft = replies.findLast(r => r.draft)?.draft;
@@ -289,7 +294,7 @@
       if (!row) return;
       if (fields.replyId && !(row.replies || []).some(r=>r.id===fields.replyId))
         row.replies.push({id:fields.replyId,guide:fields.guide,reason:fields.reason,draft:fields.draft,action:fields.action});
-      if (fields.outcome && !(row.outcome?.startsWith('완료 · ') && !fields.outcome.startsWith('완료 · '))) row.outcome = fields.outcome;
+      if (fields.outcome && !(done.test(row.outcome) && !done.test(fields.outcome))) row.outcome = fields.outcome;
       if (fields.evidence) row.evidence = fields.evidence;
       paint();
     }

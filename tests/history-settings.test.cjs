@@ -6,7 +6,7 @@ const vm = require('node:vm');
 
 const source = readFileSync(join(__dirname, '../extension/history-view.js'), 'utf8');
 
-function settings() {
+function settings(language = '') {
   const elements = new Map(), calls = [];
   let changed, respond;
   function node() {
@@ -27,7 +27,12 @@ function settings() {
     runtime:{async sendMessage(msg) { calls.push(msg); return {ok:true,value:await respond(msg)}; }},
     storage:{onChanged:{addListener(callback) { changed = callback; }}},
   };
-  vm.runInNewContext(source,{document,chrome,window:{confirm:() => true}});
+  const ctx = vm.createContext({document,chrome,window:{confirm:() => true}});
+  if (language) {
+    for (const name of ['english.js','i18n.js']) vm.runInContext(readFileSync(join(__dirname,'../extension',name),'utf8'),ctx);
+    ctx.YogiI18n.set(language);
+  }
+  vm.runInContext(source,ctx);
   return {field,calls,accountChanged:() => changed({yogiCloudSession:{}},'local'),setResponse(fn) { respond = fn; }};
 }
 
@@ -69,4 +74,28 @@ test('switching accounts immediately clears old history and any import receipt w
   finish({items:[],syncPending:true,historyOwner:'new'});
   await new Promise(resolve => setImmediate(resolve));
   assert.match(page.field('#history-note').textContent,/동기화 대기/);
+});
+
+test('a saved answer is not repeated as its own outcome, and stop notices follow the display language',async () => {
+  for (const language of ['','ko','en']) {
+    const page = settings(language), at = Date.now();
+    const texts = node => [node.textContent,...(node.children || []).flatMap(texts)].filter(Boolean);
+    const english = language === 'en';
+    for (const [outcome,expected] of [['완료 · 찾았어요.',1],['Done · 찾았어요.',1]]) {
+      page.setResponse(() => ({historyOwner:'a',items:[{id:'1',at,question:'질문',outcome,
+        replies:[{guide:'찾았어요.',reason:'찾았어요.'}]}]}));
+      await page.field('#chat-history').toggle();
+      assert.equal(texts(page.field('#history-list')).filter(text => text.includes('찾았어요.')).length,expected,language+outcome);
+    }
+    for (const [outcome,shown] of [['완료 · 다른 결과',english ? 'Done · 다른 결과' : '완료 · 다른 결과'],
+      ['Done · 다른 결과',english ? 'Done · 다른 결과' : '완료 · 다른 결과'],
+      ['멈춤 · 로그인이 필요해요.',english ? 'Paused · 로그인이 필요해요.' : '멈춤 · 로그인이 필요해요.'],
+      ['Paused · 로그인이 필요해요.',english ? 'Paused · 로그인이 필요해요.' : '멈춤 · 로그인이 필요해요.'],
+      ['작업을 중단했어요.',english ? 'Task stopped.' : '작업을 중단했어요.'],
+      ['Task stopped.',english ? 'Task stopped.' : '작업을 중단했어요.']]) {
+      page.setResponse(() => ({historyOwner:'a',items:[{id:'1',at,question:'질문',outcome,replies:[]}]}));
+      await page.field('#chat-history').toggle();
+      assert.ok(texts(page.field('#history-list')).includes(shown),language+' '+outcome);
+    }
+  }
 });

@@ -122,6 +122,9 @@ test('only clients advertising conversation support receive the recall and memor
       const instructions=request.body.instructions ?? request.body.messages[0].content;
       assert.equal(instructions.includes('action="recall"'),supportsRecall);
       assert.equal(instructions.includes('참고 자료가 없거나'),supportsRecall);
+      // The runner ends a recall question only on these exact replies.
+      for (const miss of ['현재 대화 기록에서 찾을 수 없어요.','Couldn’t find that in this conversation.'])
+        assert.equal(instructions.includes('"'+miss+'"'),supportsRecall);
     }
   }
 });

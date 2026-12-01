@@ -22,6 +22,12 @@
     if (!response?.ok) throw Error(uiText`대화 기록을 확인하지 못했어요. 목록을 다시 열어 주세요.`);
     return response.value;
   }
+  // Saved outcomes start with the same marker in every language. Versions 0.27–0.28.1 saved it in the display language.
+  const done = /^(?:완료|Done) · /u, paused = /^(?:멈춤|Paused) · /u, stopped = /^(?:작업을 중단했어요|Task stopped)\./u;
+  function outcomeText(outcome) {
+    if (done.test(outcome)) return uiText`완료 · ` + outcome.replace(done,'');
+    return paused.test(outcome) ? uiText`멈춤 · ` + outcome.replace(paused,'') : outcome.replace(stopped,() => uiText`작업을 중단했어요.`);
+  }
   function row(turns, open, owner) {
     const details = document.createElement('details');
     const first = turns[0], id = first.threadId || first.id;
@@ -40,7 +46,7 @@
         if (reply.draft) block.append(element('pre',reply.draft));
         details.append(block);
       }
-      if (item.outcome && item.outcome.replace(/^완료 · /u,'')!==item.replies.at(-1)?.guide) details.append(element('p',item.outcome));
+      if (item.outcome && item.outcome.replace(done,'')!==item.replies.at(-1)?.guide) details.append(element('p',outcomeText(item.outcome)));
       if (!item.replies.length && !item.outcome) details.append(element('p',uiText`저장된 답변이 아직 없어요.`));
     }
     const remove = element('button',uiText`이 대화 삭제`);

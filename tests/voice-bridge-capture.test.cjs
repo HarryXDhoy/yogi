@@ -114,7 +114,7 @@ test('focus loss, navigation, close and worker-port loss release the active capt
   }
 });
 
-function recorder() {
+function recorder(bindings={}) {
   const via=port(),state={permission:'prompt',queries:0,captures:0,recognitions:[]};
   const track={readyState:'live',stop(){this.stops=(this.stops||0)+1;}};
   const stream={getTracks:()=>[track],getAudioTracks:()=>[track]};
@@ -128,7 +128,7 @@ function recorder() {
     start(mic){ this.mic=mic; }
     abort(){ this.aborted=true; }
   }
-  run('voice-recorder.js',{chrome,navigator,SpeechRecognition:Recognition,window:{addEventListener(){}}});
+  run('voice-recorder.js',{chrome,navigator,SpeechRecognition:Recognition,window:{addEventListener(){}},...bindings});
   const start=async(requestId=id)=>{via.onMessage.emit({type:'start',id:requestId}); await next();};
   return {via,state,start,track,stream,navigator};
 }
@@ -160,6 +160,24 @@ test('offscreen rechecks permission on every start, never requests permission it
     assert.equal(f.state.captures,1);
     assert.equal(f.state.queries,4);
   } finally { f.via.disconnect(); }
+});
+
+test('a recorder that loses its connection while announcing a start leaves no timer behind',async()=>{
+  const timers=new Set();
+  const clock={setInterval(){ const timer={}; timers.add(timer); return timer; },clearInterval(timer){ timers.delete(timer); }};
+  const listening=recorder(clock);
+  listening.state.permission='granted';
+  await listening.start();
+  assert.equal(timers.size,1);
+  listening.via.onMessage.emit({type:'stop',id});
+  assert.equal(timers.size,0);
+
+  const lost=recorder(clock);
+  lost.state.permission='granted';
+  lost.via.postMessage=()=>{ throw Error('Attempting to use a disconnected port object'); };
+  await lost.start();
+  assert.equal(lost.track.stops,1);
+  assert.equal(timers.size,0);
 });
 
 test('a stream released after cancellation never reaches recognition',async()=>{

@@ -707,10 +707,11 @@
       $('.approvalNotice').textContent = text;
       $('.approvalNotice').hidden = !text;
     }
+    function approvalLabel(mode) { return globalThis.YogiI18n?.text(approvalModes[mode][0]) || approvalModes[mode][0]; }
     function setApproval(mode, ready) {
       approvalMode = mode;
       approvalReady = ready;
-      const label = globalThis.YogiI18n?.text(approvalModes[mode][0]) || approvalModes[mode][0];
+      const label = approvalLabel(mode);
       $('.approvalLabel').textContent = label;
       approvalToggle.setAttribute('aria-label', uiText`승인 방식: ${label}`);
       approvalToggle.dataset.ready = String(ready);
@@ -769,7 +770,7 @@
       } catch {
         if (closed) return;
         approvalSaveFailed = true;
-        approvalNote(uiText`저장하지 못했어요. 이 탭은 ‘${approvalModes[approvalMode][0]}’로 진행해요. 다시 선택해 주세요.`);
+        approvalNote(uiText`저장하지 못했어요. 이 탭은 ‘${approvalLabel(approvalMode)}’으로 진행해요. 다시 선택해 주세요.`);
       } finally {
         approvalSaving = false;
         approvalToggle.removeAttribute('aria-busy');
@@ -911,7 +912,7 @@
       const run = agent;
       if (!run) return;
       if (run.historyStarted && !run.historyFinished && !keepHandoff && !run.transferring)
-        void saveHistory(run,'historyOutcome',{outcome:uiText`작업을 중단했어요.`});
+        void saveHistory(run,'historyOutcome',{outcome:'작업을 중단했어요.'});
       agent = null;
       $('.stopTask').hidden = true;
       run.controller.abort();
@@ -1279,7 +1280,9 @@
       if (result.status !== 'guidance') cursor.idle(anchor);
       preserveGuidance = result.status==='guidance' || result.status==='handoff';
       if (result.status==='handoff' && delivery?.state) return;
-      const prefix = result.status === 'done' ? uiText`완료 · ` : result.status === 'blocked' ? uiText`멈춤 · ` : '';
+      // The worker, server and other devices compare these saved markers, so they stay the same in
+      // every language. The chat translates them for display.
+      const prefix = result.status === 'done' ? '완료 · ' : result.status === 'blocked' ? '멈춤 · ' : '';
       if (result.evidence) chat.change(run.id,{evidence:result.evidence});
       offerSuggestions(run,result,page);
       if (result.status==='handoff') status(result.message);
@@ -1292,7 +1295,8 @@
           status(accountControls.limitMessage || $('.planStatus').textContent || uiText`요기 이용 상태를 확인하고 있어요.`);
         return false;
       }
-      q = q.trim();
+      // Text copied from Word or PowerPoint can hold control characters, which a model request cannot carry.
+      q = q.replace(/[\u000b\u000c]/gu,'\n').replace(/[\u0000-\u0008\u000e-\u001f\u007f]/gu,' ').trim();
       if (!q) { question.focus(); return false; }
       quotaDialog?.hide();
       subjectPicker?.rememberGuidance(null);
@@ -1329,9 +1333,9 @@
             if (files.length) attachments.replace(files);
           }
           const exhausted=err.code==='monthly_limit' && accountControls.limitMessage;
-          const detail=uiText`멈춤 · ${exhausted || err.message || uiText`현재 화면에서 진행할 수 없어요.`}`;
-          status(detail);
-          if (run.historyStarted) await saveHistory(run,'historyOutcome',{outcome:detail});
+          const reason=exhausted || err.message || uiText`현재 화면에서 진행할 수 없어요.`;
+          status(uiText`멈춤 · ${reason}`);
+          if (run.historyStarted) await saveHistory(run,'historyOutcome',{outcome:'멈춤 · '+reason});
           else if (run.backgroundAuthorized) await message('agentDisarm',{runId:run.id,closeRun:true}).catch(()=>{});
         }
       }).finally(() => {
@@ -1689,6 +1693,8 @@
       languageUpdated = true;
       host.lang = globalThis.YogiI18n.language;
       setApproval(approvalMode, approvalReady);
+      voice.refresh?.();
+      dictation?.refresh?.();
     }, listeners.signal);
     host.lang = globalThis.YogiI18n?.language || 'ko';
     const preferencesReady = (verifiedPreferences ? Promise.resolve(verifiedPreferences) : message('preferences'))

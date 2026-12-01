@@ -105,7 +105,8 @@ globalThis.YogiComputerWorker=(()=>{
   async function dispatch(message,sender) {
     try {return await handle(message,sender);}
     catch(cause) {
-      if(['authorization_denied','target_changed','target_outside_viewport','permission_missing','debugger_detached','document_changed','command_failed','observation_unavailable','timeout'].includes(cause.code))
+      // The driver names every failure with a bare code. The panel needs a sentence.
+      if(cause.code==='document_changed' || cause.message===cause.code)
         throw Object.assign(Error(message.language==='en'?'I lost the current drawing surface. Check the tab and try again.':'작업하던 화면이나 조작 권한이 바뀌었어요. 탭을 확인하고 다시 시도해 주세요.'),{code:cause.code});
       throw cause;
     }

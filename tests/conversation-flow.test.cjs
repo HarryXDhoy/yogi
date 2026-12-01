@@ -18,7 +18,7 @@ function element() {
   };
 }
 
-function profile() {
+function profile(language = '') {
   const storage = new Map();
   const session = new Map([['doc',4]]);
   const sender = {tab:{id:4}, documentId:'doc'};
@@ -37,6 +37,10 @@ function profile() {
       remove:async key => storage.delete(key)
     }}}
   });
+  if (language) {
+    for (const name of ['english','i18n']) vm.runInContext(readFileSync(join(__dirname,'../extension',name+'.js'),'utf8'),ctx);
+    ctx.YogiI18n.set(language);
+  }
   for (const name of ['conversation-history','chat-panel','destinations','agent-model','agent-runner']) {
     vm.runInContext(readFileSync(join(__dirname,'../extension',name+'.js'),'utf8'),ctx,{filename:name+'.js'});
   }
@@ -80,11 +84,50 @@ function profile() {
       chat.change(id,{outcome:answer});
       await read('historyOutcome',{runId:id,outcome:answer});
     }
-    return {begin,reply,reopen,archive,archiveButtons,click,root,
+    return {begin,reply,reopen,archive,archiveButtons,click,root,chat,read,
       resume:id => chat.resume(id),newChat:() => click(root.querySelector('.chatNew'))};
   }
   return {open,ctx};
 }
+
+test('a finished answer stays finished and reads naturally in either display language',async () => {
+  for (const language of ['ko','en']) {
+    const {open} = profile(language), panel = open();
+    const shown = () => panel.root.querySelector('.chatLog').children.at(-1).children[1].children[0].textContent;
+    // 0.27–0.28.1 saved these words in the display language.
+    for (const done of ['완료 · ','Done · ']) {
+      const {id} = await panel.begin('전시 날짜가 언제야?');
+      panel.chat.change(id,{outcome:done+'12월 3일이에요.'});
+      assert.equal(shown(),'12월 3일이에요.',language+done);
+      for (const late of ['작업을 중단했어요.','Task stopped.','멈춤 · 늦은 결과']) panel.chat.change(id,{outcome:late});
+      assert.equal(shown(),'12월 3일이에요.',language+done);
+    }
+    for (const paused of ['멈춤 · ','Paused · ']) {
+      const {id} = await panel.begin('열어 줘');
+      panel.chat.change(id,{outcome:paused+'로그인이 필요해요.'});
+      assert.equal(shown(),(language==='en' ? 'Paused · ' : '멈춤 · ')+'로그인이 필요해요.');
+    }
+    for (const stopped of ['작업을 중단했어요.','Task stopped.']) {
+      const {id} = await panel.begin('계속 찾아 줘');
+      panel.chat.change(id,{outcome:stopped});
+      assert.equal(shown(),language==='en' ? 'Task stopped.' : '작업을 중단했어요.');
+    }
+  }
+});
+
+test('a later question gets the useful guidance of a stopped turn before its stop notice in either display language',async () => {
+  for (const outcome of ['멈춤 · 로그인이 필요해요.','Paused · Sign in first.','작업을 중단했어요.','Task stopped.']) {
+    const {open} = profile('en'), panel = open();
+    const {id} = await panel.begin('신청서를 열어 줘');
+    const fields = {replyId:randomUUID(),guide:'신청 메뉴를 눌렀어요.',reason:'신청서가 보여요.',draft:''};
+    panel.chat.change(id,fields);
+    panel.chat.change(id,{outcome});
+    await panel.read('historyReply',{runId:id,...fields});
+    await panel.read('historyOutcome',{runId:id,outcome});
+    const {conversation} = await panel.begin('그다음은 뭐야?');
+    assert.ok(conversation[0].answer.startsWith('신청 메뉴를 눌렀어요.'),outcome+' -> '+conversation[0].answer);
+  }
+});
 
 test('a reopened thread keeps its opening request and recent draft alongside a full action log',async () => {
   const {ctx,open} = profile();
