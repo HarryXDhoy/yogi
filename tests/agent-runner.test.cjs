@@ -735,14 +735,14 @@ test('browser candidates carry a single goal across a search and a return withou
     h.ctx.location.href='https://example.org/current';
     let target;
     const save=async data=>{target=data;return {opened:true};};
-    const result=await h.run({tabDestinations:[{url:'https://www.google.com/',name:'웹 검색 시작',searchHome:true}],
+    const result=await h.run({tabDestinations:[{url:'https://lookup.example/',name:'웹 검색 시작',searchHome:true}],
       returnTab:{name:'원래 탭 · example.org'},openDestination:save,returnDestination:save});
     assert.equal(result.status,'handoff');
     assert.equal(target.runId,'test');
     assert.equal(target.goal,'test');
     assert.equal(target.step,1);
     assert.equal(target.history.at(-1).action,action);
-    assert.equal(target.expectedURL,action==='open_tab'?'https://www.google.com/':undefined);
+    assert.equal(target.expectedURL,action==='open_tab'?'https://lookup.example/':undefined);
     assert.equal(target.searchHome,action==='open_tab'?true:undefined);
     assert.ok(!Object.hasOwn(target,'tabId'));
   }

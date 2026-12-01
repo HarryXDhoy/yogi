@@ -114,7 +114,7 @@ test('Enter accepts ordinary search boxes with hidden defaults, without keeping 
   const {api,node,form}=setup();
   const query=node('textarea',{role:'combobox',name:'q',value:'고래',label:'Search'});
   const hidden=(name,value='v')=>node('input',{type:'hidden',name,value});
-  query.form=form;form.elements=[query,hidden('hl','ko'),hidden('ei','opaque-value'),node('input',{type:'submit',name:'btnK',label:'Google Search'})];
+  query.form=form;form.elements=[query,hidden('language','ko'),hidden('layout','compact'),node('input',{type:'submit',name:'submit_search',label:'Search'})];
   form.elements[3].type='submit';
   const nav=api.navigationFor(query,'Enter');
   assert.equal(new URL(nav.url).search,'?'+new URLSearchParams({q:'고래'}));

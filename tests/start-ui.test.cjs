@@ -5,14 +5,14 @@ const {join} = require('node:path');
 const vm = require('node:vm');
 
 const read = name => readFileSync(join(__dirname, '../extension', name), 'utf8');
-async function fixture({popup=false, hash='', historyLength=2, openReply={ok:true,value:{inline:false,popupDocumentId:'popup-doc'}},
+async function fixture({preferredHome='https://lookup.example/', popup=false, hash='', historyLength=2, openReply={ok:true,value:{inline:false,popupDocumentId:'popup-doc'}},
     permissionReply={ok:true,value:{requestId:'permission-1',hostname:'iana.org',origins:['https://iana.org/*'],goal:'도메인 찾아줘'}}} = {}) {
   const elements = {};
   const document = {documentElement:{dataset:{toolbar:''}},addEventListener() {},getElementById:id => elements[id],createElement() {
     return {ownerDocument:document,value:'',maxLength:1000,children:[],addEventListener(type, handle) { this[type] = handle; },
       setAttribute(key,value) { this[key]=value; }, append(...children) { this.children.push(...children); }, replaceChildren(...children) { this.children = children; },focus() {}};
   }};
-  for (const id of ['starter','intro','close-popup','start-form','goal','start','destination','status','add-file','file-input','files','file-note','mic','mic-note',
+  for (const id of ['starter','intro','close-popup','start-form','goal','start','destination','search-home','search-home-label','status','add-file','file-input','files','file-note','mic','mic-note',
     'composer','site-permission','permission-title','permission-goal','permission-intro','permission-status','permission-allow','permission-site','permission-cancel']) {
     elements[id] = document.createElement();
   }
@@ -20,10 +20,11 @@ async function fixture({popup=false, hash='', historyLength=2, openReply={ok:tru
   elements['permission-allow'].disabled = true;
   const field = elements.goal;
   const requests = [], messages = [], stored = {};
+  const preferences = {searchHome:preferredHome};
   const browser = {
     grant:async () => true, result:async () => ({ok:true,value:{opened:true,requestId:'request-1'}}),
     tabs:{getCurrent:async () => popup ? undefined : {id:4}, query:async () => [{id:41,windowId:8}]},
-    storage:{onChanged:{addListener(handle) { this.handle = handle; }},session:{get:async () => stored}},
+    storage:{local:{get:async()=>({...preferences}),set:async data=>Object.assign(preferences,data)},onChanged:{addListener(handle) { this.handle = handle; }},session:{get:async () => stored}},
     permissions:{contains:async () => false,request(spec) { requests.push(structuredClone(spec)); return browser.grant(); }},
     runtime:{sendMessage(msg) { messages.push(structuredClone(msg)); if (msg.type==='toolbarOpen') return Promise.resolve(openReply);
       if (msg.type==='getStartPermission') return Promise.resolve(permissionReply);
@@ -37,7 +38,7 @@ async function fixture({popup=false, hash='', historyLength=2, openReply={ok:tru
   vm.runInContext(read('start.js'), context);
   await settle();
   return {
-    elements, browser, requests, messages, stored, document, closed:()=>closed, backs:()=>backs, restoredURL:()=>restoredURL, speak:text=>ask(text),
+    elements, browser, requests, messages, stored, preferences, document, closed:()=>closed, backs:()=>backs, restoredURL:()=>restoredURL, speak:text=>ask(text),
     type(value) { field.value = value; field.input(); },
     async attach(files) {
       elements['file-input'].files = files;
@@ -72,16 +73,16 @@ test('a goal without any link starts on the displayed search homepage from a use
   assert.equal(f.elements.start.disabled,true);
   assert.equal(f.requests.length,0);
   f.type('다음 주 서울 날씨 찾아줘');
-  assert.match(f.elements.destination.textContent,/www\.google\.com/);
+  assert.match(f.elements.destination.textContent,/lookup\.example/);
   for (const modifier of [{shiftKey:true},{isComposing:true},{keyCode:229},{isTrusted:false}]) {
     assert.equal(f.enter(modifier),false);
   }
   assert.equal(f.messages.length,0);
   assert.ok(f.enter());
-  assert.deepEqual(f.requests,[{origins:['https://www.google.com/*']}]);
+  assert.deepEqual(f.requests,[{origins:['https://lookup.example/*']}]);
   f.submit();
   await settle();
-  assert.deepEqual(f.messages,[{type:'startWebGoal',goal:'다음 주 서울 날씨 찾아줘',url:'https://www.google.com/'}]);
+  assert.deepEqual(f.messages,[{type:'startWebGoal',goal:'다음 주 서울 날씨 찾아줘',url:'https://lookup.example/'}]);
   assert.equal(f.elements.start.disabled,true);
 });
 
@@ -148,7 +149,7 @@ test('starter sends the chosen file separately and can remove it before retry wi
   f.type(goal);
   f.browser.result = async () => ({ok:false,message:'잠시 후 다시 보내 주세요.'});
   f.submit(); await settle();
-  assert.deepEqual(f.messages[0],{type:'startWebGoal',goal,url:'https://www.google.com/',
+  assert.deepEqual(f.messages[0],{type:'startWebGoal',goal,url:'https://lookup.example/',
     attachments:[{kind:'text',name:'자료.txt',text:await file.text()}]});
   f.elements.files.children[0].children[1].click({isTrusted:true});
   assert.equal(f.elements.files.children.length,0);
@@ -194,7 +195,7 @@ test('the toolbar opens the composer over its original tab and submits only afte
   f.type('내일 날씨 찾아줘');
   assert.equal(f.enter(),true);
   await settle();
-  assert.deepEqual(f.messages[1],{type:'startWebGoal',tabId:41,windowId:8,popupDocumentId:'popup-doc',goal:'내일 날씨 찾아줘',url:'https://www.google.com/'});
+  assert.deepEqual(f.messages[1],{type:'startWebGoal',tabId:41,windowId:8,popupDocumentId:'popup-doc',goal:'내일 날씨 찾아줘',url:'https://lookup.example/'});
   assert.equal(f.closed(),1);
   assert.deepEqual(f.requests,[]);
 });
@@ -287,4 +288,26 @@ test('the native popup starts at toolbar size while standalone and permission pa
     const {document}=await fixture(options);
     assert.equal(Object.hasOwn(document.documentElement.dataset,'toolbar'),toolbar);
   }
+});
+
+test('a blank tab accepts a user-chosen starting site once and keeps the goal out of its URL', async () => {
+  const f = await fixture({preferredHome:''});
+  f.type('Find my evening classes');
+  assert.equal(f.elements.start.disabled, true);
+  assert.equal(f.elements['search-home-label'].hidden, false);
+  const home = f.elements['search-home'];
+  home.value = 'unfamiliar.education';
+  home.input();
+  assert.equal(f.elements.start.disabled, false);
+  f.submit();
+  await settle();
+  assert.equal(f.preferences.searchHome, 'https://unfamiliar.education/');
+  assert.equal(f.messages[0].url, f.preferences.searchHome);
+  const next = await fixture({preferredHome:f.preferences.searchHome});
+  next.type('Open https://other.museum/exhibits');
+  assert.equal(next.elements['search-home-label'].hidden, true);
+  next.submit();
+  await settle();
+  assert.equal(next.messages[0].url, 'https://other.museum/exhibits');
+  assert.equal(next.preferences.searchHome, f.preferences.searchHome);
 });

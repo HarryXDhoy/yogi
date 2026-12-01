@@ -37,15 +37,30 @@
       'textbox'
     );
   }
+  function privateMetadata(node) {
+    return (node.getAttributeNames?.() || []).some(key => key.startsWith('data-') &&
+      (/(?:-ignore$|-(?:chat|message|conversation)(?:-|$))/i.test(key) ||
+       /^(?:chat|message|conversation)(?:[-_ ]|$)/i.test(node.getAttribute(key))));
+  }
+  function containsPrivateMetadata(node) {
+    if (privateMetadata(node)) return true;
+    if (node.children?.length) {
+      for (const child of node.querySelectorAll('*')) if (child.editContext || privateMetadata(child)) return true;
+    }
+    return false;
+  }
   function referenceLabel(el) {
     const privateText = '[hidden],[inert],[aria-hidden="true"],[data-private],[data-sensitive],input,textarea,select,[contenteditable]:not([contenteditable=false])';
     if (!el?.checkVisibility?.({checkOpacity:true,checkVisibilityCSS:true}) || el.closest(privateText)) return '';
-    if (!el.querySelector(privateText)) return clean(el.innerText);
+    for (let parent=el; parent; parent=parent.parentElement || parent.getRootNode?.().host) {
+      if (privateMetadata(parent) || parent.editContext) return '';
+    }
+    if (!el.querySelector(privateText) && !containsPrivateMetadata(el)) return clean(el.innerText);
     const parts = [];
     const walk = node => {
       for (const child of node.childNodes) {
         if (child.nodeType === 3) parts.push(child.nodeValue);
-        else if (child.nodeType === 1 && !child.matches(privateText) && child.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})) walk(child);
+        else if (child.nodeType === 1 && !child.matches(privateText) && !child.editContext && !privateMetadata(child) && child.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})) walk(child);
       }
     };
     walk(el);
@@ -59,9 +74,9 @@
       .filter(Boolean)
       .join(' ');
     const editable =
-      el.isContentEditable || el.matches('textarea,input,[role=textbox],[role=searchbox]');
+      el.isContentEditable || !!el.editContext || el.matches('textarea,input,[role=textbox],[role=searchbox]');
     const authored = clean(named) || clean(el.getAttribute('aria-label')) ||
-      clean(Array.from(el.labels || [], l => l.innerText).join(' '));
+      clean(Array.from(el.labels || [], referenceLabel).join(' '));
     if (authored) return authored;
     if (el.tagName==='SELECT') return clean(el.title) || clean(el.name) || uiText`선택 목록`;
     // On a button the caption is its name; a tooltip often only gives a shortcut.
@@ -71,7 +86,7 @@
     if (editable)
       return (el.matches('input[type=image]') && clean(el.getAttribute('alt'))) ||
         clean(el.getAttribute('placeholder')) || clean(el.title) || clean(el.name);
-    return clean(el.innerText) || clean(el.querySelector('img[alt]')?.alt) ||
+    return (containsPrivateMetadata(el) ? referenceLabel(el) : clean(el.innerText)) || clean(el.querySelector('img[alt]')?.alt) ||
       clean(el.querySelector('svg title')?.textContent) || clean(el.title);
   }
   function visible(el) {
@@ -112,13 +127,21 @@
       return false;
     });
   }
+  // These are privacy boundaries, never targets. Match command surfaces by their
+  // semantics or terminal metadata even when they contain an ordinary textarea.
+  const commandArea = '[role=log],[data-terminal],[aria-label*="terminal" i],[aria-roledescription*="terminal" i],[aria-label*="command line" i],[aria-label*="터미널"],[class*="terminal" i],[class$="term" i],[class*="term " i],[class*="term-" i]';
   function anchor(el) {
     if (visible(el)) return el;
-    // MathQuill paints its editable field around a zero-size native textarea.
-    // Its read-only notation also contains textareas, marked aria-hidden.
-    if (!el.matches('textarea[aria-labelledby]:not([aria-hidden=true]):not(:disabled)')) return null;
-    const field = el.closest('[class*="mq-editable-field"]');
-    return field && visible(field) ? field : null;
+    if (!el.matches('textarea,input:not([type=hidden]):not([type=password])') ||
+        el.disabled || el.closest('[hidden],[inert],[aria-hidden=true],[aria-disabled=true]')) return null;
+    // A visible associated label or a single-owner textbox can point out a
+    // collapsed input. This does not grant permission to type into a hidden field.
+    const labels = Array.from(el.labels || []).filter(label => label.control === el && visible(label));
+    if (labels.length === 1) return labels[0];
+    const owner = el.parentElement?.closest('[role=textbox],[role=searchbox],[role=combobox],[role=spinbutton]');
+    if (!owner || !visible(owner)) return null;
+    const fields = owner.querySelectorAll('input:not([type=hidden]),textarea,[contenteditable]:not([contenteditable=false])');
+    return fields.length === 1 && fields[0] === el ? owner : null;
   }
   function* roots(host) {
     const pending = [document];
@@ -130,8 +153,9 @@
   }
   function* controls(host) {
     for (const root of roots(host)) {
-      for (const el of root.querySelectorAll(selector))
-        if (el !== host && el.type !== 'password') yield el;
+      for (const el of root.querySelectorAll(selector + ',[tabindex]')) {
+        if (el !== host && el.type !== 'password' && (el.editContext || !el.hasAttribute('tabindex') || el.matches(selector))) yield el;
+      }
     }
   }
   function safeButton(el) {
@@ -161,5 +185,5 @@
       panel.getAttribute('role') === 'region' &&
       (panel.getAttribute('aria-labelledby') || '').split(/\s+/).includes(el.id);
   }
-  globalThis.YogiElements = {visible, anchor, label, role, safeButton, roots, controls};
+  globalThis.YogiElements = {visible, anchor, label, role, safeButton, roots, controls, commandArea, privateMetadata, containsPrivateMetadata};
 })();

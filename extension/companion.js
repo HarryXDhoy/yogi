@@ -381,7 +381,7 @@
     const on = (el, event, func, opts = {}) =>
       el.addEventListener(event, func, { ...opts, signal: listeners.signal });
     // Page shortcuts see the shadow host as the target and can cancel native
-    // editing (e.g. Desmos cancels Backspace). Keep text-field events local.
+    // editing. Keep text-field events local.
     for (const type of ['keydown', 'keypress', 'keyup', 'beforeinput', 'input',
       'compositionstart', 'compositionupdate', 'compositionend']) {
       on(root, type, e => {
@@ -1135,12 +1135,13 @@
         signal.throwIfAborted();
         run.backgroundAuthorized = true;
       }
-      let computerControl=false, computerLanguage;
+      let computerControl=false, computerLanguage, searchHome;
       await preferencesReady;
       signal.throwIfAborted();
       {
         const prefs = await message('preferences');
         computerControl=prefs.computerControl===true;
+        searchHome=prefs.searchHome;
         computerLanguage=globalThis.YogiI18n?.resolve(prefs.language) || 'ko';
         signal.throwIfAborted();
         if (!['free','pro'].includes(prefs.account?.state) || !prefs.account.defaultModel) throw Error(uiText`이용권에 포함된 AI의 준비 상태를 확인해 주세요.`);
@@ -1215,7 +1216,7 @@
         openDestination:data => checkpoint('agentOpen',data),
         returnDestination:data => checkpoint('agentReturn',data), returnTab:resume?.returnTab,
         reference:resume?.reference,
-        allowNewTabs, tabDestinations:allowNewTabs && !run.subject ? YogiDestinations.tabDestinations(run.goal,location.href) : [],
+        allowNewTabs, tabDestinations:allowNewTabs && !run.subject ? YogiDestinations.tabDestinations(run.goal,location.href,searchHome) : [],
         async waitForNavigation(nav, signal, sourceURL) {
           showAgentPhase(run,'loading');
           let nextCheck=performance.now()+3500;

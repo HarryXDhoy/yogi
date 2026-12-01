@@ -51,6 +51,7 @@ function fixture({plan='pro',realHistory=false}={}) {
     YogiAgentSession:{handle:async()=>({}),finished:async()=>{}},
     YogiHistory:{handle:async()=>{if (state.historyError) throw state.historyError; return {items:[]};}}});
   const run = name=>vm.runInContext(fs.readFileSync(path.join(__dirname,'../extension',name),'utf8'),ctx,{filename:name});
+  run('destinations.js');
   run('config.js');
   run('agent-model.js');
   run('membership.js');

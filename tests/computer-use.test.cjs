@@ -32,15 +32,21 @@ test('native safety checks, unsupported actions, and partial output never become
 });
 
 // A page with one slider, for the code that decides whether the pointer is needed.
-function pointerPage({reply,language='ko',decide,prepare=()=>({ok:true}),input=()=>({ok:true})}) {
+function pointerPage({reply,language='ko',decide,prepare=()=>({ok:true}),input=()=>({ok:true}),canvases=[]}) {
   const vm=require('node:vm'),fs=require('node:fs'),path=require('node:path');
   const run=name=>vm.runInContext(fs.readFileSync(path.join(__dirname,'../extension',name),'utf8'),ctx,{filename:name});
   const slider={isConnected:true,value:'20',labels:null,getRootNode:()=>document,closest:()=>null,contains:()=>false,
     matches:selector=>/slider/.test(selector),checkVisibility:()=>true,querySelector:()=>null,
     getAttribute:()=>null,classList:{contains:()=>false},getBoundingClientRect:()=>({x:10,y:10,width:200,height:30})};
-  const paint=new Proxy({},{get:()=>()=>{},set:()=>true});
-  const document={title:'Player',querySelector:selector=>selector==='canvas'?null:slider,querySelectorAll:()=>[],
-    elementFromPoint:()=>slider,createElement:()=>({getContext:()=>paint,toDataURL:()=>'data:image/png;base64,AAAA'})};
+  const copied = [];
+  const layers = canvases.map(({label, id},i) => ({id, width:200, height:100, isConnected:true,
+    parentElement:null, contains:()=>false, closest:()=>null, getRootNode:()=>document, checkVisibility:()=>true,
+    getAttribute:key=>key==='aria-label' ? label : null,
+    getBoundingClientRect:()=>({x:10+i*220,y:80,width:200,height:100})}));
+  const paint=new Proxy({},{get:(_target,key)=>key==='drawImage' ? el=>copied.push(el.id) : ()=>{},set:()=>true});
+  const document={title:'Player',querySelector:selector=>selector==='canvas'?layers[0]:slider,
+    getElementById:id=>layers.find(layer=>layer.id===id),querySelectorAll:selector=>selector==='canvas'?layers:[],
+    elementFromPoint:(x,y)=>y>=80 ? layers.find(layer=>x>=layer.getBoundingClientRect().x && x<layer.getBoundingClientRect().x+200) : slider,createElement:()=>({getContext:()=>paint,toDataURL:()=>'data:image/png;base64,AAAA'})};
   const ctx=vm.createContext({document,location:new URL('https://player.test/'),innerWidth:800,innerHeight:600,
     visualViewport:{scale:1,offsetLeft:0,offsetTop:0},crypto:require('node:crypto').webcrypto,URL,TextEncoder,AbortController,
     setTimeout:fn=>setTimeout(fn,0),clearTimeout,YogiElements:{label:()=>'Volume'},YogiPageAgent:{visualControlAllowed:()=>true}});
@@ -55,8 +61,23 @@ function pointerPage({reply,language='ko',decide,prepare=()=>({ok:true}),input=(
   const task=extra=>ctx.YogiAgentRunner.run({goal:'목표',runId:'run',page,signal,current:()=>true,computer,control:(_kind,go)=>go(),
     point:async()=>{},authorize:async()=>true,arm:async()=>{},disarm:async()=>{},update(){},
     decide:async payload=>{payloads.push(payload);return {observationId:payload.observationId,targetId:'',value:'',guide:'안내',reason:'이유',...decide(payload,payloads.length)};},...extra});
-  return {task,sent,payloads};
+  return {task,sent,payloads,computer,copied,slider};
 }
+
+test('capturing one observed drawing surface never includes an unrelated canvas on the same page', async () => {
+  const f = pointerPage({canvases:[{id:'art',label:'Drawing canvas'},{id:'other',label:'Private preview'}],
+    reply:()=>({status:'handoff'})});
+  const options = {history:[], remaining:1, visitedSurfaces:new Set(), record(){}};
+  await f.computer(options);
+  assert.ok(f.copied.length > 0);
+  assert.deepEqual([...new Set(f.copied)], ['art']);
+
+  const linked = pointerPage({canvases:[{id:'surface',label:'Lienzo'},{id:'chart',label:'Graph'}],
+    reply:()=>({status:'handoff'})});
+  linked.slider.getAttribute = key=>key==='aria-controls' ? 'surface' : null;
+  await linked.computer({...options, visitedSurfaces:new Set()});
+  assert.deepEqual([...new Set(linked.copied)], ['surface']);
+});
 
 test('a question about the conversation is still answered after the pointer was not needed',async()=>{
   for (const language of ['ko','en']) {

@@ -90,10 +90,7 @@ globalThis.YogiAgentSession = (() => {
   }
   function webURL(value) {
     if (typeof value !== 'string' || value.length > 4096) return '';
-    const url = YogiDestinations.webURL(value);
-    if (!url) return '';
-    const u = new URL(url);
-    return u.hostname === 'chromewebstore.google.com' || (u.hostname === 'chrome.google.com' && u.pathname.startsWith('/webstore')) ? '' : url;
+    return YogiDestinations.permittedURL(value);
   }
   function referenceLines(lines) {
     if (!Array.isArray(lines) || lines.length>4) throw stale();
@@ -568,7 +565,8 @@ globalThis.YogiAgentSession = (() => {
     if (ticket && sameSettings(ticket,record) && ticket.goal===record.goal && msg.step>ticket.step)
       record.original=ticket.original;
     if (returning && !record.original) return {opened:false,staleReturn:true};
-    const search = explicit && msg.searchHome === true && record.expectedURL === YogiDestinations.searchHome;
+    const search = explicit && msg.searchHome === true && !YogiDestinations.explicitURLs(record.goal).length &&
+      record.expectedURL === YogiDestinations.searchOrigin((await chrome.storage.local.get('searchHome')).searchHome);
     if (explicit && !search && !YogiDestinations.explicitURLs(record.goal).includes(record.expectedURL))
       throw Error(uiText`열 웹 주소를 질문에 직접 적어 주세요.`);
     if (following && !newTab) throw stale();

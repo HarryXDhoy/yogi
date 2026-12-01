@@ -1,202 +1,204 @@
-const test=require('node:test'), assert=require('node:assert/strict'),vm=require('node:vm');
-const fs=require('node:fs'),path=require('node:path');
-const read=name=>fs.readFileSync(path.join(__dirname,'../extension',name+'.js'),'utf8');
-function setup(host='editor.test') {
-  const doc={activeElement:null}, ctx=vm.createContext({document:doc,location:new URL('https://'+host+'/notebook'),URL,
-    window:{getSelection:()=>null}});
-  vm.runInContext(read('typing'),ctx);
-  const insertions=[];
-  const typing=ctx.YogiTyping;
-  Object.assign(typing,{
-    name:el=>el.label,
-    capture:el=>el.blocked?null:{el, name:el.label,field:el.field,before:el.contents},
-    current:mark=>mark.el.isConnected && !mark.el.blocked && mark.el.label===mark.name &&
-      mark.el.contents===mark.before && mark.el.field===mark.field,
-    insert:async(mark,text)=>{insertions.push({el:mark.el,text});mark.el.contents+=text;},
-  });
-  function add(type,label,body='',opts={}) {
-    const el={type,label,contents:body,isConnected:true,id:opts.id || '',
-      matches:s=>s.startsWith('.cm-editor')?['cm','monaco','cm5'].includes(type):
-        s.startsWith('.cell.code')?type==='colab':s.startsWith('textarea,')?type==='textarea':false,
-      closest:s=>opts.excluded&&s.includes('xterm')?el:null,
-      getAttribute:n=>opts[n]??null,
-    };
-    const field={selectionStart:body.length,selectionEnd:body.length,editor:el,closest:()=>null};
-    el.field=opts.virtual?null:field;return el;
-  }
-  vm.runInContext(read('code-task'),ctx);
-  return {api:ctx.YogiCodeTask,doc,add,insertions, capture:el=>ctx.YogiCodeTask.capture(typing.capture(el))};
-}
-const program={title:'날짜별 합계',language:'python',code:'from collections import Counter\n\ndef totals(items):\n    return Counter(items)\n'};
-test('the issued editor remains the target when a different editor has focus', async()=>{
-  const f=setup(), other=f.add('cm','다른 코드 셀'), issued=f.add('cm','선택한 코드 셀');
-  for(const field of [f.add('input','검색'), f.add('textarea','인증 코드 편집기'), f.add('textarea','댓글'),
-    f.add('monaco','Terminal','',{excluded:true})]) assert.equal(f.capture(field),null);
-  f.doc.activeElement=other.field;
-  await f.api.insert(f.api.prepare(program.code,f.capture(issued)));
-  assert.equal(issued.contents,program.code);assert.equal(other.contents,'');
-});
-test('materializing a complete program writes no page data until insertion; indentation and literal text survive',async()=>{
-  const f=setup();const editor=f.add('textarea','Source code editor');
-  const draft=f.api.prepare(program.code,f.capture(editor));
-  assert.equal(draft.requiresConfirmation,false);assert.equal(editor.contents,'');
-  await f.api.insert(draft);
-  assert.equal(editor.contents,program.code);assert.equal(f.insertions.length,1);
-  await assert.rejects(f.api.insert(draft),/바뀌어/);
-});
-test('an existing caret can append with review; changing the selection or cell interrupts',async()=>{
-  const f=setup();const el=f.add('textarea','소스 코드','old = 1\n');
-  const prepare=()=>f.api.prepare(program.code,f.capture(el));
-  const draft=prepare();assert.equal(draft.requiresConfirmation,true);
-  el.field.selectionStart=0;await assert.rejects(f.api.insert(draft),/덮어쓸/);
-  assert.equal(el.contents,'old = 1\n');assert.equal(f.insertions.length,0);
-  el.field.selectionEnd=0;await assert.rejects(f.api.insert(draft),/입력 위치/);
-  el.field.selectionEnd=el.field.selectionStart=el.contents.length;
-  const current=prepare();el.contents+='changed\n';
-  await assert.rejects(f.api.insert(current),/바뀌어/);
-  const last=prepare();await f.api.insert(last);
-  assert.equal(el.contents,'old = 1\nchanged\n'+program.code);
-});
-test('read-only and virtualized cells, renamed targets, and oversized model output are handled conservatively',async()=>{
-  const f=setup();const el=f.add('cm','코드 셀 1','',{virtual:true});
-  assert.equal(f.capture(f.add('colab','이름만 있는 셀')),null);
-  const ignored=f.add('cm','읽기 전용');ignored.blocked=true;
-  const choice=f.capture(el);assert.equal(f.capture(ignored),null);
-  const draft=f.api.prepare(program.code,choice);assert.equal(draft.requiresConfirmation,true);
-  await assert.rejects(f.api.insert(draft),/편집기를 연 뒤/);
-  assert.throws(()=>f.api.prepare('a'.repeat(6001),choice),/6,000/);
-  el.label='다른 셀';assert.throws(()=>f.api.prepare(program.code,choice),/바뀌/);
-  assert.equal(f.insertions.length,0);
-});
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const {randomUUID} = require('node:crypto');
+const {readFileSync} = require('node:fs');
+const {join} = require('node:path');
+const vm = require('node:vm');
 
-test('the real typing adapter inserts plain source at a captured textarea caret and detects later selection changes',async()=>{
-  const commands=[],doc={visibilityState:'visible',activeElement:null};
-  class CodeArea {
-    constructor(){this.value='// existing\n';this.selectionStart=this.selectionEnd=this.value.length;this.isConnected=true;this.maxLength=-1;this.id='source-code';}
-    getAttribute(){return null;}
-    getRootNode(){return doc;}
-    closest(s){return this.matches(s)?this:null;}
-    matches(s){return s==='textarea' || s.split(',').includes('textarea');}
-    focus(){doc.activeElement=this;}
-    setSelectionRange(a,b){this.selectionStart=a;this.selectionEnd=b;}
+const source = 'function total(values) {\n  return values.reduce((a, b) => a + b, 0);\n}\n';
+
+// Exercise the same extension scripts for anonymous editable elements on every
+// origin. The double implements only browser editing/focus contracts.
+function session() {
+  const edits = [];
+  const doc = {visibilityState:'visible', activeElement:null};
+  const location = new URL('https://' + randomUUID() + '.example/note');
+  const selection = {rangeCount:0, removeAllRanges() { this.rangeCount = 0; },
+    addRange(range) { this.rangeCount = 1; this.range = range; }, getRangeAt() { return this.range; }};
+  doc.getSelection = () => selection;
+  class Field {
+    constructor(tag = 'textarea', name = 'Source code editor', value = '') {
+      this.tag = tag;
+      this.name = name;
+      this.value = this.innerText = this.innerHTML = this.textContent = value;
+      this.className = randomUUID();
+      this.isConnected = true;
+      this.isContentEditable = false;
+      this.maxLength = -1;
+      if (tag === 'textarea') this.setSelectionRange(value.length, value.length);
+    }
+    matches(list) { return list.split(',').includes(this.tag); }
+    closest(list) {
+      if (this.command && list.includes('[data-terminal]') || this.search && list.includes('[role=search]')) return this;
+      return this.matches(list) ? this : null;
+    }
+    getAttribute(key) { return key === 'aria-label' ? this.name : null; }
+    getRootNode() { return doc; }
+    contains(node) { return node === this; }
+    querySelector() { return null; }
+    focus() { doc.activeElement = this; }
+    setSelectionRange(start, end) { this.selectionStart = start; this.selectionEnd = end; }
   }
-  const field=new CodeArea();
-  doc.querySelectorAll=()=>[field];
-  doc.execCommand=(what,_ui,text)=>{
-    commands.push(what);
-    if(what!=='insertText')throw Error('not a plain text edit');
-    field.value=field.value.slice(0,field.selectionStart)+text+field.value.slice(field.selectionEnd);
+  doc.createRange = () => ({selectNodeContents(node) { this.commonAncestorContainer = node; }, collapse() {}});
+  doc.execCommand = (command, _ui, value) => {
+    assert.equal(command, 'insertText');
+    edits.push(value);
+    const el = doc.activeElement;
+    if (el.tag === 'textarea') {
+      const end = el.selectionStart + value.length;
+      el.value = el.value.slice(0, el.selectionStart) + value + el.value.slice(el.selectionEnd);
+      el.setSelectionRange(end, end);
+    } else {
+      el.innerText = el.innerHTML = el.textContent = value;
+    }
     return true;
   };
-  const ctx=vm.createContext({URL,document:doc,location:new URL('https://example.test/edit'),Element:CodeArea,
-    YogiElements:{visible:()=>true,label:()=> 'Source code editor'},window:{getSelection:()=>null}});
-  vm.runInContext(read('typing'),ctx);vm.runInContext(read('code-task'),ctx);
-  const api=ctx.YogiCodeTask, result={title:'Counts',language:'javascript',code:'function count(items) {\n  return items.length;\n}\n'};
-  const observe=()=>api.capture(ctx.YogiTyping.capture(field));
-  const prepared=api.prepare(result.code,observe());
-  assert(prepared.requiresConfirmation);
-  await api.insert(prepared);
-  assert.equal(field.value,'// existing\n'+result.code);assert.deepEqual(commands,['insertText']);
-  field.setSelectionRange(0,4);
-  const selectedChoice=observe();
-  field.setSelectionRange(4,4);
-  const changed=api.prepare(result.code,selectedChoice);
-  await assert.rejects(api.insert(changed),/덮어쓸/);
-  assert.deepEqual(commands,['insertText']);
-});
-
-
-// The fixture models CM6's public contenteditable DOM. It does not expose a site editor API.
-function codeMirror(initial) {
-  const doc={visibilityState:'visible',activeElement:null}, edits=[];
-  const known=new URL('https://editor.test/example');
-  const selection={rangeCount:0,isCollapsed:false,removeAllRanges(){this.rangeCount=0;},addRange(r){
-    Object.assign(this,{rangeCount:1,isCollapsed:true,anchorNode:r.endContainer,focusNode:r.endContainer,
-      anchorOffset:r.endOffset,focusOffset:r.endOffset});
-  }};
-  doc.createRange=()=>({selectNodeContents(line){this.endContainer=line;},collapse(start){this.endOffset=start?0:1;}});
-  doc.getSelection=()=>selection;
-  class FixtureElement {
-    constructor(kind) {this.kind=kind;this.isConnected=true;this.isContentEditable=kind==='.cm-content';}
-    matches(list){return list.split(',').map(s=>s.trim()).includes(this.kind);}
-    closest(list){return this.matches(list)?this:this.parent?.closest(list) || null;}
-    contains(el){return this===el || !!el?.parent&&this.contains(el.parent);}
-    getAttribute(){return null;}
-    getRootNode(){return doc;}
-    focus(){doc.activeElement=this;}
+  const ctx = vm.createContext({document:doc, location, Element:Field, window:{getSelection:()=>selection},
+    TextUpdateEvent:class { constructor(type, init) { Object.assign(this, init, {type}); } },
+    YogiElements:{visible:el=>el.isConnected && !el.hidden, label:el=>el.name, commandArea:'[role=log],[data-terminal]'}});
+  for (const name of ['typing', 'code-task']) {
+    vm.runInContext(readFileSync(join(__dirname, '../extension', name + '.js'), 'utf8'), ctx);
   }
-  const editor=new FixtureElement('.cm-editor'),field=new FixtureElement('.cm-content');
-  field.parent=editor;
-  function render(text) {
-    field.children=text.split('\n').map(textContent=>Object.assign(new FixtureElement('.cm-line'),{textContent,parent:field}));
-    field.lastElementChild=field.children.at(-1);
-    field.textContent=field.children.map(n=>n.textContent).join('');
-  }
-  render(initial);
-  const full=()=>field.children.map(line=>line.textContent).join('\n');
-  editor.querySelector=selector=>selector.includes('.cm-content')?field:null;
-  field.querySelector=()=>null;
-  doc.querySelectorAll=selector=>selector==='*'?[editor,field]:[editor];
-  doc.execCommand=(action,ui,text)=>{
-    assert.equal(action,'insertText');assert.equal(ui,false);assert.equal(doc.activeElement,field);
-    assert(selection.isCollapsed);assert.equal(selection.focusNode,field.lastElementChild);
-    edits.push(text);render(full()+text);return true;
-  };
-  doc.activeElement=new FixtureElement('yogi-panel');
-  const ctx=vm.createContext({URL,location:known,document:doc,window:{getSelection:()=>selection},Element:FixtureElement,
-    YogiElements:{visible:()=>true,label:()=> '코드 편집기'},setTimeout:callback=>setTimeout(callback,0)});
-  for(const name of ['typing','code-task']) vm.runInContext(read(name),ctx);
-  const api=ctx.YogiCodeTask;
-  const observe=()=>api.capture(ctx.YogiTyping.capture(editor));
-  return {ctx,doc,api,editor,field,edits,render,full,observe,
-    prepare:(choice=observe())=>api.prepare(program.code,choice,{append:true})};
+  const typing = ctx.YogiTyping, api = ctx.YogiCodeTask;
+  return {Field, doc, edits, api, typing, observe:el=>api.capture(typing.capture(el))};
 }
-test('explicit end append is a code task even when the panel, not the nonempty CodeMirror, has focus',async()=>{
-  const f=codeMirror('const old = 1;\n// keep indentation');
-  const draft=f.prepare();
-  assert.equal(draft.requiresConfirmation,true);assert.equal(f.edits.length,0);
-  const revised='function mean(xs) {\n  return xs.reduce((a,b) => a+b) / xs.length;\n}';
-  await f.api.insert(draft,revised);
-  assert.equal(f.full(),'const old = 1;\n// keep indentation\n'+revised);
-  assert.deepEqual(f.edits,['\n'+revised]);await assert.rejects(f.api.insert(draft,revised),/바뀌어/);
-});
-test('append is selected by the issued insertion target, independent of the words in the request',()=>{
-  const f=codeMirror('const old = 1;'), choice=f.observe();
-  for(const question of ['맨 끝에 추가해줘','append at the end','añádelo al final']) {
-    assert.equal(f.api.prepare(program.code,choice,{question}).appendBefore,undefined);
+
+test('only a current editable code surface receives literal source, independent of host and styling', async () => {
+  for (let i = 0; i < 2; i++) {
+    const {Field, doc, edits, api, observe} = session();
+    const target = new Field(), other = new Field();
+    other.focus();
+    const draft = api.prepare(source, observe(target));
+    assert.equal(draft.requiresConfirmation, false);
+    assert.deepEqual(edits, []);
+    await api.insert(draft);
+    assert.equal(doc.activeElement, target);
+    assert.equal(target.value, source);
+    assert.equal(other.value, '');
+    assert.deepEqual(edits, [source]);
+    await assert.rejects(api.insert(draft));
+    assert.equal(edits.length, 1);
   }
-  assert.equal(f.api.prepare(program.code,choice,{append:true}).appendBefore,'const old = 1;');
-  assert.deepEqual(f.edits,[]);
 });
-test('ordinary generation cannot assume the end; line changes, virtual gaps and hidden tabs prevent explicit append',async()=>{
-  const f=codeMirror('abcd\nef'), chosen=f.observe();
-  const ordinary=f.api.prepare(program.code,chosen);
-  await assert.rejects(f.api.insert(ordinary),/입력 위치/);
-  const prepared=f.prepare(chosen);
-  f.render('ab\ncdef'); // Identical flattened textContent, different document.
-  assert.throws(()=>f.prepare(chosen),/원문/);await assert.rejects(f.api.insert(prepared),/바뀌었/);
-  f.field.children[0].kind='.cm-gap';assert.throws(()=>f.prepare(),/원문/);
-  f.render('ab\ncdef');const hidden=f.prepare();f.doc.visibilityState='hidden';
-  await assert.rejects(f.api.insert(hidden),/바뀌었/);assert.deepEqual(f.edits,[]);
+
+test('credentials, search, terminals, read-only fields and noneditors do not become code targets', () => {
+  const {Field, observe} = session();
+  for (const [tag, label, props] of [
+    ['textarea','인증 코드 편집기',{}], ['textarea','댓글',{}], ['div','Source code editor',{}],
+    ['textarea','Source code editor',{readOnly:true}], ['textarea','Code cell',{hidden:true}],
+    ['textarea','Code editor',{command:true}], ['textarea','Source code editor',{search:true}],
+  ]) assert.equal(observe(Object.assign(new Field(tag, label), props)), null, label);
 });
-test('CM6 append confirms the complete prefix and suffix and never retries an unverified edit',async()=>{
-  const f=codeMirror('must remain\n'), draft=f.prepare();
-  f.doc.execCommand=(_op,_ui,text)=>{f.edits.push(text);f.render('prefix unexpectedly changed\n'+text);return true;};
-  await assert.rejects(f.api.insert(draft,'// new'),/모두 보존/);
-  assert.deepEqual(f.edits,['// new']);
+
+test('an independent button inside an editor keeps its own target', () => {
+  const {Field, typing} = session();
+  const editor = new Field('div');
+  editor.isContentEditable = true;
+  const button = new Field('button', 'Open formatting');
+  button.closest = selector => selector.includes('button') ? button : editor;
+  assert.equal(typing.surface(button), null);
 });
-test('CM6 EditContext uses the proven whole-file end offset and preserves an unrelated previous selection',async()=>{
-  const f=codeMirror('old one\nold two'), before=f.full();
-  f.ctx.TextUpdateEvent=class {constructor(type,init){Object.assign(this,init,{type});}};
-  f.field.editContext={text:before,selectionStart:1,selectionEnd:3,dispatchEvent(event){
-    assert.equal(event.type,'textupdate');
-    assert.equal(event.updateRangeStart,before.length);assert.equal(event.updateRangeEnd,before.length);
-    this.text=before+event.text;f.edits.push(event.text);f.render(this.text);
+
+test('a populated cell preserves untouched text on both sides of its issued insertion point', async () => {
+  const {Field, api, observe} = session();
+  const el = new Field('textarea', '코드 셀', 'left right');
+  el.setSelectionRange(4, 4);
+  const draft = api.prepare(source, observe(el));
+  assert.equal(draft.requiresConfirmation, true);
+  await api.insert(draft);
+  assert.equal(el.value, 'left' + source + ' right');
+});
+
+test('selection changes, renames, canceled runs, disconnected fields and changed content do not write', async () => {
+  for (const change of [
+    el=>el.setSelectionRange(1, 2), el=>el.setSelectionRange(0, 0), el=>{ el.name = 'Renamed code cell'; },
+    el=>{ el.value += '!'; }, el=>{ el.isConnected = false; }, el=>{ el.readOnly = true; },
+  ]) {
+    const {Field, api, edits, observe} = session();
+    const el = new Field('textarea', 'Source code', 'preserve');
+    const draft = api.prepare(source, observe(el));
+    change(el);
+    await assert.rejects(api.insert(draft));
+    assert.deepEqual(edits, []);
+  }
+  const {Field, api, edits, observe} = session();
+  const el = new Field('textarea', 'Source code', 'existing');
+  const mark = observe(el);
+  await assert.rejects(api.insert(api.prepare(source, mark), source, () => false));
+  for (const [a,b] of [[1,2],[0,0]]) {
+    el.setSelectionRange(a,b);
+    await assert.rejects(api.insert(api.prepare(source, mark)));
+  }
+  el.setSelectionRange(1,3);
+  const selected = api.prepare(source, observe(el));
+  el.setSelectionRange(3,3);
+  await assert.rejects(api.insert(selected));
+  assert.deepEqual(edits, []);
+});
+
+test('appending uses the issued native end position and verifies the entire original buffer', async () => {
+  const {Field, api, observe} = session();
+  for (const initial of ['one\ntwo', 'one\ntwo\n']) {
+    const el = new Field('textarea', 'Code editor', initial);
+    el.setSelectionRange(1, 2);
+    const draft = api.prepare(source, observe(el), {append:true});
+    await api.insert(draft);
+    assert.equal(el.value, initial + (initial.endsWith('\n') ? '' : '\n') + source);
+  }
+});
+
+test('a partial or modified write fails verification without retrying', async () => {
+  const {Field, doc, api, observe} = session();
+  const field = new Field('textarea', 'Code editor', 'must stay');
+  let writes = 0;
+  doc.execCommand = () => { writes++; field.value = source; return true; };
+  await assert.rejects(api.insert(api.prepare(source, observe(field), {append:true})));
+  assert.equal(writes, 1);
+});
+
+test('ordinary rich editors can accept text, but visible fragments never provide an end-of-document target', async () => {
+  const {Field, api, edits, observe} = session();
+  const field = new Field('div');
+  field.isContentEditable = true;
+  const choice = observe(field);
+  assert.equal(choice.canAppend, false);
+  assert.throws(() => api.prepare(source, choice, {append:true}));
+  await api.insert(api.prepare(source, choice));
+  assert.equal(field.innerText, source);
+  await assert.rejects(api.insert(api.prepare('new', observe(field))));
+  assert.deepEqual(edits, [source]);
+});
+
+test('a native EditContext verifies the exact result, and never claims a visible window is the whole file', async () => {
+  const {Field, api, observe} = session();
+  const field = new Field('div');
+  const edits = [];
+  field.editContext = {text:'xy',selectionStart:1,selectionEnd:1,dispatchEvent(event) {
+    assert.equal(event.type, 'textupdate');
+    assert.equal(event.updateRangeStart, 1);
+    assert.equal(event.updateRangeEnd, 1);
+    this.text = 'x' + event.text + 'y';
+    edits.push(event.text);
   }};
-  const draft=f.prepare();
-  f.field.editContext.text='clipped window';
-  await assert.rejects(f.api.insert(draft,'// new'),/마지막 줄 전체/);assert.deepEqual(f.edits,[]);
-  f.field.editContext.text=before;
-  await f.api.insert(draft,'// new');
-  assert.equal(f.full(),before+'\n// new');assert.deepEqual(f.edits,['\n// new']);
+  assert.throws(() => api.prepare(source, observe(field), {append:true}));
+  await api.insert(api.prepare(source, observe(field)));
+  assert.deepEqual(edits, [source]);
+  assert.equal(field.editContext.text, 'x' + source + 'y');
+  const later = api.prepare('more', observe(field));
+  field.editContext = {...field.editContext};
+  await assert.rejects(api.insert(later));
+  field.editContext.dispatchEvent = () => { edits.push('rejected'); };
+  await assert.rejects(api.insert(api.prepare('more', observe(field))));
+  assert.deepEqual(edits, [source, 'rejected']);
+});
+
+test('invalid drafts, detached documents and hidden rich editors cannot cause a write', async () => {
+  const {Field, api, observe, doc, edits} = session();
+  const field = new Field('div');
+  field.isContentEditable = true;
+  const mark = observe(field);
+  for (const text of ['', ' ', '\0', 'a'.repeat(6001)]) assert.throws(() => api.prepare(text, mark));
+  doc.visibilityState = 'hidden';
+  await assert.rejects(api.insert(api.prepare(source, mark), source, () => true));
+  assert.deepEqual(edits, []);
 });
