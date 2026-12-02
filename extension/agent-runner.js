@@ -215,19 +215,6 @@
     arm, follow, openDestination, returnDestination, returnTab, reference, tabDestinations = [], allowNewTabs = true, disarm, waitForNavigation, expectRoute, update, control, current, computer, guideOnly = false, mode = 'auto', subjectMode}) {
     if (guideOnly) mode = 'guide';
     if (!['auto','browser','ask','guide'].includes(mode)) throw Error(uiText`승인 방식을 다시 확인해 주세요.`);
-    let contract;
-    if (assess && !subjectMode && (!attachments.length || requestsPageAction(goal))) {
-      signal.throwIfAborted();
-      const observationIdValue=observationId();
-      contract=await assess({phase:'intent',goal,observationId:observationIdValue,observation:[],candidates:[],conversation,history:[]});
-      signal.throwIfAborted();
-      if (!current() || contract?.observationId!==observationIdValue ||
-          !['task','set_value','drag_value','visual_task','locate'].includes(contract.action)) throw Error(uiText`현재 화면을 다시 관찰해 주세요.`);
-    }
-    const pointOnly = subjectMode==='locate' || (contract ? contract.action==='locate' : asksForControlLocation(goal));
-    if (pointOnly) mode = 'guide';
-    guideOnly = mode === 'guide';
-    const keepScrollPosition=keepPosition(goal);
     const log = history.slice();
     const check = () => {
       signal.throwIfAborted();
@@ -268,6 +255,19 @@
     }
     const error=documentError(current);
     if (error) return {status:'blocked',message:errorMessage(error),history:log};
+    let contract;
+    if (assess && !subjectMode) {
+      signal.throwIfAborted();
+      const observationIdValue=observationId();
+      contract=await assess({phase:'intent',goal,observationId:observationIdValue,observation:[],candidates:[],conversation,history:[]});
+      signal.throwIfAborted();
+      if (!current() || contract?.observationId!==observationIdValue ||
+          !['task','set_value','drag_value','visual_task','locate'].includes(contract.action)) throw Error(uiText`현재 화면을 다시 관찰해 주세요.`);
+    }
+    const pointOnly = subjectMode==='locate' || (contract ? contract.action==='locate' : asksForControlLocation(goal));
+    if (pointOnly) mode = 'guide';
+    guideOnly = mode === 'guide';
+    const keepScrollPosition=keepPosition(goal);
     const record = (action, target, result, key = '') => {
       log.push({action, target:clip(target, 110), result:clip(result), key});
       update({history:log.slice(), step});

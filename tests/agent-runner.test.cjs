@@ -609,6 +609,17 @@ test('a verification screen appearing during inference or just before a click st
   }
 });
 
+test('an error page stops a browser task before charging for an intent assessment',async()=>{
+  const h=harness(()=>assert.fail('no browser decision expected'));
+  h.ctx.location.href='https://status.example/missing';
+  h.ctx.document={visibilityState:'visible'};
+  h.ctx.performance={getEntriesByType:()=>[{name:h.ctx.location.href,responseStatus:404}]};
+  let assessments=0;
+  const result=await h.run({assess:async p=>{assessments++;return {observationId:p.observationId,action:'task'};}});
+  assert.match(result.message,/HTTP 404/);
+  assert.equal(assessments,0);
+});
+
 test('only an observable current document error is reported, with HTTP and visible-page evidence distinguished',async()=>{
   const href='https://status.example/not-found';
   const ctx=vm.createContext({location:{href},performance:{getEntriesByType:()=>[{name:href,responseStatus:404}]},

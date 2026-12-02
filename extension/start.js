@@ -46,10 +46,11 @@
       if (!url || attachments.busy()) return;
       const revision = ++editRevision;
       const site = new URL(url);
-      // First-time host permission needs a click on Start. Preserve the spoken goal while Chrome asks.
-      const granted = await chrome.permissions.contains({origins:[site.protocol+'//'+site.hostname+'/*']}).catch(() => false);
+      // A toolbar request goes through the worker, which opens the permission page
+      // if needed. Only a standalone starter must obtain the grant here.
+      const granted = !popupSource && await chrome.permissions.contains({origins:[site.protocol+'//'+site.hostname+'/*']}).catch(() => false);
       if (document.hidden || pending || revision !== editRevision || field.value !== text) return;
-      if (granted && !attachments.files().length) void launch(true);
+      if ((popupSource || granted) && !attachments.files().length) void launch(granted);
       else status.textContent = uiText`부탁을 들었어요. 작업 시작을 눌러 계속하세요.`;
     }
   });

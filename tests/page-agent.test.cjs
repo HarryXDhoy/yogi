@@ -6,7 +6,7 @@ const vm = require('node:vm');
 const {webcrypto} = require('node:crypto');
 
 // In-memory DOM contract doubles. No browser, fixture website, file or HTTP server.
-function environment(language = '') {
+function environment(language = '', {discoverRoots = false} = {}) {
   const location=new URL('https://reading.example/articles/intro'), nodes=[];
   function matches(el,spec) {
     return spec.split(',').some(part=>{
@@ -49,10 +49,10 @@ function environment(language = '') {
     };
     nodes.push(n);parent?.children.push(n);return n;
   }
-  const elementLibrary = vm.createContext({});
+  const elementLibrary = vm.createContext({document});
   vm.runInContext(readFileSync(path.join(__dirname, '../extension/elements.js'),'utf8'), elementLibrary);
   const controls=()=>nodes.filter(n=>n.matches('button,input,textarea,[contenteditable=true],select,a[href],summary,[role=button]'));
-  const elements={...elementLibrary.YogiElements,controls,roots:()=>[document],anchor:n=>n.visible?n:null,visible:n=>!!n?.isConnected&&n.visible&&!n.disabled,
+  const elements={...elementLibrary.YogiElements,...(discoverRoots?{}:{controls,roots:()=>[document]}),anchor:n=>n.visible?n:null,visible:n=>!!n?.isConnected&&n.visible&&!n.disabled,
     label:n=>n.getAttribute('aria-label')||n.innerText,role:n=>n.getAttribute('role')||({input:'textbox',select:'combobox',a:'link',button:'button'}[n.localName]||'textbox'),safeButton:()=>false};
   const typing={surface:n=>n.closest('input,textarea,[contenteditable=true]'),
     allowed:n=>n.matches('input[type=text],input[type=search],textarea,[contenteditable=true]'),
@@ -73,6 +73,31 @@ function environment(language = '') {
   vm.runInContext(readFileSync(path.join(__dirname,'../extension/page-agent.js'),'utf8'), context);
   return {node,document,context,api:context.YogiPageAgent,page:context.YogiPageAgent.create()};
 }
+
+test('each observation discovers page roots once and picks up newly attached components',()=>{
+  const {node,api,document}=environment('',{discoverRoots:true});
+  const host=node('aside'),component=node('section'),light=node('button','Today',{type:'button'});
+  const publicControl=node('button','Tomorrow',{type:'button'}),privateControl=node('button','Yogi settings',{type:'button'});
+  const scans=[];
+  function queryRoot(name,children) {
+    return selector=>{
+      if (selector==='*') { scans.push(name);return children; }
+      return children.filter(child=>child.matches(selector));
+    };
+  }
+  document.querySelectorAll=queryRoot('document',[host,component,light]);
+  host.shadowRoot={host,querySelectorAll:queryRoot('extension',[privateControl])};
+  const page=api.create({host});
+  assert.ok(page.observe('Find tomorrow').candidates.some(c=>c.name==='Today'));
+  assert.deepEqual(scans,['document']);
+
+  component.shadowRoot={host:component,querySelectorAll:queryRoot('component',[publicControl])};
+  scans.length=0;
+  const next=page.observe('Find tomorrow');
+  assert.ok(next.candidates.some(c=>c.name==='Tomorrow'));
+  assert.ok(!next.candidates.some(c=>c.name==='Yogi settings'));
+  assert.deepEqual(scans,['document','component']);
+});
 
 test('a selected control and its fresh candidates use the rendered label without hidden descendants or field values',()=>{
   const {node,api,document}=environment();

@@ -162,6 +162,42 @@ test('an automatic run cannot move to another document without a verified transf
   await assert.rejects(f.rpc(step,arrival),{code:'document_changed'});
   assert.equal(f.hosted.length,1);
 });
+test('automatic runs classify the goal once across a worker restart and authorized tab transfer',async()=>{
+  const f=fixture();
+  const {modelRevision}=await f.rpc({type:'preferences'});
+  const step={...agentMessage(modelRevision),backgroundAuthorized:true};
+  step.payload.phase='intent';
+  step.payload.observation=[];
+  step.payload.goal='Set the slider to 50';
+  const decide=data=>({reply:{action:data.phase==='intent'?'drag_value':'done',targetId:'',
+    value:'50',guide:'Set the value',reason:'Requested value',observationId:data.observationId}});
+  f.state.respond=decide;
+  await f.rpc(begin(step));
+  assert.equal((await f.rpc(step)).answer.value,'50');
+  const restarted=fixture();
+  Object.assign(restarted.session.data,structuredClone(f.session.data));
+  Object.assign(restarted.local.data,structuredClone(f.local.data));
+  restarted.state.respond=decide;
+  const dest={...f.source,documentId:'next',tab:{id:71,windowId:4}};
+  restarted.session.data.next=71;
+  const grant=await restarted.grants.forSource(f.source,step.taskId,step.payload.goal);
+  assert.ok(await restarted.grants.transfer(grant,{tabId:71,documentId:'next',windowId:4}));
+  const request=phase=>({...step,payload:{...step.payload,phase,observation:phase==='verify'?['50']:[],
+    observationId:require('node:crypto').randomUUID()}});
+  const intent=request('intent');
+  const answer=(await restarted.rpc(intent,dest)).answer;
+  assert.equal(answer.observationId,intent.payload.observationId);
+  assert.equal(answer.action,'drag_value');
+  assert.equal(answer.value,'50');
+  assert.equal(f.hosted.length+restarted.hosted.length,1);
+  await assert.rejects(restarted.rpc(intent,f.source),{code:'document_changed'});
+  assert.equal((await restarted.rpc(request('verify'),dest)).answer.action,'done');
+  assert.deepEqual(restarted.hosted.map(call=>call.data.phase),['verify']);
+  const newRun={...request('intent'),taskId:require('node:crypto').randomUUID()};
+  await restarted.rpc(begin(newRun),dest);
+  await restarted.rpc(newRun,dest);
+  assert.deepEqual(restarted.hosted.map(call=>call.data.phase),['verify','intent']);
+});
 test('switching away during a foreground model call preserves that decision and approval changes revoke the next one',async()=>{
   const f=fixture();
   const {modelRevision}=await f.rpc({type:'preferences'});

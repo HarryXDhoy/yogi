@@ -153,6 +153,20 @@ globalThis.YogiRunGrants = (() => {
       await storage.remove(key(sender.tab.id));
     });
   }
+  function rememberIntent(grant, reply, signal) {
+    return change(async()=>{
+      const record=await read(grant.tabId);
+      signal.throwIfAborted();
+      if (!record || record.runId!==grant.runId || record.documentId!==grant.documentId ||
+          record.goal!==grant.goal || record.owner!==grant.owner ||
+          record.modelRevision!==grant.modelRevision || record.approvalRevision!==grant.approvalRevision)
+        throw modelFailure('document_changed');
+      // The hosted reply has already passed the intent schema in YogiAccount.model.
+      // Only the goal classification follows the task, never page data or target IDs.
+      record.intent={action:reply.action,value:reply.value};
+      await storage.set({[key(grant.tabId)]:record});
+    });
+  }
   function transfer(source,destination) {
     return change(async()=>{
       const record=await read(source.tabId);
@@ -180,7 +194,7 @@ globalThis.YogiRunGrants = (() => {
   chrome.tabs?.onReplaced?.addListener((_added,removed)=>forget(removed));
   chrome.tabs?.onDetached?.addListener(forget);
   chrome.tabs?.onUpdated?.addListener((id,delta)=>{if (delta.frozen || delta.discarded) forget(id);});
-  return {begin,end,forSource,transfer};
+  return {begin,end,forSource,rememberIntent,transfer};
 })();
 async function openSettingsTab(windowId) {
   // First install has no window to target; otherwise stay in the window that asked.
@@ -467,12 +481,18 @@ async function handle(msg, sender) {
       options.signal.throwIfAborted();
       await checkDocument();
       options.signal.throwIfAborted();
+      const intentRequest=grant && payload.phase==='intent';
+      if (intentRequest && grant.intent) {
+        answerReady=true;
+        return {answer:{observationId:payload.observationId,...grant.intent},model:YogiMembership.serviceName,usedImage:false};
+      }
       modelRequested=true;
       const result=await YogiAccount.model(payload,options);
       await YogiMembership.unchanged(membership);
       if (current.controller.signal.aborted) throw current.controller.signal.reason?.code==='document_changed'
         ? current.controller.signal.reason : modelFailure('stale');
       await checkDocument();
+      if (intentRequest) await YogiRunGrants.rememberIntent(grant,result.reply,current.controller.signal);
       answerReady=true;
       return {answer:agent ? result.reply : guidanceReply(result.reply,payload,msg.payload.draft===true),
         model:YogiMembership.serviceName,...(agent ? {usedImage:result.usedImage===true} : {})};

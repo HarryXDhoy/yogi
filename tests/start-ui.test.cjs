@@ -68,6 +68,29 @@ test('a spoken starter goal appears immediately and keeps the host permission pr
   assert.equal(f.messages[0].goal,'도서관 운영 시간 찾아줘');
 });
 
+test('a spoken toolbar request goes straight to the tab-bound permission flow; files still need Submit', async () => {
+  const goal = 'Open https://museum.example/ and find the opening hours.';
+  const popup = await fixture({popup:true});
+  await popup.speak(goal);
+  await settle();
+  assert.deepEqual(popup.messages.map(m => m.type), ['toolbarOpen','startWebGoal']);
+  assert.deepEqual(popup.messages[1], {type:'startWebGoal',tabId:41,windowId:8,
+    popupDocumentId:'popup-doc',goal,url:'https://museum.example/'});
+  assert.equal(popup.requests.length, 0);
+  assert.equal(popup.closed(), 1);
+
+  const withFile = await fixture({popup:true});
+  const file = new Blob(['A draft']); file.name = 'draft.txt';
+  await withFile.attach([file]);
+  await withFile.speak(goal);
+  await settle();
+  assert.deepEqual(withFile.messages.map(m => m.type), ['toolbarOpen']);
+  assert.equal(withFile.elements.goal.value, goal);
+  withFile.submit();
+  await settle();
+  assert.equal(withFile.messages[1].attachments[0].text, 'A draft');
+});
+
 test('a goal without any link starts on the displayed search homepage from a user gesture', async () => {
   const f = await fixture();
   assert.equal(f.elements.start.disabled,true);

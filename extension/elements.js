@@ -151,8 +151,8 @@
         if (node !== host && node.shadowRoot) pending.push(node.shadowRoot);
     }
   }
-  function* controls(host) {
-    for (const root of roots(host)) {
+  function* controls(host, trees = roots(host)) {
+    for (const root of trees) {
       for (const el of root.querySelectorAll(selector + ',[tabindex]')) {
         if (el !== host && el.type !== 'password' && (el.editContext || !el.hasAttribute('tabindex') || el.matches(selector))) yield el;
       }

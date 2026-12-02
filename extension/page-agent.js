@@ -597,7 +597,7 @@
     if (!name || secret(name) || sensitive.test(name)) return null;
     return {name, role:control ? E.role(el) : 'text', context:relatedContext(el), control};
   }
-  function pageEvidence(host, terms, evidence, retained) {
+  function pageEvidence(trees, terms, evidence, retained) {
     const structure = [], content=[], passages=[], screen=[], safeAreas=new Map(), budget={ranges:600};
     // A search box is not a place where private messages are written.
     const safe=area=>{
@@ -606,7 +606,7 @@
       return safeAreas.get(area);
     };
     const screenBudget={ranges:900};
-    for (const tree of E.roots(host)) {
+    for (const tree of trees) {
       if (screen.length<12) screen.push(...screenText(tree,safe,screenBudget).slice(0,12-screen.length));
       for (const node of tree.querySelectorAll(readings)) {
         if (passages.length>=8 || !budget.ranges) break;
@@ -779,6 +779,7 @@
         return (row.context ? uiText`${target} | 주변 구역 제목 및 위치 ${JSON.stringify(row.context)}` : target).slice(0,295);
       });
       if (subject?.mode==='explain') return {candidates:[],evidence:selectedEvidence,selectionMoved};
+      const trees = [...E.roots(host)];
       const related=selected && subject.mode==='locate' && !selected.some(row=>row.control) ?
         selected.map(row=>row.element.closest('li,section,article,fieldset,[role=region],tr')).filter(Boolean) : [];
       const areas = new Set();
@@ -792,8 +793,8 @@
         }
       }
       function* controls() {
-        yield* E.controls(host);
-        for (const tree of E.roots(host)) {
+        yield* E.controls(host, trees);
+        for (const tree of trees) {
           for (const el of tree.querySelectorAll('[role=menuitem],[role=option],'+structuralTriggers))
             if (el.matches('[role=menuitem],[role=option]') || structuralButton(el)) yield el;
         }
@@ -889,7 +890,7 @@
           state:[uiText`입력 위치 · 편집기 맨 끝`,state].filter(Boolean).join(', ').slice(0,200)});
       }
       if (selected) return {candidates,evidence:[...selectedEvidence,...evidence].slice(0,20)};
-      return {candidates, evidence:pageEvidence(host, terms, evidence, recentFacts()), ...visualMaps(candidates)};
+      return {candidates, evidence:pageEvidence(trees, terms, evidence, recentFacts()), ...visualMaps(candidates)};
     }
     function visualMaps(candidates) {
       const result = {};
