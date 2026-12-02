@@ -169,6 +169,8 @@
       @media(max-width:320px){.tools .chatHistory span,.tools .chatNew span{display:none}.composerTools :is(.attachFile,.subjectPick,.send){height:36px;width:36px}.panelBody,.firstUse{padding-inline:11px}}
       @media(max-height:350px){.panel{max-height:calc(100dvh - 20px)}.panel header{min-height:38px;padding-block:0}.panelBody,.firstUse{padding-block:6px}.composerArea{max-height:48dvh;padding-block:4px}.panel .status{max-height:18dvh}}
       @media(max-height:200px){.panel{overflow:auto}.panelBody,.firstUse,.composerArea{flex:none;max-height:none;overflow:visible}}
+      /* While Yogi acts, a growing conversation must not cover the page controls it is about to use. */
+      @media(min-height:520px){.panel.working{max-height:min(calc(100dvh - 38px),max(46dvh,340px))}}
       @media(forced-colors:active){.composerArea form,.panel,.panel .send,.panel .stopTask{border:1px solid ButtonText}.taskLabel::before{background:CanvasText}}
       .panel{transform-origin:0 0;transition:transform 360ms cubic-bezier(.2,.78,.22,1),border-radius 360ms ease-out,opacity 90ms ease-out,visibility 0s}
       .panel>*{transition:opacity 155ms ease-out 75ms}
@@ -917,6 +919,7 @@
       if (run.historyStarted && !run.historyFinished && !keepHandoff && !run.transferring)
         void saveHistory(run,'historyOutcome',{outcome:'작업을 중단했어요.'});
       agent = null;
+      panel.classList.remove('working');
       $('.stopTask').hidden = true;
       run.controller.abort();
       if (run.observationId) void message('cancel', {id:run.observationId}).catch(() => {});
@@ -1311,6 +1314,7 @@
       Object.assign(run,chat.begin(run.id,q));
       status('');
       agent = run;
+      panel.classList.add('working');
       const stopWatchingFrames = watchFramePointers(run);
       $('.taskLabel').textContent = uiText`작업 진행 중`;
       $('.stopTask').hidden = false;
@@ -1337,6 +1341,7 @@
           $('.taskPlan').hidden = true;
           indicator.hide();
           agent = null;
+          panel.classList.remove('working');
           $('.stopTask').hidden = !delivery || delivery.terminal;
           if (!closed) {
             showFreeExhaustion();

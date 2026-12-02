@@ -296,7 +296,13 @@
     const failedClicks=new Map();
     const visitedSurfaces=new Set();
     const automatic=mode==='auto' || mode==='browser';
-    const replannedSteps=new Set(), waitedViews=new Set();
+    const replannedSteps=new Set(), waitedViews=new Set(), rejectedCompletions=new Map();
+    // What Yogi itself did and confirmed in this task. An earlier page's search box is gone
+    // by the time the result is checked, so the checker reads these beside the current page.
+    const receiptLabel=uiText`이 작업에서 확인한 조작`;
+    const actionReceipts=()=>log.filter(entry=>entry.key && ['click','type','replace','press','select','open_tab'].includes(entry.action) &&
+      !/^(?:예상한 변화 미확인|Expected change not confirmed)/u.test(entry.result))
+      .slice(-6).map(entry=>clip([receiptLabel,entry.action,entry.target].filter(Boolean).join(' · ')));
     let stalls=0, blockedReplans=0, lastNonScrollStep=step, lastVerifiedStep=step;
     let arrivedURL='', previousView='', lastObstacle='';
     while (step <= maxSteps) {
@@ -459,17 +465,27 @@ ${quote}`,history:log};
             receipts.map(r=>r.line).concat(fresh.evidence.map(line=>clip(line))).slice(0,20);
         };
         const observed=read();
+        let objection='';
         if (observed.length && location.href===observedURL) {
           const verificationId=observationId();
-          const verified=await assess({phase:'verify',goal,observationId:verificationId,observation:observed,
-            candidates:[],history:[],conversation});
+          const done=['set_value','drag_value'].includes(contract.action) ? [] : actionReceipts();
+          const verified=await assess({phase:'verify',goal,observationId:verificationId,
+            observation:[...observed.slice(0,20-done.length),...done],candidates:[],history:[],conversation});
           check();
+          // The supporting line must come from the page (or a visited tab), never from an action receipt.
           if (verified?.observationId===verificationId && verified.action==='done' && location.href===observedURL &&
               observed.includes(verified.value) && read().includes(verified.value)) {
             return {status:'done',message:verified.guide,evidence:verified.value,history:log};
           }
+          if (verified?.observationId===verificationId && verified.action==='blocked') objection=clip(verified.reason,200);
         }
-        record(uiText`재관찰`, '', uiText`완료를 뒷받침할 결과가 현재 화면에서 확인되지 않았습니다.`);
+        // An unchanged page gives the same verdict again. Stop with the checker's reason
+        // instead of asking for the same completion over and over.
+        const rejections=(rejectedCompletions.get(view) || 0)+1;
+        rejectedCompletions.set(view,rejections);
+        if (rejections>=2) return {status:'blocked',history:log,
+          message:objection || uiText`요청한 결과를 현재 화면에서 끝까지 확인하지 못했어요.`};
+        record(uiText`재관찰`, '', [uiText`완료를 뒷받침할 결과가 현재 화면에서 확인되지 않았습니다.`,objection].filter(Boolean).join(' '));
         stalls++;
         continue;
       }

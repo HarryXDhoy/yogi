@@ -97,6 +97,8 @@ globalThis.YogiEnglish ??= Object.freeze({
   "이 대화에서 답변의 근거를 확인할 수 없어요.": "Couldn’t find supporting evidence in this conversation.",
   "답변이 이번 화면의 후보와 일치하지 않아요.": "The response doesn’t match any target on the current page.",
   "사이트에서 사람 확인을 요청했어요. 화면의 안내에 따라 직접 확인한 뒤 요기에 다시 요청해 주세요.": "The site is asking you to verify you’re human. Complete its check, then ask Yogi again.",
+  "이 작업에서 확인한 조작": "Actions confirmed in this task",
+  "요청한 결과를 현재 화면에서 끝까지 확인하지 못했어요.": "Couldn’t fully confirm the requested result on the current page.",
   "이동한 페이지가 오류({0})를 표시해 작업을 멈췄어요.": "The page Yogi reached shows an error ({0}). Yogi stopped.",
   "누른 링크가 요청한 주소와 다른 페이지로 연결돼 작업을 멈췄어요. 열린 페이지에서 다시 요청해 주세요.": "The link led to a different page than expected, so Yogi stopped. Ask again on the page that opened.",
   "이동한 페이지에 작업을 전달하지 못해 멈췄어요. 열린 페이지에서 다시 요청해 주세요.": "Yogi couldn’t carry the task over to the page it reached and stopped. Ask again on the page that opened.",

@@ -275,7 +275,8 @@ function taskPanel(mode, run, grant = async () => {}, verify = async () => {}) {
       this.ownerDocument = context.document;
       this.dataset = {};
       this.style = {setProperty:noop};
-      this.classList = {add:noop,remove:noop};
+      const names = new Set();
+      this.classList = {add:name=>names.add(name),remove:name=>names.delete(name),contains:name=>names.has(name)};
       this.children = [];
       this.fields = new Map();
       this.attributes = new Map();
@@ -1370,4 +1371,29 @@ test('the worker\'s stop notice shows only its fixed text and starts no task',as
   await turn();
   assert.equal(panel.root().querySelector('.status').textContent,message);
   assert.equal(panel.calls.some(msg=>['agentBegin','agentStep','historyStart'].includes(msg.type)),false);
+});
+
+test('the panel is height-limited only while a task runs, so a growing conversation cannot cover page controls',async()=>{
+  let finish;
+  const panel=taskPanel('auto',()=>new Promise(resolve=>{finish=resolve;}));
+  panel.send({type:'toggle'});
+  await turn();
+  const box=panel.root().querySelector('.panel');
+  assert.equal(box.classList.contains('working'),false);
+  panel.root().querySelector('.question').value='검색창에 입력하고 검색해줘';
+  panel.root().querySelector('form').dispatchEvent(trustedEvent('submit'));
+  await turn();
+  assert.equal(box.classList.contains('working'),true);
+  finish({status:'blocked',message:'끝',history:[]});
+  await turn();await turn();
+  assert.equal(box.classList.contains('working'),false);
+  // Stop releases it as well.
+  panel.root().querySelector('.question').value='다시 검색해줘';
+  panel.root().querySelector('form').dispatchEvent(trustedEvent('submit'));
+  await turn();
+  assert.equal(box.classList.contains('working'),true);
+  panel.root().querySelector('.stopTask').dispatchEvent(trustedEvent('click'));
+  await turn();
+  assert.equal(box.classList.contains('working'),false);
+  assert.match(read('companion.js'),/\.panel\.working\{max-height:/);
 });

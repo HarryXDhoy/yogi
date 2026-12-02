@@ -1278,3 +1278,42 @@ test('an arriving page may settle its own public address before the first action
   route=fresh(); route.settle(5000); route.settle(0);
   assert.equal(route.accepts(start+'&ns0=1'),false);
 });
+
+test('the completion check sees the actions Yogi confirmed earlier, but only page text can be the evidence',async()=>{
+  const seen=[];
+  const prior=[{action:'type',target:'Search box',result:'화면 변화 확인. 입력한 텍스트가 일치해요.',key:'k1'},
+    {action:'click',target:'Ignored',result:'예상한 변화 미확인. 다시 확인하세요.',key:'k2'},
+    {action:'재관찰',target:'',result:'대상이 사라졌습니다.'},
+    {action:'open',target:'docs.example',result:'목적지 주소와 문서를 확인했어요.'}];
+  for (const cite of ['page','receipt']) {
+    seen.length=0;
+    const h=harness((p,n)=>n===1 ? {action:'click',targetId:p.candidates[0].id} : {action:'done',value:p.observation[0]});
+    const result=await h.run({goal:'검색해서 소개 문서를 열어 알려줘',history:prior,assess:async p=>{
+      if (p.phase==='intent') return {observationId:p.observationId,action:'task',value:''};
+      seen.push(Array.from(p.observation));
+      const receipt=p.observation.find(line=>line.startsWith('이 작업에서 확인한 조작'));
+      return {observationId:p.observationId,action:'done',guide:'확인했어요.',value:cite==='page' ? p.observation[0] : receipt};
+    }});
+    const receipts=seen[0].filter(line=>line.startsWith('이 작업에서 확인한 조작'));
+    assert.deepEqual(receipts,['이 작업에서 확인한 조작 · type · Search box','이 작업에서 확인한 조작 · click · Control']);
+    assert.equal(seen[0][0],'Selection is active');
+    assert.equal(result.status,cite==='page' ? 'done' : 'blocked',cite);
+    if (cite==='page') assert.equal(result.evidence,'Selection is active');
+  }
+});
+
+test('a completion the checker rejects twice on an unchanged page stops with the checker\'s reason instead of repeating',async()=>{
+  let plans=0, checks=0;
+  const h=harness(p=>{plans++;return {action:'done',value:p.observation[0]};});
+  h.page.observe=()=>({evidence:['Article intro'],candidates:[{id:'again',name:'Other',role:'button',actions:['click']}]});
+  const result=await h.run({goal:'검색해서 문서를 열어 알려줘',mode:'auto',assess:async p=>{
+    if (p.phase==='intent') return {observationId:p.observationId,action:'task',value:''};
+    checks++;
+    return {observationId:p.observationId,action:'blocked',value:'',guide:'',reason:'검색한 단계는 현재 화면에서 확인할 수 없습니다.'};
+  }});
+  assert.equal(result.status,'blocked');
+  assert.equal(result.message,'검색한 단계는 현재 화면에서 확인할 수 없습니다.');
+  assert.equal(plans,2);assert.equal(checks,2);
+  assert.equal(h.ops(),0);
+  assert.match(h.callsSeen[1].history.at(-1),/검색한 단계는 현재 화면에서 확인할 수 없습니다/u);
+});
