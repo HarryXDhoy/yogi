@@ -1502,7 +1502,7 @@ test('a pinned destination that rewrites its own address is followed on a public
     // The worker pinned this document, then stopped before delivering. Meanwhile the page
     // called history.replaceState (same document, new address).
     const key='agent-navigation-runs:1', record=f.store[key][f.msg.runId];
-    Object.assign(record,{deliveryDocument:tab.doc,deliveryURL:href,loadingAfterClick:true});
+    Object.assign(record,{landedDocument:tab.doc,landedURL:href,deliveryDocument:tab.doc,deliveryURL:href,loadingAfterClick:true});
     tab.url=rewritten;
     await f.worker().YogiAgentSession.resume(tab.id);
     assert.equal(f.messages.length,delivered ? 1 : 0,suffix);
@@ -1512,6 +1512,61 @@ test('a pinned destination that rewrites its own address is followed on a public
     } else {
       assert.equal(f.store[key],undefined,suffix);
       assert.match(f.settled[0].outcome,/^멈춤 · /u);
+    }
+  }
+});
+
+test('an address the destination rewrites before it is pinned is adopted from the same document only on a public route',async()=>{
+  for (const [kind,delivered] of [['public rewrite',true],['protected rewrite',false]]) {
+    const f=setup(),api=f.scope.YogiAgentSession,tab=f.tabs.get(1);
+    const href=new URL('/results?q=one',f.sourceURL).href;
+    const arrived=href+'&from=suggest', rewritten=kind==='protected rewrite' ? new URL('/login?q=one',f.sourceURL).href : href+'&ns0=1';
+    f.ctx.nodes=[element('a',{href,label:'Results'})];
+    f.ctx.owner=randomUUID();
+    const arm={...f.msg,type:'agentArm',expectedURL:href,newTab:false};
+    f.authorize(arm);
+    await api.handle({...arm,requiresRunGrant:true},f.sender);
+    for (const url of [arrived,rewritten]) f.grants.add(url);
+    Object.assign(tab,{url:arrived,doc:randomUUID(),status:'complete'});
+    // Loading the panel takes a moment; the page changes its address in that gap.
+    f.ctx.injecting=async()=>{ delete f.ctx.injecting; tab.url=rewritten; };
+    await api.resume(tab.id).catch(()=>{});
+    for (const cb of [...f.ctx.timers.keys()]) { f.ctx.timers.delete(cb);cb(); }
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(f.messages.length,delivered ? 1 : 0,kind);
+    if (delivered) assert.equal(f.messages[0].msg.expectedURL,rewritten);
+    else assert.match(f.settled[0].outcome,/^멈춤 · /u);
+  }
+});
+
+test('a receiver that already moved to its rewritten public address is offered that address once, never a protected one',async()=>{
+  for (const [suffix,delivered] of [['&ns0=1',true],['&access_token=secret',false]]) {
+    const f=setup(),api=f.scope.YogiAgentSession,tab=f.tabs.get(1);
+    const href=new URL('/results?q=one',f.sourceURL).href, rewritten=href+suffix;
+    f.ctx.nodes=[element('a',{href,label:'Results'})];
+    f.ctx.owner=randomUUID();
+    const arm={...f.msg,type:'agentArm',expectedURL:href,newTab:false};
+    f.authorize(arm);
+    await api.handle({...arm,requiresRunGrant:true},f.sender);
+    Object.assign(tab,{url:href,doc:randomUUID(),status:'complete'});f.grants.add(href);f.grants.add(rewritten);
+    // The page rewrites its address after every worker check; its receiver compares against location.href.
+    const send=f.chrome.tabs.sendMessage;
+    f.chrome.tabs.sendMessage=async(id,msg,scope)=>{
+      if (msg.type!=='agentResume') return send(id,msg,scope);
+      const attempt=f.messages.length;
+      await send(id,msg,scope);
+      if (!attempt) tab.url=rewritten;
+      return {ok:msg.expectedURL===tab.url};
+    };
+    await api.resume(tab.id);
+    assert.equal(f.messages.length,delivered ? 2 : 1,suffix);
+    assert.equal(f.messages.at(-1).msg.expectedURL,delivered ? rewritten : href);
+    if (delivered) {
+      assert.equal(f.settled.length,0);
+      assert.equal(f.runGrants.get(f.msg.runId).documentId,tab.doc);
+    } else {
+      assert.match(f.settled[0].outcome,/^멈춤 · 이동한 페이지에 작업을 전달하지 못해/u);
+      assert.equal(f.runGrants.has(f.msg.runId),false);
     }
   }
 });

@@ -114,6 +114,12 @@ globalThis.YogiAgentSession = (() => {
         !(record.loadingAfterClick || Date.now()<=record.clickStartUntil) || !webURL(value)) return false;
     return new URL(value).origin===new URL(record.expectedURL).origin;
   }
+  const sameOrigin = (a,b) => !!webURL(a) && !!webURL(b) && new URL(a).origin===new URL(b).origin;
+  async function adoptRewrite(record,url) {
+    record.rewrittenURL=record.landedURL=url;
+    if (record.deliveryDocument) record.deliveryURL=url;
+    await persist(record);
+  }
   function matchesDestination(record,value) {
     if (value===record.expectedURL && !record.clickTargetId) return true;
     // Addresses confirmed for one pinned document: its HTTP redirect, or its own history rewrite.
@@ -199,6 +205,15 @@ globalThis.YogiAgentSession = (() => {
       expired:uiText`페이지가 제때 열리지 않아 작업을 멈췄어요. 열린 페이지에서 다시 요청해 주세요.`,
     }[state] || '';
   }
+  async function sourceAlive(record) {
+    if ((await storage.get(record.sourceDocument))[record.sourceDocument]!==record.sourceTab) return false;
+    let timer;
+    const silent=new Promise(resolve=>{ timer=setTimeout(()=>resolve(null),1500); });
+    const reply=await Promise.race([silent,
+      chrome.tabs.sendMessage(record.sourceTab,{type:'routeProbe'},{documentId:record.sourceDocument}).catch(()=>null)]);
+    clearTimeout(timer);
+    return !!reply;
+  }
   async function announce(record,message) {
     const tab=await chrome.tabs.get(record.targetTab);
     if (tab.windowId!==record.windowId) return;
@@ -213,8 +228,9 @@ globalThis.YogiAgentSession = (() => {
     const message=stopReason(state,error);
     if (!message || record.incognito) return;
     const crossTab=record.targetTab!=null && record.targetTab!==record.sourceTab;
-    // A live source document still owns its run and reports its own result.
-    if (!crossTab && await chrome.tabs.sendMessage(record.sourceTab,{type:'routeProbe'},{documentId:record.sourceDocument}).catch(()=>null)) return;
+    // A live source document still owns its run and reports its own result. A document kept in
+    // the back/forward cache may never answer, so the probe is bounded.
+    if (!crossTab && await sourceAlive(record)) return;
     // Saved markers stay the same in every language; the chat translates them for display.
     if (record.owner) await globalThis.YogiHistory?.settle?.(record.owner,record.runId,'멈춤 · '+message).catch(()=>{});
     if (!crossTab && record.targetTab!=null && state!=='page-error') await announce(record,message).catch(()=>{});
@@ -372,13 +388,13 @@ globalThis.YogiAgentSession = (() => {
     // this granted top frame. A missing or hidden frame is never redirect evidence.
     if (tab.id!==record.sourceTab && (frame?.result==='about:blank' || frame?.result===reservationURL(record))) return true;
     if (!frame?.documentId) return retryRecord(record);
-    if (record.deliveryDocument && (frame.documentId!==record.deliveryDocument || frame.result!==record.deliveryURL)) {
-      // A site may rewrite its own address (history.replaceState) while keeping the pinned document.
-      // Follow that address; the public-route check below still runs before anything is delivered.
-      if (frame.documentId!==record.deliveryDocument || !webURL(frame.result) ||
-          new URL(frame.result).origin!==new URL(record.deliveryURL).origin) { await clear(record,'interrupted'); return false; }
-      record.rewrittenURL=record.deliveryURL=frame.result;
-      await persist(record);
+    if (record.deliveryDocument && frame.documentId!==record.deliveryDocument) { await clear(record,'interrupted'); return false; }
+    if (record.landedDocument===frame.documentId && frame.result!==record.landedURL) {
+      // The document that already passed the destination check rewrote its own address
+      // (history.replaceState). Follow it on the same origin; the public-route check below
+      // still runs before anything is delivered.
+      if (!sameOrigin(frame.result,record.landedURL)) { await clear(record,record.deliveryDocument ? 'interrupted' : 'redirected'); return false; }
+      await adoptRewrite(record,frame.result);
     }
     if (frame.documentId!==record.sourceDocument && webURL(frame.result) && !matchesDestination(record,frame.result) &&
         redirectCandidate(record,frame.result)) {
@@ -405,6 +421,13 @@ globalThis.YogiAgentSession = (() => {
     }
     const target = {tabId:tab.id, documentIds:[frame.documentId]};
     await stillAuthorized(record);
+    if (record.landedDocument!==frame.documentId) {
+      // Remember which document passed the destination check, so a later address change in
+      // that same document is not mistaken for a navigation somewhere else.
+      Object.assign(record,{landedDocument:frame.documentId,landedURL:frame.result});
+      delete record.rewrittenURL;
+      await persist(record);
+    }
     try {
       await chrome.scripting.executeScript({target, files});
       if (record.clickTargetId || frame.result===record.rewrittenURL || frame.result!==record.expectedURL &&
@@ -413,7 +436,10 @@ globalThis.YogiAgentSession = (() => {
         // Check the actual page before delivering the goal, history or reference data.
         const [landing]=await chrome.scripting.executeScript({target,
           func:()=>globalThis.YogiPageAgent.publicNavigationURL(location.href) ? location.href : null});
-        if (landing?.documentId!==frame.documentId || landing.result!==frame.result) { await clear(record,'redirected'); return false; }
+        if (landing?.documentId!==frame.documentId || !landing.result ||
+            landing.result!==frame.result && !sameOrigin(landing.result,frame.result)) { await clear(record,'redirected'); return false; }
+        // Same document, new public address on its own origin: the page rewrote it meanwhile.
+        if (landing.result!==frame.result) { frame.result=landing.result; await adoptRewrite(record,landing.result); }
       }
       await YogiTabs.verifyPanel(tab.id, frame.documentId);
     } catch (error) {
@@ -431,8 +457,8 @@ globalThis.YogiAgentSession = (() => {
     if (live.url && live.url!==frame.result) {
       if (retry) return resumeRecord(live,record,invoked,false);
       // The address is still settling on a permitted route: look again shortly instead of giving up.
-      if (webURL(live.url) && (matchesDestination(record,live.url) || record.deliveryDocument===frame.documentId &&
-          new URL(live.url).origin===new URL(frame.result).origin)) return retryRecord(record);
+      if (matchesDestination(record,live.url) || record.landedDocument===frame.documentId && sameOrigin(live.url,frame.result))
+        return retryRecord(record);
       await clear(record,webURL(live.url) ? 'redirected' : 'interrupted'); return false;
     }
     if (record.grant && tab.id!==record.sourceTab &&
@@ -461,15 +487,25 @@ globalThis.YogiAgentSession = (() => {
     if (record.grant && !await deliveredGrant(record) && !await YogiRunGrants.transfer(record.grant,destination)) throw stale();
     let reply;
     try {
-      await stillAuthorized(record,false);
-      reply = await chrome.tabs.sendMessage(tab.id, {type:'agentResume',runId:record.runId,goal:record.goal,
-        history,step:record.step,expectedURL:frame.result,expectedModelRevision:record.modelRevision,approvalRevision:record.approvalRevision,
-        ...(record.stopAfterNavigation ? {stopAfterNavigation:true} : {}),
-        ...(record.attachments ? {attachments:record.attachments} : {}),
-        ...(record.grant ? {backgroundAuthorized:true} : {}),
-        ...(record.returnDocument===frame.documentId && record.evidence?.length
-          ? {reference:{source:new URL(record.sourceURL).hostname,evidence:record.evidence}} : {}),
-        ...(canReturn ? {returnTab:{name:uiText`원래 탭 · ${new URL(original.url).hostname.slice(0,80)}`}} : {})}, {documentId:frame.documentId});
+      for (let attempt=0; attempt<2; attempt++) {
+        await stillAuthorized(record,false);
+        reply = await chrome.tabs.sendMessage(tab.id, {type:'agentResume',runId:record.runId,goal:record.goal,
+          history,step:record.step,expectedURL:frame.result,expectedModelRevision:record.modelRevision,approvalRevision:record.approvalRevision,
+          ...(record.stopAfterNavigation ? {stopAfterNavigation:true} : {}),
+          ...(record.attachments ? {attachments:record.attachments} : {}),
+          ...(record.grant ? {backgroundAuthorized:true} : {}),
+          ...(record.returnDocument===frame.documentId && record.evidence?.length
+            ? {reference:{source:new URL(record.sourceURL).hostname,evidence:record.evidence}} : {}),
+          ...(canReturn ? {returnTab:{name:uiText`원래 탭 · ${new URL(original.url).hostname.slice(0,80)}`}} : {})}, {documentId:frame.documentId});
+        if (reply?.ok===true || reply?.pageError) break;
+        // The receiver refuses an address it is no longer at. If this same document moved to
+        // another public address on its origin after the checks above, offer that address once.
+        const [now]=await chrome.scripting.executeScript({target,
+          func:()=>globalThis.YogiPageAgent.publicNavigationURL(location.href) ? location.href : null}).catch(()=>[]);
+        if (now?.documentId!==frame.documentId || !now.result || now.result===frame.result || !sameOrigin(now.result,frame.result)) break;
+        frame.result=now.result;
+        await adoptRewrite(record,now.result);
+      }
     } finally {
       if (record.grant && reply?.ok!==true)
         await YogiRunGrants.end({tab:{id:tab.id,windowId:tab.windowId},documentId:frame.documentId},record.runId);
