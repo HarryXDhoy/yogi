@@ -1,4 +1,5 @@
 import '../_shared/agent-model.js';
+import {finalText} from './responses.mjs';
 import {computerInput,computerResult} from './computer.mjs';
 import {actualCost, costReady, countedSol, reserveCost, PRO_MODEL, MAX_COMPLETION_TOKENS} from './cost.mjs';
 import {createSupabase, problem} from '../_shared/supabase.mjs';
@@ -320,10 +321,7 @@ async function modelStep(send, config, payload, image, signal,billing,counted,co
   if (billing && reply?.model===config.model) await billing.usage(providerUsage(reply,Boolean(input)));
   if (computer) return {computer:await computerResult(reply,computer),model:publicModelName,usedImage:true};
   try {
-    const output = input
-      ? reply?.status==='completed' && reply.output.find(item=>item.type==='message' && item.role==='assistant')
-        ?.content.filter(part=>part.type==='output_text').map(part=>part.text).join('')
-      : reply?.choices?.[0]?.message?.content;
+    const output = input ? finalText(reply) : reply?.choices?.[0]?.message?.content;
     answer = protocol.parse(output,payload);
   } catch (error) {
     const code = ['target_mismatch','unverified'].includes(error.code) ? error.code : 'invalid';

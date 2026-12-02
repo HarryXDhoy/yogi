@@ -31,6 +31,15 @@ test('native safety checks, unsupported actions, and partial output never become
   await assert.rejects(computerResult({status:'incomplete',output:[call]},ctx));
 });
 
+test('visual control cannot finish a task from commentary alone',async()=>{
+  const {computerResult}=await load();
+  const message={type:'message',role:'assistant',content:[{type:'output_text',text:JSON.stringify({status:'done',message:'Shape drawn'})}]};
+  const reply=output=>computerResult({status:'completed',output},ctx);
+  await assert.rejects(reply([{...message,phase:'commentary'}]),err=>err.code==='invalid');
+  const result=await reply([{...message,phase:'commentary'},{...message,phase:'final_answer'}]);
+  assert.equal(result.status,'done');
+});
+
 // A page with one slider, for the code that decides whether the pointer is needed.
 function pointerPage({reply,language='ko',decide,prepare=()=>({ok:true}),input=()=>({ok:true})}) {
   const vm=require('node:vm'),fs=require('node:fs'),path=require('node:path');

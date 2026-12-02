@@ -111,6 +111,32 @@ test('hosted model receives only validated thread fields on both API formats and
   }
 });
 
+test('only a completed final assistant message can direct a hosted browser step',async()=>{
+  const {submit,settings,state}=await fixture(true);
+  settings.YOGI_DEFAULT_MODEL='gpt-6.2-sol';
+  const message=(text,phase)=>({type:'message',role:'assistant',phase,content:[{type:'output_text',text}]});
+  const action=JSON.stringify(answer);
+  const preamble=message('I am checking the current page.','commentary');
+  const step=async output=>{
+    state.generationResponse=()=>Response.json({status:'completed',output});
+    return submit({action:'step',payload:sample});
+  };
+  for(const phase of [undefined,'final_answer']){
+    const response=await step([preamble,message(action,phase)]);
+    assert.equal(response.status,200,JSON.stringify(response.value));
+    assert.deepEqual(response.value.answer,answer);
+  }
+  for(const output of [
+    [message(action,'commentary')],
+    [message(action),{...message('','final_answer'),content:[{type:'refusal',refusal:'Cannot do this.'}]}],
+    [{...message(action,'final_answer'),status:'incomplete'}],
+  ]){
+    const response=await step(output);
+    assert.equal(response.status,502);
+    assert.equal(response.value.code,'invalid');
+  }
+});
+
 test('only clients advertising conversation support receive the recall and memory-miss instructions',async()=>{
   for (const model of ['configured-model-id','gpt-6.2-sol']) {
     const {submit,settings,requests}=await fixture(true);

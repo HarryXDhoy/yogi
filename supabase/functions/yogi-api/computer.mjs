@@ -1,5 +1,6 @@
 // Stateless Responses computer turns. Only the signed, immediately preceding tool
 // call travels back to the worker. No screenshot, provider key or response store.
+import {finalText} from './responses.mjs';
 import {problem} from '../_shared/supabase.mjs';
 
 const invalid = () => problem(400,'invalid','화면 조작 요청이 만료됐어요. 새 요청으로 시작해 주세요.');
@@ -67,8 +68,7 @@ export async function computerResult(reply,{secret,user,task,goal,turn}) {
     if (ticket.length>65536) throw badReply();
     return {status:'actions',actions:call.actions,ticket};
   }
-  const message=reply.output.findLast(i=>i.type==='message' && i.role==='assistant');
-  const value=message?.content?.filter(c=>c.type==='output_text').map(c=>c.text).join('').trim() || '';
+  const value=finalText(reply).trim();
   try {
     const answer=JSON.parse(value.replace(/^\x60\x60\x60(?:json)?\s*|\s*\x60\x60\x60$/gu,''));
     if (!['done','handoff','blocked'].includes(answer.status) || typeof answer.message!=='string' || !answer.message.trim()) throw badReply();
