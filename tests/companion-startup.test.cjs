@@ -786,6 +786,7 @@ test('one composer submission finds the current target again when the first mode
   panel.context.chrome.runtime.sendMessage=async message=>{
     if (message.type!=='agentStep') return send(message);
     const {payload,taskId}=message;
+    if(payload.phase==='intent')return {ok:true,value:{answer:{observationId:payload.observationId,action:'locate',value:''}}};
     assert.deepEqual(Array.from(payload.candidates,c=>c.actions.join(',')),['focus']);
     decisions.push({payload,taskId});
     const reply={action:'focus',targetId:payload.candidates[0].id,observationId:payload.observationId,

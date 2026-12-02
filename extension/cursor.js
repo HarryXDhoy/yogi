@@ -1,6 +1,6 @@
 /* One companion, in viewport coordinates. Load in the content isolated world or options page. */
 (() => {
-  const version = '0.2.2';
+  const version = '0.2.3';
   if (globalThis.YogiCursor?.version === version) return;
   const ns = 'http://www.w3.org/2000/svg';
   const defaultColor = '#8062E8';
@@ -271,13 +271,11 @@
           Math.max(0, Math.min(y + h, rect.bottom) - Math.max(y, rect.top));
         const coversTip =
           point.x >= x - 3 && point.x <= x + w + 3 && point.y >= y - 3 && point.y <= y + h + 3;
-        return {
-          x,
-          y,
-          cost: overlap * 10 + (coversTip ? 100000 : 0) + Math.abs(x - c.x) + Math.abs(y - c.y),
-        };
+        return {x,y,clear:overlap===0 && !coversTip,cost:Math.abs(x-c.x)+Math.abs(y-c.y)};
       });
-      const best = positions.reduce((a, b) => (a.cost <= b.cost ? a : b));
+      const clear = positions.filter(p=>p.clear);
+      if (!clear.length) { set(bubble,'display','none'); return; }
+      const best = clear.reduce((a, b) => (a.cost <= b.cost ? a : b));
       xy(bubble, best.x - origin.left, best.y - origin.top);
     }
     function pulse() {
@@ -305,6 +303,22 @@
       set(bubble, 'display', 'none');
     }
     function loseTarget() {
+      if (arrived && options?.reacquire) {
+        set(layer,'visibility','hidden');
+        set(bubble,'display','none');
+        const restore=options.reacquire();
+        if (restore) {
+          target=restore.element;
+          options={...options,stillMatches:restore.stillMatches};
+          clips=clippingParents(target);
+          nextIdentityCheck=0;
+          wake();
+        } else {
+          const guidance=options;
+          win.setTimeout(()=>{if (mode==='guide' && options===guidance) wake();},700);
+        }
+        return;
+      }
       const lost = target;
       const notify = mode === 'guide' && (options?.onLost || onLost);
       hide();
@@ -364,11 +378,11 @@
             const distance = Math.hypot(point.x - start.x, point.y - start.y);
             flight = {
               time: now,
-              duration: reduced.matches ? 120 : clamp(500 + distance * 0.48, 580, 1180),
+              duration: clamp(500 + distance * 0.48, 580, 1180),
               bend: reduced.matches ? 0 : Math.min(distance * 0.08, 48),
             };
           }
-          const t = clamp((now - flight.time) / flight.duration, 0, 1);
+          const t = reduced.matches ? 1 : clamp((now - flight.time) / flight.duration, 0, 1);
           const u = t * t * (3 - 2 * t);
           const x = mix(start.x, point.x, u);
           const y = mix(start.y, point.y, u) - 4 * flight.bend * u * (1 - u);
@@ -386,7 +400,7 @@
         }
         xy(tip, current.x - origin.left, current.y - origin.top);
         set(shape, 'transform', 'rotate(' + angle + 'deg)');
-        if (mode === 'guide' && !arrived && now - flight.time >= flight.duration) {
+        if (mode === 'guide' && !arrived && (reduced.matches || now - flight.time >= flight.duration)) {
           arrived = true;
           pulse();
           options.onArrive?.(target);

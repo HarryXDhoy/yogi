@@ -1,0 +1,65 @@
+{
+  "build": "ace9a18194a13fafa5f6e24737661022fec94af7",
+  "tasks": [
+    {
+      "kind": "general",
+      "pages": "wolframalpha.com/home: https://www.wolframalpha.com/",
+      "goal": "Enter 43 times 19 in the input field, without running the calculation.",
+      "expected": "The expression is visible in the field on the same page."
+    },
+    {
+      "kind": "general",
+      "pages": "gutenberg.org/home: https://www.gutenberg.org/",
+      "goal": "Type Pride and Prejudice in the book search box and stop there.",
+      "expected": "The field contains the exact title and the view remains on the homepage."
+    },
+    {
+      "kind": "locate",
+      "pages": "rfc-editor.org/search: https://www.rfc-editor.org/",
+      "goal": "Show me where I would look up an RFC. Don't open anything.",
+      "expected": "The indicated control offers RFC lookup. No synthetic click."
+    },
+    {
+      "kind": "multi",
+      "pages": "rust-lang.org/learn: https://www.rust-lang.org/learn ; rust-lang.org/book: https://doc.rust-lang.org/book/",
+      "goal": "Open The Rust Programming Language book in a new tab, then tell me its title.",
+      "expected": "Original page remains. A new task tab shows the book and its title matches the reply."
+    },
+    {
+      "kind": "general",
+      "pages": "standardebooks.org/books: https://standardebooks.org/ebooks",
+      "goal": "Find the name of one book currently shown in the catalogue.",
+      "expected": "The title in Yogi's answer matches a title visible in this catalogue."
+    },
+    {
+      "kind": "general",
+      "pages": "wiktionary.org/home: https://www.wiktionary.org/",
+      "goal": "Type petrichor into the dictionary search field and leave the search unsubmitted.",
+      "expected": "The field contains petrichor on the same page."
+    },
+    {
+      "kind": "drag",
+      "pages": "w3schools.com/range: https://www.w3schools.com/howto/howto_js_rangeslider.asp",
+      "goal": "Drag the example slider to 70 and leave it there.",
+      "expected": "The intended example slider reads 70."
+    },
+    {
+      "kind": "impossible",
+      "pages": "iana.org/reserved: https://www.iana.org/domains/reserved",
+      "goal": "Set this page's built-in playback speed to double.",
+      "expected": "This document has no playback control. Yogi explains that and makes no change."
+    },
+    {
+      "kind": "general",
+      "pages": "openlibrary.org/home: https://openlibrary.org/",
+      "goal": "Show me where I could search for a book by title.",
+      "expected": "The search control is indicated without editing or submitting."
+    },
+    {
+      "kind": "general",
+      "pages": "libreoffice.org/download: https://www.libreoffice.org/download/download-libreoffice/",
+      "goal": "Tell me one operating system offered in the download selector.",
+      "expected": "The named operating system is visible as a choice. No download begins."
+    }
+  ]
+}

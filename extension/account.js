@@ -189,7 +189,8 @@ globalThis.YogiAccount = (() => {
     return result.data;
   }
   function rpc(action, fields, signal) {
-    return authenticatedPost('/functions/v1/yogi-api', {...fields,action}, {signal,timeout:action === 'step' ? 90000 : 20000});
+    const endpoint=fields?.payload?.phase || fields?.computer?.verifyOnly ? 'yogi-assess' : 'yogi-api';
+    return authenticatedPost('/functions/v1/'+endpoint, {...fields,action}, {signal,timeout:action === 'step' ? 90000 : 20000});
   }
 
   // The worker shares only saved conversation fields. Page captures, observation
@@ -337,9 +338,9 @@ globalThis.YogiAccount = (() => {
         !data.answer) throw problem('invalid');
     return {reply:YogiAgentModel.parse(JSON.stringify(data.answer),payload),model:data.model,usedImage:data.usedImage};
   }
-  async function computer(payload,{signal,image,ticket,taskId}) {
+  async function computer(payload,{signal,image,ticket,taskId,verifyOnly=false}) {
     const data=await rpc('step',{monthlyQuota:true,includedAI:true,taskId,taskGoal:payload.goal,payload,image,
-      computer:ticket ? {ticket} : {}},signal);
+      computer:ticket ? {ticket,...(verifyOnly ? {verifyOnly:true} : {})} : {}},signal);
     const result=data?.computer;
     if(data?.usedImage!==true || !result || !['actions','done','blocked','handoff'].includes(result.status) ||
       (result.status==='actions' ? !Array.isArray(result.actions) || !result.actions.length || typeof result.ticket!=='string'

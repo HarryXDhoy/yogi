@@ -211,11 +211,20 @@
       throw error;
     }
   }
-  async function runSteps({goal, runId, page, signal, history = [], conversation = [], attachments = [], step = 0, decide, authorize, point,
+  async function runSteps({goal, runId, page, signal, history = [], conversation = [], attachments = [], step = 0, decide, assess, authorize, point,
     arm, follow, openDestination, returnDestination, returnTab, reference, tabDestinations = [], allowNewTabs = true, disarm, waitForNavigation, expectRoute, update, control, current, computer, guideOnly = false, mode = 'auto', subjectMode}) {
     if (guideOnly) mode = 'guide';
     if (!['auto','browser','ask','guide'].includes(mode)) throw Error(uiText`승인 방식을 다시 확인해 주세요.`);
-    const pointOnly = subjectMode==='locate' || asksForControlLocation(goal);
+    let contract;
+    if (assess && !subjectMode && (!attachments.length || requestsPageAction(goal))) {
+      signal.throwIfAborted();
+      const observationIdValue=observationId();
+      contract=await assess({phase:'intent',goal,observationId:observationIdValue,observation:[],candidates:[],conversation,history:[]});
+      signal.throwIfAborted();
+      if (!current() || contract?.observationId!==observationIdValue ||
+          !['task','set_value','drag_value','visual_task','locate'].includes(contract.action)) throw Error(uiText`현재 화면을 다시 관찰해 주세요.`);
+    }
+    const pointOnly = subjectMode==='locate' || (contract ? contract.action==='locate' : asksForControlLocation(goal));
     if (pointOnly) mode = 'guide';
     guideOnly = mode === 'guide';
     const keepScrollPosition=keepPosition(goal);
@@ -293,9 +302,9 @@
         }
       }
       const receipts = step===arrivalStep+1 ? references : [];
-      if (automatic && computer && !subjectMode && !attachments.length && !finalCheck) {
+      if (automatic && computer && (!contract || ['visual_task','drag_value'].includes(contract.action)) && !subjectMode && !attachments.length && !finalCheck) {
         const recent=log.slice(-8).map(entry=>clip([entry.action,entry.target,entry.result].filter(Boolean).join(' · '),210));
-        const visual=await computer({frame,visitedSurfaces,history:recent,remaining:maxSteps-step+1,record});
+        const visual=await computer({frame,contract,visitedSurfaces,history:recent,remaining:maxSteps-step+1,record});
         check();
         if (visual) {
           // The visual executor consumed this iteration. Its receipts survive a
@@ -429,6 +438,27 @@ ${quote}`,history:log};
         stalls=3;
         continue;
       }
+      if (answer.action === 'done' && assess && contract) {
+        const read = () => {
+          const fresh=page.observe(goal);
+          return ['set_value','drag_value'].includes(contract.action) ? page.valueEvidence(contract.value) :
+            receipts.map(r=>r.line).concat(fresh.evidence.map(line=>clip(line))).slice(0,20);
+        };
+        const observed=read();
+        if (observed.length && location.href===observedURL) {
+          const verificationId=observationId();
+          const verified=await assess({phase:'verify',goal,observationId:verificationId,observation:observed,
+            candidates:[],history:[],conversation});
+          check();
+          if (verified?.observationId===verificationId && verified.action==='done' && location.href===observedURL &&
+              observed.includes(verified.value) && read().includes(verified.value)) {
+            return {status:'done',message:verified.guide,evidence:verified.value,history:log};
+          }
+        }
+        record(uiText`재관찰`, '', uiText`완료를 뒷받침할 결과가 현재 화면에서 확인되지 않았습니다.`);
+        stalls++;
+        continue;
+      }
       if (answer.action === 'done') {
         const proof = normalize(answer.value);
         // Verify again at display time. The page may have rerendered during inference.
@@ -528,7 +558,16 @@ ${quote}`,history:log};
           let result;
           try {
             if (answer.action==='focus') {
-              await point(hit,answer,watch.signal,stillMatches);
+              const reacquire=()=>{
+                if(signal.aborted || document.hidden || location.href!==observedURL)return null;
+                const matching=page.observe(goal).candidates.filter(c=>c.name===row.name &&
+                  c.role===row.role && c.context===row.context);
+                if(matching.length!==1)return null;
+                const id=matching[0].id, next=page.resolve(id);
+                if(!next)return null;
+                return {element:next.anchor || next.element,stillMatches:()=>page.resolve(id)?.element===next.element};
+              };
+              await point(hit,answer,watch.signal,stillMatches,reacquire);
               check();
               if (stillMatches()) {
                 record(uiText`위치 안내`,row.name,uiText`현재 화면에서 대상의 위치를 가리켰어요.`);

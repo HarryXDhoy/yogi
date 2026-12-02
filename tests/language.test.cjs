@@ -94,11 +94,11 @@ test('new tab choices follow the selected language even when loaded before setti
   ctx.URL=URL;
   vm.runInContext(readFileSync(join(extension,'destinations.js'),'utf8'),ctx);
   const {YogiI18n:ui,YogiDestinations:{tabDestinations,startURL}}=ctx;
-  const names=()=>['https://example.org/','찾아줘'].map(goal=>tabDestinations(goal,'https://workspace.test/')[0].name);
+  const names=()=>['https://example.org/','찾아줘'].map(goal=>tabDestinations(goal,'https://workspace.test/','https://lookup.example/')[0].name);
   assert.deepEqual(names(),['요청한 주소 1 · example.org','새 탭에서 웹 검색 시작']);
   ui.set('en');
   assert.deepEqual(names(),['Requested address 1 · example.org','Search the web in a new tab']);
-  assert.equal(startURL('위키백과 열어줘'), ctx.YogiDestinations.searchHome);
+  assert.equal(startURL('자료를 찾아줘','https://lookup.example/'), 'https://lookup.example/');
   ui.set('ko');
   assert.equal(names()[1],'새 탭에서 웹 검색 시작');
 });

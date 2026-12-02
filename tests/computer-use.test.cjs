@@ -41,21 +41,27 @@ test('visual control cannot finish a task from commentary alone',async()=>{
 });
 
 // A page with one slider, for the code that decides whether the pointer is needed.
-function pointerPage({reply,language='ko',decide,prepare=()=>({ok:true}),input=()=>({ok:true})}) {
+function pointerPage({reply,language='ko',decide,prepare=()=>({ok:true}),input=()=>({ok:true}),canvases=[],canvasImage=()=>'data:image/png;base64,AAAA'}) {
   const vm=require('node:vm'),fs=require('node:fs'),path=require('node:path');
   const run=name=>vm.runInContext(fs.readFileSync(path.join(__dirname,'../extension',name),'utf8'),ctx,{filename:name});
   const slider={isConnected:true,value:'20',labels:null,getRootNode:()=>document,closest:()=>null,contains:()=>false,
     matches:selector=>/slider/.test(selector),checkVisibility:()=>true,querySelector:()=>null,
     getAttribute:()=>null,classList:{contains:()=>false},getBoundingClientRect:()=>({x:10,y:10,width:200,height:30})};
-  const paint=new Proxy({},{get:()=>()=>{},set:()=>true});
-  const document={title:'Player',querySelector:selector=>selector==='canvas'?null:slider,querySelectorAll:()=>[],
-    elementFromPoint:()=>slider,createElement:()=>({getContext:()=>paint,toDataURL:()=>'data:image/png;base64,AAAA'})};
+  const copied = [];
+  const layers = canvases.map(({label, id},i) => ({id, width:200, height:100, isConnected:true,
+    parentElement:null, contains:()=>false, closest:()=>null, getRootNode:()=>document, checkVisibility:()=>true,
+    getAttribute:key=>key==='aria-label' ? label : null,
+    getBoundingClientRect:()=>({x:10+i*220,y:80,width:200,height:100})}));
+  const paint=new Proxy({},{get:(_target,key)=>key==='drawImage' ? el=>copied.push(el.id) : ()=>{},set:()=>true});
+  const document={title:'Player',querySelector:selector=>selector==='canvas'?layers[0]:slider,
+    getElementById:id=>layers.find(layer=>layer.id===id),querySelectorAll:selector=>selector==='canvas'?layers:[],
+    elementFromPoint:(x,y)=>y>=80 ? layers.find(layer=>x>=layer.getBoundingClientRect().x && x<layer.getBoundingClientRect().x+200) : slider,createElement:()=>({getContext:()=>paint,toDataURL:canvasImage})};
   const ctx=vm.createContext({document,location:new URL('https://player.test/'),innerWidth:800,innerHeight:600,
     visualViewport:{scale:1,offsetLeft:0,offsetTop:0},crypto:require('node:crypto').webcrypto,URL,TextEncoder,AbortController,
     setTimeout:fn=>setTimeout(fn,0),clearTimeout,YogiElements:{label:()=>'Volume'},YogiPageAgent:{visualControlAllowed:()=>true}});
   for (const name of ['english.js','i18n.js','destinations.js','agent-runner.js','computer-page.js']) run(name);
   ctx.YogiI18n.set(language);
-  const page={observe:()=>({evidence:['Volume'],candidates:[{id:'c1',name:'Volume',role:'slider',actions:['select'],state:'20',range:{min:0,max:100,step:1}}]}),
+  const page={observe:()=>({evidence:['Volume','Volume value '+slider.value],candidates:[{id:'c1',name:'Volume',role:'slider',actions:['select'],state:slider.value,range:{min:0,max:100,step:1}}]}),
     resolve:()=>({element:slider}),key:()=>'volume',snapshot:()=>({})};
   const signal=new AbortController().signal, sent=[], payloads=[];
   const computer=details=>ctx.YogiComputerPage.run({...details,page,goal:'목표',id:'run',current:()=>true,signal,language,
@@ -64,7 +70,7 @@ function pointerPage({reply,language='ko',decide,prepare=()=>({ok:true}),input=(
   const task=extra=>ctx.YogiAgentRunner.run({goal:'목표',runId:'run',page,signal,current:()=>true,computer,control:(_kind,go)=>go(),
     point:async()=>{},authorize:async()=>true,arm:async()=>{},disarm:async()=>{},update(){},
     decide:async payload=>{payloads.push(payload);return {observationId:payload.observationId,targetId:'',value:'',guide:'안내',reason:'이유',...decide(payload,payloads.length)};},...extra});
-  return {task,sent,payloads,slider};
+  return {task,sent,payloads,computer,copied,slider};
 }
 
 test('a visual task completes only on a current, observed result',async t=>{
@@ -73,7 +79,8 @@ test('a visual task completes only on a current, observed result',async t=>{
   for (const scenario of ['changed','unchanged final click','reverted during reply','target missed','recovers']) {
     await t.test(scenario,async()=>{
       let turn=0, inputs=0;
-      const f=pointerPage({input:()=>{
+      const expected=scenario==='recovers'?'60':'40';
+      const f=pointerPage({decide:()=>({action:'done',value:'Volume value '+expected}),input:()=>{
         inputs++;
         if(inputs===1)f.slider.value='40';
         if(scenario==='recovers' && inputs===3)f.slider.value='60';
@@ -84,13 +91,72 @@ test('a visual task completes only on a current, observed result',async t=>{
         if(turn===2 && scenario==='target missed')return {...click,actions:[{type:'click',x:500,y:400}]};
         if(turn===2 && ['unchanged final click','recovers'].includes(scenario))return click;
         if(turn===2 && scenario==='reverted during reply')f.slider.value='20';
-        if(turn===4 && scenario==='recovers')return click;
+        if(turn===4 && scenario==='recovers')return {...click,actions:[{type:'click',x:60,y:20}]};
         return done;
       }});
       assert.equal((await f.task()).status,['changed','recovers'].includes(scenario)?'done':'blocked');
       assert.equal(inputs,scenario==='recovers'?3:scenario==='unchanged final click'?2:1);
     });
   }
+});
+
+test('a drawing passes only when the independent final image check succeeds and the drawing is still present',async()=>{
+  for(const scenario of ['verified','verifier rejected','reverted during verification']){
+    let image='blank',inputs=0,checks=0;
+    const f=pointerPage({canvases:[{id:'drawing',label:'Drawing canvas'}],canvasImage:()=>image,
+      input:()=>{inputs++;image='shape';return {ok:true};},
+      reply:request=>{
+        if(!inputs)return {status:'actions',ticket:'ticket',actions:[{type:'drag',path:[{x:20,y:90},{x:80,y:120}]}]};
+        if(!request.verifyOnly)return {status:'done',message:'first verdict'};
+        checks++;
+        assert.equal(request.base,'shape');
+        assert.equal(request.history.length,0);
+        if(scenario==='reverted during verification')image='blank';
+        return {status:scenario==='verifier rejected'?'blocked':'done',message:'final verdict'};
+      }});
+    const result=await f.computer({history:[],remaining:5,visitedSurfaces:new Set(),record(){},contract:{action:'visual_task'}});
+    assert.equal(inputs,1);
+    assert.equal(checks,1);
+    assert.equal(result.status,scenario==='verified'?'done':'blocked');
+    if(scenario==='verified')assert.equal(result.message,'final verdict');
+  }
+});
+
+test('an unchanged gesture is not issued twice against the same target and state',async()=>{
+  let inputs=0;
+  const f=pointerPage({input:()=>{inputs++;return {ok:true};},reply:()=>({status:'actions',ticket:'ticket',
+    actions:[{type:'drag',path:[{x:20,y:20},{x:90,y:20}]}]})});
+  const result=await f.computer({history:[],remaining:5,visitedSurfaces:new Set(),record(){},contract:{action:'drag_value'}});
+  assert.equal(inputs,1);
+  assert.equal(result.status,'continue');
+});
+
+test('a missed drag cannot be verified by a later click changing a different control state',async()=>{
+  let turns=0,inputs=0;
+  const f=pointerPage({input:()=>{inputs++;f.slider.value=String(inputs*20+20);return {ok:true};},reply:()=>{
+    turns++;
+    if(turns===2)return {status:'actions',ticket:'ticket',actions:[{type:'drag',path:[{x:500,y:400},{x:600,y:400}]}]};
+    if(turns===1 || turns===3)return {status:'actions',ticket:'ticket',actions:[{type:'click',x:20,y:20}]};
+    return {status:'done',message:'Claimed success.'};
+  }});
+  const result=await f.computer({history:[],remaining:6,visitedSurfaces:new Set(),record(){},contract:{action:'drag_value'}});
+  assert.equal(inputs,2);
+  assert.equal(result.status,'blocked');
+});
+
+test('capturing one observed drawing surface never includes an unrelated canvas on the same page', async () => {
+  const f = pointerPage({canvases:[{id:'art',label:'Drawing canvas'},{id:'other',label:'Private preview'}],
+    reply:()=>({status:'handoff'})});
+  const options = {history:[], remaining:1, visitedSurfaces:new Set(), record(){}};
+  await f.computer(options);
+  assert.ok(f.copied.length > 0);
+  assert.deepEqual([...new Set(f.copied)], ['art']);
+
+  const linked = pointerPage({canvases:[{id:'surface',label:'Lienzo'},{id:'chart',label:'Graph'}],
+    reply:()=>({status:'handoff'})});
+  linked.slider.getAttribute = key=>key==='aria-controls' ? 'surface' : null;
+  await linked.computer({...options, visitedSurfaces:new Set()});
+  assert.deepEqual([...new Set(linked.copied)], ['surface']);
 });
 
 test('a question about the conversation is still answered after the pointer was not needed',async()=>{
@@ -171,4 +237,16 @@ test('a safety check asks the person to look at the page in their language',asyn
     assert.equal(result.status,'blocked');
     assert.match(result.message,words);
   }
+});
+
+test('final drawing verification has no input tools, old screenshot or previous model verdict',async()=>{
+  const {computerInput,computerResult}=await load();
+  const {ticket}=await computerResult({status:'completed',output:[call]},ctx);
+  const check=await computerInput({...ctx,payload:{...payload,history:['false earlier claim']},
+    part:{ticket,verifyOnly:true},image:'fresh final image'});
+  assert.equal(check.request.tools,undefined);
+  assert.equal(check.request.input.length,1);
+  assert.doesNotMatch(JSON.stringify(check.request),/false earlier claim|call_123/);
+  assert.equal(check.request.input[0].content[1].image_url,'fresh final image');
+  await assert.rejects(computerResult({status:'completed',output:[call]},{...ctx,verifyOnly:true}));
 });

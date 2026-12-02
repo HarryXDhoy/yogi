@@ -92,8 +92,9 @@ globalThis.YogiComputerWorker=(()=>{
       const probe=await chrome.tabs.sendMessage(sender.tab.id,{type:'computerProbe',runId:run.id,step:run.step,kind:'capture',phase:'after'},{documentId}).catch(()=>null);
       if(!probe?.ok || !(await allowed()) || run.stop.signal.aborted)throw error();
       const payload=YogiAgentModel.checked({observationId:m.step,goal:m.goal,language:m.language,observation:m.notes.slice(0,20),history:m.history,candidates:[]});
-      const reply=await YogiAccount.computer(payload,{image,ticket:run.ticket,taskId:run.id,signal:run.stop.signal});
+      const reply=await YogiAccount.computer(payload,{image,ticket:run.ticket,verifyOnly:m.verifyOnly===true,taskId:run.id,signal:run.stop.signal});
       if(!(await allowed()) || run.stop.signal.aborted)throw error();
+      if(m.verifyOnly && reply.status==='actions')throw error();
       if(reply.status==='actions') {
         run.ticket=reply.ticket;
         run.pending=reply.actions.filter(a=>['click','drag','move'].includes(a.type)).map(a=>({kind:a.type,

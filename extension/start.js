@@ -10,6 +10,9 @@
   const form = document.getElementById('start-form');
   const start = document.getElementById('start');
   const destination = document.getElementById('destination');
+  const home = document.getElementById('search-home');
+  const homeLabel = document.getElementById('search-home-label');
+  let savedHome = '';
   const status = document.getElementById('status');
   const unsupported = () => uiText`일반 웹사이트 주소를 쓰거나, 주소 없이 할 일을 적어 주세요.`;
   const starter = document.getElementById('starter');
@@ -39,7 +42,7 @@
       field.value = text;
       requestId = '';
       update();
-      const url = YogiDestinations.startURL(text);
+      const url = YogiDestinations.startURL(text,home.value);
       if (!url || attachments.busy()) return;
       const revision = ++editRevision;
       const site = new URL(url);
@@ -77,15 +80,17 @@
   }
   function update() {
     const goal = userGoal();
-    const url = goal && YogiDestinations.startURL(goal);
+    const url = goal && YogiDestinations.startURL(goal,home.value);
+    const needsHome = YogiDestinations.requestedURL(goal) === '';
+    homeLabel.hidden = !needsHome;
     destination.textContent = url ? uiText`시작할 사이트 · ${new URL(url).hostname}` : '';
     start.disabled = !ready || pending || attachments.busy() || !url;
-    status.textContent = goal && !url ? unsupported() : '';
+    status.textContent = goal && !url ? (needsHome ? uiText`사용할 검색 사이트의 홈페이지 주소를 적어 주세요. 다음에도 이 주소를 사용해요.` : unsupported()) : '';
   }
   async function launch(alreadyGranted = false) {
     const goal = userGoal();
     if (!ready || pending || attachments.busy() || !goal || goal.length > field.maxLength) return;
-    const url = YogiDestinations.startURL(goal);
+    const url = YogiDestinations.startURL(goal,home.value);
     if (!url) { update(); return; }
     const site = new URL(url);
     const session = accountGeneration;
@@ -95,7 +100,7 @@
     pending = true;
     mic.disabled = true;
     start.disabled = true;
-    field.readOnly = true;
+    field.readOnly = home.readOnly = true;
     attachments.lock(true);
     status.textContent = uiText`${site.hostname} 접근 권한을 확인하고 있어요…`;
     requestId = '';
@@ -108,6 +113,10 @@
         return;
       }
       status.textContent = uiText`작업할 웹페이지를 열고 있어요…`;
+      if (YogiDestinations.requestedURL(goal) === '' && url !== savedHome) {
+        await chrome.storage.local.set({searchHome:url});
+        savedHome = url;
+      }
       if (files.length && session !== accountGeneration) throw Error(uiText`로그인한 계정이 바뀌었어요. 보낼 파일을 다시 선택해 주세요.`);
       const reply = await chrome.runtime.sendMessage({type:'startWebGoal', ...popupSource, goal, url, ...(files.length ? {attachments:files} : {})})
         .catch(() => { throw Error(uiText`요기와 다시 연결하려면 이 탭을 새로고침해 주세요.`); });
@@ -122,7 +131,7 @@
     } finally {
       pending = false;
       mic.disabled = false;
-      field.readOnly = false;
+      field.readOnly = home.readOnly = false;
       attachments.lock(false);
       start.disabled = !!requestId;
     }
@@ -138,6 +147,7 @@
     if (!event.repeat && !start.disabled) void launch();
   });
   field.addEventListener('input', () => { editRevision++; voice.stop(); requestId = ''; update(); });
+  home.addEventListener('input', () => { editRevision++; requestId = ''; update(); });
   closePopup.addEventListener('click', () => window.close());
   async function openSurface() {
     let note = '';
@@ -160,6 +170,8 @@
         popupSource.popupDocumentId = reply.value.popupDocumentId;
         if (typeof reply.value.failure === 'string') note = reply.value.failure;
       }
+      savedHome = YogiDestinations.searchOrigin((await chrome.storage.local.get('searchHome')).searchHome);
+      home.value = savedHome;
       ready = true;
     } catch (error) {
       note = error.message || uiText`도구 모음에서 요기를 다시 열어 주세요.`;

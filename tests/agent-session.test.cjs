@@ -31,7 +31,7 @@ function setup() {
     tabs.set(id,item); return item;
   }
   tab(1,sourceURL,true).doc=startDoc;
-  const chrome = {storage:{onChanged:event(),local:{get:async()=>({approvalRevision:ctx.revision,modelRevision:ctx.model})},session:{
+  const chrome = {storage:{onChanged:event(),local:{get:async()=>({approvalRevision:ctx.revision,modelRevision:ctx.model,searchHome:ctx.searchHome})},session:{
     get:async k => structuredClone(Array.isArray(k) ? Object.fromEntries(k.filter(key=>key in store).map(key=>[key,store[key]])) : k ? {[k]:store[k]} : store),
     set:async obj => Object.assign(store,structuredClone(obj)),
     remove:async k => { delete store[k]; },
@@ -690,15 +690,16 @@ test('the model may open a verified ordinary anchor in its own tab without click
   assert.equal(f.messages.length,1);assert.equal(f.messages[0].msg.runId,request.runId);
 });
 
-test('opening a search portal accepts the fixed public homepage only and never navigates to a model URL',async()=>{
+test('opening a search portal accepts the user-selected homepage only and never navigates to a model URL',async()=>{
   const f=setup(),api=f.scope.YogiAgentSession;
+  f.ctx.searchHome='https://lookup.example/';
   const request={...f.msg,goal:'공개 자료를 더 찾아줘',searchHome:true};
-  for(const expectedURL of ['https://www.google.com/search?q=private','https://example.org/','https://user@www.google.com/'])
+  for(const expectedURL of ['https://lookup.example/search?q=private','https://example.org/','https://user@lookup.example/'])
     await assert.rejects(async()=>api.handle({...request,expectedURL},f.sender));
   assert.equal(f.tabs.size,1);
-  const previous=f.tab(7,'https://www.google.com/');
-  assert.equal((await api.handle({...request,expectedURL:'https://www.google.com/',freshTab:true},f.sender)).opened,true);
-  assert.equal(f.tabs.get(10).url,'https://www.google.com/');
+  const previous=f.tab(7,'https://lookup.example/');
+  assert.equal((await api.handle({...request,expectedURL:'https://lookup.example/',freshTab:true},f.sender)).opened,true);
+  assert.equal(f.tabs.get(10).url,'https://lookup.example/');
   assert.equal(f.tabs.get(10).openerTabId,undefined);assert.equal(previous.active,false);
 });
 

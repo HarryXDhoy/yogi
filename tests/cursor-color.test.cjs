@@ -3,12 +3,12 @@ const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const {readFileSync} = require('node:fs');
 const {join} = require('node:path');
-function pointerFlight() {
+function pointerFlight(reduced=true) {
   let frame, matches=true, inside=true, arrivals=0, lost=0;
-  const makeNode=()=>({style:{setProperty(){}},dataset:{},setAttribute(){},appendChild(){},remove(){},
+  const makeNode=()=>({style:{setProperty(){}},dataset:{},setAttribute(){},appendChild(){},remove(){},animate(){return {cancel(){}};},
     getBoundingClientRect:()=>({left:0,top:0,right:800,bottom:600,width:800,height:600})});
   const doc={documentElement:makeNode(),createElement:makeNode,createElementNS:makeNode};
-  doc.defaultView={innerWidth:800,innerHeight:600,matchMedia:()=>({matches:true}),getComputedStyle:()=>({}),
+  doc.defaultView={innerWidth:800,innerHeight:600,matchMedia:()=>({matches:reduced}),getComputedStyle:()=>({}),
     requestAnimationFrame:cb=>{frame=cb;return 1;},cancelAnimationFrame:()=>{frame=null;}};
   const root=Object.assign(makeNode(),{ownerDocument:doc,appendChild(child){this.layer=child;}});
   const element={parentElement:doc.documentElement,isConnected:true,getBoundingClientRect:()=>
@@ -32,8 +32,8 @@ test('the cursor drops a recycled attached element after landing and stops track
 });
 
 test('the cursor rechecks identity at arrival even between periodic checks',()=>{
-  const p=pointerFlight();
-  p.tick(100); p.recycle(); p.tick(220);
+  const p=pointerFlight(false);
+  p.tick(100); p.tick(780); p.recycle(); p.tick(990);
   assert.deepEqual(p.state(),{arrivals:0,lost:1,arrived:false,tracking:false});
 });
 

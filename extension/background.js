@@ -419,7 +419,7 @@ async function handle(msg, sender) {
     }
     const access = await YogiMembership.read();
     const state = await configStore.read();
-    return { language:state.language, color: state.color, theme:state.theme, logoCorner:state.logoCorner, guideTextSize:state.guideTextSize, speechRate:state.speechRate, narrationVoice:state.narrationVoice, readAloud:state.readAloud, showSuggestions:state.showSuggestions, computerControl:state.computerControl, ...publicSelection(state,access), ...configStore.approval(state) };
+    return { searchHome:YogiDestinations.searchOrigin(state.searchHome), language:state.language, color: state.color, theme:state.theme, logoCorner:state.logoCorner, guideTextSize:state.guideTextSize, speechRate:state.speechRate, narrationVoice:state.narrationVoice, readAloud:state.readAloud, showSuggestions:state.showSuggestions, computerControl:state.computerControl, ...publicSelection(state,access), ...configStore.approval(state) };
   }
   if (msg.type === 'setApprovalMode') return saveApproval(msg.approvalMode);
   if (msg.type === 'setLogoCorner' && configStore.logoCorners.includes(msg.corner)) {

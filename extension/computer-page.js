@@ -5,7 +5,7 @@
   const privateArea='iframe,frame,object,embed,[data-private],[data-sensitive],[inert],[contenteditable]:not([contenteditable=false]),[data-yogi],[data-yogi-standby],form [autocomplete*=password]';
   const sliders='input[type=range],[role=slider]';
   const unsafe=/captcha|\/checkout|\/payment|\/billing|\/login|\/signin|\/oauth|verification|비밀번호|결제|본인.?인증/iu;
-  const artTool=/rectangle|ellipse|freehand|draw|pencil|brush|polygon|shape|사각형|타원|그리기|연필|브러시|도형/iu;
+  const drawingLabel = /^(?:(?:drawing|paint|sketch)[ -])?(?:canvas|artboard|drawing area|drawing surface|캔버스|그림판)$/iu;
   const unavailable=['authorization_denied','command_failed','invalid','observation_unavailable','owner_conflict','permission_missing','setup','timeout'];
   const own=(el,node)=>!!node && (el===node || el.contains(node) || (el.labels && [...el.labels].some(l=>l.contains(node))));
   const rect=el=>{const b=el.getBoundingClientRect();return {x:b.x,y:b.y,w:b.width,h:b.height};};
@@ -20,15 +20,17 @@
     if (!own(entry.el,node)) return false;
     return !entry.vector || !node.closest(privateArea+','+interactive);
   }
-  // Some drawing apps put an SVG document and a separate hit layer beside
-  // their HTML canvas. Accept only a labeled drawing surface of the same size.
+  function namedDrawingSurface(node) {
+    return ['aria-roledescription','aria-label','title'].some(key => drawingLabel.test((node.getAttribute(key) || '').trim())) ||
+      !!node.getAttribute('aria-labelledby') && drawingLabel.test(YogiElements.label(node));
+  }
+  // A layered board can publish a single labelled owner for its canvas and SVG.
+  // The owner must cover the same rectangle to avoid including unrelated content.
   function drawingRoot(layer) {
     const box=rect(layer);
     for(let node=layer.parentElement;node && node!==document.body;node=node.parentElement) {
       if (!sameRect(rect(node),box)) break;
-      const labels=['aria-label','aria-roledescription','data-testid','data-role'].map(key=>node.getAttribute(key) || '');
-      if (labels.some(label=>/^(?:drawing[ -])?(?:canvas|artboard|drawing area|drawing surface|캔버스|그림판)$/iu.test(label.trim())) &&
-          usable(node) && YogiPageAgent.visualControlAllowed(node)) return node;
+      if (namedDrawingSurface(node) && usable(node) && YogiPageAgent.visualControlAllowed(node)) return node;
     }
     return null;
   }
@@ -77,27 +79,9 @@
     } catch {return false;} finally {context.restore();}
   }
   function usable(el) {
-    if (!el?.isConnected || el.getRootNode()!==document || el.closest(privateArea) || !el.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})) return false;
+    if (!el?.isConnected || el.editContext || el.getRootNode()!==document || el.closest(privateArea) || !el.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})) return false;
     const b=rect(el);
     return b.w>=4 && b.h>=4 && b.x<innerWidth && b.y<innerHeight && b.x+b.w>0 && b.y+b.h>0;
-  }
-  function paletteControls() {
-    // Older paint editors expose tooltips on icon-sized divs. Recognize a
-    // palette from multiple neighboring, distinctly named drawing tools.
-    const groups=new Map();
-    const toolName=/^(?:(?:rounded |filled |outline )?(?:rectangle|ellipse)|circle|pencil|polygon|curve|line|brush|freehand|사각형|타원|원|연필|다각형|곡선|직선|브러시)$/iu;
-    for(const el of document.querySelectorAll('div[title],span[title],div[aria-label],span[aria-label]')) {
-      const name=(el.getAttribute('aria-label') || el.title).trim();
-      if(!toolName.test(name) || !usable(el) || el.closest('form,a[href],'+privateArea) ||
-         el.querySelector('input,textarea,iframe,button,a[href]') || !YogiPageAgent.visualControlAllowed(el))continue;
-      const box=rect(el);
-      if(box.w<12 || box.h<12 || box.w>100 || box.h>100)continue;
-      const entry={el,box,name,kind:'button',state:'',label:YogiElements.label(el)};
-      if(!hit(entry,{x:box.x+box.w/2,y:box.y+box.h/2}))continue;
-      const siblings=groups.get(el.parentElement) || [];
-      siblings.push(entry);groups.set(el.parentElement,siblings);
-    }
-    return [...groups.values()].filter(group=>new Set(group.map(e=>e.name)).size>=2).flat();
   }
   function makeScene(page,goal,frame) {
     if (!safePage() || !visualViewport || visualViewport.scale!==1 || visualViewport.offsetLeft || visualViewport.offsetTop) return null;
@@ -112,12 +96,23 @@
       if (!hit(entry,{x:box.x+box.w/2,y:box.y+box.h/2})) continue;
       seen.add(el);entries.push(entry);
     }
-    if(document.querySelector('canvas'))for(const e of paletteControls()) {
-      if(!seen.has(e.el)){seen.add(e.el);entries.push(e);}
+    // Trust a surface's own accessible name or an observed control's explicit
+    // relationship to it. A nearby button cannot authorize every canvas on a page.
+    const controlled = new Set();
+    for (const entry of entries) {
+      const ids = entry.el.getAttribute('aria-controls')?.trim().split(/\s+/u) || [];
+      for (const id of ids) if (id) controlled.add(entry.el.getRootNode().getElementById(id));
     }
-    const layers=entries.some(e=>artTool.test(e.name)) ? [...document.querySelectorAll('canvas')].filter(el=>usable(el) && el.width && el.height && rect(el).w>=120 && rect(el).h>=72).slice(0,8) : [];
-    for (const el of layers) entries.push({el,box:rect(el),kind:'canvas',name:'Drawing surface',state:'',id:'canvas_'+entries.length});
-    const vectorRoots=[...new Set(layers.map(drawingRoot).filter(Boolean))];
+    const layers = [], vectorRoots = new Set();
+    for (const el of document.querySelectorAll('canvas')) {
+      if (!usable(el) || !el.width || !el.height || !YogiPageAgent.visualControlAllowed(el)) continue;
+      const root = drawingRoot(el);
+      if (!root && !namedDrawingSurface(el) && !controlled.has(el)) continue;
+      layers.push(el);
+      if (root) vectorRoots.add(root);
+      entries.push({el,box:rect(el),kind:'canvas',name:'Drawing surface',state:'',id:'canvas_'+entries.length});
+      if (layers.length === 8) break;
+    }
     for(const root of vectorRoots) entries.push({el:root,box:rect(root),kind:'canvas',vector:true,name:'Drawing surface',state:'',id:'board_'+entries.length});
     if (!layers.length && !entries.some(e=>e.kind==='slider')) return null;
     const width=innerWidth,height=innerHeight, scale=Math.min(1,960/width,960/height);
@@ -156,7 +151,7 @@
   }
   function stateOf(e) {
     if (e.kind==='slider') return String(e.el.value ?? e.el.getAttribute('aria-valuenow'));
-    return [e.el.checked,e.el.control?.checked,['selected','active','checked'].some(c=>e.el.classList.contains(c)),e.el.getAttribute('aria-pressed'),e.el.getAttribute('aria-selected'),e.el.getAttribute('aria-checked'),e.el.getAttribute('aria-expanded')].join('|');
+    return [e.el.checked,e.el.control?.checked,e.el.getAttribute('aria-pressed'),e.el.getAttribute('aria-selected'),e.el.getAttribute('aria-checked'),e.el.getAttribute('aria-expanded')].join('|');
   }
   function valid(s,a) {
     if (!s.current() || !safePage() || innerWidth!==s.scene.width || innerHeight!==s.scene.height ||
@@ -194,7 +189,7 @@
         Math.abs(event.clientX-a.path[0].x)>1 || Math.abs(event.clientY-a.path[0].y)>1 || !own(a.e.el,event.composedPath()[0])) return false;
     a.pressed=true;return true;
   }
-  async function run({page,goal,id,current,signal,send,control,report,language,frame,visitedSurfaces,history,remaining,record}) {
+  async function run({page,goal,contract,id,current,signal,send,control,report,language,frame,visitedSurfaces,history,remaining,record}) {
     // A new batch of DOM IDs alone does not create a new drawing surface.
     // An actual canvas or slider may first appear midway through an ordinary task.
     if(!document.querySelector('canvas,'+sliders))return null;
@@ -204,12 +199,13 @@
     if(visitedSurfaces.has(signature))return null;
     visitedSurfaces.add(signature);
     const s={id,current,scene,step:crypto.randomUUID(),active:null};live=s;
-    let ticket, sent=false, acted=false, unverifiedDrag=false, previous=null, missed=0;
-    let lastEffect=null, reconsidered=false;
-    // A receipt belongs to one live target and one observed value.
+    let ticket, sent=false, acted=false, unverifiedDrag=false, previous=null, lastResult=null, missed=0;
+    let reconsidered=false;
+    const ineffective=new Map();
     function readEffect(entry, fresh) {
-      if(!fresh?.entries.some(item=>item.el===entry.el && item.kind===entry.kind))return null;
-      return entry.kind==='canvas' ? fresh.canvasImage : stateOf(entry);
+      const live=fresh?.entries.find(candidate=>candidate.el===entry.el && candidate.kind===entry.kind &&
+        candidate.name===entry.name && sameRect(candidate.box,entry.box));
+      return live ? (live.kind==='canvas' ? fresh.canvasImage : stateOf(live)) : null;
     }
     let turns=0;
     const blocked=message=>({status:'blocked',message,turns});
@@ -235,8 +231,9 @@
         if(previous) {
           const value=readEffect(previous.e,scene);
           const changed=value!==null && value!==(previous.e.kind==='canvas' ? previous.picture : previous.before);
-          lastEffect=changed ? {entry:previous.e,value} : null;
+          lastResult=changed ? {entry:previous.e,value} : null;
           if(previous.action==='drag')unverifiedDrag=!changed;
+          if(!changed)ineffective.set(previous.e.el,previous.signature);
           const receipt=changed ? say('조작 후 화면의 변화를 확인했어요.','Observed the change on the page.') :
             say('조작 결과를 화면에서 확인할 수 없었어요.','Could not verify a change on the page.');
           record(previous.action,previous.e.name,receipt);
@@ -252,12 +249,24 @@
         if(answer.status==='done') {
           if(!acted)return pass();
           if(!current())return fail();
-          if(lastEffect && !unverifiedDrag && readEffect(lastEffect.entry,makeScene(page,goal))===lastEffect.value)
-            return {status:'done',message:answer.message,turns};
-          if(reconsidered)return fail();
-          reconsidered=true;
-          history.push('The last requested change could not be confirmed. Read the current state and correct it before finishing.');
-          continue;
+          const observed=makeScene(page,goal);
+          const matches=fresh=>current() && lastResult && !unverifiedDrag && readEffect(lastResult.entry,fresh)===lastResult.value;
+          if(!matches(observed)){
+            if(reconsidered)return fail();
+            reconsidered=true;
+            history.push('The last requested change could not be confirmed. Read the current state and correct it before finishing.');
+            continue;
+          }
+          // A changed control is grounds to check the requested value in the DOM.
+          // Only a changed drawing goes to the independent read-only image verifier.
+          if(lastResult.entry.kind!=='canvas' || ['set_value','drag_value'].includes(contract?.action))return {status:'continue',turns};
+          if(turn+1>=Math.min(16,remaining))return fail();
+          s.step=crypto.randomUUID();s.scene=observed;
+          const check=await send('computerStep',{step:s.step,base:observed.canvasImage,clips:observed.clips,
+            width:observed.width,height:observed.height,notes:observed.notes,history:[],ticket,verifyOnly:true});
+          signal.throwIfAborted();
+          if(check.status==='done' && matches(makeScene(page,goal)))return {status:'done',message:check.message,turns:turns+1};
+          return fail();
         }
         if(answer.status!=='actions' || !answer.ticket || !Array.isArray(answer.actions))return fail();
         ticket=answer.ticket;
@@ -265,13 +274,15 @@
         for (const [index,action] of answer.actions.entries()) {
           if (['wait','screenshot'].includes(action.type)) continue;
           if (!['click','drag','move'].includes(action.type))return acted?fail():pass();
-          if(action.type!=='move')lastEffect=null;
+          if(action.type!=='move')lastResult=null;
           const a=plan(s,action);
           if(!a){
             history.push('Target was covered or outside the allowed surface. Choose another visible point.');
             if(++missed>=2)return acted?fail():pass();
             break;
           }
+          a.signature=JSON.stringify([action.type,a.path,a.before,a.e.kind==='canvas' ? scene.canvasImage : null]);
+          if(ineffective.get(a.e.el)===a.signature) return {status:'continue',turns};
           missed=0;
           report(action.type,a.e.name);
           const result=await control(action.type,async()=>{

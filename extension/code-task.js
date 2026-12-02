@@ -2,28 +2,28 @@
 (() => {
   const uiText = globalThis.YogiI18n?.message || String.raw;
   if (globalThis.YogiCodeTask) return;
-  const editor = '.cm-editor,.CodeMirror,.monaco-editor:not(.gutter)';
-  const excluded = '.xterm,.terminal-wrapper,[role="log"],[role="search"],[data-terminal],.monaco-workbench .terminal';
   function isCodeSurface(el) {
-    if (!el?.isConnected || el.closest(excluded)) return false;
-    if (el.matches(editor)) return true;
-    if (!el.matches('textarea,[contenteditable="true"],[contenteditable="plaintext-only"]')) return false;
-    const label = [globalThis.YogiTyping.name(el), el.id, el.getAttribute('name'), el.getAttribute('placeholder')].filter(Boolean).join(' ');
-    if (/인증\s*코드|검색(?:창|어|칸)|password|passcode|verification|one.time|\bsearch\b/iu.test(label)) return false;
-    return /코드\s*(?:편집기|셀)|소스\s*코드|(?:파이썬|자바스크립트)\s*코드|(?:source[\s_-]*code|code[\s_-]*(?:editor|cell)|(?:python|javascript|typescript)\s+(?:code|source|editor))/iu.test(label) ||
-      /^(?:python|py|javascript|js|typescript|ts|jsx|tsx|html|css|java|rust|sql|cpp|csharp|go)$/iu.test(el.getAttribute('data-language') || '');
+    if (!el?.isConnected || !(el.matches('textarea') || el.isContentEditable || el.editContext) ||
+        !globalThis.YogiTyping.allowed(el) || el.closest('search,[role=search]')) return false;
+    const label = [globalThis.YogiTyping.name(el), el.getAttribute('aria-roledescription')].join(' ');
+    if (/인증\s*코드|검색|password|passcode|verification|one.time|\bsearch\b/iu.test(label)) return false;
+    return !!el.closest('pre,code,[data-language]') ||
+      /코드\s*(?:편집기|셀)|소스\s*코드|\b(?:code[ _-]*(?:editor|cell)|source[ _-]*code)\b/iu.test(label);
   }
 
+  // Only native textareas expose an authoritative full value and end offset.
+  // A rendered editor or EditContext may contain just the visible document slice.
   function capture(mark) {
-    if (!mark || !isCodeSurface(mark.el)) return null;
-    return {mark, position:caret(mark.field), codeMirrorText:readCodeMirror(mark)};
+    if (!mark?.field || !isCodeSurface(mark.el)) return null;
+    return {mark, position:caret(mark.field),
+      canAppend:mark.el.matches('textarea') && !mark.context && Number.isInteger(mark.start)};
   }
 
   function caret(field) {
     if (!field) return null;
-    if (typeof field.selectionStart === 'number' && typeof field.selectionEnd === 'number')
-      return {start:field.selectionStart, end:field.selectionEnd};
-    if (field.editContext) return {start:field.editContext.selectionStart, end:field.editContext.selectionEnd};
+    const source = field.editContext || field;
+    if (typeof source.selectionStart === 'number' && typeof source.selectionEnd === 'number')
+      return {start:source.selectionStart, end:source.selectionEnd};
     const sel = field.getRootNode().getSelection?.() || window.getSelection();
     if (!sel?.rangeCount || !field.contains(sel.anchorNode) || !field.contains(sel.focusNode)) return null;
     return {start:sel.anchorOffset, end:sel.focusOffset, anchor:sel.anchorNode, focus:sel.focusNode};
@@ -35,18 +35,6 @@
     return (typeof mark.start === 'number' && mark.start !== mark.end) || (mark.range && !mark.range.collapsed);
   }
 
-  // CM6 joins its rendered .cm-line nodes with logical newlines. Its raw textContent
-  // loses these boundaries. Gaps, folded content and widgets cannot prove a whole file.
-  function readCodeMirror(mark) {
-    const field = mark.field;
-    if (!mark.el.matches('.cm-editor') || !field?.matches?.('.cm-content') ||
-        !field.isContentEditable || !field.children.length || field.children.length > 500 ||
-        field.querySelector('.cm-foldPlaceholder,.cm-gap,.cm-widgetBuffer,[contenteditable=false]')) return null;
-    const lines = Array.from(field.children);
-    if (lines.some(line => !line.matches('.cm-line'))) return null;
-    return lines.map(line => line.textContent).join('\n');
-  }
-
   function prepare(text, snapshot, {append = false} = {}) {
     if (typeof text !== 'string' || !text.trim() || text.length > 6000 || text.includes('\0'))
       throw Error(uiText`편집기에 넣을 프로그램 형식을 확인할 수 없어요. 6,000자 이내의 소스 코드로 다시 요청해 주세요.`);
@@ -54,61 +42,13 @@
     if (!mark || !isCodeSurface(mark.el) || !globalThis.YogiTyping.current(mark))
       throw Error(uiText`코드 편집기나 내용이 바뀌었어요. 사용할 셀을 다시 선택해 주세요.`);
     if (append) {
-      let before;
-      if (mark.el.matches('textarea') && typeof mark.start === 'number') before = mark.before;
-      else if (typeof snapshot.codeMirrorText === 'string' && snapshot.codeMirrorText === readCodeMirror(mark)) before = snapshot.codeMirrorText;
-      else throw Error(uiText`이 편집기의 마지막 줄과 전체 원문을 확인할 수 없어요. 빈 코드 셀을 선택해 주세요.`);
-      return {code:text, mark, appendBefore:before,
-        requiresConfirmation:!!before};
+      if (!snapshot.canAppend)
+        throw Error(uiText`이 편집기의 마지막 줄과 전체 원문을 확인할 수 없어요. 빈 코드 셀을 선택해 주세요.`);
+      return {code:text, mark, appendBefore:mark.before, requiresConfirmation:!!mark.before};
     }
     const position = snapshot.position;
     return {code:text, mark, position,
       requiresConfirmation: !!(mark.before || !mark.field || selectionPresent(position) || capturedSelection(mark))};
-  }
-
-  async function appendAtEnd(mark, before, code, canContinue) {
-    const text = before && !before.endsWith('\n') && !code.startsWith('\n') ? '\n' + code : code;
-    if (mark.el.matches('textarea')) {
-      return globalThis.YogiTyping.insert({...mark,start:before.length,end:before.length},text,canContinue);
-    }
-    const field = mark.field;
-    const unchanged = () => canContinue() && globalThis.YogiTyping.current(mark) &&
-      readCodeMirror(mark) === before;
-    if (!unchanged()) throw Error(uiText`코드 편집기의 기존 내용이 바뀌었어요. 다시 확인해 주세요.`);
-    field.focus({preventScroll:true});
-    if (field.getRootNode().activeElement !== field || !unchanged()) throw Error(uiText`코드 편집기의 입력 위치를 확인할 수 없어요.`);
-    const last = field.lastElementChild;
-    const selection = field.getRootNode().getSelection?.() || window.getSelection();
-    const range = document.createRange();
-    range.selectNodeContents(last);
-    // An empty CM6 line contains a placeholder <br>. Its caret is before that node.
-    range.collapse(!last.textContent);
-    if (!selection) throw Error(uiText`코드 편집기의 마지막 줄을 선택할 수 없어요.`);
-    selection.removeAllRanges();
-    selection.addRange(range);
-    if (!selection.isCollapsed || !selection.rangeCount || !last.contains(selection.focusNode) ||
-        selection.focusNode !== range.endContainer || selection.focusOffset !== range.endOffset ||
-        field.getRootNode().activeElement !== field || !unchanged())
-      throw Error(uiText`코드 편집기의 마지막 입력 위치를 확인할 수 없어요.`);
-    if (field.editContext) {
-      const context = field.editContext;
-      if (typeof TextUpdateEvent !== 'function' || context.text !== before)
-        throw Error(uiText`코드 편집기가 마지막 줄 전체를 입력 영역에 표시하지 않았어요.`);
-      const end = before.length, after = end + text.length;
-      context.dispatchEvent(new TextUpdateEvent('textupdate', {text,updateRangeStart:end,updateRangeEnd:end,
-        selectionStart:after,selectionEnd:after}));
-    } else {
-      // A normal Chrome text edit acts on this exact collapsed DOM range and supports undo.
-      if (!document.execCommand('insertText',false,text)) throw Error(uiText`편집기가 끝에 추가하는 텍스트 입력을 받지 않았어요.`);
-    }
-    const expected = before + text;
-    for (let i = 0; i < 12; i++) {
-      await new Promise(resolve => setTimeout(resolve,35));
-      if (!mark.el.isConnected || !field.isConnected || location.href !== mark.url ||
-          !canContinue() || !mark.el.contains(field)) break;
-      if (readCodeMirror(mark) === expected) return;
-    }
-    throw Error(uiText`편집기에서 원문과 추가한 코드가 모두 보존됐는지 확인하지 못했어요. 입력 결과를 확인해 주세요.`);
   }
 
   async function insert(prepared, text = prepared?.code, canContinue = () => document.visibilityState === 'visible') {
@@ -116,7 +56,11 @@
     if (!mark || !isCodeSurface(mark.el) || !typing.current(mark)) throw Error(uiText`코드 셀이나 기존 내용이 바뀌어 입력을 멈췄어요.`);
     if (!mark.field) throw Error(uiText`코드 셀 안을 눌러 편집기를 연 뒤 입력 위치를 다시 선택해 주세요.`);
     if (typeof text !== 'string' || !text.trim() || text.length > 6000 || text.includes('\0')) throw Error(uiText`입력할 코드를 확인해 주세요.`);
-    if (typeof prepared.appendBefore === 'string') return appendAtEnd(mark,prepared.appendBefore,text,canContinue);
+    if (typeof prepared.appendBefore === 'string') {
+      const before = prepared.appendBefore;
+      const addition = before && !before.endsWith('\n') && !text.startsWith('\n') ? '\n' + text : text;
+      return typing.insert({...mark,start:before.length,end:before.length},addition,canContinue);
+    }
     const now = caret(mark.field), was = prepared.position;
     if (capturedSelection(mark) || selectionPresent(now) || selectionPresent(was))
       throw Error(uiText`선택한 코드를 덮어쓸 수 있어요. 빈 코드 셀이나 글자가 선택되지 않은 위치를 골라 주세요.`);

@@ -735,14 +735,14 @@ test('browser candidates carry a single goal across a search and a return withou
     h.ctx.location.href='https://example.org/current';
     let target;
     const save=async data=>{target=data;return {opened:true};};
-    const result=await h.run({tabDestinations:[{url:'https://www.google.com/',name:'웹 검색 시작',searchHome:true}],
+    const result=await h.run({tabDestinations:[{url:'https://lookup.example/',name:'웹 검색 시작',searchHome:true}],
       returnTab:{name:'원래 탭 · example.org'},openDestination:save,returnDestination:save});
     assert.equal(result.status,'handoff');
     assert.equal(target.runId,'test');
     assert.equal(target.goal,'test');
     assert.equal(target.step,1);
     assert.equal(target.history.at(-1).action,action);
-    assert.equal(target.expectedURL,action==='open_tab'?'https://www.google.com/':undefined);
+    assert.equal(target.expectedURL,action==='open_tab'?'https://lookup.example/':undefined);
     assert.equal(target.searchHome,action==='open_tab'?true:undefined);
     assert.ok(!Object.hasOwn(target,'tabId'));
   }
@@ -1136,4 +1136,39 @@ test('the public page states the step limit that Yogi actually uses',()=>{
   assert.equal(read('index.html').match(/한 번의 요청은 최대 (\d+)단계/u)[1],String(limit));
   const [,ko,en]=read('english.js').match(/한 번의 요청은 최대 (\d+)단계[^"]*": "[^"]*up to (\d+) steps/u);
   assert.deepEqual([ko,en],[String(limit),String(limit)]);
+});
+
+test('a semantic location request has no executable input even when a slider and another tab are available', async()=>{
+  const h=harness(p=>({action:'focus',targetId:p.candidates[0].id}));
+  const result=await h.run({goal:'Which part of this screen controls spacing?',mode:'browser',
+    assess:async p=>({observationId:p.observationId,action:'locate',value:''}),
+    computer:()=>assert.fail('location request reached the pointer driver'),openDestination:()=>assert.fail('opened a tab')});
+  assert.equal(result.status,'guidance');
+  assert.equal(h.ops(),0);
+});
+
+test('a visible option cannot verify a requested value, including when the value changes during review',async()=>{
+  for(const outcome of ['menu only','stale','applied']){
+    const h=harness(()=>({action:'done',value:'Choice: amber'}));
+    h.page.observe=()=>({evidence:['Choice: amber'],candidates:[]});
+    let value=outcome==='menu only'?'blue':'amber';
+    h.page.valueEvidence=expected=>value===expected?['Theme · '+value]:[];
+    const result=await h.run({goal:'Use amber for the theme.',assess:async p=>{
+      if(p.phase==='intent')return {observationId:p.observationId,action:'set_value',value:'amber'};
+      assert.deepEqual(Array.from(p.observation),['Theme · amber']);
+      if(outcome==='stale')value='blue';
+      return {observationId:p.observationId,action:'done',value:'Theme · amber',guide:'Applied.'};
+    }});
+    assert.equal(result.status,outcome==='applied'?'done':'blocked',outcome);
+  }
+});
+
+test('Stop during intent classification discards the late answer before any driver runs',async()=>{
+  const h=harness(()=>assert.fail('executed planner after Stop'));
+  const controller=new AbortController();
+  await assert.rejects(h.run({signal:controller.signal,assess:async p=>{
+    controller.abort();
+    return {action:'task',observationId:p.observationId,value:''};
+  },computer:()=>assert.fail('started computer after Stop')}),/abort/iu);
+  assert.equal(h.ops(),0);
 });

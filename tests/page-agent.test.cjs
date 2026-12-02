@@ -32,7 +32,7 @@ function environment(language = '') {
       isConnected:true,ownerDocument:document,parentElement:parent,children:[],events:[],disabled:false,
       type:attrs.type || (tag==='button'?'submit':tag==='input'?'text':''),selectionStart:0,selectionEnd:0,
       scrollTop:0,scrollHeight:0,clientHeight:0,value:attrs.value||'',tabIndex:Number(attrs.tabindex ?? -1),
-      getRootNode:()=>document,getAttribute:k=>n.attrs[k]??null,hasAttribute:k=>Object.hasOwn(n.attrs,k),
+      getRootNode:()=>document,getAttributeNames:()=>Object.keys(n.attrs),getAttribute:k=>n.attrs[k]??null,hasAttribute:k=>Object.hasOwn(n.attrs,k),
       matches:s=>matches(n,s),get id(){return n.attrs.id||'';},get name(){return n.attrs.name||'';},
       get href(){return n.attrs.href?new URL(n.attrs.href,location.href).href:'';},
       closest(s){for(let p=this;p;p=p.parentElement) if(p.matches(s)) return p;return null;},
@@ -49,12 +49,14 @@ function environment(language = '') {
     };
     nodes.push(n);parent?.children.push(n);return n;
   }
-  const controls=()=>nodes.filter(n=>n.matches('button,input,select,a[href],summary,[role=button]'));
-  const elements={controls,roots:()=>[document],anchor:n=>n.visible?n:null,visible:n=>!!n?.isConnected&&n.visible&&!n.disabled,
+  const elementLibrary = vm.createContext({});
+  vm.runInContext(readFileSync(path.join(__dirname, '../extension/elements.js'),'utf8'), elementLibrary);
+  const controls=()=>nodes.filter(n=>n.matches('button,input,textarea,[contenteditable=true],select,a[href],summary,[role=button]'));
+  const elements={...elementLibrary.YogiElements,controls,roots:()=>[document],anchor:n=>n.visible?n:null,visible:n=>!!n?.isConnected&&n.visible&&!n.disabled,
     label:n=>n.getAttribute('aria-label')||n.innerText,role:n=>n.getAttribute('role')||({input:'textbox',select:'combobox',a:'link',button:'button'}[n.localName]||'textbox'),safeButton:()=>false};
-  const typing={surface:n=>n.closest('.cm-editor'),allowed:n=>n.matches('input[type=text],input[type=search],.cm-editor'),
-    capture:n=>n.matches('.cm-editor')?{el:n,field:n.querySelector('.cm-content'),before:n.value}:
-      {el:n,before:n.value,start:n.selectionStart,end:n.selectionEnd},
+  const typing={surface:n=>n.closest('input,textarea,[contenteditable=true]'),
+    allowed:n=>n.matches('input[type=text],input[type=search],textarea,[contenteditable=true]'),
+    capture:n=>({el:n,field:n,before:n.value,start:n.selectionStart,end:n.selectionEnd}),
     current:m=>m.el.value===m.before,insert:(m,value)=>{m.el.value=m.before.slice(0,m.start)+value+m.before.slice(m.end);},name:elements.label};
   document.hasFocus=()=>true;document.elementFromPoint=()=>document.hit;
   const context=vm.createContext({location,document,URL,URLSearchParams,Event,AbortController,crypto:webcrypto,
@@ -274,8 +276,12 @@ test('semantic GET search issues Enter for an alternate query parameter and an u
   assert.equal(api.navigationFor(submit).url,nav.url);
   assert.equal((await page.execute({id:input.id,action:'press',value:'Enter'},{navigation:nav})).navigationPending,true);
   assert.equal(submitted,1);
-  query.attrs.name='s'; form.action='https://reading.example/';
-  assert.equal(api.searchNavigation(query).url,'https://reading.example/?s=Museum+%26+Park');
+  query.attrs.name='folio_793'; form.action='https://reading.example/';
+  assert.equal(api.searchNavigation(query).url,'https://reading.example/?folio_793=Museum+%26+Park');
+  form.action = new URL('/資料/探す', form.action).href;
+  const localized = new URL(api.searchNavigation(query).url);
+  assert.equal(decodeURIComponent(localized.pathname), '/資料/探す');
+  assert.equal(localized.searchParams.get('folio_793'), query.value);
 });
 
 test('alternate query parameters require a pure lookup with a single safe field',()=>{
@@ -291,7 +297,7 @@ test('alternate query parameters require a pure lookup with a single safe field'
     assert.equal(canSubmit(),false,name);
   }
   field.attrs.name='fullText';
-  for (const path of ['/post','/api/messages','/checkout','/delete/search','/']) {
+  for (const path of ['/post','/api/messages','/checkout','/delete/search','/write']) {
     form.action='https://reading.example'+path;
     assert.equal(canSubmit(),false,path);
   }
@@ -365,6 +371,8 @@ test('select accepts only a unique enabled option and verifies the live selected
   });
   select.selectedIndex=0;Object.defineProperty(select,'selectedOptions',{get:()=>[select.options[select.selectedIndex]]});
   const c=page.observe('글꼴').candidates[0];
+  assert.equal(page.valueEvidence('명조').length,0);
+  assert.ok(page.valueEvidence('고딕').some(line=>line.includes('글꼴') && line.includes('고딕')));
   for (const v of ['숨김','중복','없음']) assert.equal((await page.execute({id:c.id,action:'select',value:v})).ok,false);
   assert.equal((await page.execute({id:c.id,action:'select',value:'명조'})).ok,true);
   assert.deepEqual(select.events,['input','change']);assert.equal(select.selectedIndex,1);
@@ -610,13 +618,13 @@ test('confirmed edits and current selections outrank page text in either display
 });
 
 test('auto can draft in a verified empty code surface without executing it, while existing code needs the higher mode',async()=>{
-  const {node,page,context}=environment(),editor=node('div','',{'aria-label':'작업 공간',class:'cm-editor'});
-  const area=node('div','',{class:'cm-content'},editor);node('input','',{type:'text'},editor);
+  const {node,page,context}=environment(),editor=node('textarea','',{'aria-label':'소스 코드 편집기'});
   const writes=[];
   context.YogiCodeTask={
+    isCodeSurface:el=>el===editor,
     capture:mark=>({mark}),
     prepare:(_text,snapshot)=>snapshot,
-    insert:async(result,text)=>{writes.push(text);area.textContent=editor.value=text;},
+    insert:async(result,text)=>{writes.push(text);editor.value=text;},
   };
   const goal='매일 읽을 문장을 표시하는 짧은 예시 하나면 좋겠어';
   let row=page.observe(goal).candidates[0];
@@ -641,14 +649,13 @@ test('typing into an unlabeled text field verifies the exact text and excludes s
 });
 
 test('the model gets separate caret and end targets and only its issued end target appends',async()=>{
-  const {node,page,context}=environment(), editor=node('div','',{'aria-label':'Source',class:'cm-editor'});
-  const area=node('div','existing',{class:'cm-content'},editor);
-  editor.value='existing';node('input','',{type:'text'},editor);
+  const {node,page,context}=environment(), editor=node('textarea','',{'aria-label':'Source code editor',value:'existing'});
   const writes=[];
   context.YogiCodeTask={
-    capture:mark=>({mark,codeMirrorText:area.textContent}),
+    isCodeSurface:el=>el===editor,
+    capture:mark=>({mark,canAppend:true}),
     prepare:(_text,_snapshot,{append})=>({append,requiresConfirmation:true}),
-    insert:async({append},value)=>{writes.push(append);area.textContent=editor.value=editor.value+value;},
+    insert:async({append},value)=>{writes.push(append);editor.value+=value;},
   };
   const first=page.observe('ajoute à la fin').candidates;
   const end=first.find(row=>row.state.includes('맨 끝'));
@@ -904,4 +911,16 @@ test('a destination receipt corroborates a public rendered heading locally witho
   const resource=context.location.href;
   assert.equal(page.destinationMarker(resource+'#missing'),'');
   assert.equal(page.destinationMarker(resource+'#section'),'A visible article');
+});
+
+test('unknown privacy-marker attributes exclude nested text from observed headings and result readouts', () => {
+  const {node, page} = environment();
+  const output = node('output', 'private test content');
+  node('span', 'private test content', {'data-local-ignore':''}, output);
+  const thread = node('div', '', {'data-record-kind':'conversation-entry'});
+  node('button','private button', {type:'button'}, thread);
+  const readout = node('output','General result');
+  const snapshot = page.observe('Show the result');
+  assert.ok(JSON.stringify(snapshot.evidence).includes(readout.innerText));
+  assert.doesNotMatch(JSON.stringify(snapshot), /private test content|private button/);
 });

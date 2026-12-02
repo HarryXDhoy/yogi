@@ -95,3 +95,27 @@ test('ambiguous, hidden and consequential actions stay manual', () => {
     assert.equal(api.safeButton(el), false, JSON.stringify(spec));
   }
 });
+
+test('a collapsed input can be pointed out only through its own visible label or unambiguous semantic owner', () => {
+  const {el:field,api} = control({tag:'textarea'});
+  field.checkVisibility = () => false;
+  const visibleProxy = () => ({isConnected:true, matches:()=>false, closest:()=>null, contains:()=>true,
+    getBoundingClientRect:field.getBoundingClientRect, checkVisibility:()=>true});
+  const label = Object.assign(visibleProxy(), {control:field});
+  field.labels = [label];
+  assert.equal(api.anchor(field), label);
+  label.control = {};
+  assert.equal(api.anchor(field), null);
+  label.control = field;
+  field.labels.push(Object.assign(visibleProxy(), {control:field}));
+  assert.equal(api.anchor(field), null);
+  field.labels = [];
+  const owner = Object.assign(visibleProxy(), {querySelectorAll:()=>[field]});
+  field.parentElement = {closest:()=>owner};
+  assert.equal(api.anchor(field), owner);
+  owner.querySelectorAll = () => [field, {}];
+  assert.equal(api.anchor(field), null);
+  field.disabled = true;
+  field.labels = [label];
+  assert.equal(api.anchor(field), null);
+});

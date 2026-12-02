@@ -1,13 +1,34 @@
 // Navigation choices are derived locally. The model receives a label and a one-use ID.
 globalThis.YogiDestinations = (() => {
   const uiText = globalThis.YogiI18n?.message || String.raw;
-  const searchHome = 'https://www.google.com/';
   const openVerb = /열어|열고|열자|열어서|띄워|띄우|방문|접속|들어가|이동|가\s*줘|가주세요|새\s*탭|\b(?:open|visit|navigate|go to|new tab)\b/i;
   function webURL(value) {
     try {
       const u = new URL(value);
-      return /^https?:$/.test(u.protocol) && !u.username && !u.password ? u.href : '';
+      if (!/^https?:$/.test(u.protocol) || u.username || u.password) return '';
+      return u.href;
     } catch { return ''; }
+  }
+  // Chrome does not permit content scripts in its store, including the legacy URL.
+  function permittedURL(value) {
+    const url = webURL(value);
+    if (!url) return '';
+    const {hostname,pathname} = new URL(url);
+    const host = hostname.replace(/\.$/u,'');
+    return host === 'chromewebstore.google.com' || host === 'chrome.google.com' && pathname.startsWith('/webstore') ? '' : url;
+  }
+  // A reusable starting site is an origin the user chose in the extension UI.
+  // Never turn a private goal into a search URL or infer a site from its name.
+  function searchOrigin(value) {
+    if (typeof value !== 'string' || !value.trim() || value.length > 512 || /[\\\s?#@]/u.test(value.trim())) return '';
+    const raw = value.trim();
+    const url = permittedURL(raw.includes('://') ? raw : 'https://' + raw);
+    if (!url) return '';
+    const u = new URL(url);
+    if (u.protocol !== 'https:' || u.port || u.pathname !== '/' ||
+        !u.hostname.includes('.') || /^[\d.]+$/u.test(u.hostname) ||
+        /\.(?:localhost|local|internal)\.?$/iu.test(u.hostname)) return '';
+    return u.href;
   }
   // Korean particles attach to an address without a space. Hangul right after an
   // ASCII top-level domain is never part of that host name. In a path, only a
@@ -18,8 +39,9 @@ globalThis.YogiDestinations = (() => {
     return hostEnd.exec(address)?.[0] ?? address.replace(particle, '').replace(/(?:에서|으로|를|을)$/u, '');
   }
   // Without a scheme, "report.md" and "main.py" also look like hosts. Accept only
-  // common domains that the sentence itself asks to open or to work in.
-  const bareDomain = /(?<![\w@.\/:-])(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+(?:com|net|org|kr|io|ai|app|dev|edu|gov)(?![\w.@-])(?::\d+)?(?:\/[^\s<>"'“”‘’`]*)?/giu;
+  // host-shaped names in a navigation request. Ambiguous file extensions need a scheme.
+  const bareDomain = /(?<![\w@.\/:-])(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+(?:[a-z]{2,63}|xn--[a-z0-9-]+)(?![\w.@-])(?::\d+)?(?:\/[^\s<>"'“”‘’`]*)?/giu;
+  const fileSuffix = /\.(?:md|py|js|mjs|cjs|ts|tsx|jsx|css|html?|txt|pdf|docx?|xlsx?|pptx?|csv|json|ya?ml|xml|sh|zip|gz|png|jpe?g|gif|webp|svg|mp[34])$/iu;
   const opensNext = /^(?:에서|\s*(?:을|를|에|로|으로)?\s*(?:열어|열고|띄워|접속|방문|이동|들어가))/u;
   function explicitURLs(goal) {
     if (typeof goal !== 'string') return [];
@@ -32,7 +54,7 @@ globalThis.YogiDestinations = (() => {
     const matches = [...text.matchAll(/(?:https?:\/\/|\bwww\.)[^\s<>"'“”‘’`]+/giu)];
     const bare = asksToWrite ? [] : [...text.matchAll(bareDomain)].filter(match => {
       const inside = matches.some(m => match.index >= m.index && match.index < m.index + m[0].length);
-      return !inside && (opensNext.test(text.slice(match.index + withoutParticle(match[0]).length)) ||
+      return !inside && !fileSuffix.test(withoutParticle(match[0]).split('/')[0]) && (opensNext.test(text.slice(match.index + withoutParticle(match[0]).length)) ||
         /\b(?:open|visit|go to|navigate to)\s*$/iu.test(text.slice(0,match.index)));
     });
     matches.push(...bare);
@@ -67,31 +89,33 @@ globalThis.YogiDestinations = (() => {
     return clean;
   }
   // Browser destinations are selected by observation ID. Their addresses stay
-  // local: user-specified URLs and a fixed, query-free search start page.
-  function tabDestinations(goal, currentURL) {
+  // local: explicit URLs and the user's query-free starting site.
+  function tabDestinations(goal, currentURL, preferredHome) {
+    const searchHome = searchOrigin(preferredHome);
     const urls = explicitURLs(goal);
     const current = webURL(currentURL);
     if (!current) return [];
     const freshTab = /(?:새|새로운)\s*탭|\bnew tab\b/iu.test(goal);
-    const destinations = urls.slice(0,8).map((url,index) => ({
+    const destinations = urls.filter(permittedURL).slice(0,8).map((url,index) => ({
       url, name:uiText`요청한 주소 ${index+1} · ${new URL(url).hostname}`,
     })).filter(site => site.url !== current || freshTab);
-    if (!urls.length && new URL(current).origin !== new URL(searchHome).origin)
+    if (!urls.length && searchHome && new URL(current).origin !== new URL(searchHome).origin)
       destinations.push({url:searchHome,name:uiText`새 탭에서 웹 검색 시작`,searchHome:true});
     return destinations;
   }
-  // Choosing the first page is local. An unspecified destination opens a
-  // search homepage without putting any part of the private goal in its URL.
-  function startURL(goal) {
-    if (typeof goal !== 'string' || !goal.trim() || goal.length > 1000) return '';
+  // null means invalid; an empty string means the user did not specify a URL.
+  function requestedURL(goal) {
+    if (typeof goal !== 'string' || !goal.trim() || goal.length > 1000) return null;
     const text = goal.trim();
-    if (/(?:\b(?!https?:)[a-z][a-z\d+.-]*:\/\/|\b(?:file|chrome|javascript|data|about|ftp|blob):|https?:\/\/[^\s/]*@)/iu.test(text)) return '';
+    if (/(?:\b(?!https?:)[a-z][a-z\d+.-]*:\/\/|\b(?:file|chrome|javascript|data|about|ftp|blob):|https?:\/\/[^\s/]*@)/iu.test(text)) return null;
     const explicit = explicitURLs(text)[0];
-    const bare = !explicit && [...text.matchAll(bareDomain)].find(match => match[0] === text);
-    const target = explicit || (bare && webURL('https://' + text)) || searchHome;
-    const {hostname, pathname} = new URL(target);
-    return hostname === 'chromewebstore.google.com' || (hostname === 'chrome.google.com' && pathname.startsWith('/webstore'))
-      ? '' : target;
+    const bare = !explicit && [...text.matchAll(bareDomain)].find(match => match[0] === text && !fileSuffix.test(text.split('/')[0]));
+    const target = explicit || (bare && 'https://' + text);
+    return target ? permittedURL(target) || null : '';
   }
-  return {webURL,longNumber,explicitURLs,searchHome,tabDestinations,shareableObservation,startURL};
+  function startURL(goal, preferredHome) {
+    const requested = requestedURL(goal);
+    return requested === '' ? searchOrigin(preferredHome) : requested || '';
+  }
+  return {webURL,permittedURL,searchOrigin,requestedURL,longNumber,explicitURLs,tabDestinations,shareableObservation,startURL};
 })();

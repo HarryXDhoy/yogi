@@ -102,7 +102,8 @@ globalThis.YogiTabs = (() => {
         (!popup && (sender.frameId !== 0 || msg.popupDocumentId != null || msg.tabId != null || msg.windowId != null)) ||
         !Number.isInteger(tabId) || !Number.isInteger(windowId) || typeof starter.documentId !== 'string' || !starter.documentId ||
         (sender.documentLifecycle && sender.documentLifecycle !== 'active')) throw stale();
-    const url = YogiDestinations.startURL(msg.goal);
+    const requested = YogiDestinations.requestedURL(msg.goal);
+    const url = requested === '' ? YogiDestinations.searchOrigin((await chrome.storage.local.get('searchHome')).searchHome) : requested;
     if (!url || url !== msg.url) throw Error(uiText`시작할 웹사이트 주소를 확인해 주세요.`);
     const attachments = msg.attachments === undefined ? [] : YogiAgentModel.checkedAttachments(msg.attachments);
     if (starting.has(tabId)) throw Error(uiText`앞서 요청한 페이지를 열고 있어요.`);

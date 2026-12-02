@@ -330,7 +330,7 @@ async function modelStep(send, config, payload, image, signal,billing,counted,co
   return {answer,model:publicModelName,usedImage:!!picture};
 }
 
-export function createHandler(env, send = fetch) {
+export function createHandler(env, send = fetch, assessmentOnly = false) {
   const db = createSupabase(env,send);
   const allowedOrigins = new Set([extensionOrigin]);
   const storeId = env('YOGI_WEBSTORE_EXTENSION_ID')?.trim();
@@ -353,6 +353,7 @@ export function createHandler(env, send = fetch) {
       const large = raw.length > 96*1024 && new TextEncoder().encode(raw).byteLength > 384*1024;
       try { body = JSON.parse(raw); } catch { throw large ? tooLarge() : invalid(); }
       if (large && !(body?.action==='step' && Array.isArray(body.payload?.attachments) && body.payload.attachments.length)) throw tooLarge();
+      if (assessmentOnly && (body?.action!=='step' || !(body.payload?.phase || body.computer?.verifyOnly===true))) throw invalid();
       switch (body?.action) {
         case 'status': {
           if (!matchesKeys(body,['action'])) throw invalid();
