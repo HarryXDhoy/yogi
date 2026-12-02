@@ -1281,7 +1281,7 @@ test('an arriving page may settle its own public address before the first action
 
 test('the completion check sees the actions Yogi confirmed earlier, but only page text can be the evidence',async()=>{
   const seen=[];
-  const prior=[{action:'type',target:'Search box',result:'화면 변화 확인. 입력한 텍스트가 일치해요.',key:'k1'},
+  const prior=[{action:'type',target:'Search box',result:'화면 변화 확인. 입력한 텍스트가 일치해요.',key:'k1',value:'asyncio'},
     {action:'click',target:'Ignored',result:'예상한 변화 미확인. 다시 확인하세요.',key:'k2'},
     {action:'재관찰',target:'',result:'대상이 사라졌습니다.'},
     {action:'open',target:'docs.example',result:'목적지 주소와 문서를 확인했어요.'}];
@@ -1295,7 +1295,7 @@ test('the completion check sees the actions Yogi confirmed earlier, but only pag
       return {observationId:p.observationId,action:'done',guide:'확인했어요.',value:cite==='page' ? p.observation[0] : receipt};
     }});
     const receipts=seen[0].filter(line=>line.startsWith('이 작업에서 확인한 조작'));
-    assert.deepEqual(receipts,['이 작업에서 확인한 조작 · type · Search box','이 작업에서 확인한 조작 · click · Control']);
+    assert.deepEqual(receipts,['이 작업에서 확인한 조작 · type · Search box · asyncio','이 작업에서 확인한 조작 · click · Control']);
     assert.equal(seen[0][0],'Selection is active');
     assert.equal(result.status,cite==='page' ? 'done' : 'blocked',cite);
     if (cite==='page') assert.equal(result.evidence,'Selection is active');
@@ -1316,4 +1316,16 @@ test('a completion the checker rejects twice on an unchanged page stops with the
   assert.equal(plans,2);assert.equal(checks,2);
   assert.equal(h.ops(),0);
   assert.match(h.callsSeen[1].history.at(-1),/검색한 단계는 현재 화면에서 확인할 수 없습니다/u);
+});
+
+test('the text Yogi typed stays with its action record so it survives a navigation',async()=>{
+  const field={tagName:'INPUT'}; let value='';
+  const h=harness((p,n)=>n===1 ? {action:'type',targetId:'q',value:'asyncio'} : {action:'blocked',reason:'끝'});
+  h.page.observe=()=>({evidence:[value ? '검색어 '+value : '비어 있음'],candidates:[{id:'q',name:'Search',role:'searchbox',actions:['type'],state:value}]});
+  h.page.resolve=()=>({element:field});h.page.canType=()=>true;
+  h.page.execute=move=>{value=move.value;return {ok:true,changed:true,evidence:['입력 확인']};};
+  const result=await h.run({mode:'ask'});
+  const typed=result.history.find(entry=>entry.action==='type');
+  assert.equal(typed.value,'asyncio');
+  assert.equal(result.history.filter(entry=>entry.value).length,1);
 });

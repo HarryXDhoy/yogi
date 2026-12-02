@@ -272,8 +272,8 @@
     if (pointOnly) mode = 'guide';
     guideOnly = mode === 'guide';
     const keepScrollPosition=keepPosition(goal);
-    const record = (action, target, result, key = '') => {
-      log.push({action, target:clip(target, 110), result:clip(result), key});
+    const record = (action, target, result, key = '', value = '') => {
+      log.push({action, target:clip(target, 110), result:clip(result), key, ...(value ? {value} : {})});
       update({history:log.slice(), step});
     };
     const destinations = allowNewTabs && !guideOnly && openDestination ? await Promise.all(tabDestinations.map(async site =>
@@ -302,7 +302,9 @@
     const receiptLabel=uiText`이 작업에서 확인한 조작`;
     const actionReceipts=()=>log.filter(entry=>entry.key && ['click','type','replace','press','select','open_tab'].includes(entry.action) &&
       !/^(?:예상한 변화 미확인|Expected change not confirmed)/u.test(entry.result))
-      .slice(-6).map(entry=>clip([receiptLabel,entry.action,entry.target].filter(Boolean).join(' · ')));
+      .slice(-6).map(entry=>clip([receiptLabel,entry.action,entry.target,entry.value].filter(Boolean).join(' · ')));
+    // The text Yogi entered or the option it chose, kept with the action so a later check can read it.
+    const enteredValue=move=>['type','replace','select'].includes(move.action) && typeof move.value==='string' ? clip(move.value,120) : '';
     let stalls=0, blockedReplans=0, lastNonScrollStep=step, lastVerifiedStep=step;
     let arrivedURL='', previousView='', lastObstacle='';
     while (step <= maxSteps) {
@@ -801,7 +803,7 @@ ${quote}`,history:log};
         // Scrolling can reveal another route, but cannot repair a failed button.
         if (move.action!=='scroll') lastNonScrollStep=step;
         lastObstacle='';
-        record(move.action, row.name, uiText`화면 변화 확인. ${evidence || result.reason || ''}${expected}`, key);
+        record(move.action, row.name, uiText`화면 변화 확인. ${evidence || result.reason || ''}${expected}`, key, enteredValue(move));
       }
     }
     const lastTarget=log.at(-1)?.target;

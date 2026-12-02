@@ -1570,3 +1570,15 @@ test('a receiver that already moved to its rewritten public address is offered t
     }
   }
 });
+
+test('a typed value travels with the checkpoint history, and an oversized or non-text value is refused',async()=>{
+  const f=setup(),api=f.scope.YogiAgentSession,{tab,finalURL,arm,land}=redirectedLink(f);
+  const history=[{action:'type',target:'Search',result:'ok',key:'k',value:'asyncio'},{action:'click',target:'Docs',result:'ok'}];
+  for (const value of ['x'.repeat(121),42,{}])
+    await assert.rejects(api.handle({...arm,history:[{...history[0],value}]},f.sender));
+  await api.handle({...arm,history},f.sender);
+  land(finalURL);
+  await api.resume(tab.id);
+  assert.equal(f.messages[0].msg.history[0].value,'asyncio');
+  assert.equal('value' in f.messages[0].msg.history[1],false);
+});

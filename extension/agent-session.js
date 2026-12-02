@@ -154,8 +154,9 @@ globalThis.YogiAgentSession = (() => {
     const history = msg.history.map(row => {
       if (!row || ['action','target','result'].some(k => typeof row[k] !== 'string' || row[k].length > 360) ||
           (row.key !== undefined && (typeof row.key !== 'string' || row.key.length > 360))) throw stale();
+      if (row.value !== undefined && (typeof row.value !== 'string' || row.value.length > 120)) throw stale();
       const {action,target,result} = row;
-      return row.key ? {action,target,result,key:row.key} : {action,target,result};
+      return {action,target,result,...(row.key ? {key:row.key} : {}),...(row.value ? {value:row.value} : {})};
     });
     const attachments = msg.attachments === undefined ? [] : YogiAgentModel.checkedAttachments(msg.attachments);
     return {runId:msg.runId, goal:msg.goal.trim(), history, step:msg.step, expectedURL,

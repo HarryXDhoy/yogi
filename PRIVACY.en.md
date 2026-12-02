@@ -1,6 +1,6 @@
 # Yogi privacy policy
 
-Updated December 3, 2026. Applies to Yogi 0.30.5 for Chrome, the Yogi service and its public landing website. [한국어](PRIVACY.md)
+Updated December 3, 2026. Applies to Yogi 0.30.6 for Chrome, the Yogi service and its public landing website. [한국어](PRIVACY.md)
 
 ## Public website analytics
 
@@ -30,7 +30,7 @@ Files you explicitly attach are sent with their names when you send the request.
 
 Supabase stores the latest 30 turns per account, up to about 1 MB, including questions, answers, drafts, results, timestamps and identifiers. Signed-in devices can sync that history. Earlier local-only conversations are imported when you choose to do so. Private browsing uses the current panel’s in-memory context. Raw page observations are excluded from saved conversations.
 
-Chrome’s extension storage holds your sign-in session, plan status, language, action mode, theme, cursor, voice and display preferences, as well as a local copy of history. If a task cannot continue after a link Yogi clicked replaces the page, Yogi briefly keeps a fixed stop reason with that task’s identifier and records it as the conversation’s result. That text contains no page content or goal. Access is restricted to trusted extension contexts. Temporary session storage carries information needed to resume a task, such as its goal, processed attachments and tab or document identifiers. Chrome clears session storage when it closes.
+Chrome’s extension storage holds your sign-in session, plan status, language, action mode, theme, cursor, voice and display preferences, as well as a local copy of history. If a task cannot continue after a link Yogi clicked replaces the page, Yogi briefly keeps a fixed stop reason with that task’s identifier and records it as the conversation’s result. That text contains no page content or goal. Access is restricted to trusted extension contexts. Temporary session storage carries information needed to resume a task, such as its goal, a record of the actions Yogi took in that task (the names of controls it used and short values it entered), processed attachments and tab or document identifiers. Chrome clears session storage when it closes.
 
 You can delete one conversation or clear your history in Yogi. Deletions sync to other devices. Opaque deletion IDs prevent stale copies from restoring deleted content. Sign-out clears the local login session. Removing the extension clears its local data. Synced account history remains available if you sign in again. Allow pending deletions to sync before removing Yogi. Contact the operator to request deletion of server-side account, billing or usage data.
 
