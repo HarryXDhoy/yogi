@@ -79,7 +79,7 @@ function setup() {
     return [{frameId:0,documentId:t.doc,result:vm.runInContext('('+func.toString()+')(...args)',page)}];
   }}};
   function worker() {
-    const scope=vm.createContext({chrome,URL,URLSearchParams,files:['companion.js'],YogiTabs:{verifyPanel:async()=>{}},
+    const scope=vm.createContext({chrome,URL,URLSearchParams,files:['companion.js'],YogiTabs:{verifyPanel:async(...args)=>ctx.verifyPanel?.(...args)},
       setTimeout:fn=>{ctx.timers.set(fn,fn);return fn;},clearTimeout:id=>ctx.timers.delete(id),
       YogiRunGrants:{
         forSource:async(sender,id,goal)=>{
@@ -257,6 +257,64 @@ test('transient injection failure on a completed destination retries without ano
     await new Promise(resolve=>setImmediate(resolve));
     assert.equal(f.messages.length,1);assert.equal(f.messages[0].msg.runId,f.msg.runId);
     assert.deepEqual(f.notices.map(n=>n.msg.state),['received']);
+  }
+});
+
+test('a lost panel probe keeps the checkpoint and revalidates the destination after a worker restart',async()=>{
+  for (const redirected of [false,true]) {
+    const f=setup(), api=f.scope.YogiAgentSession;
+    f.authorize();
+    await api.handle({...f.msg,requiresRunGrant:true},f.sender);
+    const target=f.tabs.get(10);
+    target.status='complete';
+    f.grants.add(target.url);
+    f.ctx.verifyPanel=async(tabId,documentId)=>{
+      assert.equal(tabId,target.id);
+      assert.equal(documentId,target.doc);
+      delete f.ctx.verifyPanel;
+      target.doc=randomUUID();
+      throw Error('Could not establish connection. Receiving end does not exist.');
+    };
+    assert.equal(await api.resume(target.id),true);
+    assert.equal(f.ctx.timers.size,1);
+    assert.equal(f.messages.length,0);
+    f.ctx.timers.clear(); // Worker suspension discards the scheduled retry.
+    if (redirected) target.url=new URL('/unrequested',target.url).href;
+    const restarted=f.worker().YogiAgentSession;
+    await restarted.resume(target.id);
+    await new Promise(setImmediate);
+    assert.equal(f.messages.length,redirected ? 0 : 1);
+    if (!redirected) {
+      assert.equal(f.messages[0].msg.goal,f.msg.goal);
+      assert.equal(f.messages[0].msg.step,f.msg.step);
+      assert.equal(f.runGrants.get(f.msg.runId).documentId,target.doc);
+    }
+    assert.equal(f.notices.at(-1).msg.state,redirected ? 'redirected' : 'received');
+  }
+});
+
+test('a destination that starts loading again during the handshake is checked after commit',async()=>{
+  for (const redirected of [false,true]) {
+    const f=setup(), api=f.scope.YogiAgentSession;
+    f.authorize();
+    await api.handle({...f.msg,requiresRunGrant:true},f.sender);
+    const target=f.tabs.get(10);
+    target.status='complete';
+    f.grants.add(target.url);
+    f.ctx.verifyPanel=()=>{
+      delete f.ctx.verifyPanel;
+      target.status='loading';
+      target.pendingUrl=redirected ? new URL('/unrequested',target.url).href : target.url;
+    };
+    assert.equal(await api.resume(target.id),true);
+    assert.equal(f.messages.length,0);
+    target.url=target.pendingUrl;
+    delete target.pendingUrl;
+    target.doc=randomUUID();
+    target.status='complete';
+    assert.equal(await api.resume(target.id),!redirected);
+    assert.equal(f.messages.length,redirected ? 0 : 1);
+    assert.equal(f.notices.at(-1).msg.state,redirected ? 'redirected' : 'received');
   }
 });
 

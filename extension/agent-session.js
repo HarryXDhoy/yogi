@@ -352,8 +352,9 @@ globalThis.YogiAgentSession = (() => {
           func:()=>globalThis.YogiPageAgent.publicNavigationURL(location.href) ? location.href : null});
         if (landing?.documentId!==frame.documentId || landing.result!==frame.result) { await clear(record,'redirected'); return false; }
       }
+      await YogiTabs.verifyPanel(tab.id, frame.documentId);
     } catch (error) {
-      // A client redirect can replace the frame between its probe and injection.
+      // Both injection and the panel handshake address a document Chrome may replace.
       // No task has been delivered; reacquire the current top frame once.
       if (retry && /frame|document|navigat/iu.test(error.message || '')) {
         await stillAuthorized(record);
@@ -361,15 +362,12 @@ globalThis.YogiAgentSession = (() => {
       }
       return injectionFailure(tab,record,error,invoked);
     }
-    await YogiTabs.verifyPanel(tab.id, frame.documentId);
     const live = await chrome.tabs.get(tab.id);
     if (!await usableTab(live,record)) { await clear(record); return false; }
-    if (record.targetTab===record.sourceTab) {
-      if (live.pendingUrl || live.status==='loading') return true;
-      if (retry && live.url && live.url!==frame.result) return resumeRecord(live,record,invoked,false);
-    }
-    if (live.pendingUrl || (live.url && live.url!==frame.result)) {
-      const redirected=live.status==='complete' && !live.pendingUrl && webURL(live.url) && !matchesDestination(record,live.url);
+    if (live.pendingUrl || live.status==='loading') return true;
+    if (live.url && live.url!==frame.result) {
+      if (retry) return resumeRecord(live,record,invoked,false);
+      const redirected=webURL(live.url) && !matchesDestination(record,live.url);
       await clear(record,redirected ? 'redirected' : 'interrupted'); return false;
     }
     if (record.grant && tab.id!==record.sourceTab &&
