@@ -347,3 +347,61 @@ test('a late server response and untrusted or private callers cannot cross accou
   assert.deepEqual(Array.from((await pending).items),[]);
   assert.ok(!JSON.stringify([...h.data.values()]).includes('다른 계정의 비밀'));
 });
+
+test('the worker records why a navigated-away task ended only on its own unfinished run, and retries a failed write',async()=>{
+  const owner='11111111-1111-4111-8111-111111111111', other='22222222-2222-4222-8222-222222222222';
+  let current=owner, failSave=false;
+  const data=new Map(), session={doc:8}, synced=[], remote=new Map();
+  const ctx=vm.createContext({TextEncoder,Date,crypto:require('node:crypto').webcrypto,
+    // The service keeps earlier rows across pulls; returning only the dirty ones would look like remote deletion.
+    YogiAccount:{userId:async()=>current,syncHistory:async(_owner,payload)=>{
+      synced.push(structuredClone(payload));
+      for (const item of payload.items) remote.set(item.id,structuredClone(item));
+      for (const id of payload.deletedRunIds) remote.delete(id);
+      return {items:[...remote.values()]};
+    }},
+    YogiConfig:{read:async()=>({modelRevision:3,accountBinding:{owner:current}})},
+    chrome:{storage:{session:{get:async keys=>Object.fromEntries([].concat(keys).filter(k=>k in session).map(k=>[k,session[k]])),
+      set:async values=>Object.assign(session,values),remove:async()=>{}},
+    local:{get:async key=>({[key]:structuredClone(data.get(key))}),
+      set:async patch=>{
+        if (failSave && Object.keys(patch).some(k=>k.startsWith('yogiConversations/'))) { failSave=false; throw Error('storage unavailable'); }
+        Object.entries(patch).forEach(([k,v])=>data.set(k,structuredClone(v)));
+      },
+      remove:async key=>{data.delete(key);}}}}});
+  vm.runInContext(source,ctx);
+  const history=ctx.YogiHistory, sender={documentId:'doc',tab:{id:8}};
+  const send=(type,fields)=>history.handle({type,expectedModelRevision:3,...fields},sender,false,async()=>{});
+  const rows=()=>data.get('yogiConversations/'+owner) || [];
+  const [open,finished,deleted]=[randomUUID(),randomUUID(),randomUUID()];
+  for (const runId of [open,finished,deleted]) await send('historyStart',{runId,question:'검색해서 알려줘'});
+  await send('historyOutcome',{runId:finished,outcome:'완료 · 답'});
+  await history.handle({type:'historyDelete',runId:deleted},{},true);
+  const reason='멈춤 · 이동한 페이지에 작업을 전달하지 못해 멈췄어요.';
+  // Malformed identifiers, a finished run, a deleted run and an unknown run change nothing.
+  assert.equal(await history.settle('not-an-id',open,reason),false);
+  assert.equal(await history.settle(owner,'not-an-id',reason),false);
+  assert.equal(await history.settle(owner,open,'  '),false);
+  for (const runId of [finished,deleted,randomUUID()]) assert.equal(await history.settle(owner,runId,reason),false);
+  assert.equal(rows().find(r=>r.id===finished).outcome,'완료 · 답');
+  assert.equal(rows().some(r=>r.id===deleted),false);
+  // A different signed-in account keeps the entry queued instead of writing it into its own history.
+  current=other;
+  assert.equal(await history.settle(owner,open,reason),false);
+  assert.equal(data.get('yogiConversations/'+other),undefined);
+  assert.equal(data.get('yogiOutcomeOutbox/'+owner).length,1);
+  current=owner;
+  // A transient local failure leaves the entry queued; the next worker start writes it once.
+  failSave=true;
+  await assert.rejects(history.settle(owner,open,reason));
+  assert.equal(rows().find(r=>r.id===open).outcome,'');
+  assert.equal(data.get('yogiOutcomeOutbox/'+owner).length,1);
+  await history.retryPending();
+  assert.equal(rows().find(r=>r.id===open).outcome,reason);
+  assert.equal(data.get('yogiOutcomeOutbox/'+owner),undefined);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.ok(synced.some(payload=>payload.items.some(item=>item.id===open && item.outcome===reason)));
+  // The page's own later result still wins over the worker's stop reason only when it is a completion.
+  assert.equal(await history.settle(owner,open,'멈춤 · 다른 이유'),false);
+  assert.equal(rows().find(r=>r.id===open).outcome,reason);
+});

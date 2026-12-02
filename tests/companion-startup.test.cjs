@@ -1332,3 +1332,42 @@ test('replacing or stopping a task clears only that task’s pending site access
   assert.equal(stop.hidden,true);
   assert.ok(panel.calls.some(m=>m.type==='agentDisarm' && m.runId===secondRun && m.closeRun));
 });
+
+test('an arriving task keeps running when its page rewrites its own address, and a stop right after arrival is recorded',async()=>{
+  let controls,finish;
+  const panel=taskPanel('browser',options=>{controls=options;return new Promise(resolve=>{finish=resolve;});});
+  const resume={type:'agentResume',expectedURL:panel.context.location.href,expectedModelRevision:6,approvalRevision:4,
+    runId:'arrived',goal:'검색 결과에서 문서를 열어줘',step:3,backgroundAuthorized:true};
+  assert.equal(panel.send(resume).ok,true);
+  await turn();
+  assert.equal(controls.current(),true);
+  // history.replaceState on the same origin (a search page adding its own default parameter).
+  const rewritten=new URL(panel.context.location.href); rewritten.searchParams.set('ns0','1');
+  panel.context.location.href=rewritten.href;
+  assert.equal(controls.current(),true);
+  panel.context.location.href='https://elsewhere.example/results';
+  assert.equal(controls.current(),false);
+  finish({status:'blocked',message:'끝',history:[]});
+  await turn();
+
+  // Stopping before the destination's first step still leaves a result in the conversation.
+  const early=taskPanel('browser',()=>new Promise(()=>{}));
+  early.context.chrome.runtime.sendMessage=(send=>async msg=>msg.type==='preferences' ? new Promise(()=>{}) : send(msg))(early.context.chrome.runtime.sendMessage);
+  assert.equal(early.send({...resume,expectedURL:early.context.location.href,runId:'stopped-early'}).ok,true);
+  await turn();
+  early.root().querySelector('.stopTask').dispatchEvent(trustedEvent('click'));
+  await turn();
+  assert.ok(early.calls.some(msg=>msg.type==='historyOutcome' && msg.runId==='stopped-early' && msg.outcome==='작업을 중단했어요.'));
+});
+
+test('the worker\'s stop notice shows only its fixed text and starts no task',async()=>{
+  const panel=taskPanel('auto',async()=>assert.fail('Unexpected model or page action'));
+  const message='누른 링크가 요청한 주소와 다른 페이지로 연결돼 작업을 멈췄어요. 열린 페이지에서 다시 요청해 주세요.';
+  for (const invalid of [{},{message:''},{message:'가'.repeat(301)},{message:42}])
+    assert.equal(panel.send({type:'agentStopped',runId:'gone',...invalid}).ok,false);
+  assert.equal(panel.root(),undefined);
+  assert.equal(panel.send({type:'agentStopped',runId:'gone',message}).ok,true);
+  await turn();
+  assert.equal(panel.root().querySelector('.status').textContent,message);
+  assert.equal(panel.calls.some(msg=>['agentBegin','agentStep','historyStart'].includes(msg.type)),false);
+});

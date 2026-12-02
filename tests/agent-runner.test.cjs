@@ -1239,3 +1239,42 @@ test('Stop during intent classification discards the late answer before any driv
   },computer:()=>assert.fail('started computer after Stop')}),/abort/iu);
   assert.equal(h.ops(),0);
 });
+
+test('a clicked link carries its redirect allowance to the worker checkpoint; keys, buttons and new tabs never do',async()=>{
+  const cases=[
+    {name:'link',tag:'A',action:'click',nav:{url:'https://docs.example/',newTab:false},expected:true},
+    {name:'new-tab link',tag:'A',action:'click',nav:{url:'https://docs.example/',newTab:true},expected:false},
+    {name:'search key',tag:'INPUT',action:'press',value:'Enter',nav:{url:'https://view.example/search?q=a',newTab:false},expected:false},
+  ];
+  for (const c of cases) {
+    const h=harness(p=>({action:c.action,targetId:p.candidates[0].id,...(c.value ? {value:c.value} : {})}));
+    h.ctx.location=new URL('https://view.example/');
+    const element={tagName:c.tag}, armed=[];
+    h.page.observe=()=>({evidence:['Start'],candidates:[{id:'t',name:'Target',role:c.tag==='A'?'link':'searchbox',state:'',actions:[c.action],...(c.value ? {keys:[c.value]} : {})}]});
+    h.page.resolve=()=>({element,navigation:c.nav});
+    h.page.navigation=()=>c.nav;
+    h.page.execute=()=>({ok:true,changed:false,navigationPending:true});
+    await h.run({arm:async cp=>{armed.push(cp);},follow:async cp=>{armed.push(cp);return {opened:true};},
+      waitForNavigation:async()=>'handoff'});
+    assert.equal(armed.length>0,true,c.name);
+    assert.equal(armed.every(cp=>(cp.allowRedirect===true)===c.expected),true,c.name);
+  }
+});
+
+test('an arriving page may settle its own public address before the first action, and never afterwards or across origins',()=>{
+  const h=harness(()=>{}), start='https://view.example/results?q=one';
+  h.ctx.YogiPageAgent={publicNavigationURL:url=>url.includes('/login') ? '' : url};
+  const fresh=()=>h.ctx.YogiAgentRunner.documentRoute(start);
+  let route=fresh();
+  assert.equal(route.accepts(start+'&ns0=1'),false); // No window was opened for an ordinary run.
+  route=fresh(); route.settle(5000);
+  assert.equal(route.accepts('https://other.example/results?q=one'),false);
+  assert.equal(route.accepts('https://view.example/login?q=one'),false);
+  assert.equal(route.accepts(start+'&ns0=1'),true);
+  route.settle(0);
+  assert.equal(route.accepts(start),false); // The earlier address is no longer this document's route.
+  route=fresh(); route.settle(5000); route.allow({url:'https://view.example/next'});
+  assert.equal(route.accepts(start+'&ns0=1'),false); // Issuing an action closes the settling window.
+  route=fresh(); route.settle(5000); route.settle(0);
+  assert.equal(route.accepts(start+'&ns0=1'),false);
+});

@@ -60,10 +60,13 @@
   // An issued link has an exact destination. A scripted button may instead
   // produce one public same-origin route while that click is being observed.
   function documentRoute(initialURL) {
-    let confirmed=initialURL, expected='', scriptedUntil=0;
+    let confirmed=initialURL, expected='', scriptedUntil=0, settlingUntil=0;
     return {
+      // A page that has just received the task may still be rewriting its own address
+      // (history.replaceState). Until the first action, follow public addresses on its origin.
+      settle(ms) { settlingUntil=ms>0 ? Date.now()+ms : 0; },
       allow(nav) {
-        expected=''; scriptedUntil=0;
+        expected=''; scriptedUntil=0; settlingUntil=0;
         if (!nav?.url || nav.newTab) return;
         const from=new URL(confirmed), to=new URL(nav.url);
         if (nav.sameOriginClick && nav.url===confirmed) {
@@ -77,8 +80,9 @@
       },
       accepts(url) {
         if (url===confirmed) return true;
-        if ((!expected || url!==expected) && !(scriptedUntil>Date.now() && new URL(url).origin===new URL(confirmed).origin &&
-            globalThis.YogiPageAgent?.publicNavigationURL(url)===url)) return false;
+        const publicHere=()=>new URL(url).origin===new URL(confirmed).origin && globalThis.YogiPageAgent?.publicNavigationURL(url)===url;
+        if (!expected && !scriptedUntil && settlingUntil>Date.now() && publicHere()) { confirmed=url; return true; }
+        if ((!expected || url!==expected) && !(scriptedUntil>Date.now() && publicHere())) return false;
         confirmed=url;
         expected=''; scriptedUntil=0;
         return true;
@@ -665,6 +669,7 @@ ${quote}`,history:log};
       const previousMarker=selectedHref ? page.destinationMarker(selectedHref) : '';
       const intent = scripted ? {url:observedURL,newTab:false,sameOriginClick:true} : redirectedLink ? {...nav,allowRedirect:true} : nav;
       const checkpoint = intent && {runId,goal,step,expectedURL:intent.url,newTab:intent.newTab,
+        ...(intent.allowRedirect ? {allowRedirect:true} : {}),
         ...(move.action === 'press' ? {keyboardKey:move.value} : {}),...(!allowNewTabs ? {allowPageTab:false} : {}),
         ...(scripted ? {sameOriginClick:true,clickTargetId:row.id,allowPageTab:false} : {}),
         history:transferHistory(move.action,row.name,key)};

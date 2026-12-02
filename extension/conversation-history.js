@@ -281,12 +281,49 @@ globalThis.YogiHistory = (() => {
     if (result.changed) void synchronize(owner);
     return {};
   }
+  // Worker-only: the reason a task ended when its page could no longer save one (the document
+  // was replaced during a navigation). Queued first so a failed local write is retried later.
+  const outboxSlot = owner => 'yogiOutcomeOutbox/' + owner;
+  async function settle(owner, runId, outcome) {
+    if (chrome.extension?.inIncognitoContext || typeof owner !== 'string' || !idPattern.test(owner) ||
+        typeof runId !== 'string' || !idPattern.test(runId) || typeof outcome !== 'string' || !outcome.trim()) return false;
+    await local(async () => {
+      const key = outboxSlot(owner), queue = (await chrome.storage.local.get(key))[key] || [];
+      if (queue.some(entry => entry.runId === runId)) return;
+      await chrome.storage.local.set({[key]:[...queue,{runId,outcome:outcome.slice(0,640),at:Date.now()}].slice(-20)});
+    });
+    return drain(owner);
+  }
+  async function drain(owner) {
+    const wrote = await local(async () => {
+      // Another account's entries wait for that account. They never reach this one's history.
+      if (owner !== await YogiAccount.userId()) return false;
+      const key = outboxSlot(owner), queue = (await chrome.storage.local.get(key))[key] || [];
+      if (!queue.length) return false;
+      const {items,sync} = await state(owner);
+      let changed = false;
+      for (const entry of queue) {
+        // Only an existing, undeleted run that still has no result. A page's own result always wins.
+        const row = items.find(item => item.id === entry.runId);
+        if (!row || row.outcome || Date.now() - entry.at > 24 * 60 * 60 * 1000) continue;
+        row.outcome = entry.outcome;
+        if (!sync.legacy.includes(row.id)) markDirty(sync,row.id);
+        changed = true;
+      }
+      if (changed) await save(owner,retain(items,sync),sync);
+      await chrome.storage.local.remove(key);
+      return changed;
+    });
+    if (wrote) void synchronize(owner);
+    return wrote;
+  }
   async function retryPending() {
     if (chrome.extension?.inIncognitoContext) return;
     const owner = await YogiAccount.userId();
     if (!owner) return;
+    await drain(owner).catch(() => {});
     const entry = (await chrome.storage.local.get(syncSlot(owner)))[syncSlot(owner)];
     if (entry && hasWrites(entry)) await synchronize(owner);
   }
-  return {handle,retryPending};
+  return {handle,retryPending,settle};
 })();

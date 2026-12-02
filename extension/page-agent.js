@@ -344,8 +344,10 @@
     if (!form || !implicit && (!el.matches('button,input[type=submit]') || el.type!=='submit') ||
         (el.getAttribute('formmethod') || form.method || '').toLowerCase() !== 'get') return null;
     if (implicit && ['formaction','formmethod','formtarget','formenctype'].some(k=>el.hasAttribute(k))) return null;
+    // The implicit Enter path may ignore a sibling button's generic search caption ("Submit this Search").
+    // Any other consequential caption, form title, credential field or override still disqualifies the form.
     if (implicit && [...form.elements].some(b=>b!==el && (!b.disabled && b.type==='image' || b.type==='submit' &&
-        (['formaction','formmethod','formtarget','formenctype'].some(k=>b.hasAttribute(k)) || blocked(b,E.label(b)))))) return null;
+        (['formaction','formmethod','formtarget','formenctype'].some(k=>b.hasAttribute(k)) || blocked(b,E.label(b),searchSubmitCaption))))) return null;
     const u = publicURL(el.getAttribute('formaction') || form.action || location.href), target = navTarget(el,form);
     if (!u || u.origin !== location.origin || target === null) return null;
     const fields = [...form.elements].filter(field => field.name && !field.disabled &&
@@ -432,7 +434,8 @@
     if ([...fields].some(field=>field.isContentEditable ? !!field.textContent?.length : !!field.value?.length)) return null;
     return dialog;
   }
-  function blocked(el,name) {
+  const searchSubmitCaption=/\bsubmit(?:\s+(?:this|the|your|a))?\s+search\b|\bsearch\s+submit\b|검색어?\s*제출/giu;
+  function blocked(el,name,neutralCaption) {
     if (el.matches('a[href]') && copySection.test([name,el.getAttribute('title'),el.getAttribute('aria-label')].join(' '))) return true;
     const owner=el.form || el.closest('dialog,[role=dialog],[role=alertdialog],form,fieldset');
     const localTitle=owner?.querySelector('legend,'+headings);
@@ -440,7 +443,7 @@
     if (consequential([owner?.getAttribute('aria-label'),localTitle && visibleText(localTitle)].join(' ')) ||
         containsCredentialOrPaymentField(owner)) return true;
     const labels = [name,el.getAttribute('title'),el.getAttribute('aria-label'),el.matches('button,a,[role=button]') ? el.innerText : '']
-      .filter(Boolean);
+      .filter(Boolean).map(label=>neutralCaption ? label.replace(neutralCaption,' ') : label);
     if (el.matches('input[type=checkbox],input[type=radio],[role=checkbox],[role=switch],[role=radio]') &&
         /\b(?:consent|terms|privacy policy|subscribe|accept|authorize)\b|약관|수신\s*동의|개인정보|구독/u.test(labels.join(' ').toLowerCase())) return true;
     const passive = !owner && (el.matches('a[href],summary') || controlled(el) &&
@@ -485,14 +488,16 @@
     return !globalThis.YogiCodeTask?.isCodeSurface?.(el) && !el.closest('pre,code,[data-language]') && !privateElement(el) &&
       !blocked(el,E.label(el)) && T?.allowed(el);
   }
+  const declaredLink=(r,actions)=>actions.includes('click') && !!r.issuedNav && r.issuedNav.url!==location.href && r.element.matches('a[href]');
   function supported(r) {
     if (r.section) return {actions:['click'],keys:[]};
     const dialog = !r.scroll ? dismissal(r.element,r.name) : undefined;
     if (dialog !== undefined) return {actions:dialog ? ['click'] : [],keys:[]};
     const actions = actionsFor(r);
     if (r.scroll || privateElement(r.element) || blocked(r.element,r.name)) return {actions,keys:[]};
-    if (actions.includes('click') && r.issuedNav && r.issuedNav.url!==location.href && r.element.matches('a[href]'))
-      actions.push('open_tab');
+    // A link the site already opens in a new tab needs no second way to do the same thing:
+    // its own click is the one activation, and Chrome attributes the child to this tab.
+    if (declaredLink(r,actions) && !r.issuedNav.newTab) actions.push('open_tab');
     const keys=globalThis.YogiAgentKeys?.keysFor(r.element) || [];
     if (keys.length) actions.push('press');
     if (actions.includes('type') && plainReplace(r.element)) actions.push('replace');
@@ -864,7 +869,7 @@
         const focused=keys.length && focusedChoice(r.element);
         const details = [state,r.section && uiText`목차 · 이 문서의 해당 제목으로 스크롤`,selected && uiText`선택 ${selected}`,range && uiText`현재 값 ${r.element.value}`,focused && uiText`현재 선택 위치 ${focused}`,r.editor && uiText`코드 편집기`,
           actions.includes('type') && (textSize(r.element)>0 ? uiText`내용 있음` : uiText`비어 있음`)].filter(Boolean).join(', ');
-        const linkTarget=actions.includes('open_tab') ? uiText`링크 기본 동작 · ${r.issuedNav.newTab ? uiText`새 탭에서 열림` : uiText`현재 탭에서 열림`}` : '';
+        const linkTarget=!r.section && declaredLink(r,actions) ? uiText`링크 기본 동작 · ${r.issuedNav.newTab ? uiText`새 탭에서 열림` : uiText`현재 탭에서 열림`}` : '';
         const candidateState=[linkTarget,details].filter(Boolean).join(', ').slice(0,200);
         candidates.push({id,name:r.name,role:r.role,context:r.context,state:candidateState,actions,...(keys.length?{keys}:{}),...(opts?{options:opts}:{}),...(range?{range}:{})});
         const written = writes.get(r.element);

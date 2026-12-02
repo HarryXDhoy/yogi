@@ -820,8 +820,9 @@ test('same-label links expose their declared tab behavior separately from the ac
       const row=frame.candidates.find(c=>page.resolve(c.id)?.element===element);
       assert.equal(row.state,newTab ? '링크 기본 동작 · 새 탭에서 열림' : '링크 기본 동작 · 현재 탭에서 열림');
       assert.equal(page.navigation(row.id,'click').newTab,newTab);
-      assert.ok(row.actions.includes('open_tab'));
-      assert.equal(page.navigation(row.id,'open_tab').newTab,true);
+      // The site's own new-tab link is followed with its one click, never a second worker-made tab.
+      assert.equal(row.actions.includes('open_tab'),!newTab);
+      assert.equal(page.navigation(row.id,'open_tab')?.newTab,newTab ? undefined : true);
     }
     assert.ok(frame.candidates.some(c=>c.name==='도움말'));
     assert.ok(frame.candidates.filter(c=>c.name!=='소개').every(c=>!c.state.includes('링크 기본 동작')));
@@ -948,4 +949,31 @@ test('unknown privacy-marker attributes exclude nested text from observed headin
   const snapshot = page.observe('Show the result');
   assert.ok(JSON.stringify(snapshot.evidence).includes(readout.innerText));
   assert.doesNotMatch(JSON.stringify(snapshot), /private test content|private button/);
+});
+
+test('a generic search caption on the submit button keeps Enter available, while consequential captions still remove it',()=>{
+  const {node,page,api}=environment(),form=node('form','',{class:'search-the-site'});
+  const field=node('input','Search This Site',{type:'search',name:'q'},form);
+  const go=node('button','GO',{type:'submit',name:'submit',title:'Submit this Search'},form);
+  form.method='get'; form.action='https://reading.example/search/';
+  field.form=go.form=form; form.elements=[field,go]; field.value='asyncio';
+  let submitted=0; form.requestSubmit=()=>{submitted++;};
+  const row=page.observe('asyncio를 검색해줘').candidates.find(c=>c.name==='Search This Site');
+  assert.deepEqual([...row.keys],['Enter']);
+  assert.equal(page.navigation(row.id,'press','Enter').url,'https://reading.example/search/?q=asyncio');
+  // The named button itself stays unavailable: clicking it would add its own name to the request.
+  assert.equal(api.navigationFor(go),null);
+  for (const title of ['Submit order','Submit this Search and pay','Delete this search','검색 결과 삭제','Send']) {
+    go.attrs.title=title;
+    assert.equal(api.searchNavigation(field),null,title);
+  }
+  go.attrs.title='검색어 제출';
+  assert.ok(api.searchNavigation(field));
+  go.attrs.title='Submit this Search';
+  go.attrs.formaction='/upload';
+  assert.equal(api.searchNavigation(field),null);
+  delete go.attrs.formaction;
+  const secret=node('input','',{type:'password',name:'pw'},form);
+  secret.form=form; form.elements=[field,go,secret];
+  assert.equal(api.searchNavigation(field),null);
 });

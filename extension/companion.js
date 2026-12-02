@@ -1302,7 +1302,12 @@
         approvalRevision:resumed?.approvalRevision ?? savedApproval?.revision,
         backgroundRequested:resumed ? resumed.backgroundAuthorized===true : !foregroundGuidance && automaticMode() && modelRevision>=0,
         backgroundAuthorized:resumed?.backgroundAuthorized===true};
-      if (resumed) chat.clear();
+      if (resumed) {
+        chat.clear();
+        // Its conversation row already exists, so a stop before the first step is still recorded.
+        run.historyStarted=true;
+        run.route.settle(5000);
+      }
       Object.assign(run,chat.begin(run.id,q));
       status('');
       agent = run;
@@ -1621,6 +1626,8 @@
         return {ok:submit(msg.goal,{arrivedId:msg.runId, resumed:msg})};
       },
       deliveryUpdate,
+      // The worker's fixed explanation for a task that ended while this page was loading.
+      stopped(text) { leaveFirstUse(); unfold(); status(text); },
       clearChat(){
         quotaDialog?.hide();
         freeExhaustion=null;
@@ -1744,6 +1751,13 @@
         if (receivedRuns.size>32) receivedRuns.delete(receivedRuns.keys().next().value);
       }
       respond(reply);
+    } else if (msg.type==='agentStopped') {
+      const ok=typeof msg.message==='string' && !!msg.message.trim() && msg.message.length<=300;
+      if (ok) {
+        if (!ui) open(false,undefined,false);
+        ui.stopped(msg.message);
+      }
+      respond({ok});
     } else if (msg.type==='agentDelivery') {
       ui?.deliveryUpdate(msg);
       respond({ok:true});

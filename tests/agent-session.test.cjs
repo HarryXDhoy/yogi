@@ -21,7 +21,7 @@ function element(tag, {type, label = '', attrs = {}, ...props} = {}) {
 function setup() {
   const freshURL = () => 'https://' + randomUUID() + '.example/' + randomUUID();
   const sourceURL = freshURL(), destination = freshURL(), startDoc = randomUUID();
-  const store = {[startDoc]:1}, grants = new Set([sourceURL]), tabs = new Map(), messages = [], notices = [], badges = [];
+  const store = {[startDoc]:1}, grants = new Set([sourceURL]), tabs = new Map(), messages = [], notices = [], badges = [], stops = [], settled = [];
   const ctx = {focus:1, next:10, loads:0, revision:0, model:0, hostGrants:new Set(),timers:new Map(),alarms:new Map(),
     nodes:[element('a',{href:destination,label:'More'})]};
   const runGrants = new Map();
@@ -31,7 +31,8 @@ function setup() {
     tabs.set(id,item); return item;
   }
   tab(1,sourceURL,true).doc=startDoc;
-  const chrome = {storage:{onChanged:event(),local:{get:async()=>({approvalRevision:ctx.revision,modelRevision:ctx.model,searchHome:ctx.searchHome})},session:{
+  const chrome = {storage:{onChanged:event(),local:{get:async()=>({approvalRevision:ctx.revision,modelRevision:ctx.model,searchHome:ctx.searchHome,
+    ...(ctx.owner ? {accountBinding:{owner:ctx.owner}} : {})})},session:{
     get:async k => structuredClone(Array.isArray(k) ? Object.fromEntries(k.filter(key=>key in store).map(key=>[key,store[key]])) : k ? {[k]:store[k]} : store),
     set:async obj => Object.assign(store,structuredClone(obj)),
     remove:async k => { delete store[k]; },
@@ -59,6 +60,9 @@ function setup() {
     sendMessage:async(id,msg,scope)=>{
       if(tabs.get(id).doc!==scope.documentId)throw Error('changed');
       if (msg.type==='agentDelivery') {notices.push({id,doc:scope.documentId,msg:structuredClone(msg)});return {ok:true};}
+      // A liveness probe and the fixed stop notice carry no task. Only agentResume delivers one.
+      if (msg.type==='routeProbe') return {url:tabs.get(id).url};
+      if (msg.type==='agentStopped') {stops.push({id,doc:scope.documentId,msg:structuredClone(msg)});return {ok:true};}
       messages.push({id,msg:structuredClone(msg)});return ctx.resumeReply || {ok:true};
     },
   },windows:{onFocusChanged:event(),get:async id=>({focused:id===ctx.focus})},
@@ -69,6 +73,7 @@ function setup() {
     if(target.documentIds && !target.documentIds.includes(t.doc))throw Error('navigated');
     if(files){ctx.loads++;await ctx.injecting?.();return [];}
     const page=vm.createContext({URL, URLSearchParams, args, location:new URL(t.url),
+      performance:{getEntriesByType:kind=>kind==='navigation' && ctx.navigationEntry ? [ctx.navigationEntry(t.url)] : []},
       YogiElements:{visible:el=>el.visible,label:el=>el.innerText,controls:()=>ctx.nodes},document:{
         visibilityState:t.active ? 'visible' : 'hidden', querySelectorAll:()=>ctx.nodes}});
     vm.runInContext(destinationSource,page);
@@ -97,6 +102,7 @@ function setup() {
         },
       }});
     scope.YogiAccount={accountKey:async()=>ctx.fileSession || ''};
+    scope.YogiHistory={settle:async(owner,runId,outcome)=>{settled.push({owner,runId,outcome});return true;}};
     for(const name of ['agent-model.js','destinations.js','agent-session.js']){
       vm.runInContext(readFileSync(join(__dirname,'../extension',name),'utf8'),scope);
     }
@@ -108,9 +114,9 @@ function setup() {
   const sender={documentId:startDoc,frameId:0,url:sourceURL,tab:{id:1,windowId:1}};
   function authorize(request=msg,source=sender) {
     runGrants.set(request.runId,{tabId:source.tab.id,documentId:source.documentId,windowId:source.tab.windowId,
-      runId:request.runId,goal:request.goal});
+      runId:request.runId,goal:request.goal,owner:ctx.owner});
   }
-  return {scope,worker,ctx,chrome,tabs,grants,store,messages,notices,badges,sourceURL,destination,tab,msg,sender,authorize,runGrants};
+  return {scope,worker,ctx,chrome,tabs,grants,store,messages,notices,badges,stops,settled,sourceURL,destination,tab,msg,sender,authorize,runGrants};
 }
 
 test('a restarted worker only identifies the existing destination to the same source and step', async()=>{
@@ -1384,4 +1390,128 @@ test('a background handoff cannot transfer a grant from a source document the us
   assert.equal(f.messages.length,0);
   assert.equal(f.runGrants.get(f.msg.runId).tabId,1);
   assert.equal(f.tabs.get(9).active,true);
+});
+
+// ---- Link redirects and visible stop reasons after a same-tab navigation ----
+function redirectedLink(f, {evidence = true, allowRedirect = true} = {}) {
+  const tab=f.tabs.get(1), href=new URL('/',f.destination).href, finalURL=new URL('/3/',f.destination).href;
+  f.ctx.nodes=[element('a',{href,label:'Docs'})];
+  // The committed document reports its own navigation entry; the worker never trusts a page-supplied URL.
+  f.ctx.navigationEntry=evidence ? url=>({type:'navigate',redirectCount:1,name:url}) : url=>({type:'navigate',redirectCount:0,name:url});
+  const arm={...f.msg,type:'agentArm',expectedURL:href,newTab:false,...(allowRedirect ? {allowRedirect:true} : {})};
+  const land=url=>{ Object.assign(tab,{url,doc:randomUUID(),status:'complete'}); f.grants.add(url); };
+  return {tab,href,finalURL,arm,land};
+}
+
+test('a clicked link that the server redirects on its own origin resumes once at the committed address',async()=>{
+  const f=setup(),api=f.scope.YogiAgentSession,{tab,finalURL,arm,land}=redirectedLink(f);
+  assert.equal((await api.handle(arm,f.sender)).armed,true);
+  land(finalURL);
+  const restarted=f.worker().YogiAgentSession; // The redirect evidence is read again by a restarted worker.
+  await Promise.all([restarted.resume(tab.id),restarted.resume(tab.id)]);
+  assert.equal(f.messages.length,1);
+  assert.equal(f.messages[0].msg.type,'agentResume');
+  assert.equal(f.messages[0].msg.expectedURL,finalURL);
+  assert.equal(f.messages[0].msg.goal,f.msg.goal);
+  assert.deepEqual(f.messages[0].msg.history[0],f.msg.history[0]);
+  assert.equal(f.settled.length,0);assert.equal(f.stops.length,0);
+});
+
+test('a redirect is followed only for an ordinary link click with redirect evidence on a public same-origin route',async()=>{
+  const cases={
+    'no redirect evidence':f=>({...redirectedLink(f,{evidence:false})}),
+    'runner did not issue the allowance':f=>({...redirectedLink(f,{allowRedirect:false})}),
+    'another origin':f=>{const r=redirectedLink(f);return {...r,finalURL:new URL('/3/',f.sourceURL).href};},
+    'protected route':f=>{const r=redirectedLink(f);return {...r,finalURL:new URL('/login?next=/3/',f.destination).href};},
+    'credential in the address':f=>{const r=redirectedLink(f);return {...r,finalURL:new URL('/3/?access_token=secret',f.destination).href};},
+    'slow click window elapsed':f=>{const r=redirectedLink(f);return {...r,late:true};},
+  };
+  for (const [name,build] of Object.entries(cases)) {
+    const f=setup(),api=f.scope.YogiAgentSession,{tab,finalURL,arm,land,late}=build(f);
+    await api.handle(arm,f.sender);
+    if (late) f.store['agent-navigation:1'].clickStartUntil=Date.now()-1;
+    land(finalURL);
+    assert.equal(await api.resume(tab.id),false,name);
+    assert.equal(f.messages.length,0,name);
+    assert.equal(f.store['agent-navigation:1'],undefined,name);
+  }
+  // The allowance cannot be attached to a new tab, a key press, a scripted button or an explicit open.
+  for (const invalid of [{newTab:true},{keyboardKey:'Enter'},{type:'agentOpen'},{allowRedirect:'yes'},
+    {sameOriginClick:true,clickTargetId:'batch_1',allowPageTab:false}]) {
+    const f=setup(),api=f.scope.YogiAgentSession,{arm}=redirectedLink(f);
+    await assert.rejects(api.handle({...arm,...invalid},f.sender),JSON.stringify(invalid));
+  }
+});
+
+test('a same-tab handoff that fails after the source is gone records why and tells the destination tab',async()=>{
+  const f=setup(),api=f.scope.YogiAgentSession,{tab,arm,land}=redirectedLink(f,{evidence:false});
+  f.ctx.owner=randomUUID();f.authorize(arm);
+  await api.handle({...arm,requiresRunGrant:true},f.sender);
+  const landed=new URL('/elsewhere',f.destination).href;
+  land(landed);
+  assert.equal(await api.resume(tab.id),false);
+  assert.equal(f.messages.length,0); // No goal, history or page data reached the unexpected page.
+  assert.equal(f.settled.length,1);
+  assert.equal(f.settled[0].owner,f.ctx.owner);assert.equal(f.settled[0].runId,f.msg.runId);
+  assert.match(f.settled[0].outcome,/^멈춤 · 누른 링크가 요청한 주소와 다른 페이지로 연결돼/u);
+  assert.equal(f.stops.length,1);
+  assert.equal(f.stops[0].doc,tab.doc);
+  assert.deepEqual(Object.keys(f.stops[0].msg).sort(),['message','runId','type']);
+  assert.ok(!JSON.stringify(f.stops[0].msg).includes(f.msg.goal));
+  assert.equal(f.badges.at(-1).text,'!');
+});
+
+test('a live source document, a page-initiated disarm and a private window never get a worker-written stop reason',async()=>{
+  // The source still exists (an SPA or a rejected click): its own runner reports the result.
+  const live=setup(),{arm}=redirectedLink(live);
+  live.ctx.owner=randomUUID();live.authorize(arm);
+  await live.scope.YogiAgentSession.handle({...arm,requiresRunGrant:true},live.sender);
+  live.tabs.get(1).url=new URL('/elsewhere',live.destination).href; // Same document, changed address.
+  live.grants.add(live.tabs.get(1).url);
+  await live.scope.YogiAgentSession.resume(1);
+  assert.equal(live.store['agent-navigation-runs:1'],undefined);
+  assert.equal(live.settled.length,0);assert.equal(live.stops.length,0);
+  // Stop, Esc or a finished click: the page disarms its own checkpoint.
+  const own=setup(),second=redirectedLink(own);
+  own.ctx.owner=randomUUID();own.authorize(second.arm);
+  await own.scope.YogiAgentSession.handle({...second.arm,requiresRunGrant:true},own.sender);
+  await own.scope.YogiAgentSession.handle({type:'agentDisarm',runId:own.msg.runId,closeRun:true},own.sender);
+  second.land(new URL('/elsewhere',own.destination).href);
+  await own.scope.YogiAgentSession.resume(1);
+  assert.equal(own.settled.length,0);assert.equal(own.stops.length,0);assert.equal(own.messages.length,0);
+  // Incognito conversations are never saved.
+  const hidden=setup(),third=redirectedLink(hidden,{evidence:false});
+  hidden.ctx.owner=randomUUID();hidden.authorize(third.arm);
+  await hidden.scope.YogiAgentSession.handle({...third.arm,requiresRunGrant:true},{...hidden.sender,tab:{...hidden.sender.tab,incognito:true}});
+  third.land(new URL('/elsewhere',hidden.destination).href);
+  await hidden.scope.YogiAgentSession.resume(1);
+  assert.equal(hidden.settled.length,0);assert.equal(hidden.stops.length,0);
+});
+
+test('a pinned destination that rewrites its own address is followed on a public route after a worker restart',async()=>{
+  for (const [suffix,delivered] of [['/results?q=one&ns0=1',true],['/login?q=one',false],['other-origin',false]]) {
+    const f=setup(),api=f.scope.YogiAgentSession,tab=f.tabs.get(1);
+    const href=new URL('/results?q=one',f.sourceURL).href;
+    const rewritten=suffix==='other-origin' ? new URL('/results?q=one',f.destination).href : new URL(suffix,f.sourceURL).href;
+    f.ctx.nodes=[element('a',{href,label:'Results'})];
+    f.ctx.owner=randomUUID();
+    const arm={...f.msg,type:'agentArm',expectedURL:href,newTab:false};
+    f.authorize(arm);
+    await api.handle({...arm,requiresRunGrant:true},f.sender);
+    Object.assign(tab,{url:href,doc:randomUUID(),status:'complete'});f.grants.add(href);f.grants.add(rewritten);
+    // The worker pinned this document, then stopped before delivering. Meanwhile the page
+    // called history.replaceState (same document, new address).
+    const key='agent-navigation-runs:1', record=f.store[key][f.msg.runId];
+    Object.assign(record,{deliveryDocument:tab.doc,deliveryURL:href,loadingAfterClick:true});
+    tab.url=rewritten;
+    await f.worker().YogiAgentSession.resume(tab.id);
+    assert.equal(f.messages.length,delivered ? 1 : 0,suffix);
+    if (delivered) {
+      assert.equal(f.messages[0].msg.expectedURL,rewritten);
+      assert.equal(f.settled.length,0);
+    } else {
+      assert.equal(f.store[key],undefined,suffix);
+      assert.match(f.settled[0].outcome,/^멈춤 · /u);
+    }
+  }
 });
