@@ -1548,10 +1548,6 @@
     on(question, 'input', e => {
       if (e.isTrusted) voiceTicket = null;
       resizeQuestion();
-      if (e.isTrusted && !freeExhaustion && agent && question.value.trim() !== lastQuestion) {
-        reset();
-        status('');
-      }
     });
     on($('.retry'), 'click', (e) => {
       if (e.isTrusted) submit(lastQuestion, {arrivedId:arrival});

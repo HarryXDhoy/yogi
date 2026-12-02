@@ -553,6 +553,26 @@ test('multiline composer sends once on Enter and preserves Korean composition an
   assert.equal(field.value, '');
 });
 
+test('drafting a follow-up lets the current task finish without sending the draft', async () => {
+  let finish;
+  const panel = taskPanel('browser', () => new Promise(resolve => { finish = resolve; }));
+  panel.send({type:'toggle'});
+  await turn();
+  const root = panel.root(), field = root.querySelector('.question');
+  field.value = 'Read the table.';
+  root.querySelector('form').dispatchEvent(trustedEvent('submit'));
+  await turn();
+
+  field.value = 'Which row is largest?';
+  field.dispatchEvent(trustedEvent('input'));
+  assert.equal(root.querySelector('.stopTask').hidden, false);
+  finish({status:'done',message:'Read the table.'});
+  await turn();
+  assert.deepEqual(panel.calls.filter(msg => msg.type === 'historyOutcome').map(msg => msg.outcome), ['완료 · Read the table.']);
+  assert.equal(field.value, 'Which row is largest?');
+  assert.equal(panel.calls.filter(msg => msg.type === 'historyStart').length, 1);
+});
+
 test('a request pasted with Word or PowerPoint line breaks is one the model can accept', async () => {
   const goals = [];
   const panel = taskPanel('auto', async run => { goals.push(run.goal); return {status:'done',message:'완료'}; });
