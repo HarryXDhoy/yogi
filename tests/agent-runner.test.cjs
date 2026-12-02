@@ -677,8 +677,17 @@ test('a verified SPA navigation survives the frame after disarm, reobserves the 
 test('same-document permission is single-use, exact, tied to the current origin and cleared on cancellation',()=>{
   const h=harness(()=>{}),route=h.ctx.YogiAgentRunner.documentRoute('https://site.example/start');
   const nav={url:'https://site.example/browse?q=one#top'};
-  for(const next of ['https://site.example/other','https://site.example/browse?q=two#top','https://other.example/browse?q=one#top'])
-    {route.allow(nav);assert.equal(route.accepts(next),false);route.disarm();}
+  for(const next of ['https://site.example/other','https://site.example/browse?q=two#top','https://other.example/browse?q=one#top']) {
+    route.allow(nav);
+    // Another address on this origin is tolerated only while the clicked page may still be
+    // leaving; it is never taken as the destination.
+    const sameOrigin=next.startsWith('https://site.example/');
+    assert.equal(route.accepts(next),sameOrigin);
+    assert.equal(route.unsettled(next),true);
+    assert.equal(route.arrive(next),false);
+    assert.equal(route.accepts(next),false);
+    route.disarm();
+  }
   assert.equal(route.accepts(nav.url),false);
   for(const invalid of [{url:'https://elsewhere.example/path'},{url:'https://name@site.example/private'},{...nav,newTab:true}]) {
     route.allow(invalid);assert.equal(route.accepts(invalid.url),false);
@@ -1274,7 +1283,10 @@ test('an arriving page may settle its own public address before the first action
   route.settle(0);
   assert.equal(route.accepts(start),false); // The earlier address is no longer this document's route.
   route=fresh(); route.settle(5000); route.allow({url:'https://view.example/next'});
-  assert.equal(route.accepts(start+'&ns0=1'),false); // Issuing an action closes the settling window.
+  // Issuing an action closes the settling window: the address is no longer adopted as this document's route.
+  assert.equal(route.unsettled(start+'&ns0=1'),true);
+  assert.equal(route.arrive(start+'&ns0=1'),false);
+  assert.equal(route.accepts(start+'&ns0=1'),false);
   route=fresh(); route.settle(5000); route.settle(0);
   assert.equal(route.accepts(start+'&ns0=1'),false);
 });
@@ -1328,4 +1340,40 @@ test('the text Yogi typed stays with its action record so it survives a navigati
   const typed=result.history.find(entry=>entry.action==='type');
   assert.equal(typed.value,'asyncio');
   assert.equal(result.history.filter(entry=>entry.value).length,1);
+});
+
+test('a page being left may rewrite its own address without ending the task or counting as the destination',()=>{
+  const h=harness(()=>{}), start='https://view.example/results?q=one', article='https://view.example/wiki/Item';
+  h.ctx.YogiPageAgent={publicNavigationURL:url=>/token=|\/login/i.test(url) ? '' : url};
+  const fresh=()=>h.ctx.YogiAgentRunner.documentRoute(start);
+  // The site adds a tracking token to the page being left, then the clicked link loads.
+  let route=fresh(); route.allow({url:article,newTab:false,allowRedirect:true});
+  const rewritten=start+'&searchToken=abc';
+  assert.equal(route.accepts(rewritten),true);
+  assert.equal(route.unsettled(rewritten),true);
+  assert.equal(route.accepts('https://other.example/results'),false);
+  assert.equal(route.accepts('https://user:pw@view.example/results'),false);
+  // The navigation never loaded: the tokenized address is not a public destination.
+  assert.equal(route.arrive(rewritten),false);
+  assert.equal(route.accepts(rewritten),false);
+  // A canonicalized same-document route is confirmed only by arrive().
+  route=fresh(); route.allow({url:article,newTab:false,allowRedirect:true});
+  assert.equal(route.accepts(article+'/'),true);
+  assert.equal(route.unsettled(article+'/'),true);
+  assert.equal(route.arrive(article+'/'),true);
+  assert.equal(route.unsettled(article+'/'),false);
+  assert.equal(route.accepts(start),false);
+  // The exact destination is confirmed immediately, as before.
+  route=fresh(); route.allow({url:article,newTab:false});
+  assert.equal(route.accepts(article),true);
+  assert.equal(route.unsettled(article),false);
+  // Stop or a finished click closes the window; a new-tab link never opens one.
+  route=fresh(); route.allow({url:article,newTab:false}); route.disarm();
+  assert.equal(route.accepts(rewritten),false);
+  route=fresh(); route.allow({url:article,newTab:true});
+  assert.equal(route.accepts(rewritten),false);
+  // A link to another site: the page being left is still tolerated on its own origin only.
+  route=fresh(); route.allow({url:'https://docs.example/intro',newTab:false,allowRedirect:true});
+  assert.equal(route.accepts(rewritten),true);
+  assert.equal(route.accepts('https://docs.example/intro'),false);
 });

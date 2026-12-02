@@ -1397,3 +1397,50 @@ test('the panel is height-limited only while a task runs, so a growing conversat
   assert.equal(box.classList.contains('working'),false);
   assert.match(read('companion.js'),/\.panel\.working\{max-height:/);
 });
+
+test('while a clicked link loads, the page being left may rewrite its address; a navigation that never loads still stops',async()=>{
+  for (const loads of [true,false]) {
+    let controls;
+    const panel=taskPanel('browser',options=>{controls=options;return new Promise(()=>{});});
+    const start=panel.context.location.href, article=new URL('/wiki/Item',start).href;
+    let pendingChecks=0;
+    panel.context.chrome.runtime.sendMessage=(send=>async msg=>{
+      if (msg.type!=='agentNavigationPending') return send(msg);
+      pendingChecks++;
+      return {ok:true,value:{pending:loads}};
+    })(panel.context.chrome.runtime.sendMessage);
+    panel.send({type:'agentResume',expectedURL:start,expectedModelRevision:6,approvalRevision:4,
+      runId:'leaving-'+loads,goal:'문서를 열어줘',step:2,backgroundAuthorized:true});
+    await turn();
+    const nav={url:article,newTab:false,allowRedirect:true};
+    controls.expectRoute(nav);
+    const rewritten=new URL(start); rewritten.searchParams.set('visit','1');
+    panel.context.location.href=rewritten.href; // The site tags the page being left.
+    const waiting=controls.waitForNavigation(nav,controls.signal,start).then(v=>({arrival:v}),e=>({error:e.message}));
+    await new Promise(resolve=>setTimeout(resolve,400));
+    if (loads) {
+      assert.equal(controls.current(),true);
+      assert.ok(pendingChecks>=2);
+      panel.context.location.href=article; // Same-document arrival at the clicked address.
+      assert.deepEqual(await waiting,{arrival:'same-document'});
+      assert.equal(controls.current(),true);
+    } else {
+      await new Promise(resolve=>setTimeout(resolve,500));
+      // Nothing is loading any more. This link carried a redirect allowance, so the public
+      // same-origin address the document ended on is adopted as its location.
+      assert.deepEqual(await waiting,{arrival:'same-document'});
+    }
+  }
+  // A plain link without a redirect allowance cannot adopt another address.
+  let controls;
+  const panel=taskPanel('browser',options=>{controls=options;return new Promise(()=>{});});
+  const start=panel.context.location.href;
+  panel.send({type:'agentResume',expectedURL:start,expectedModelRevision:6,approvalRevision:4,
+    runId:'strict',goal:'문서를 열어줘',step:2,backgroundAuthorized:true});
+  await turn();
+  const nav={url:new URL('/wiki/Item',start).href,newTab:false};
+  controls.expectRoute(nav);
+  panel.context.location.href=new URL('/elsewhere',start).href;
+  const result=await controls.waitForNavigation(nav,controls.signal,start).then(v=>({arrival:v}),e=>({error:e.message}));
+  assert.match(result.error,/다른 화면으로 이동해/u);
+});

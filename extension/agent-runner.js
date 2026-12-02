@@ -60,34 +60,51 @@
   // An issued link has an exact destination. A scripted button may instead
   // produce one public same-origin route while that click is being observed.
   function documentRoute(initialURL) {
-    let confirmed=initialURL, expected='', scriptedUntil=0, settlingUntil=0;
+    let confirmed=initialURL, expected='', scriptedUntil=0, settlingUntil=0, leavingUntil=0;
+    const plain=url=>{ try { const u=new URL(url); return ['http:','https:'].includes(u.protocol) && !u.username && !u.password; } catch { return false; } };
+    const sameSite=url=>plain(url) && new URL(url).origin===new URL(confirmed).origin;
+    const publicHere=url=>sameSite(url) && globalThis.YogiPageAgent?.publicNavigationURL(url)===url;
+    const confirm=url=>{ confirmed=url; expected=''; scriptedUntil=0; leavingUntil=0; return true; };
     return {
       // A page that has just received the task may still be rewriting its own address
       // (history.replaceState). Until the first action, follow public addresses on its origin.
       settle(ms) { settlingUntil=ms>0 ? Date.now()+ms : 0; },
       allow(nav) {
-        expected=''; scriptedUntil=0; settlingUntil=0;
+        expected=''; scriptedUntil=0; settlingUntil=0; leavingUntil=0;
         if (!nav?.url || nav.newTab) return;
         const from=new URL(confirmed), to=new URL(nav.url);
         if (nav.sameOriginClick && nav.url===confirmed) {
           scriptedUntil=Date.now()+5000;
           return;
         }
-        if (['http:','https:'].includes(from.protocol) && from.origin===to.origin && !to.username && !to.password) {
+        if (!plain(nav.url) || !plain(confirmed)) return;
+        // A link or search that loads another document: until it commits, the page being left
+        // may rewrite its own address (a tracking parameter added on click).
+        leavingUntil=Date.now()+5000;
+        if (from.origin===to.origin) {
           expected=to.href;
           if (nav.allowRedirect) scriptedUntil=Date.now()+5000;
         }
       },
       accepts(url) {
         if (url===confirmed) return true;
-        const publicHere=()=>new URL(url).origin===new URL(confirmed).origin && globalThis.YogiPageAgent?.publicNavigationURL(url)===url;
-        if (!expected && !scriptedUntil && settlingUntil>Date.now() && publicHere()) { confirmed=url; return true; }
-        if ((!expected || url!==expected) && !(scriptedUntil>Date.now() && publicHere())) return false;
-        confirmed=url;
-        expected=''; scriptedUntil=0;
-        return true;
+        if (!expected && !scriptedUntil && !leavingUntil && settlingUntil>Date.now() && publicHere(url)) { confirmed=url; return true; }
+        if (expected && url===expected) return confirm(url);
+        // Tolerated while leaving, never treated as the destination: arrive() decides that
+        // once the browser reports that no navigation is loading.
+        if (leavingUntil) return leavingUntil>Date.now() && sameSite(url);
+        return scriptedUntil>Date.now() && publicHere(url) ? confirm(url) : false;
       },
-      disarm() { expected=''; scriptedUntil=0; },
+      // True while the address is only tolerated, not confirmed as this document's route.
+      unsettled(url) { return url!==confirmed; },
+      // The clicked navigation is not loading, so a changed address is where this document now is.
+      arrive(url) {
+        if (url===confirmed) return true;
+        const ok=scriptedUntil>Date.now() && publicHere(url);
+        leavingUntil=0;
+        return ok ? confirm(url) : false;
+      },
+      disarm() { expected=''; scriptedUntil=0; leavingUntil=0; },
     };
   }
   function observationId() {

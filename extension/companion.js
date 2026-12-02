@@ -1222,7 +1222,7 @@
         allowNewTabs, tabDestinations:allowNewTabs && !run.subject ? YogiDestinations.tabDestinations(run.goal,location.href,searchHome) : [],
         async waitForNavigation(nav, signal, sourceURL) {
           showAgentPhase(run,'loading');
-          let nextCheck=performance.now()+3500;
+          let nextCheck=performance.now()+3500, quiet=0;
           do {
             signal.throwIfAborted();
             // Loading and permission receipts already mean Chrome has bound the
@@ -1230,11 +1230,26 @@
             if (delivery?.runId===run.id && delivery.state) return 'handoff';
             if (document.hidden && !background()) return 'handoff';
             const arrived=location.href!==sourceURL || !nav.sameOriginClick && location.href===nav.url;
-            if (!nav.newTab && arrived && run.route.accepts(location.href)) {
-              currentURL=location.href;
-              return 'same-document';
-            }
             if (!run.route.accepts(location.href)) throw Error(uiText`요기가 누른 링크와 다른 화면으로 이동해 작업을 멈췄어요.`);
+            if (!nav.newTab && arrived) {
+              if (!run.route.unsettled(location.href)) {
+                currentURL=location.href;
+                return 'same-document';
+              }
+              // The address is not the clicked destination. A page that is being left can rewrite
+              // its own address first, so ask whether the clicked navigation is still loading.
+              const loading=await message('agentNavigationPending',{runId:run.id}).catch(()=>({pending:false}));
+              signal.throwIfAborted();
+              if (delivery?.runId===run.id && delivery.state) return 'handoff';
+              if (loading.pending) quiet=0;
+              else if (++quiet>=5) {
+                if (!run.route.arrive(location.href)) throw Error(uiText`요기가 누른 링크와 다른 화면으로 이동해 작업을 멈췄어요.`);
+                currentURL=location.href;
+                return 'same-document';
+              }
+              await new Promise(resolve => setTimeout(resolve, 120));
+              continue;
+            }
             if (performance.now()>=nextCheck) {
               if (nav.newTab || nav.fragment) return 'stayed';
               const loading=await message('agentNavigationPending',{runId:run.id});
