@@ -276,11 +276,19 @@
       ({...site,action:'open_tab',key:await digest(['open_tab',site.url])}))) : [];
     if (allowNewTabs && !guideOnly && returnDestination && returnTab?.name)
       destinations.push({name:returnTab.name,action:'return_tab',key:await digest(['return_tab',location.href,returnTab.name])});
-    // Only the first decision on the verified original document may report a
-    // previous lookup. Later edits still need a result from the current screen.
+    // The worker delivers a lookup to its requesting document. A replan can
+    // still quote it; once work starts here, only local evidence proves an edit.
     const arrivalStep = step;
     const references = reference?.source && Array.isArray(reference.evidence) ?
       reference.evidence.slice(0,4).map(quote=>({quote,line:clip(uiText`다녀온 탭 ${reference.source} · ${quote}`)})) : [];
+    const arrivalURL=location.href;
+    let canReportLookup=true;
+    function plannerHistory(limit, width, includeLookup) {
+      const lookup=includeLookup ? references.map(r=>clip(r.line,width)) : [];
+      const recent=log.slice(-(limit-lookup.length)).map(entry=>
+        clip([entry.action,entry.target,entry.result].filter(Boolean).join(' · '),width));
+      return [...lookup,...recent];
+    }
     const failedClicks=new Map();
     const visitedSurfaces=new Set();
     const automatic=mode==='auto' || mode==='browser';
@@ -301,12 +309,14 @@
           await pause(ms,signal); check(); frame=page.observe(goal);
         }
       }
-      const receipts = step===arrivalStep+1 ? references : [];
+      if (location.href!==arrivalURL) references.length=0;
+      const receipts = canReportLookup ? references : [];
       if (automatic && computer && (!contract || ['visual_task','drag_value'].includes(contract.action)) && !subjectMode && !attachments.length && !finalCheck) {
-        const recent=log.slice(-8).map(entry=>clip([entry.action,entry.target,entry.result].filter(Boolean).join(' · '),210));
+        const recent=plannerHistory(8,210,true);
         const visual=await computer({frame,contract,visitedSurfaces,history:recent,remaining:maxSteps-step+1,record});
         check();
         if (visual) {
+          canReportLookup=false;
           // The visual executor consumed this iteration. Its receipts survive a
           // handoff, and the next DOM action must receive entirely fresh IDs.
           step+=Math.max(0,visual.turns-1);
@@ -360,7 +370,7 @@
       }
       const payload = {goal, ...(guideOnly ? {actor:'user'} : {}), observationId:frameId, observation, candidates, conversation,
         ...(attachments.length ? {attachments} : {}),
-        history:log.slice(-12).map(h => clip([h.action, h.target, h.result].filter(Boolean).join(' · ')))};
+        history:plannerHistory(12,300,!canReportLookup)};
       update({recovering,message:recovering ? uiText`다른 방법을 찾고 있어요…` :
         finalCheck ? uiText`마지막 조작의 결과를 확인하고 있어요…` : uiText`${step}단계 · 현재 화면을 읽고 있어요…`});
       const scrollOrigins=new Map(candidates.filter(row=>row.role==='scrollbar')
@@ -483,6 +493,7 @@ ${quote}`,history:log};
       }
       const site = routes.get(answer.targetId);
       if (site && answer.action===site.action && answer.value==='') {
+        canReportLookup=false;
         const returning = site.action==='return_tab';
         const guide = site.name+(returning ? uiText` · 이 탭으로 돌아가요.` : uiText` · 새 탭으로 이동해요.`);
         if (mode==='ask' && !await authorize({}, {...answer,guide}))
@@ -517,6 +528,7 @@ ${quote}`,history:log};
         stalls++;
         continue;
       }
+      canReportLookup=false;
       if (guideOnly && answer.action==='replace') {
         const matched=page.guidedReplacement?.(row.id,answer.value);
         if (matched) {

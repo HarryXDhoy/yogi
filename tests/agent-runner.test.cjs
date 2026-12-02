@@ -774,6 +774,62 @@ test('returning lookup results are attributed to the visited tab and cannot veri
   assert.equal((await editing.run({reference})).status,'blocked');
 });
 
+test('returned lookup survives a stale decision and can still answer the original question', async () => {
+  const line = '다녀온 탭 reference.example · Limit 42';
+  const h = harness((p, n) => n === 1 ? {observationId:'stale', action:'done', value:line} :
+    {action:'done', value:line});
+  const result = await h.run({reference:{source:'reference.example', evidence:['Limit 42']}});
+  assert.equal(result.status, 'done');
+  assert.equal(result.evidence, line);
+  assert.ok(h.callsSeen[1].observation.includes(line));
+});
+
+test('a returned lookup stays available as context after opening a field, but cannot prove an edit', async () => {
+  const line = '다녀온 탭 reference.example · Limit 42';
+  const h = harness((p, n) => {
+    if (n === 1) return {action:'click', targetId:p.candidates[0].id};
+    assert.ok(p.history.includes(line));
+    assert.ok(!p.observation.includes(line));
+    return {action:'done', value:line};
+  });
+  const result = await h.run({reference:{source:'reference.example', evidence:['Limit 42']}});
+  assert.equal(h.ops(), 1);
+  assert.equal(result.status, 'blocked');
+});
+
+test('a multi-tab task can write the returned lookup and verify the draft in the destination', async () => {
+  const reference = {source:'library.example', evidence:['Closes at 18:30']};
+  let open = false, draft = '';
+  const button = {}, field = {};
+  const h = harness(p => {
+    if (!open) return {action:'click', targetId:'open'};
+    if (!draft) {
+      const source = p.history.find(line => line.startsWith('다녀온 탭 library.example · '));
+      return {action:'type', targetId:'note', value:source?.split(' · ')[1]};
+    }
+    return {action:'done', value:p.observation[0]};
+  });
+  const page = {
+    observe:() => ({
+      evidence:[draft ? 'Draft: '+draft : 'New note'],
+      candidates:open ? [{id:'note',name:'Note',role:'textbox',actions:['type']}] :
+        [{id:'open',name:'Open editor',role:'button',actions:['click']}],
+    }),
+    key:id => id,
+    resolve:id => id === (open ? 'note' : 'open') ? {element:open ? field : button} : null,
+    canType:() => true,
+    execute(move) {
+      if (move.action === 'click') open = true;
+      else draft = move.value;
+      return {ok:true,changed:true,evidence:[draft || 'Editor open']};
+    },
+  };
+  const result = await h.run({page, reference, goal:'Use the time you found to fill out the note.'});
+  assert.equal(draft, 'Closes at 18:30');
+  assert.equal(result.evidence, 'Draft: Closes at 18:30');
+  assert.equal(result.status, 'done');
+});
+
 test('handoffs do not copy contact details or private-looking credentials into the next tab',async()=>{
   const h=harness(p=>({action:'return_tab',targetId:p.candidates.find(c=>c.actions.includes('return_tab')).id}));
   h.page.observe=()=>({evidence:['person@example.org','비밀번호 입력','Open (0)'],candidates:[]});

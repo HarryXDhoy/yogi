@@ -70,6 +70,7 @@ supabase login
 supabase link --project-ref PROJECT_REF
 supabase db push --remote
 supabase functions deploy yogi-api --use-api
+supabase functions deploy yogi-assess --use-api
 supabase functions deploy groble-webhook --use-api
 ```
 
