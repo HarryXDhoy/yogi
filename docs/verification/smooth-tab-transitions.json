@@ -1,0 +1,173 @@
+{
+  "scope": "Deterministic local-fixture tab-transition QA in installed stable Chrome; not production AI or onboarding.",
+  "version": "0.30.8",
+  "testedRuntimeCommit": "8dac2b1738374e37824f6ae8f7985c7d266ee983",
+  "browser": "Google Chrome 158.0.8127.91 (macOS)",
+  "runtimeFingerprintAlgorithm": "sha256 over JSON array of sorted {path,sha256} rows",
+  "runtimeFingerprint": "a9e2ffea3318a24fd887a51389073a48d1846525b2a4165497b54dc303f5db31",
+  "runtimeFiles": 67,
+  "offlineTests": {
+    "tests": 697,
+    "passed": 697,
+    "failed": 0
+  },
+  "chromeCases": [
+    {
+      "case": "direct",
+      "actualSourceAnchorClicks": 1,
+      "addedTaskTabs": 1,
+      "resumes": 1,
+      "sameGoalOnEveryResume": true,
+      "destinationMarker": "Diagnostic result marker: DIAGNOSTIC_TRANSITION_RESULT_42",
+      "outcome": "완료 · Deterministic fixture marker observed.",
+      "allScopedChecksPassed": true,
+      "profileRemoved": true,
+      "runtimeFingerprint": "a9e2ffea3318a24fd887a51389073a48d1846525b2a4165497b54dc303f5db31",
+      "sourceReport": "/Users/jaech2028/.hermes/cache/scratch/yogi-transitions-review/runs/2026-12-03T15-29-45-788Z-direct/report.json"
+    },
+    {
+      "case": "redirect",
+      "actualSourceAnchorClicks": 1,
+      "addedTaskTabs": 1,
+      "resumes": 1,
+      "sameGoalOnEveryResume": true,
+      "destinationMarker": "Diagnostic result marker: DIAGNOSTIC_TRANSITION_RESULT_42",
+      "outcome": "완료 · Deterministic fixture marker observed.",
+      "allScopedChecksPassed": true,
+      "profileRemoved": true,
+      "runtimeFingerprint": "a9e2ffea3318a24fd887a51389073a48d1846525b2a4165497b54dc303f5db31",
+      "sourceReport": "/Users/jaech2028/.hermes/cache/scratch/yogi-transitions-review/runs/2026-12-03T15-29-58-631Z-redirect/report.json"
+    },
+    {
+      "case": "same-tab-redirect",
+      "actualSourceAnchorClicks": 1,
+      "addedTaskTabs": 0,
+      "resumes": 1,
+      "sameGoalOnEveryResume": true,
+      "destinationMarker": "Diagnostic result marker: DIAGNOSTIC_TRANSITION_RESULT_42",
+      "outcome": "완료 · Deterministic fixture marker observed.",
+      "allScopedChecksPassed": true,
+      "profileRemoved": true,
+      "runtimeFingerprint": "a9e2ffea3318a24fd887a51389073a48d1846525b2a4165497b54dc303f5db31",
+      "sourceReport": "/Users/jaech2028/.hermes/cache/scratch/yogi-transitions-review/runs/2026-12-03T15-30-11-419Z-same-tab-redirect/report.json"
+    },
+    {
+      "case": "cross-redirect",
+      "actualSourceAnchorClicks": 1,
+      "addedTaskTabs": 1,
+      "resumes": 1,
+      "sameGoalOnEveryResume": true,
+      "destinationMarker": "Diagnostic result marker: DIAGNOSTIC_TRANSITION_RESULT_42",
+      "outcome": "완료 · Deterministic fixture marker observed.",
+      "allScopedChecksPassed": true,
+      "profileRemoved": true,
+      "runtimeFingerprint": "a9e2ffea3318a24fd887a51389073a48d1846525b2a4165497b54dc303f5db31",
+      "sourceReport": "/Users/jaech2028/.hermes/cache/scratch/yogi-transitions-review/runs/2026-12-03T15-30-23-901Z-cross-redirect/report.json"
+    },
+    {
+      "case": "same-tab-cross",
+      "actualSourceAnchorClicks": 1,
+      "addedTaskTabs": 0,
+      "resumes": 1,
+      "sameGoalOnEveryResume": true,
+      "destinationMarker": "Diagnostic result marker: DIAGNOSTIC_TRANSITION_RESULT_42",
+      "outcome": "완료 · Deterministic fixture marker observed.",
+      "allScopedChecksPassed": true,
+      "profileRemoved": true,
+      "runtimeFingerprint": "a9e2ffea3318a24fd887a51389073a48d1846525b2a4165497b54dc303f5db31",
+      "sourceReport": "/Users/jaech2028/.hermes/cache/scratch/yogi-transitions-review/runs/2026-12-03T15-30-36-465Z-same-tab-cross/report.json"
+    },
+    {
+      "case": "background",
+      "actualSourceAnchorClicks": 0,
+      "addedTaskTabs": 1,
+      "resumes": 1,
+      "sameGoalOnEveryResume": true,
+      "destinationMarker": "Diagnostic result marker: DIAGNOSTIC_TRANSITION_RESULT_42",
+      "outcome": "완료 · Deterministic fixture marker observed.",
+      "allScopedChecksPassed": true,
+      "profileRemoved": true,
+      "runtimeFingerprint": "a9e2ffea3318a24fd887a51389073a48d1846525b2a4165497b54dc303f5db31",
+      "sourceReport": "/Users/jaech2028/.hermes/cache/scratch/yogi-transitions-review/runs/2026-12-03T15-30-48-866Z-background/report.json"
+    },
+    {
+      "case": "wrong-page",
+      "actualSourceAnchorClicks": 1,
+      "addedTaskTabs": 2,
+      "resumes": 2,
+      "sameGoalOnEveryResume": true,
+      "destinationMarker": "Diagnostic result marker: DIAGNOSTIC_TRANSITION_RESULT_42",
+      "outcome": "완료 · Deterministic fixture marker observed.",
+      "allScopedChecksPassed": true,
+      "profileRemoved": true,
+      "runtimeFingerprint": "a9e2ffea3318a24fd887a51389073a48d1846525b2a4165497b54dc303f5db31",
+      "sourceReport": "/Users/jaech2028/.hermes/cache/scratch/yogi-transitions-review/runs/2026-12-03T15-31-00-732Z-wrong-page/report.json"
+    },
+    {
+      "case": "manual",
+      "actualSourceAnchorClicks": 1,
+      "addedTaskTabs": 1,
+      "resumes": 0,
+      "sameGoalOnEveryResume": null,
+      "destinationMarker": null,
+      "outcome": "멈춤 · The tab or page changed while Yogi was moving, so it stopped. Ask again on the page that opened.",
+      "allScopedChecksPassed": true,
+      "profileRemoved": true,
+      "runtimeFingerprint": "a9e2ffea3318a24fd887a51389073a48d1846525b2a4165497b54dc303f5db31",
+      "sourceReport": "/Users/jaech2028/.hermes/cache/scratch/yogi-transitions-review/runs/2026-12-03T15-31-16-092Z-manual/report.json"
+    },
+    {
+      "case": "stop",
+      "actualSourceAnchorClicks": 0,
+      "addedTaskTabs": 0,
+      "resumes": 0,
+      "sameGoalOnEveryResume": null,
+      "destinationMarker": null,
+      "outcome": "작업을 중단했어요.",
+      "allScopedChecksPassed": true,
+      "profileRemoved": true,
+      "runtimeFingerprint": "a9e2ffea3318a24fd887a51389073a48d1846525b2a4165497b54dc303f5db31",
+      "sourceReport": "/Users/jaech2028/.hermes/cache/scratch/yogi-transitions-review/runs/2026-12-03T15-31-26-995Z-stop/report.json"
+    }
+  ],
+  "artifact": {
+    "path": "dist/yogi-0.30.8-tab-transitions.zip",
+    "sha256": "e0ba92e322ebae42fbe3dc8337d070de1c49dfb33736d2ee2afd5d0a606571f8",
+    "bytes": 295630,
+    "membersComparedWithFrozenRuntime": 67,
+    "mismatches": []
+  },
+  "permissionAddition": [
+    "webNavigation"
+  ],
+  "realAccountUsed": false,
+  "modelRequestsCharged": 0,
+  "releaseState": {
+    "localCommits": true,
+    "pushedByThisTask": false,
+    "serverDeployed": false,
+    "storeSubmitted": false,
+    "regularChromeModified": false
+  },
+  "preservedFailures": [
+    {
+      "type": "baseline defect",
+      "report": "/Users/jaech2028/.hermes/cache/scratch/yogi-transitions-review/runs/2026-12-03T14-54-07-319Z-redirect/report.json"
+    },
+    {
+      "type": "first candidate background-reservation race",
+      "report": "/Users/jaech2028/.hermes/cache/scratch/yogi-transitions-review/runs/2026-12-03T15-21-25-126Z-background/report.json"
+    },
+    {
+      "type": "harness startup timeout before goal entry; later retry passed",
+      "report": "/Users/jaech2028/.hermes/cache/scratch/yogi-transitions-review/runs/2026-12-03T15-27-03-925Z-wrong-page/report.json"
+    }
+  ],
+  "notVerified": [
+    "Production-model task completion or speed",
+    "Fresh customer login/permission onboarding",
+    "Physical microphone or voice",
+    "Deployed/store behavior",
+    "Unbounded or delayed script redirects after the task has already started"
+  ]
+}
