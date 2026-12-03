@@ -1444,3 +1444,21 @@ test('while a clicked link loads, the page being left may rewrite its address; a
   const result=await controls.waitForNavigation(nav,controls.signal,start).then(v=>({arrival:v}),e=>({error:e.message}));
   assert.match(result.error,/다른 화면으로 이동해/u);
 });
+
+test('a resumed wrong-page task receives direct and search recovery choices without resubmitting the original goal',async()=>{
+  let options;
+  const panel=taskPanel('auto',async value=>{options=value;return {status:'done',message:'확인했어요.'};});
+  panel.context.document.hidden=true;
+  const goal='원래 요청의 문서 제목을 찾아줘', history=[{action:'click',target:'안내',result:'이동했어요.',key:'original'}];
+  const recovery={step:2,expectedURL:'https://reference.example/guide',searchHome:'https://lookup.example/'};
+  const delivered={type:'agentResume',runId:'same-task',goal,step:2,history,expectedURL:panel.context.location.href,
+    backgroundAuthorized:true,expectedModelRevision:6,approvalRevision:4,navigationRecovery:recovery};
+  assert.equal(panel.send(delivered).ok,true);
+  assert.equal(panel.send(delivered).ok,true);
+  await turn();
+  assert.equal(options.goal,goal);assert.equal(options.runId,'same-task');assert.equal(options.step,2);
+  assert.deepEqual(JSON.parse(JSON.stringify(options.history)),history);
+  assert.deepEqual(Array.from(options.tabDestinations,c=>c.url),[recovery.expectedURL,recovery.searchHome]);
+  assert.ok(options.tabDestinations.every(c=>c.recovery));
+  assert.equal(panel.calls.some(c=>c.type==='historyStart' || c.type==='agentBegin'),false);
+});

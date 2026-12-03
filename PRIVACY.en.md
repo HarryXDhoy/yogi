@@ -1,6 +1,6 @@
 # Yogi privacy policy
 
-Updated December 3, 2026. Applies to Yogi 0.30.7 for Chrome, the Yogi service and its public landing website. [한국어](PRIVACY.md)
+Updated December 3, 2026. Applies to Yogi 0.30.8 for Chrome, the Yogi service and its public landing website. [한국어](PRIVACY.md)
 
 ## Public website analytics
 
@@ -21,6 +21,8 @@ Usage records include task and observation IDs, timestamps, step counts, failed 
 ## What a request shares
 
 Yogi’s server sends your goal, guidance language and information about the task page to OpenAI to determine the next step. Page information can include temporary element IDs, labels, roles, state, nearby headings and visible passages such as prices or table entries, including on signed-in pages. Yogi filters common sensitive patterns and skips existing form values, code editors and message composition regions when gathering page excerpts. If you switch to another tab, the running task can continue observing its own task document.
+
+If a navigation Yogi started reaches another public address, Yogi can inspect that authorized task page and continue the same request. If the page is unsuitable, it can use a previously checked destination address or the search homepage you selected to find the right page. Recovery routes and attempted addresses are held temporarily in device session storage, bound to the task document, account and approval state; the model receives choice labels and one-use IDs. Access to another site still needs Chrome permission. Recovery does not authorize login or verification routes, or the final sending, payment or deletion action.
 
 A request can include summaries of the last 12 actions and excerpts of up to six earlier turns in the same conversation, including suggested drafts, up to 5,200 characters in total. A new conversation starts with empty context. Visual requests may include a numbered layout or symbol diagram generated on the device. The visual pointer setting described above allows the task drawing and verified control crops. Website cookies, credentials and existing form contents are excluded.
 

@@ -294,7 +294,7 @@
       update({history:log.slice(), step});
     };
     const destinations = allowNewTabs && !guideOnly && openDestination ? await Promise.all(tabDestinations.map(async site =>
-      ({...site,action:'open_tab',key:await digest(['open_tab',site.url])}))) : [];
+      ({...site,action:'open_tab',key:await digest([site.recovery ? 'recover' : 'open_tab',site.url])}))) : [];
     if (allowNewTabs && !guideOnly && returnDestination && returnTab?.name)
       destinations.push({name:returnTab.name,action:'return_tab',key:await digest(['return_tab',location.href,returnTab.name])});
     // The worker delivers a lookup to its requesting document. A replan can
@@ -552,7 +552,7 @@ ${quote}`,history:log};
               .filter(Boolean).slice(0,4).map(line=>clip(line,160));
           }
           const reply = returning ? await returnDestination(task) : await openDestination({...task,expectedURL:site.url,freshTab:true,
-            ...(site.searchHome ? {searchHome:true} : {})});
+            ...(site.searchHome ? {searchHome:true} : {}),...(site.recovery ? {recovery:true} : {})});
           return {ok:reply?.opened===true,changed:reply?.opened===true};
         });
         if (opened.ok) return {status:'handoff',message:guide,history};

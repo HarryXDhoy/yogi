@@ -96,6 +96,13 @@ function setup() {
           if (!r || r.tabId!==source.tabId || r.documentId!==source.documentId) return false;
           runGrants.set(r.runId,{...r,...target}); return true;
         },
+        consumeNavigationRecovery:async(grant,url,step)=>{
+          const r=runGrants.get(grant.runId), recovery=r?.navigationRecovery;
+          if (!r || r.tabId!==grant.tabId || r.documentId!==grant.documentId || !recovery || step<=recovery.step ||
+              ![recovery.expectedURL,recovery.searchHome].includes(url)) return null;
+          const next={...r,navigationRecovery:null,recoveryTried:[...(r.recoveryTried || []),url]};
+          runGrants.set(r.runId,next);return next;
+        },
         end:async(sender,id)=>{
           const r=runGrants.get(id);
           if (r?.tabId===sender.tab.id && r.documentId===sender.documentId) runGrants.delete(id);
@@ -538,8 +545,8 @@ test('a script-driven click survives a full same-tab navigation, worker restart 
   assert.equal(f.messages[0].msg.step,f.msg.step);assert.deepEqual(f.messages[0].msg.history[0],f.msg.history[0]);
 });
 
-test('same-tab fallbacks never deliver to a later navigation, another origin, or a private landing',async()=>{
-  for (const final of ['expired','another-origin','/checkout','/guide?access_token=secret','/login#access_token=secret']) {
+test('same-tab fallbacks never deliver to a later navigation or a private landing',async()=>{
+  for (const final of ['expired','/checkout','/guide?access_token=secret','/login#access_token=secret']) {
     const f=setup(),api=f.scope.YogiAgentSession,tab=f.tabs.get(1);
     f.ctx.clickTargetId='batch_1';
     await api.handle({...f.msg,type:'agentArm',expectedURL:f.sourceURL,newTab:false,allowPageTab:false,
@@ -563,8 +570,8 @@ test('a same-site link that commits a public canonical URL resumes once at its r
   assert.equal(f.messages[0].msg.expectedURL,finalURL);assert.equal(f.messages[0].msg.goal,f.msg.goal);
 });
 
-test('an external article may canonicalize its trailing slash without changing the requested site, query or section',async()=>{
-  for (const [suffix,expected] of [['/guide/?lang=ko#intro',true],['/guide/?lang=fr#intro',false],['/guide/?lang=ko#other',false],['/account/',false]]) {
+test('an external article can continue on a different public language or section but not an account route',async()=>{
+  for (const [suffix,expected] of [['/guide/?lang=ko#intro',true],['/guide/?lang=fr#intro',true],['/guide/?lang=ko#other',true],['/account/',false]]) {
     const f=setup(),api=f.scope.YogiAgentSession,tab=f.tabs.get(1);
     const href=new URL('/guide?lang=ko#intro',f.destination).href;
     const finalURL=new URL(suffix,f.destination).href;
@@ -589,7 +596,7 @@ test('waiting for a slow link requires Chrome loading evidence for this tab, doc
   assert.equal((await api.handle({...query,runId:'other'},f.sender)).pending,false);
   assert.equal((await api.handle(query,{...f.sender,documentId:randomUUID()})).pending,false);
   assert.equal((await api.handle(query,{...f.sender,frameId:2})).pending,false);
-  tab.pendingUrl=f.sourceURL+'/wrong';assert.equal((await api.handle(query,f.sender)).pending,false);
+  tab.pendingUrl=f.sourceURL+'/wrong';assert.equal((await api.handle(query,f.sender)).pending,true);
   tab.pendingUrl=f.destination; assert.equal((await api.handle(query,f.sender)).pending,true);
   await api.handle({type:'agentDisarm',runId:f.msg.runId},f.sender);
   assert.equal((await api.handle(query,f.sender)).pending,false);
@@ -740,7 +747,7 @@ test('an active site-opened placeholder survives until commit, revalidates its f
     assert.equal(f.messages.length,0,scenario);
     dst.url=scenario==='redirect' ? 'https://unrelated.example/' : f.destination;
     f.grants.add(dst.url);await api.resume(dst.id);
-    assert.equal(f.messages.length,scenario==='match' ? 1 : 0,scenario);
+    assert.equal(f.messages.length,['match','redirect'].includes(scenario) ? 1 : 0,scenario);
   }
 });
 
@@ -849,7 +856,7 @@ test('a failed or interrupted destination sends a distinct result only to its or
     await api.handle(f.msg,f.sender);
     const target=f.tabs.get(10);target.status='complete';f.grants.add(target.url);
     if (kind==='failed') f.ctx.resumeReply={ok:false};
-    if (kind==='redirected') target.url+='/changed';
+    if (kind==='redirected') { target.url=new URL('/checkout',target.url).href; f.grants.add(target.url); }
     if (kind==='replaced source') f.tabs.get(1).doc=randomUUID();
     await api.resume(10);
     assert.deepEqual(f.notices.map(n=>n.msg.state),kind==='replaced source'?[]:[kind]);
@@ -872,7 +879,7 @@ test('fresh tabs for literal URLs may resume on exactly the observed HTTPS www a
   }
 });
 
-test('canonical-host handling does not follow a changed path/query, credential, redirect, unrelated host, port, reused tab or link',async()=>{
+test('task-owned tabs can inspect public detours, but credentials, downgrade and reused tabs stay rejected',async()=>{
   const cases=[
     ['https://pages.example/help','https://www.pages.example/other'],
     ['https://pages.example/help?a=b','https://www.pages.example/help?a=c'],
@@ -897,8 +904,10 @@ test('canonical-host handling does not follow a changed path/query, credential, 
     await api.handle(req,f.sender);
     const target=f.tabs.get(kind==='old tab'?9:10);
     target.status='complete';target.url=final;f.grants.add(final);
-    assert.equal(await api.resume(target.id,true),false);
-    assert.equal(f.messages.length,0,initial+' '+kind);
+    const accepted=!new URL(final).username && new URL(final).protocol==='https:' && !final.includes('token=') && kind!=='old tab';
+    assert.equal(await api.resume(target.id,true),accepted,final);
+    assert.equal(f.messages.length,accepted ? 1 : 0,initial+' '+kind);
+    if (accepted) assert.equal(f.messages[0].msg.goal,req.goal);
     assert.equal(f.store['agent-navigation:1'],undefined);
   }
 });
@@ -918,7 +927,7 @@ test('a fresh goal after pushState binds the checkpoint to the live path of the 
   assert.equal(f.store['agent-navigation:1'].sourceDocument,f.sender.documentId);
 });
 
-test('a settled redirect during initial tab activation reports to the source immediately, without sending the goal or destination URL',async()=>{
+test('a settled redirect during initial tab activation resumes the same task and keeps goal and destination data out of source notices',async()=>{
   for(const hideURL of [false,true]) {
     const f=setup(),api=f.scope.YogiAgentSession;
     const final='https://unrelated.example/faq?private=private-destination-marker';
@@ -927,13 +936,16 @@ test('a settled redirect during initial tab activation reports to the source imm
     f.grants.add(final); // The frame URL is observable when tabs.get omits it.
     const result=await api.handle(f.msg,f.sender);
     assert.equal(result.opened,true);assert.equal(result.pending,false);
-    assert.equal(result.delivery.state,'redirected');
+    assert.equal(result.delivery.state,'received');
     assert.equal(f.notices.length,1);assert.equal(f.notices[0].id,f.sender.tab.id);
     assert.equal(f.notices[0].doc,f.sender.documentId);
     assert.deepEqual(Object.keys(f.notices[0].msg).sort(),['runId','sourceURL','state','step','type'].sort());
     assert.ok(!JSON.stringify([result,f.notices]).includes('private-destination-marker'));
     assert.ok(!JSON.stringify([result,f.notices]).includes(f.msg.goal));
-    assert.equal(f.ctx.loads,0);assert.equal(f.messages.length,0);
+    assert.equal(f.ctx.loads,1);assert.equal(f.messages.length,1);
+    assert.equal(f.messages[0].msg.goal,f.msg.goal);
+    assert.equal(f.messages[0].msg.expectedURL,final);
+    assert.deepEqual(f.messages[0].msg.history[0],f.msg.history[0]);
     assert.equal(f.store['agent-navigation:1'],undefined);
   }
 });
@@ -981,16 +993,16 @@ test('a hidden final origin after an explicit host grant stays cancelable with o
   assert.equal(other.active,true);assert.equal(f.ctx.alarms.size,0);
   assert.deepEqual(removed.at(-1),{tabId:dest.id,pattern});
 });
-test('toolbar activeTab verifies a hidden target without native permission requests or disclosing a goal to a redirect',async()=>{
+test('toolbar activeTab verifies a hidden target without native permission requests, including a public detour',async()=>{
   for (const unrelated of [false,true]) {
     const {f,api,dest,req}=await hiddenAfterOriginGrant({native:false});
     assert.equal(f.notices.at(-1).msg.state,'verify-site');
     dest.url=unrelated ? 'https://elsewhere.example/private' : 'https://www.journal.example/';
     f.grants.add(dest.url);delete f.ctx.probeFailure;
     await api.resume(dest.id,true);
-    assert.equal(f.messages.length,unrelated ? 0 : 1);
-    if (!unrelated) assert.equal(f.messages[0].msg.goal,req.goal);
-    assert.equal(f.notices.at(-1).msg.state,unrelated ? 'redirected' : 'received');
+    assert.equal(f.messages.length,1);
+    assert.equal(f.messages[0].msg.goal,req.goal);
+    assert.equal(f.notices.at(-1).msg.state,'received');
     assert.equal(f.ctx.alarms.size,0);
     assert.deepEqual([...f.ctx.hostGrants],['https://journal.example/*']);
     assert.ok(!JSON.stringify(f.notices).includes('/private'));
@@ -1035,7 +1047,7 @@ test('a normal permission-propagation delay can resolve without a follow-up veri
   assert.equal(f.messages.length,1);assert.equal(f.ctx.alarms.size,0);
 });
 
-test('inaccessible URLs and provisional locations never produce a confirmed redirect',async()=>{
+test('inaccessible URLs and provisional locations never deliver the goal and ask for the actual landed site only',async()=>{
   const f=setup(),api=f.scope.YogiAgentSession;
   const final='https://unrelated.example/private';
   f.ctx.hideDestinationURL=true;
@@ -1051,7 +1063,7 @@ test('inaccessible URLs and provisional locations never produce a confirmed redi
   assert.deepEqual(f.notices.map(n=>n.msg.state),['permission']);
   delete tab.pendingUrl;tab.status='complete';
   await api.resume(tab.id);
-  assert.deepEqual(f.notices.map(n=>n.msg.state),['permission','redirected']);
+  assert.deepEqual(f.notices.map(n=>n.msg.state),['permission','permission']);
   assert.equal(f.ctx.loads,0);assert.equal(f.messages.length,0);
 });
 
@@ -1061,8 +1073,10 @@ test('an inaccessible wrong host or internal target cannot prompt access to the 
     f.ctx.hideDestinationURL=true;
     f.ctx.afterNavigation=t=>{t.url=target;t.status='complete';};
     const result=await api.handle(f.msg,f.sender);
-    assert.equal(result.delivery.state,'failed');
-    assert.equal(result.awaitingAccess,false);assert.equal(f.badges.length,0);
+    assert.equal(result.delivery.state,target.startsWith('https:') ? 'permission' : 'failed');
+    assert.equal(result.awaitingAccess,target.startsWith('https:'));
+    if (target.startsWith('https:')) assert.equal(f.store['agent-navigation:1'].accessOrigin,new URL(target).origin);
+    else assert.equal(f.badges.length,0);
   }
 });
 
@@ -1173,7 +1187,7 @@ test('a provisional blank target can load later and retry checkpoints recover on
   assert.equal(f.messages.length,1);assert.equal(f.messages[0].msg.runId,f.msg.runId);
 });
 
-test('an Enter search with hidden defaults continues on its own site only',async()=>{
+test('an Enter search with hidden defaults continues on its public result even if the site redirects the search',async()=>{
   for (const kind of ['added','article','origin']) {
     const f=setup(), api=f.scope.YogiAgentSession, value='고래 수명';
     // Fixed routes: a random ID can contain a long number, which the landing check refuses.
@@ -1190,8 +1204,8 @@ test('an Enter search with hidden defaults continues on its own site only',async
     if(kind==='article'){arrived.pathname='/wiki/article';arrived.search='';}
     const final=kind==='origin' ? 'https://'+randomUUID()+'.example'+arrived.pathname+arrived.search : arrived.href;
     Object.assign(f.tabs.get(1),{url:final,doc:randomUUID()});f.grants.add(final);
-    assert.equal(await api.resume(1),kind!=='origin',kind);
-    assert.equal(f.messages.some(m=>m.msg.type==='agentResume'),kind!=='origin',kind);
+    assert.equal(await api.resume(1),true,kind);
+    assert.equal(f.messages.some(m=>m.msg.type==='agentResume'),true,kind);
   }
 });
 
@@ -1339,7 +1353,7 @@ test('a hidden site-opened tab with redacted metadata is selected only on an exa
   }
 });
 
-test('a hidden armed route rejects revoked grants, replacement, discard, detachment and redirects',async()=>{
+test('a hidden armed route rejects revoked grants, replacement, discard, detachment and a later uncorrelated navigation',async()=>{
   for (const failure of ['grant revoked','discard','detach','replace','redirect','delivery refused']) {
     const f=setup(), api=f.scope.YogiAgentSession;
     f.authorize();
@@ -1348,6 +1362,7 @@ test('a hidden armed route rejects revoked grants, replacement, discard, detachm
     const task=f.tabs.get(1);
     Object.assign(task,{url:failure==='redirect' ? f.destination+'/elsewhere' : f.destination,doc:randomUUID()});
     f.grants.add(task.url);
+    if (failure==='redirect') f.store['agent-navigation-runs:1'][f.msg.runId].clickStartUntil=Date.now()-1;
     if (failure==='grant revoked') f.runGrants.delete(f.msg.runId);
     if (failure==='discard') { task.discarded=true; f.chrome.tabs.onUpdated.emit(1,{discarded:true}); }
     if (failure==='detach') f.chrome.tabs.onDetached.emit(1);
@@ -1417,7 +1432,7 @@ test('a clicked link that the server redirects on its own origin resumes once at
   assert.equal(f.settled.length,0);assert.equal(f.stops.length,0);
 });
 
-test('a redirect is followed only for an ordinary link click with redirect evidence on a public same-origin route',async()=>{
+test('a click can reach a public detour without same-origin redirect counts, never a protected or late route',async()=>{
   const cases={
     'no redirect evidence':f=>({...redirectedLink(f,{evidence:false})}),
     'runner did not issue the allowance':f=>({...redirectedLink(f,{allowRedirect:false})}),
@@ -1431,8 +1446,10 @@ test('a redirect is followed only for an ordinary link click with redirect evide
     await api.handle(arm,f.sender);
     if (late) f.store['agent-navigation:1'].clickStartUntil=Date.now()-1;
     land(finalURL);
-    assert.equal(await api.resume(tab.id),false,name);
-    assert.equal(f.messages.length,0,name);
+    const accepted=['no redirect evidence','runner did not issue the allowance','another origin'].includes(name);
+    assert.equal(await api.resume(tab.id),accepted,name);
+    assert.equal(f.messages.length,accepted ? 1 : 0,name);
+    if (accepted) assert.equal(f.messages[0].msg.goal,f.msg.goal);
     assert.equal(f.store['agent-navigation:1'],undefined,name);
   }
   // The allowance cannot be attached to a new tab, a key press, a scripted button or an explicit open.
@@ -1447,7 +1464,7 @@ test('a same-tab handoff that fails after the source is gone records why and tel
   const f=setup(),api=f.scope.YogiAgentSession,{tab,arm,land}=redirectedLink(f,{evidence:false});
   f.ctx.owner=randomUUID();f.authorize(arm);
   await api.handle({...arm,requiresRunGrant:true},f.sender);
-  const landed=new URL('/elsewhere',f.destination).href;
+  const landed=new URL('/login',f.destination).href;
   land(landed);
   assert.equal(await api.resume(tab.id),false);
   assert.equal(f.messages.length,0); // No goal, history or page data reached the unexpected page.
@@ -1581,4 +1598,109 @@ test('a typed value travels with the checkpoint history, and an oversized or non
   await api.resume(tab.id);
   assert.equal(f.messages[0].msg.history[0].value,'asyncio');
   assert.equal('value' in f.messages[0].msg.history[1],false);
+});
+
+async function detouredTask({grant=true,permission=true,searchHome='https://lookup.example/'}={}) {
+  const f=setup(), api=f.scope.YogiAgentSession, tab=f.tabs.get(1);
+  const expected=new URL('/guide',f.destination).href, final='https://detour.example/unrelated';
+  f.ctx.nodes=[element('a',{href:expected,label:'Guide'})];
+  f.ctx.searchHome=searchHome;
+  const arm={...f.msg,type:'agentArm',goal:'공식 안내의 제목을 찾아줘',expectedURL:expected,newTab:false,allowRedirect:true};
+  if (grant) f.authorize(arm);
+  await api.handle({...arm,requiresRunGrant:grant},f.sender);
+  Object.assign(tab,{url:final,doc:randomUUID(),status:'complete'});
+  if (permission) f.grants.add(final);
+  return {f,api,tab,expected,final,arm};
+}
+
+test('a cross-site landing keeps the task and provides only locally authorized recovery choices once after restart',async()=>{
+  const {f,tab,expected,final,arm}=await detouredTask();
+  const restarted=f.worker().YogiAgentSession;
+  await Promise.all([restarted.resume(tab.id),restarted.resume(tab.id)]);
+  assert.equal(f.messages.length,1);
+  const delivered=f.messages[0].msg;
+  assert.equal(delivered.goal,arm.goal);assert.equal(delivered.runId,arm.runId);assert.equal(delivered.step,arm.step);
+  assert.equal(delivered.expectedURL,final);
+  assert.deepEqual(delivered.history[0],arm.history[0]);
+  assert.match(delivered.history.at(-1).result,/同|다른 페이지/u);
+  assert.deepEqual(delivered.navigationRecovery,{step:arm.step,expectedURL:expected,searchHome:f.ctx.searchHome});
+  assert.deepEqual(JSON.parse(JSON.stringify(f.runGrants.get(arm.runId).navigationRecovery)),delivered.navigationRecovery);
+  assert.equal(f.settled.length,0);assert.equal(f.stops.length,0);
+  assert.equal(f.store['agent-navigation-runs:1'],undefined);
+});
+
+test('a direct recovery opens one task tab without a second click, keeps background focus and consumes its route before retry',async()=>{
+  const {f,api,tab,expected,arm}=await detouredTask();
+  await api.resume(tab.id);
+  const resume=f.messages[0].msg;
+  f.store[tab.doc]=tab.id;
+  const sender={frameId:0,documentId:tab.doc,url:tab.url,tab:{id:tab.id,windowId:tab.windowId}};
+  const user=f.tab(2,'https://user.example/work',true);tab.active=false;
+  const request={type:'agentOpen',runId:arm.runId,goal:arm.goal,step:arm.step+1,history:resume.history,
+    expectedURL:expected,recovery:true,freshTab:true,requiresRunGrant:true};
+  const opened=await api.handle(request,sender);
+  assert.equal(opened.opened,true);
+  const target=f.tabs.get(10);
+  assert.equal(target.url,expected);assert.equal(target.active,false);assert.equal(user.active,true);
+  assert.equal(f.messages.length,1);
+  assert.equal(f.runGrants.get(arm.runId).navigationRecovery,null);
+  assert.deepEqual(f.runGrants.get(arm.runId).recoveryTried,[expected]);
+  await assert.rejects(api.handle(request,sender));
+  assert.equal(f.tabs.size,3);
+  target.status='complete';f.grants.add(target.url);
+  await f.worker().YogiAgentSession.resume(target.id);
+  assert.equal(f.messages.length,2);
+  assert.equal(f.messages[1].msg.goal,arm.goal);assert.equal(f.messages[1].msg.step,arm.step+1);
+  assert.deepEqual(f.messages[1].msg.history[0],arm.history[0]);
+  assert.equal(f.messages[1].msg.navigationRecovery,undefined);
+  assert.equal(user.active,true);assert.equal(target.active,false);
+});
+
+test('a recovery choice cannot introduce an arbitrary URL, wrong task, old step, or copied document',async()=>{
+  for (const change of [{expectedURL:'https://model-invented.example/'},{runId:randomUUID()},
+      {goal:'다른 작업'},{step:4},{documentId:randomUUID()}]) {
+    const {f,api,tab,expected,arm}=await detouredTask();
+    await api.resume(tab.id);f.store[tab.doc]=tab.id;
+    const {documentId,...data}=change;
+    const sender={frameId:0,documentId:documentId || tab.doc,url:tab.url,tab:{id:tab.id,windowId:tab.windowId}};
+    const request={type:'agentOpen',runId:arm.runId,goal:arm.goal,step:arm.step+1,history:f.messages[0].msg.history,
+      expectedURL:expected,recovery:true,freshTab:true,requiresRunGrant:true,...data};
+    await assert.rejects(api.handle(request,sender),JSON.stringify(change));
+    assert.equal(f.tabs.size,1);
+    assert.ok(f.runGrants.get(arm.runId).navigationRecovery);
+  }
+});
+
+test('a wrong public page can start discovery at the chosen query-free home even when the original request supplied a URL',async()=>{
+  const {f,api,tab,arm}=await detouredTask();
+  await api.resume(tab.id);f.store[tab.doc]=tab.id;
+  const sender={frameId:0,documentId:tab.doc,url:tab.url,tab:{id:tab.id,windowId:tab.windowId}};
+  const opened=await api.handle({type:'agentOpen',runId:arm.runId,goal:arm.goal,step:arm.step+1,history:f.messages[0].msg.history,
+    expectedURL:f.ctx.searchHome,recovery:true,searchHome:true,freshTab:true,requiresRunGrant:true},sender);
+  assert.equal(opened.opened,true);
+  assert.equal(f.tabs.get(10).url,f.ctx.searchHome);
+  assert.deepEqual(f.runGrants.get(arm.runId).recoveryTried,[f.ctx.searchHome]);
+});
+
+test('a public detour waits for its exact site permission and cannot be replaced by a later visit during that wait',async()=>{
+  for (const replaced of [false,true]) {
+    const {f,api,tab,final,arm}=await detouredTask({permission:false});
+    await api.resume(tab.id);
+    assert.equal(f.messages.length,0);assert.equal(f.runGrants.get(arm.runId).documentId,f.sender.documentId);
+    const saved=f.store['agent-navigation-runs:1'][arm.runId];
+    assert.equal(saved.accessOrigin,new URL(final).origin);assert.equal(saved.arrivalURL,final);
+    if (replaced) Object.assign(tab,{url:'https://another.example/unrelated',doc:randomUUID()});
+    f.grants.add(tab.url);f.ctx.hostGrants.add(new URL(tab.url).origin+'/*');
+    await f.worker().YogiAgentSession.resume(tab.id,true);
+    assert.equal(f.messages.length,replaced ? 0 : 1);
+    if (!replaced) assert.equal(f.messages[0].msg.goal,arm.goal);
+  }
+});
+
+test('a public detour cannot deliver to a replacement document while its panel is being injected',async()=>{
+  const {f,api,tab}=await detouredTask();
+  f.ctx.injecting=()=>{delete f.ctx.injecting;tab.doc=randomUUID();};
+  await api.resume(tab.id).catch(()=>{});
+  assert.equal(f.messages.length,0);
+  assert.equal(f.store['agent-navigation-runs:1'],undefined);
 });

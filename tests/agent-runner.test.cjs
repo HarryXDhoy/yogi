@@ -1377,3 +1377,35 @@ test('a page being left may rewrite its own address without ending the task or c
   assert.equal(route.accepts(rewritten),true);
   assert.equal(route.accepts('https://docs.example/intro'),false);
 });
+
+test('wrong-page recovery carries the same goal and history without repeating the original click or hiding a direct route already opened',async()=>{
+  const url='https://reference.example/guide', goal='문서에서 필요한 내용을 찾아줘';
+  let original;
+  const first=harness(p=>({action:'open_tab',targetId:p.candidates.find(c=>c.role==='browser').id}));
+  await first.run({goal,tabDestinations:[{url,name:'원래 목적지'}],openDestination:async request=>{original=request;return {opened:true};}});
+  let recovered;
+  const next=harness(p=>{
+    assert.equal(p.goal,goal);
+    assert.ok(p.history.length);
+    const route=p.candidates.find(c=>c.role==='browser');
+    assert.ok(route);
+    assert.ok(!JSON.stringify(p.candidates).includes(url));
+    return {action:'open_tab',targetId:route.id};
+  });
+  const result=await next.run({goal,step:original.step,history:original.history,
+    tabDestinations:[{url,name:'올바른 페이지',recovery:true}],
+    openDestination:async request=>{recovered=request;return {opened:true};}});
+  assert.equal(result.status,'handoff');
+  assert.equal(recovered.goal,goal);
+  assert.equal(recovered.recovery,true);
+  assert.equal(recovered.expectedURL,url);
+  assert.deepEqual(JSON.parse(JSON.stringify(recovered.history[0])),JSON.parse(JSON.stringify(original.history[0])));
+  assert.equal(first.ops()+next.ops(),0);
+  assert.notEqual(recovered.history.at(-1).key,original.history.at(-1).key);
+  const last=harness(p=>{
+    assert.equal(p.candidates.some(c=>c.role==='browser'),false);
+    return {action:'done',value:p.observation[0]};
+  });
+  await last.run({goal,history:recovered.history,step:recovered.step,
+    tabDestinations:[{url,name:'올바른 페이지',recovery:true}],openDestination:()=>assert.fail('duplicate recovery')});
+});

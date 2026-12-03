@@ -184,6 +184,21 @@ globalThis.YogiRunGrants = (() => {
       return true;
     });
   }
+  function consumeNavigationRecovery(grant,url,step) {
+    return change(async()=>{
+      const record=await read(grant.tabId), recovery=record?.navigationRecovery;
+      if (!record || record.runId!==grant.runId || record.documentId!==grant.documentId ||
+          record.goal!==grant.goal || record.owner!==grant.owner || record.modelRevision!==grant.modelRevision ||
+          record.approvalRevision!==grant.approvalRevision || !recovery || !Number.isInteger(step) || step<=recovery.step ||
+          typeof url!=='string' || !url ||
+          ![recovery.expectedURL,recovery.searchHome].includes(url) || !await matches(record)) return null;
+      // Consume before opening a tab. A lost reply must not send the same recovery twice.
+      record.navigationRecovery=null;
+      record.recoveryTried=[...new Set([...(record.recoveryTried || []),url])].slice(-32);
+      await storage.set({[key(record.tabId)]:record});
+      return record;
+    });
+  }
   function forget(id) {
     for (const request of inflight.values()) {
       if (request.tabId===id) request.controller.abort(modelFailure('document_changed'));
@@ -194,7 +209,7 @@ globalThis.YogiRunGrants = (() => {
   chrome.tabs?.onReplaced?.addListener((_added,removed)=>forget(removed));
   chrome.tabs?.onDetached?.addListener(forget);
   chrome.tabs?.onUpdated?.addListener((id,delta)=>{if (delta.frozen || delta.discarded) forget(id);});
-  return {begin,end,forSource,rememberIntent,transfer};
+  return {begin,end,forSource,rememberIntent,transfer,consumeNavigationRecovery};
 })();
 async function openSettingsTab(windowId) {
   // First install has no window to target; otherwise stay in the window that asked.

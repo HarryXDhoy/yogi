@@ -89,3 +89,15 @@ test('a goal never selects an implicit destination without a user preference', (
   assert.equal(YogiDestinations.startURL('archive.md', searchHome), searchHome);
   assert.equal(YogiDestinations.startURL('https://chromewebstore.google.com./detail/foo', searchHome), '');
 });
+
+test('a recovery offers a known public destination and a query-free chosen search home without leaking paths in labels',()=>{
+  const here='https://detour.example/unrelated', expected='https://reference.example/guide?q=literal', home='https://lookup.example/';
+  const choices=YogiDestinations.recoveryDestinations({expectedURL:expected,searchHome:home},here);
+  assert.deepEqual(choices.map(c=>c.url),[expected,home]);
+  assert.ok(choices.every(c=>c.recovery));
+  assert.equal(choices[1].searchHome,true);
+  assert.ok(!JSON.stringify(choices.map(c=>c.name)).includes('literal'));
+  assert.deepEqual(YogiDestinations.recoveryDestinations(null,here),[]);
+  assert.deepEqual(YogiDestinations.recoveryDestinations({expectedURL:here,searchHome:'https://detour.example/'},here),[]);
+  assert.deepEqual(YogiDestinations.recoveryDestinations({expectedURL:'chrome://settings/',searchHome:'https://lookup.example/?q=private'},here),[]);
+});

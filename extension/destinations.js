@@ -103,6 +103,17 @@ globalThis.YogiDestinations = (() => {
       destinations.push({url:searchHome,name:uiText`새 탭에서 웹 검색 시작`,searchHome:true});
     return destinations;
   }
+  function recoveryDestinations(recovery,currentURL) {
+    if (!recovery || typeof currentURL!=='string') return [];
+    const choices=[];
+    const expected=permittedURL(recovery.expectedURL);
+    const home=searchOrigin(recovery.searchHome);
+    if (expected && expected!==currentURL)
+      choices.push({url:expected,name:uiText`요청한 페이지로 바로 이동 · ${new URL(expected).hostname}`,recovery:true});
+    if (home && new URL(currentURL).origin!==new URL(home).origin && home!==expected)
+      choices.push({url:home,name:uiText`맞는 페이지를 웹에서 찾기`,searchHome:true,recovery:true});
+    return choices;
+  }
   // null means invalid; an empty string means the user did not specify a URL.
   function requestedURL(goal) {
     if (typeof goal !== 'string' || !goal.trim() || goal.length > 1000) return null;
@@ -117,5 +128,5 @@ globalThis.YogiDestinations = (() => {
     const requested = requestedURL(goal);
     return requested === '' ? searchOrigin(preferredHome) : requested || '';
   }
-  return {webURL,permittedURL,searchOrigin,requestedURL,longNumber,explicitURLs,tabDestinations,shareableObservation,startURL};
+  return {webURL,permittedURL,searchOrigin,requestedURL,longNumber,explicitURLs,tabDestinations,recoveryDestinations,shareableObservation,startURL};
 })();

@@ -1219,7 +1219,10 @@
         openDestination:data => checkpoint('agentOpen',data),
         returnDestination:data => checkpoint('agentReturn',data), returnTab:resume?.returnTab,
         reference:resume?.reference,
-        allowNewTabs, tabDestinations:allowNewTabs && !run.subject ? YogiDestinations.tabDestinations(run.goal,location.href,searchHome) : [],
+        allowNewTabs, tabDestinations:allowNewTabs && !run.subject ? [
+          ...YogiDestinations.recoveryDestinations(resume?.navigationRecovery,location.href),
+          ...YogiDestinations.tabDestinations(run.goal,location.href,searchHome),
+        ].filter((site,index,all)=>all.findIndex(other=>other.url===site.url)===index) : [],
         async waitForNavigation(nav, signal, sourceURL) {
           showAgentPhase(run,'loading');
           let nextCheck=performance.now()+3500, quiet=0;

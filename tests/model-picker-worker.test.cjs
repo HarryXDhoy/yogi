@@ -601,3 +601,40 @@ test('the worker verifies annual checkout terms and account before opening the m
     } else {assert.equal(answer.checkoutOpened,false,change);assert.equal(f.opens.length,0,change);}
   }
 });
+
+test('a document-bound recovery grant is consumed once before navigation, including concurrent requests',async()=>{
+  const f=fixture(), {modelRevision}=await f.rpc({type:'preferences'}), request=agentMessage(modelRevision);
+  await f.rpc(begin(request));
+  const owner=await f.grants.forSource(f.source,request.taskId,request.payload.goal);
+  const known='https://reference.example/guide', home='https://lookup.example/';
+  await f.grants.transfer(owner,{tabId:f.source.tab.id,windowId:f.source.tab.windowId,documentId:f.source.documentId,
+    navigationRecovery:{step:4,expectedURL:known,searchHome:home}});
+  const grant=await f.grants.forSource(f.source,request.taskId,request.payload.goal);
+  for (const [changed,url,step] of [[{},'https://model-invented.example/',5],[{},known,4],[{},known,'5'],[{},'',5],
+      [{documentId:'replacement'},known,5],[{runId:'another-run'},known,5],[{goal:'different task'},known,5],
+      [{owner:'another-owner'},known,5],[{modelRevision:-1},known,5]]) {
+    assert.equal(await f.grants.consumeNavigationRecovery({...grant,...changed},url,step),null);
+    assert.ok(f.session.data['running-task:31'].navigationRecovery);
+  }
+  const results=await Promise.all([f.grants.consumeNavigationRecovery(grant,known,5),f.grants.consumeNavigationRecovery(grant,home,5)]);
+  assert.equal(results.filter(Boolean).length,1);
+  assert.equal(f.session.data['running-task:31'].navigationRecovery,null);
+  assert.deepEqual(f.session.data['running-task:31'].recoveryTried,[known]);
+  assert.equal(await f.grants.consumeNavigationRecovery(grant,known,6),null);
+});
+
+test('recovery cannot outlive sign-out, policy changes, stopping or replacing its owning document',async()=>{
+  for (const failure of ['sign-out','policy','stopped','document']) {
+    const f=fixture(), {modelRevision}=await f.rpc({type:'preferences'}), request=agentMessage(modelRevision);
+    await f.rpc(begin(request));
+    const owner=await f.grants.forSource(f.source,request.taskId,request.payload.goal), known='https://reference.example/guide';
+    await f.grants.transfer(owner,{tabId:f.source.tab.id,windowId:f.source.tab.windowId,documentId:f.source.documentId,
+      navigationRecovery:{step:4,expectedURL:known,searchHome:''}});
+    const grant=await f.grants.forSource(f.source,request.taskId,request.payload.goal);
+    if (failure==='sign-out') Object.assign(f.account,{state:'signed_out',owner:'',session:'',defaultModel:''});
+    if (failure==='policy') f.local.data.approvalRevision=1;
+    if (failure==='stopped') await f.grants.end(f.source,request.taskId);
+    if (failure==='document') f.session.data['running-task:31'].documentId='replacement';
+    assert.equal(await f.grants.consumeNavigationRecovery(grant,known,5),null,failure);
+  }
+});
