@@ -81,6 +81,7 @@ globalThis.YogiNavigation = (() => {
     const changed = [];
     for (const lease of await leases(receivedAt)) {
       if (lease.targetTab !== details.tabId || lease.phase === 'interrupted' || receivedAt < lease.issuedAt) continue;
+      if (!lease.receipt && details.url===lease.placeholderURL) continue;
       if (lease.receipt && details.timeStamp <= lease.receipt.committedAt) continue;
       if (lease.pending && details.timeStamp < lease.pending.lastAt) continue;
       if (details.url === 'about:blank' && lease.nativeChild && !lease.receipt) continue;
@@ -111,6 +112,7 @@ globalThis.YogiNavigation = (() => {
     const changed = [];
     for (const lease of await leases(receivedAt)) {
       if (lease.targetTab !== details.tabId || lease.phase === 'interrupted' || receivedAt < lease.issuedAt) continue;
+      if (!lease.receipt && details.url===lease.placeholderURL) continue;
       const prior = lease.receipt;
       if (prior && details.timeStamp <= prior.committedAt) continue;
       if (prior && details.documentId === prior.documentId && details.url === prior.url) continue;
@@ -173,7 +175,7 @@ globalThis.YogiNavigation = (() => {
     }
     return changed;
   }
-  async function begin(record, {kind}) {
+  async function begin(record, {kind,placeholderURL=''}) {
     if (!validRecord(record) || !['open','click'].includes(kind) || kind === 'open' && !tabId(record.targetTab) ||
         record.beforeClick !== undefined && (!Array.isArray(record.beforeClick) || record.beforeClick.length > 2048 ||
           !record.beforeClick.every(tabId)) || record.claimUntil !== undefined && !Number.isFinite(record.claimUntil) ||
@@ -195,7 +197,7 @@ globalThis.YogiNavigation = (() => {
       const armUntil = Math.min(expires, now + clickWindow, record.clickStartUntil ?? now + clickWindow);
       const lease = {version:1, runId:record.runId, step:record.step, windowId:record.windowId,
         sourceTab:record.sourceTab, sourceDocument:record.sourceDocument, targetTab:record.targetTab,
-        expectedURL:record.expectedURL, checkpointExpires:record.expires, issuedAt:now, expires, kind,
+        expectedURL:record.expectedURL, checkpointExpires:record.expires, issuedAt:now, expires, kind,placeholderURL,
         armUntil, canClaim:kind === 'click' && Array.isArray(record.beforeClick),
         beforeClick:kind === 'click' ? [...(record.beforeClick || [])] : [],
         claimUntil:Math.min(expires, record.claimUntil ?? armUntil),

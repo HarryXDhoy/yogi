@@ -625,7 +625,7 @@ globalThis.YogiAgentSession = (() => {
     const source=await chrome.tabs.get(record.sourceTab);
     if (source.windowId!==record.windowId || source.pendingUrl || source.url && source.url!==record.sourceURL ||
         !source.active && !record.grant) throw stale();
-    await YogiNavigation.begin(record,{kind:'open'});
+    await YogiNavigation.begin(record,{kind:'open',placeholderURL:reservationURL(record)});
     await chrome.tabs.update(tab.id,{url:record.expectedURL,...(source.active ? {active:true} : {})});
     delete record.reservation;
     await persist(record);
@@ -801,7 +801,7 @@ globalThis.YogiAgentSession = (() => {
       record.reuseDocument=frame.documentId;
     }
     await persist(record);
-    if (!existing) await YogiNavigation.begin(record,{kind:'open'});
+    if (!existing) await YogiNavigation.begin(record,{kind:'open',placeholderURL:reservationURL(record)});
     try {
       await verifySource();
       await stillAuthorized(record);

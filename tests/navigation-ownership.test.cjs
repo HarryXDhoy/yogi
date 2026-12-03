@@ -169,3 +169,14 @@ test('a second request to the same URL cannot inherit the first request even whe
   assert.equal((await f.read(r)).state,'interrupted');
 });
 
+
+test('late events for the exact owned reservation do not interrupt the real background navigation',async()=>{
+  const f=fixture(),r=f.record({targetTab:10}),placeholderURL='chrome-extension://yogi/reserved-tab.html?run=task-one&step=4';
+  await f.api.begin(r,{kind:'open',placeholderURL});
+  await f.before(r,placeholderURL);
+  await f.commit(r,{url:placeholderURL,documentId:'PLACEHOLDER'});
+  assert.deepEqual(await f.read(r),{state:'pending',started:false});
+  await f.before(r);await f.commit(r);
+  assert.equal((await f.read(r)).documentId,'DEST_exact');
+});
+
