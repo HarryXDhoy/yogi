@@ -1,7 +1,16 @@
 project_id = "yogi"
 
 [auth]
-additional_redirect_urls = ["https://pkdhonmhnimkehmfdklgkgjieaeiiolc.chromiumapp.org/supabase"]
+# Keep every production redirect here: `supabase config push` replaces the remote list with this one.
+# The first is the direct-install extension ID, the second the Chrome Web Store item ID.
+additional_redirect_urls = [
+  "https://pkdhonmhnimkehmfdklgkgjieaeiiolc.chromiumapp.org/supabase",
+  "https://klhgppkgfeldolidgodhgfnchoakdbol.chromiumapp.org/supabase",
+  "https://yogi-harryjaewon-8494s-projects.vercel.app/",
+  "https://yogi-harryjaewon-8494s-projects.vercel.app/**",
+  "https://yogi-*-harryjaewon-8494s-projects.vercel.app",
+  "https://yogi-*-harryjaewon-8494s-projects.vercel.app/**",
+]
 
 [functions.yogi-assess]
 verify_jwt = true
