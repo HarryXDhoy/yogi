@@ -114,17 +114,20 @@ globalThis.YogiAgentSession = (() => {
         !(record.loadingAfterClick || Date.now()<=record.clickStartUntil) || !webURL(value)) return false;
     return new URL(value).origin===new URL(record.expectedURL).origin;
   }
-  // A navigation Yogi started can commit at an address nobody predicted: another site, a country
-  // page, an interstitial. The task follows it instead of ending, so the person is not asked to
-  // start over. It applies to a tab this run opened, or to this tab while the click's own load is
-  // the one arriving; never to a tab that was already open or to the way back to the original tab.
-  // The landed document must still pass the public-route check before anything is delivered.
   function detourCandidate(record,value) {
-    if (record.returnDocument || record.landedDocument || record.deliveryDocument || !webURL(value) ||
-        record.arrivalURL && value!==record.arrivalURL ||
+    if (record.returnDocument || record.reuseDocument || !webURL(value) ||
+        value!==record.navigationURL || !record.navigationDocument ||
         new URL(record.expectedURL).protocol==='https:' && new URL(value).protocol!=='https:') return false;
-    if (record.targetTab!==record.sourceTab) return record.ownTab===true;
-    return !!record.loadingAfterClick || Date.now()<=record.clickStartUntil;
+    // Forwarding and credential-bearing addresses are not ordinary public route changes.
+    const url=new URL(value);
+    return ![...url.searchParams,...new URLSearchParams(url.hash.slice(1))].some(([k,v])=>
+      /url|uri|redirect|return|next|continue|destination|token|secret|password|credential|session|api.?key|auth|code|signature/iu.test(k) ||
+      /(?:https?:|\/\/)/iu.test(v));
+  }
+  async function navigationArrival(record,tabId) {
+    const pinned=record.returnDocument || record.reuseDocument;
+    if (pinned) return {state:'committed',documentId:pinned,url:record.expectedURL};
+    return YogiNavigation.arrival(record,tabId);
   }
   const sameOrigin = (a,b) => !!webURL(a) && !!webURL(b) && new URL(a).origin===new URL(b).origin;
   async function adoptRewrite(record,url) {
@@ -252,6 +255,7 @@ globalThis.YogiAgentSession = (() => {
     const timer=retryTimers.get(record.runId);
     if (timer!==undefined) { clearTimeout(timer); retryTimers.delete(record.runId); }
     await persist(record,true);
+    await YogiNavigation.finish(record);
     await removeAccessNotice(record);
     if (record.timed) await chrome.alarms?.clear?.(handoffAlarm(record));
     if (reason) await report(record,reason);
@@ -348,9 +352,16 @@ globalThis.YogiAgentSession = (() => {
     const deniedURL=deniedPageURL(text);
     const destination=latest.url || deniedURL || record.expectedURL;
     if (destination==='about:blank' && tab.id!==record.sourceTab) return true;
-    if (record.arrivalURL && destination!==record.arrivalURL) {
-      await clear(record,'redirected'); return false;
+    const arrival=await navigationArrival(record,tab.id);
+    if (arrival.state==='interrupted') { await clear(record,'interrupted'); return false; }
+    if (arrival.state!=='committed') return retryRecord(record);
+    if ((latest.url || deniedURL) && destination!==arrival.url) return retryRecord(record);
+    Object.assign(record,{navigationDocument:arrival.documentId,navigationURL:arrival.url});
+    if (record.arrivalDocument && record.arrivalDocument!==arrival.documentId && arrival.redirectedFrom!==record.arrivalDocument) {
+      await clear(record,'interrupted'); return false;
     }
+    if (record.arrivalURL && destination!==record.arrivalURL && record.arrivalDocument!==arrival.documentId &&
+        arrival.redirectedFrom!==record.arrivalDocument) { await clear(record,'redirected'); return false; }
     const detour=!matchesDestination(record,destination) && detourCandidate(record,latest.url || deniedURL);
     if (!matchesDestination(record,destination) && !redirectCandidate(record,destination) && !detour) {
       // Only browser tab metadata or a live frame confirms the final route.
@@ -371,8 +382,9 @@ globalThis.YogiAgentSession = (() => {
       await stillAuthorized(record);
       const origin=new URL(destination).origin;
       // Waiting for permission is not permission for a later visit in the same tab.
-      if ((latest.url || deniedURL) && !record.arrivalURL) {
+      if (latest.url || deniedURL) {
         record.arrivalURL=destination;
+        record.arrivalDocument=arrival.documentId;
         await persist(record);
       }
       if (record.verifySite?.origin===origin) return true;
@@ -394,11 +406,7 @@ globalThis.YogiAgentSession = (() => {
     // A provisional URL can still change before Chrome commits the final document.
     if (tab.status!=='complete' || tab.pendingUrl) return true;
     const url=tab.url;
-    if (url && !matchesDestination(record,url) && !redirectCandidate(record,url)) {
-      if (tab.id!==record.sourceTab && (url==='about:blank' || url===reservationURL(record))) return true;
-      if (!invoked && tab.id === record.sourceTab && url === record.sourceURL) return false;
-      if (!detourCandidate(record,url)) { await clear(record,webURL(url) ? 'redirected' : 'failed'); return false; }
-    }
+    if (tab.id!==record.sourceTab && (url==='about:blank' || url===reservationURL(record))) return true;
     let frame;
     try {
       [frame] = await chrome.scripting.executeScript({target:{tabId:tab.id, frameIds:[0]},
@@ -410,9 +418,26 @@ globalThis.YogiAgentSession = (() => {
     // this granted top frame. A missing or hidden frame is never redirect evidence.
     if (tab.id!==record.sourceTab && (frame?.result==='about:blank' || frame?.result===reservationURL(record))) return true;
     if (!frame?.documentId) return retryRecord(record);
-    if (record.arrivalURL && frame.result!==record.arrivalURL ||
-        record.detourDocument && frame.documentId!==record.detourDocument) {
-      await clear(record,'interrupted'); return false;
+    if (!record.returnDocument && frame.documentId===record.sourceDocument) {
+      if (frame.result!==record.sourceURL) await clear(record,'interrupted',false);
+      return false;
+    }
+    const arrival=await navigationArrival(record,tab.id);
+    if (arrival.state==='interrupted') { await clear(record,'interrupted'); return false; }
+    if (arrival.state!=='committed' || arrival.documentId!==frame.documentId) return retryRecord(record);
+    if (arrival.url!==frame.result && !sameOrigin(arrival.url,frame.result)) { await clear(record,'interrupted'); return false; }
+    Object.assign(record,{navigationDocument:arrival.documentId,navigationURL:frame.result});
+    // Only an explicit browser-attributed client redirect may replace a committed destination.
+    if (!record.deliveryDocument && arrival.redirectedFrom &&
+        [record.landedDocument,record.arrivalDocument,record.detourDocument].includes(arrival.redirectedFrom)) {
+      for (const k of ['landedDocument','landedURL','arrivalDocument','arrivalURL','detourDocument','detourURL','rewrittenURL']) delete record[k];
+    }
+    if (record.arrivalDocument && record.arrivalDocument!==frame.documentId ||
+        record.detourDocument && frame.documentId!==record.detourDocument) { await clear(record,'interrupted'); return false; }
+    if (record.arrivalURL && frame.result!==record.arrivalURL) {
+      if (!sameOrigin(record.arrivalURL,frame.result)) { await clear(record,'redirected'); return false; }
+      await adoptRewrite(record,frame.result);
+      record.arrivalURL=frame.result;
     }
     if (record.deliveryDocument && frame.documentId!==record.deliveryDocument) { await clear(record,'interrupted'); return false; }
     if (record.landedDocument===frame.documentId && frame.result!==record.landedURL) {
@@ -503,7 +528,7 @@ globalThis.YogiAgentSession = (() => {
     }
     await stillAuthorized(record);
     const hostname = new URL(frame.result).hostname;
-    const detoured = frame.result===record.detourURL;
+    const detoured = frame.documentId===record.detourDocument;
     // The planner reads this on the page that opened and decides whether it is the right one.
     const history = [...record.history,{action:'open',target:hostname,result:detoured
       ? uiText`예상한 주소와 다른 페이지가 열렸어요. 이 화면이 작업에 맞으면 그대로 이어가고, 아니면 맞는 페이지를 찾아 이동하세요. 같은 이동을 반복하지 마세요.`
@@ -576,19 +601,6 @@ globalThis.YogiAgentSession = (() => {
     if (reply?.ok!==true) await settle(record,'failed');
     return reply?.ok === true;
   }
-  async function hiddenChildMatches(tab, expectedURL) {
-    const visibleURL=tab.pendingUrl || tab.url;
-    if (visibleURL) return visibleURL===expectedURL;
-    // Without the tabs permission Chrome can hide both URLs. Compare only the
-    // top frame's address; a URL-specific Chrome denial can also establish it.
-    try {
-      const [frame]=await chrome.scripting.executeScript({target:{tabId:tab.id,frameIds:[0]},
-        func:expected=>location.href===expected,args:[expectedURL]});
-      return !!frame?.documentId && frame.result===true;
-    } catch (error) {
-      return deniedPageURL(error.message || '')===expectedURL;
-    }
-  }
   // This empty extension document remains identifiable even when Chrome hides
   // Tab.url. A site-created placeholder or a repurposed tab never qualifies.
   const reservationURL = record => chrome.runtime.getURL('reserved-tab.html')+'?run='+record.runId+'&step='+record.step;
@@ -613,6 +625,7 @@ globalThis.YogiAgentSession = (() => {
     const source=await chrome.tabs.get(record.sourceTab);
     if (source.windowId!==record.windowId || source.pendingUrl || source.url && source.url!==record.sourceURL ||
         !source.active && !record.grant) throw stale();
+    await YogiNavigation.begin(record,{kind:'open'});
     await chrome.tabs.update(tab.id,{url:record.expectedURL,...(source.active ? {active:true} : {})});
     delete record.reservation;
     await persist(record);
@@ -623,19 +636,13 @@ globalThis.YogiAgentSession = (() => {
   // pre-click tab IDs. Never carry a goal simply because a new tab is active.
   async function claimChild(record, tab) {
     if (!record.beforeClick || record.claimUntil <= Date.now() || record.windowId !== tab.windowId ||
-        tab.openerTabId !== record.sourceTab || record.beforeClick.includes(tab.id) || tab.discarded || tab.frozen) return false;
-    const destination = tab.pendingUrl || tab.url;
-    if (destination && destination!==record.expectedURL && (!tab.active || destination!=='about:blank')) return false;
-    if (!tab.active) {
-      // A hidden child must match its source click and the exact destination.
-      await inspectSource(record,false);
-      const live = await chrome.tabs.get(tab.id);
-      if (live.windowId !== tab.windowId || live.openerTabId !== record.sourceTab || live.discarded || live.frozen ||
-          !await hiddenChildMatches(live,record.expectedURL)) return false;
-    }
+        record.beforeClick.includes(tab.id) || tab.discarded || tab.frozen || !await YogiNavigation.child(record,tab.id)) return false;
+    if (tab.url==='about:blank' && !tab.pendingUrl && !tab.active) return false;
+    if (!tab.active && !record.grant) await inspectSource(record,false);
+    const live = await chrome.tabs.get(tab.id);
+    if (live.windowId!==record.windowId || live.discarded || live.frozen) return false;
     await stillAuthorized(record);
     record.targetTab = tab.id;
-    record.ownTab = true;
     delete record.beforeClick;
     await persist(record);
     await report(record,'loading');
@@ -658,8 +665,12 @@ globalThis.YogiAgentSession = (() => {
     return serial(async () => {
       const tab = await chrome.tabs.get(tabId);
       const pending = await records(tab.windowId);
-      const record = pending.find(r=>r.targetTab===tabId) ||
-        pending.find(r=>r.beforeClick && r.sourceTab===tab.openerTabId && !r.beforeClick.includes(tabId));
+      let record = pending.find(r=>r.targetTab===tabId);
+      if (!record) for (const candidate of pending) {
+        if (candidate.beforeClick && !candidate.beforeClick.includes(tabId) && await YogiNavigation.child(candidate,tabId)) {
+          record=candidate; break;
+        }
+      }
       if (!record) return false;
       if (expected && (record.runId!==expected.runId || record.step!==expected.step || record.expectedURL!==expected.expectedURL ||
           record.sourceDocument!==expected.sourceDocument || record.targetTab!==expected.targetTab)) return false;
@@ -667,12 +678,7 @@ globalThis.YogiAgentSession = (() => {
       try { return await watch(record, async () => {
         if (record.targetTab === tab.id) {
           if (record.reservation && await restoreReservation(tab,record)) return true;
-          // Preserve a slow response only if Chrome started loading during this click.
-          if (loadingAt && record.clickStartUntil && !record.loadingAfterClick &&
-              loadingAt<=record.clickStartUntil && loadingAt>=record.clickStartUntil-clickStartWindow) {
-            record.loadingAfterClick=true;
-            await persist(record);
-          }
+          // The navigation receipt, not a reusable tab-loading latch, owns this arrival.
           if (record.beforeClick && record.sourceTab === tab.id && !tab.active && !record.grant) return false;
           return resumeRecord(tab,record,invoked);
         }
@@ -762,6 +768,7 @@ globalThis.YogiAgentSession = (() => {
         await chrome.alarms?.create?.(handoffAlarm(record),{when:record.expires+1000});
       }
       await persist(record);
+      await YogiNavigation.begin(record,{kind:'click'});
       return {armed:true};
     }
     if (!returning && !(explicit && msg.freshTab===true) && record.expectedURL === record.sourceURL)
@@ -787,8 +794,14 @@ globalThis.YogiAgentSession = (() => {
     const target = existing || await chrome.tabs.create(createOptions);
     record.targetTab = target.id;
     record.allowWww=explicit && !existing;
-    if (!existing) { record.ownTab=true; record.reservation={follow:following,forceNew:msg.openInNewTab===true}; }
+    if (!existing) record.reservation={follow:following,forceNew:msg.openInNewTab===true};
+    else if (!returning) {
+      const [frame]=await chrome.scripting.executeScript({target:{tabId:target.id,frameIds:[0]},func:()=>location.href});
+      if (!frame?.documentId || frame.result!==record.expectedURL) throw stale();
+      record.reuseDocument=frame.documentId;
+    }
     await persist(record);
+    if (!existing) await YogiNavigation.begin(record,{kind:'open'});
     try {
       await verifySource();
       await stillAuthorized(record);
@@ -899,10 +912,9 @@ globalThis.YogiAgentSession = (() => {
       const tab=await chrome.tabs.get(r.sourceTab);
       if (!await usableTab(tab,r)) return {pending:false};
       await stillAuthorized(r);
-      // The page being left keeps waiting while its own click is loading, wherever that load is heading.
-      if (tab.pendingUrl) return {pending:matchesDestination(r,tab.pendingUrl) || redirectCandidate(r,tab.pendingUrl) || detourCandidate(r,tab.pendingUrl)};
-      return {pending:!!r.loadingAfterClick && tab.status==='loading' &&
-        (!tab.url || tab.url===r.sourceURL || matchesDestination(r,tab.url) || redirectCandidate(r,tab.url) || detourCandidate(r,tab.url))};
+      const arrival=await navigationArrival(r,tab.id);
+      return {pending:arrival.state==='pending' && arrival.started===true ||
+        arrival.state==='committed' && arrival.documentId!==r.sourceDocument};
     });
     if (!['agentOpen','agentArm','agentFollow','agentReturn'].includes(msg.type)) throw stale();
     return serial(async () => {
@@ -926,6 +938,7 @@ globalThis.YogiAgentSession = (() => {
       }
     }).catch(() => {});
   }
+  YogiNavigation.onReady(tabId=>{ void resume(tabId).catch(()=>{}); });
   chrome.tabs.onUpdated.addListener((id,change) => {
     if (change.discarded || change.frozen) { expireOnTab(id); return; }
     if (change.status === 'loading' || change.status === 'complete' || change.url)

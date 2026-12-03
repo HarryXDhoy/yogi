@@ -24,7 +24,7 @@ function setup() {
   const store = {[startDoc]:1}, grants = new Set([sourceURL]), tabs = new Map(), messages = [], notices = [], badges = [], stops = [], settled = [];
   const ctx = {focus:1, next:10, loads:0, revision:0, model:0, hostGrants:new Set(),timers:new Map(),alarms:new Map(),
     nodes:[element('a',{href:destination,label:'More'})]};
-  const runGrants = new Map();
+  const runGrants = new Map(), navigationLeases=new Map();
   const event = () => ({callbacks:[],addListener(f) {this.callbacks.push(f);}, emit(...args) {this.callbacks.forEach(f=>f(...args));}});
   function tab(id, url, active = false) {
     const item = {id,url,active,status:'complete',windowId:1,doc:randomUUID()};
@@ -108,6 +108,31 @@ function setup() {
           if (r?.tabId===sender.tab.id && r.documentId===sender.documentId) runGrants.delete(id);
         },
       }});
+    scope.YogiNavigation={
+      begin:async record=>navigationLeases.set(record.runId,structuredClone(record)),
+      finish:async record=>{if (navigationLeases.get(record.runId)?.step===record.step) navigationLeases.delete(record.runId);},
+      child:async(record,id)=>{
+        const t=tabs.get(id);
+        if (ctx.navigationChild) return ctx.navigationChild(record,t);
+        const lease=navigationLeases.get(record.runId);
+        if (lease?.child!==undefined) return lease.child===id;
+        const match=!!record.beforeClick && !record.beforeClick.includes(id) && t?.openerTabId===record.sourceTab &&
+          ((t.pendingUrl || t.url)===record.expectedURL || t.url==='about:blank');
+        if (match && lease) lease.child=id;
+        return match;
+      },
+      arrival:async(record,id)=>{
+        if (ctx.navigationArrival) return ctx.navigationArrival(record,tabs.get(id));
+        const lease=navigationLeases.get(record.runId), t=tabs.get(id);
+        if (!lease || lease.step!==record.step) return {state:'interrupted'};
+        if (record.clickStartUntil<Date.now() && !lease.started) return {state:'interrupted'};
+        if (t.doc===record.sourceDocument) return {state:'pending',started:lease.started===true};
+        if (lease.receipt && lease.receipt.documentId!==t.doc) return {state:'interrupted'};
+        lease.receipt={state:'committed',documentId:t.doc,url:t.url};
+        return lease.receipt;
+      },
+      onReady:()=>{},
+    };
     scope.YogiAccount={accountKey:async()=>ctx.fileSession || ''};
     scope.YogiHistory={settle:async(owner,runId,outcome)=>{settled.push({owner,runId,outcome});return true;}};
     for(const name of ['agent-model.js','destinations.js','agent-session.js']){
@@ -115,6 +140,10 @@ function setup() {
     }
     return scope;
   }
+  chrome.tabs.onUpdated.addListener((id,change)=>{
+    if (change.status!=='loading') return;
+    for (const lease of navigationLeases.values()) if (lease.targetTab===id && Date.now()<=lease.clickStartUntil) lease.started=true;
+  });
   const scope=worker();
   const msg={type:'agentOpen',runId:randomUUID(),step:4,goal:destination+' 에서 '+randomUUID(),
     expectedURL:destination,history:[{action:'click',target:randomUUID(),result:randomUUID(),key:randomUUID()}]};
@@ -247,7 +276,7 @@ test('site access waits for the destination toolbar and the address is checked a
     const target=f.tabs.get(10);target.status='complete';
     assert.equal(await api.resume(10),true);assert.equal(f.messages.length,0);
     assert.equal(f.badges.at(-1).text,'▶');
-    if(changed)target.url+='/redirected';
+    if(changed) { target.url+='/redirected'; target.doc=randomUUID(); }
     f.grants.add(target.url);
     assert.equal(await api.resume(10,true),!changed);
     assert.equal(f.messages.length,Number(!changed));assert.equal(f.badges.at(-1).text,'');
@@ -273,7 +302,7 @@ test('transient injection failure on a completed destination retries without ano
   }
 });
 
-test('a lost panel probe keeps the checkpoint and revalidates the destination after a worker restart',async()=>{
+test('a lost panel probe cannot deliver to an unrelated replacement document after a worker restart',async()=>{
   for (const redirected of [false,true]) {
     const f=setup(), api=f.scope.YogiAgentSession;
     f.authorize();
@@ -288,21 +317,16 @@ test('a lost panel probe keeps the checkpoint and revalidates the destination af
       target.doc=randomUUID();
       throw Error('Could not establish connection. Receiving end does not exist.');
     };
-    assert.equal(await api.resume(target.id),true);
-    assert.equal(f.ctx.timers.size,1);
+    assert.equal(await api.resume(target.id),false);
+    assert.equal(f.ctx.timers.size,0);
     assert.equal(f.messages.length,0);
     f.ctx.timers.clear(); // Worker suspension discards the scheduled retry.
     if (redirected) target.url=new URL('/unrequested',target.url).href;
     const restarted=f.worker().YogiAgentSession;
     await restarted.resume(target.id);
     await new Promise(setImmediate);
-    assert.equal(f.messages.length,redirected ? 0 : 1);
-    if (!redirected) {
-      assert.equal(f.messages[0].msg.goal,f.msg.goal);
-      assert.equal(f.messages[0].msg.step,f.msg.step);
-      assert.equal(f.runGrants.get(f.msg.runId).documentId,target.doc);
-    }
-    assert.equal(f.notices.at(-1).msg.state,redirected ? 'redirected' : 'received');
+    assert.equal(f.messages.length,0);
+    assert.equal(f.notices.at(-1).msg.state,'interrupted');
   }
 });
 
@@ -321,13 +345,16 @@ test('a destination that starts loading again during the handshake is checked af
     };
     assert.equal(await api.resume(target.id),true);
     assert.equal(f.messages.length,0);
+    const priorDoc=target.doc;
     target.url=target.pendingUrl;
     delete target.pendingUrl;
     target.doc=randomUUID();
     target.status='complete';
+    f.ctx.navigationArrival=()=>redirected ? {state:'interrupted'} :
+      {state:'committed',documentId:target.doc,url:target.url,redirectedFrom:priorDoc};
     assert.equal(await api.resume(target.id),!redirected);
     assert.equal(f.messages.length,redirected ? 0 : 1);
-    assert.equal(f.notices.at(-1).msg.state,redirected ? 'redirected' : 'received');
+    assert.equal(f.notices.at(-1).msg.state,redirected ? 'interrupted' : 'received');
   }
 });
 
@@ -458,7 +485,8 @@ test('Esc, close, tab switch, redirect or lost window focus cancels without hand
       f.chrome.tabs.onActivated.emit({tabId:9,windowId:1});
     }
     if(reason==='url'){
-      f.tabs.get(1).url=f.destination+'/unexpected';
+      Object.assign(f.tabs.get(1),{url:f.destination+'/unexpected',doc:randomUUID()});
+      f.ctx.navigationArrival=()=>({state:'interrupted'});
       await api.resume(1);
     }
     if(reason==='focus'){f.ctx.focus=4;f.chrome.windows.onFocusChanged.emit(4);}
@@ -535,7 +563,7 @@ test('a script-driven click survives a full same-tab navigation, worker restart 
   const finalURL=new URL('/articles/dynamic',f.sourceURL).href;
   tab.status='loading'; f.chrome.tabs.onUpdated.emit(tab.id,{status:'loading'});
   await api.resume(tab.id);
-  assert.equal(f.store['agent-navigation:1'].loadingAfterClick,true);
+  assert.equal((await api.handle({type:'agentNavigationPending',runId:f.msg.runId},f.sender)).pending,true);
   f.store['agent-navigation:1'].clickStartUntil=Date.now()-1; // Slow destination.
   Object.assign(tab,{url:finalURL,doc:randomUUID(),status:'complete'}); f.grants.add(finalURL);
   const newWorker=f.worker().YogiAgentSession;
@@ -610,7 +638,9 @@ test('a top frame replaced while injecting is checked again before a single deli
   await api.handle({...f.msg,type:'agentArm',expectedURL:href},f.sender);
   Object.assign(tab,{url:href,doc:randomUUID()});f.grants.add(href);f.grants.add(finalURL);
   f.ctx.injecting=()=>{
+    const priorDoc=tab.doc;
     f.ctx.injecting=null;Object.assign(tab,{url:finalURL,doc:randomUUID()});
+    f.ctx.navigationArrival=()=>({state:'committed',documentId:tab.doc,url:tab.url,redirectedFrom:priorDoc});
     throw Error('The document was replaced.');
   };
   assert.equal(await api.resume(tab.id),true);
@@ -904,7 +934,7 @@ test('task-owned tabs can inspect public detours, but credentials, downgrade and
     await api.handle(req,f.sender);
     const target=f.tabs.get(kind==='old tab'?9:10);
     target.status='complete';target.url=final;f.grants.add(final);
-    const accepted=!new URL(final).username && new URL(final).protocol==='https:' && !final.includes('token=') && kind!=='old tab';
+    const accepted=!new URL(final).username && new URL(final).protocol==='https:' && !final.includes('token=') && !final.includes('next=') && kind!=='old tab';
     assert.equal(await api.resume(target.id,true),accepted,final);
     assert.equal(f.messages.length,accepted ? 1 : 0,initial+' '+kind);
     if (accepted) assert.equal(f.messages[0].msg.goal,req.goal);
@@ -1140,7 +1170,7 @@ test('a reserved tab is not sent twice, reused after replacement, or sent from a
     await next.resume(dest.id).catch(()=>{});
     assert.equal(updates,scenario==='valid-link' ? 1 : 0,scenario);
     if (scenario==='valid-link') assert.equal(dest.url,f.destination);
-    assert.equal(f.messages.length,scenario==='arrived' ? 1 : 0,scenario);
+    assert.equal(f.messages.length,0,scenario);
     assert.equal(f.tabs.get(1).active,scenario!=='valid-link',scenario);
   }
 });
@@ -1336,6 +1366,7 @@ test('a hidden site-opened tab with redacted metadata is selected only on an exa
     f.ctx.hideDestinationURL=true;
     if (kind.includes('frame')) f.grants.add(child.url);
     if (kind==='generic denial') f.ctx.probeFailure='Cannot access contents of the page.';
+    f.ctx.navigationChild=()=>kind==='frame' || kind==='exact denial';
     await api.resume(child.id);
     const matched=kind==='frame' || kind==='exact denial';
     assert.equal(child.active,matched,kind);
@@ -1703,4 +1734,27 @@ test('a public detour cannot deliver to a replacement document while its panel i
   await api.resume(tab.id).catch(()=>{});
   assert.equal(f.messages.length,0);
   assert.equal(f.store['agent-navigation-runs:1'],undefined);
+});
+
+
+test('permission approval preserves a public rewrite in the same pinned detour document and its recovery choices',async()=>{
+  for (const permission of [false,true]) {
+    const {f,api,tab,arm,expected,final}=await detouredTask({permission});
+    if (!permission) {
+      await api.resume(tab.id);
+      assert.equal(f.messages.length,0);
+      f.grants.add(tab.url);
+    }
+    const rewritten=final+'/', doc=tab.doc;
+    f.grants.add(rewritten);
+    f.ctx.injecting=()=>{delete f.ctx.injecting;tab.url=rewritten;};
+    assert.equal(await api.resume(tab.id,!permission),true);
+    assert.equal(f.messages.length,1);
+    assert.equal(tab.doc,doc);
+    const delivered=f.messages[0].msg;
+    assert.equal(delivered.expectedURL,rewritten);
+    assert.equal(delivered.goal,arm.goal);
+    assert.equal(delivered.navigationRecovery.expectedURL,expected);
+    assert.match(delivered.history.at(-1).result,/다른 페이지/);
+  }
 });

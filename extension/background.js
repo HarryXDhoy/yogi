@@ -9,7 +9,7 @@ function ensureUninstallSurvey() {
 }
 ensureUninstallSurvey();
 
-importScripts('english.js', 'i18n.js', 'config.js', 'account-config.js', 'account.js', 'membership.js', 'agent-model.js', 'agent-vision.js', 'agent-layout.js', 'destinations.js', 'tab-routing.js', 'agent-session.js', 'presence.js');
+importScripts('english.js', 'i18n.js', 'config.js', 'account-config.js', 'account.js', 'membership.js', 'agent-model.js', 'agent-vision.js', 'agent-layout.js', 'destinations.js', 'tab-routing.js', 'navigation-ownership.js', 'agent-session.js', 'presence.js');
 importScripts('conversation-history.js');
 importScripts('browser-driver.js','computer-worker.js');
 importScripts('handoff-permission.js');
