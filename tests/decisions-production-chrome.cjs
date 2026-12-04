@@ -12,7 +12,7 @@ const start = 'https://www.iana.org/domains';
 const goal = 'Open the reserved domains information on this website and tell me the exact main heading of the destination page.';
 const destination = 'https://www.iana.org/domains/reserved';
 const service = 'https://zozcmydtvlqinyvevigs.supabase.co/functions/v1/yogi-api';
-const executedActions = new Set(['click','type','replace','press','select','focus','scroll','open_tab','return_tab','computer']);
+const browserActions = new Set(['click','type','replace','press','select','focus','scroll','open_tab','return_tab','computer']);
 
 function composerControls() {
   const center = selector => {
@@ -30,6 +30,84 @@ function traceRows() {
     observationId:row.dataset.observationId, action:row.dataset.action, targetId:row.dataset.targetId,
     selected:row.dataset.selected, requestId:row.dataset.requestId, result:row.textContent,
   }));
+}
+
+// Executed inside the QA worker. Browser navigation events are independent of
+// the task model, its trace and the target page's own scripts.
+async function watchTaskNavigation(startURL, endURL) {
+  const [tab]=await chrome.tabs.query({active:true,lastFocusedWindow:true});
+  if (!tab) throw Error('No active task tab');
+  const source=await chrome.webNavigation.getFrame({tabId:tab.id,frameId:0});
+  if (source?.url!==startURL || !source.documentId) throw Error('Starting tab is not the intended document');
+  const taskTabs=new Set([tab.id]);
+  const events=[];
+  chrome.tabs.onCreated.addListener(child=>{
+    if (taskTabs.has(child.openerTabId)) taskTabs.add(child.id);
+  });
+  chrome.webNavigation.onCreatedNavigationTarget.addListener(target=>{
+    if (target.sourceFrameId===0 && taskTabs.has(target.sourceTabId)) taskTabs.add(target.tabId);
+  });
+  chrome.webNavigation.onCommitted.addListener(event=>{
+    if (event.frameId!==0 || !taskTabs.has(event.tabId) || event.url!==endURL ||
+        !event.documentId || event.documentId===source.documentId) return;
+    events.push({tabId:event.tabId,documentId:event.documentId,url:event.url,at:new Date(event.timeStamp).toISOString(),
+      transition:event.transitionType,sourceTab:event.tabId===tab.id});
+  },{url:[{urlEquals:endURL}]});
+  globalThis.yogiAcceptanceNavigation=events;
+  return {tabId:tab.id,documentId:source.documentId,url:source.url};
+}
+
+function traceOutcome(call,text) {
+  const label=call.target?.slice(0,110);
+  const message=label && text.startsWith(label+' · ') ? text.slice(label.length+3) : text;
+  // These are emitted by the released renderer. Unknown messages must not
+  // become successful operations merely because a model action appears on the row.
+  if (/^(?:화면 변화 확인\.|Page change confirmed\.)/u.test(message) ||
+      /(?:^| · )(?:목적지 주소와 문서를 확인했어요\.|Confirmed the destination address and document\.)$/u.test(message) ||
+      /(?:^| · )(?:조작 후 화면의 변화를 확인했어요\.|Observed the change on the page\.)$/u.test(message)) return 'observed';
+  if (/^(?:대상이 사라졌거나|The target disappeared|행동 직전에 대상이 교체|The target was replaced before|커서가 도착하기 전에|The target changed before|같은 상태에서 이미 시도|This action was already tried|이미 이 링크의 목적지|This link’s destination is already open|새 탭으로 열 수 있는|Check for a link that can open)/u.test(message) ||
+      /(?:실행 직전에 Chrome에서 대상이나 상태가 바뀐|Chrome found that the target or its state changed)/u.test(message)) return 'skipped';
+  if (/^(?:예상한 변화 미확인\.|Expected change not verified\.|링크를 누른 뒤 사이트가 연 새 탭을 확인하지 못해|Couldn[’']t verify the new tab opened by the site)/u.test(message) ||
+      /(?:^| · )(?:조작 결과를 화면에서 확인할 수 없었어요\.|Could not verify a change on the page\.)$/u.test(message)) return 'unconfirmed';
+  return 'unknown';
+}
+
+function annotateActions(report) {
+  const actions=report.calls.filter(call=>call.gesture || browserActions.has(call.action));
+  for (const call of actions) {
+    const matching=report.trace.filter(row=>row.observationId===call.observationId && row.requestId===call.decision?.requestId &&
+      row.selected===call.decision?.selected && row.action===call.action && row.targetId===call.targetId && row.result);
+    call.traceOutcomes=matching.map(row=>traceOutcome(call,row.result));
+    if (!matching.length) call.traceOutcomes=['missing'];
+  }
+  return actions;
+}
+
+function compareActions(report) {
+  const actions=annotateActions(report);
+  assert.ok(actions.length>0,'No browser action proposed');
+  for (const call of actions) {
+    assert.ok(call.httpStatus===200 && call.decisionRequired && call.decision?.engine==='decisions' &&
+      call.decision.model && call.decision.selected && call.decision.requestId,'Missing production Decisions receipt for '+call.observationId);
+    assert.ok(call.traceOutcomes.every(state=>!['missing','unknown'].includes(state)),'Missing or unrecognized browser result for '+call.observationId);
+  }
+  for (const row of report.trace) assert.ok(report.calls.some(call=>call.observationId===row.observationId && call.decision?.requestId===row.requestId),
+    'Browser trace has no matching production decision');
+  const normalized=s=>String(s || '').replace(/\s+/gu,' ').trim();
+  const witnessed=report.navigation.some(event=>{
+    // After the model response and before another action decision: a stale,
+    // earlier proposal cannot borrow the navigation a later decision caused.
+    const prior=actions.filter(call=>call.responseAt && call.responseAt<=event.at);
+    const call=prior.at(-1);
+    if (!call || !['click','open_tab','press'].includes(call.action) || !call.target ||
+        !call.traceOutcomes.includes('observed') || call.traceOutcomes.includes('skipped') ||
+        event.documentId!==report.finalPage?.documentId || event.url!==destination || report.finalPage?.url!==destination ||
+        !report.destinationLinkNames.some(name=>[normalized(name),normalized(name).slice(0,84)].includes(normalized(call.target)))) return false;
+    event.observationId=call.observationId;
+    event.requestId=call.decision.requestId;
+    return true;
+  });
+  assert.ok(witnessed,'No observed selected link matches the actual Chrome navigation to the inspected document');
 }
 
 async function run() {
@@ -50,39 +128,16 @@ async function run() {
     browser = launch(profile);
     report.chrome = (await browser.send('Browser.getVersion')).product;
     const {id} = await browser.send('Extensions.loadUnpacked',{path:extension});
-    async function attachWorker() {
-      const workerInfo = await until('Yogi service worker',async () =>
-        (await browser.targets('service_worker')).find(t => t.url.startsWith('chrome-extension://'+id+'/')));
-      return browser.attach(workerInfo.targetId);
-    }
-    let worker = await attachWorker();
+    const workerInfo = await until('Yogi service worker',async () =>
+      (await browser.targets('service_worker')).find(t => t.url.startsWith('chrome-extension://'+id+'/')));
+    const worker = await browser.attach(workerInfo.targetId);
     const evaluate = script => browser.evaluate(worker,script);
     await until('Yogi account service',() => evaluate('typeof YogiAccount !== "undefined"'));
     report.version = await evaluate('chrome.runtime.getManifest().version');
     assert.equal(report.version,manifest.version,'Installed extension differs from the release');
-    let state = await evaluate('YogiAccount.status().then(s=>s.state)');
+    const state = await evaluate('YogiAccount.status().then(s=>s.state)');
     if (state === 'signed_out') {
-      const settings = await browser.send('Target.createTarget',{url:'chrome-extension://'+id+'/settings.html#account-title'});
-      await browser.send('Target.activateTarget',{targetId:settings.targetId});
-      const settingsSession = await browser.attach(settings.targetId);
-      const login = await until('Google sign-in control',() => browser.evaluate(settingsSession,`(() => {
-        const button = [...document.querySelectorAll('#account-controls button')].find(el=>/Google/i.test(el.textContent) && !el.hidden && !el.disabled);
-        if (!button) return null;
-        button.scrollIntoView({block:'center',behavior:'instant'});
-        const rect = button.getBoundingClientRect();
-        return rect.width && rect.height && {x:rect.x+rect.width/2,y:rect.y+rect.height/2};
-      })()`).catch(()=>null));
-      await click(browser,settingsSession,login);
-      console.log('Complete sign-in in the Google window.');
-      report.testerActions.push('Opened Google sign-in before task submission.');
-      state = await until('Google sign-in',async () => {
-        await delay(4000);
-        const current = await browser.evaluate(settingsSession,
-          "chrome.runtime.sendMessage({type:'accountStatus'}).then(reply=>reply.value?.account?.state)");
-        return current && current !== 'signed_out' && current;
-      },600000);
-      // Google authentication can outlive the original MV3 worker.
-      worker = await attachWorker();
+      throw Error('Open this QA profile in regular Chrome without remote debugging, sign in through Yogi Settings, close that profile, then rerun with a new report path.');
     }
     assert.ok(['free','pro','max'].includes(state),'A production Yogi account is required ('+state+')');
 
@@ -97,11 +152,15 @@ async function run() {
         if (data.action !== 'step' || data.taskGoal !== goal || data.payload?.goal !== goal) return;
         const row = {at:new Date().toISOString(), taskId:data.taskId, observationId:data.payload.observationId,
           decisionRequired:data.decisionRequired === true, phase:data.payload.phase || 'act'};
-        pending.set(key,{row,candidates:data.payload.candidates || []}); report.calls.push(row);
+        pending.set(key,{row,candidates:data.payload.candidates || [],wallTime:params.wallTime*1000,requestTime:params.timestamp}); report.calls.push(row);
       }
       const entry = pending.get(key);
       if (!entry) return;
-      if (method === 'Network.responseReceived') entry.row.httpStatus = params.response.status;
+      if (method === 'Network.responseReceived') {
+        entry.row.httpStatus = params.response.status;
+        // CDP supplies the browser's wall clock at request time and a monotonic response time.
+        entry.row.responseAt = new Date(entry.wallTime+(params.timestamp-entry.requestTime)*1000).toISOString();
+      }
       if (method === 'Network.loadingFailed') { entry.row.networkFailure = true; pending.delete(key); }
       if (method !== 'Network.loadingFinished') return;
       const reply = await browser.send('Network.getResponseBody',{requestId:key},worker);
@@ -147,6 +206,12 @@ async function run() {
       }
       return ui?.field;
     });
+    report.sourceDocument=await evaluate('('+watchTaskNavigation.toString()+')('+JSON.stringify(start)+','+JSON.stringify(destination)+')');
+    report.destinationLinkNames=await browser.evaluate(source,`[...new Set([...document.querySelectorAll('a[href]')]
+      .filter(a=>a.href===${JSON.stringify(destination)})
+      .flatMap(a=>[a.innerText,a.getAttribute('aria-label'),a.getAttribute('title'),
+        ...[...a.querySelectorAll('h1,h2,h3,h4')].map(h=>h.innerText)]).filter(Boolean))]`);
+    assert.ok(report.destinationLinkNames.length,'Starting page has no link to the expected destination');
     await click(browser,source,controls);
     await browser.send('Input.insertText',{text:goal},source);
     for (const type of ['rawKeyDown','keyUp']) await browser.send('Input.dispatchKeyEvent',{
@@ -173,10 +238,19 @@ async function run() {
       return outcome;
     },240000);
     await Promise.all([...reading]);
-    const final = (await browser.targets('page')).find(t=>t.url===destination);
-    if (final) {
-      const session = await browser.attach(final.targetId);
-      report.finalPage = {url:final.url,heading:await browser.evaluate(session,'document.querySelector("h1")?.innerText.trim()')};
+    report.navigation=await evaluate('globalThis.yogiAcceptanceNavigation || []');
+    const arrival=report.navigation.at(-1);
+    if (arrival) {
+      // Match the Chrome tab/document pair to this exact DevTools page target.
+      // A preexisting tab with the expected URL must not provide the heading or trace.
+      const finalTarget=await evaluate('chrome.debugger.getTargets().then(list=>list.find(t=>t.type==="page" && t.tabId==='+
+        JSON.stringify(arrival.tabId)+')?.id)');
+      assert.ok(finalTarget,'Could not identify the destination tab');
+      const session = await browser.attach(finalTarget);
+      const finalDocument=await evaluate('chrome.scripting.executeScript({target:'+
+        JSON.stringify({tabId:arrival.tabId,documentIds:[arrival.documentId]})+
+        ',func:()=>({url:location.href,heading:document.querySelector("h1")?.innerText.trim()})}).then(rows=>rows[0])');
+      report.finalPage = {...finalDocument.result,documentId:finalDocument.documentId};
       report.trace = await until('rendered action history',async () => {
         const rows = await readPanel(browser,session,traceRows);
         return rows?.length && rows;
@@ -187,17 +261,7 @@ async function run() {
     assert.ok(report.finalPage?.heading && report.outcome.includes(report.finalPage.heading),'Outcome must include the actual heading on the reserved-domains page');
     assert.match(report.outcome,/^(완료|Done) · /u);
     assert.equal(new Set(report.calls.map(c=>c.taskId)).size,1,'Original task id changed');
-    const actions = report.calls.filter(call=>call.gesture || executedActions.has(call.action));
-    assert.ok(actions.length>0,'No browser action observed');
-    for (const call of actions) {
-      assert.ok(call.httpStatus===200 && call.decisionRequired && call.decision?.engine==='decisions' &&
-        call.decision.model && call.decision.selected && call.decision.requestId,'Missing production Decisions receipt for '+call.observationId);
-      assert.ok(report.trace.some(row=>row.observationId===call.observationId && row.requestId===call.decision.requestId &&
-        row.selected===call.decision.selected && row.action===call.action && row.targetId===call.targetId && row.result),
-      'Missing corresponding browser action and result for '+call.observationId);
-    }
-    for (const row of report.trace) assert.ok(report.calls.some(call=>call.observationId===row.observationId && call.decision?.requestId===row.requestId),
-      'Browser trace has no matching production decision');
+    compareActions(report);
     report.status = 'passed';
   } catch (error) {
     report.error = error.message;
@@ -215,6 +279,7 @@ async function run() {
         }
       }
     } finally {
+      annotateActions(report);
       if (browser) await browser.close();
       report.finished = new Date().toISOString();
       writeFileSync(handle,JSON.stringify(report,null,2)+'\n'); closeSync(handle);
@@ -223,4 +288,5 @@ async function run() {
     }
   }
 }
-run().catch(error => { console.error(error.message); process.exitCode=1; });
+if (require.main===module) run().catch(error => { console.error(error.message); process.exitCode=1; });
+module.exports={compareActions,watchTaskNavigation};
