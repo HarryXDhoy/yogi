@@ -119,7 +119,7 @@ async function run() {
   const report = {started:new Date().toISOString(), goal, start, packageSha256, submissions:0, testerActions:[],
     calls:[], pages:[], trace:[], status:'blocked'};
   const directory = mkdtempSync(join(tmpdir(),'yogi-release-'));
-  let browser;
+  let browser, worker;
   const pending = new Map(), reading = new Set(), networkErrors = [];
   try {
     execFileSync(process.platform === 'win32' ? 'python' : 'python3',['-m','zipfile','-e',archive,directory]);
@@ -130,7 +130,7 @@ async function run() {
     const {id} = await browser.send('Extensions.loadUnpacked',{path:extension});
     const workerInfo = await until('Yogi service worker',async () =>
       (await browser.targets('service_worker')).find(t => t.url.startsWith('chrome-extension://'+id+'/')));
-    const worker = await browser.attach(workerInfo.targetId);
+    worker = await browser.attach(workerInfo.targetId);
     const evaluate = script => browser.evaluate(worker,script);
     await until('Yogi account service',() => evaluate('typeof YogiAccount !== "undefined"'));
     report.version = await evaluate('chrome.runtime.getManifest().version');
@@ -269,6 +269,9 @@ async function run() {
     throw error;
   } finally {
     try {
+      if (browser && worker && report.submissions && !report.navigation) {
+        report.navigation=await browser.evaluate(worker,'globalThis.yogiAcceptanceNavigation || []').catch(()=>[]);
+      }
       if (browser && report.submissions && report.status!=='passed' && !report.trace.length) {
         for (const tab of await browser.targets('page').catch(()=>[])) {
           if (!tab.url.startsWith('https://www.iana.org/')) continue;
