@@ -40,7 +40,7 @@ function environment(language = '', {discoverRoots = false} = {}) {
       querySelector(s){return n.querySelectorAll(s)[0]||null;},
       contains(el){for(let p=el;p;p=p.parentElement) if(p===this)return true;return false;},
       getBoundingClientRect(){return n.rect || {left:4,top:4,right:28,bottom:28,width:24,height:24};},
-      checkVisibility(){return n.visible;},dispatchEvent(e){n.events.push(e.type);n.handleEvent?.(e);},
+      checkVisibility(){return n.visible;},dispatchEvent(e){n.events.push(e.type);n.handleEvent?.(e);if(e.type==='click') n.onClick?.();},
       click(){n.events.push('click');n.onClick?.();},
       cloneNode(){return {validity:{stepMismatch:false},valueAsNumber:Number(n.value)};},
       get valueAsNumber(){return Number(n.value);},set valueAsNumber(v){n.value=String(v);},
@@ -52,7 +52,7 @@ function environment(language = '', {discoverRoots = false} = {}) {
   const elementLibrary = vm.createContext({document});
   vm.runInContext(readFileSync(path.join(__dirname, '../extension/elements.js'),'utf8'), elementLibrary);
   const controls=()=>nodes.filter(n=>n.matches('button,input,textarea,[contenteditable=true],select,a[href],summary,[role=button]'));
-  const elements={...elementLibrary.YogiElements,...(discoverRoots?{}:{controls,roots:()=>[document]}),anchor:n=>n.visible?n:null,visible:n=>!!n?.isConnected&&n.visible&&!n.disabled,
+  const elements={...elementLibrary.YogiElements,...(discoverRoots?{}:{controls,roots:()=>[document]}),anchor:n=>n.visible?n:null,hitPoint:n=>n.visible?{x:10,y:10}:null,visible:n=>!!n?.isConnected&&n.visible&&!n.disabled,
     label:n=>n.getAttribute('aria-label')||n.innerText,role:n=>n.getAttribute('role')||({input:'textbox',select:'combobox',a:'link',button:'button'}[n.localName]||'textbox'),safeButton:()=>false};
   const typing={surface:n=>n.closest('input,textarea,[contenteditable=true]'),
     allowed:n=>n.matches('input[type=text],input[type=search],textarea,[contenteditable=true]'),
@@ -64,6 +64,7 @@ function environment(language = '', {discoverRoots = false} = {}) {
     MutationObserver:class {observe(){}disconnect(){}takeRecords(){return [];}},
     getComputedStyle:()=>({display:'block',visibility:'visible',cursor:'default',backgroundImage:'none',maskImage:'none',filter:'none'}),
     YogiElements:elements,YogiTyping:typing,YogiScroll:{move:n=>{n.scrollTop+=20;}}});
+  context.window=context;context.MouseEvent=class extends Event {};
   if (language) {
     for (const name of ['english.js','i18n.js']) vm.runInContext(readFileSync(path.join(__dirname,'../extension',name),'utf8'),context);
     context.YogiI18n.set(language);
@@ -450,7 +451,7 @@ test('background text goes directly to the marked field and respects beforeinput
 test('runner completes from fresh DOM evidence when the tab changes during the first model decision',async()=>{
   const {document,context,node,api}=environment();
   context.TextEncoder=TextEncoder;
-  vm.runInContext(readFileSync(path.join(__dirname,'../extension/agent-runner.js'),'utf8'),context);
+  for (const name of ['task-limits','agent-runner']) vm.runInContext(readFileSync(path.join(__dirname,'../extension',name+'.js'),'utf8'),context);
   node('input','밝기',{type:'range',value:'1',min:'1',max:'9',step:'1'});
   const signal=new AbortController().signal;
   const page=api.create({signal,backgroundAllowed:()=>true});
@@ -976,4 +977,17 @@ test('a generic search caption on the submit button keeps Enter available, while
   const secret=node('input','',{type:'password',name:'pw'},form);
   secret.form=form; form.elements=[field,go,secret];
   assert.equal(api.searchNavigation(field),null);
+});
+
+test('semantic target numbers expire on a new observation or a changed role',()=>{
+  const {node,page}=environment();
+  const button=node('button','Event details',{type:'button',role:'button'});
+  const first=page.observe('Open details').candidates[0];
+  assert.match(first.id,/^\d+$/u);
+  button.attrs.role='link';
+  assert.equal(page.resolve(first.id),null);
+  button.attrs.role='button';
+  const next=page.observe('Open details').candidates[0];
+  assert.notEqual(next.id,first.id);
+  assert.equal(page.resolve(first.id),null);
 });

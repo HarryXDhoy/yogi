@@ -35,8 +35,6 @@
 #start-form:focus-within { border-color: var(--muted); }
 #start-form:has(#goal:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
 #goal { box-sizing: border-box; width: 100%; min-height: 62px; max-height: 38vh; resize: vertical; padding: 3px; color: var(--ink); background: transparent; border: 0; font: inherit; }
-#search-home-label { font-size: 14px; color: var(--muted); }
-#search-home { display: block; box-sizing: border-box; width: 100%; margin-top: 4px; padding: 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--paper); color: var(--ink); font: inherit; }
 #goal::placeholder { color: var(--muted); }
 #goal:focus-visible { outline: none; }
 .tools { display: flex; justify-content: space-between; align-items: center; gap: 12px; }

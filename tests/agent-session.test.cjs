@@ -32,7 +32,7 @@ function setup() {
   }
   tab(1,sourceURL,true).doc=startDoc;
   const chrome = {storage:{onChanged:event(),local:{get:async()=>({approvalRevision:ctx.revision,modelRevision:ctx.model,searchHome:ctx.searchHome,
-    ...(ctx.owner ? {accountBinding:{owner:ctx.owner}} : {})})},session:{
+    ...(ctx.owner ? {accountBinding:{owner:ctx.owner,state:ctx.plan,proEndsAt:ctx.endDate}} : {})})},session:{
     get:async k => structuredClone(Array.isArray(k) ? Object.fromEntries(k.filter(key=>key in store).map(key=>[key,store[key]])) : k ? {[k]:store[k]} : store),
     set:async obj => Object.assign(store,structuredClone(obj)),
     remove:async k => { delete store[k]; },
@@ -135,7 +135,7 @@ function setup() {
     };
     scope.YogiAccount={accountKey:async()=>ctx.fileSession || ''};
     scope.YogiHistory={settle:async(owner,runId,outcome)=>{settled.push({owner,runId,outcome});return true;}};
-    for(const name of ['agent-model.js','destinations.js','agent-session.js']){
+    for(const name of ['task-limits.js','agent-model.js','destinations.js','agent-session.js']){
       vm.runInContext(readFileSync(join(__dirname,'../extension',name),'utf8'),scope);
     }
     return scope;
@@ -228,7 +228,8 @@ test('native site access failure leaves the toolbar fallback available and cance
 
 test('one verified active destination receives the original goal, step and checkpoint after worker restart', async()=>{
   const f=setup(), api=f.scope.YogiAgentSession;
-  const opened=await api.handle(f.msg,f.sender);
+  const userAnswers=[{question:'Which edition?',answer:'Evening'}];
+  const opened=await api.handle({...f.msg,userAnswers},f.sender);
   assert.equal(opened.pending,true); assert.equal(f.messages.length,0);
   const target=f.tabs.get(10);target.status='complete'; f.grants.add(target.url);
   const newWorker=f.worker().YogiAgentSession;
@@ -238,6 +239,7 @@ test('one verified active destination receives the original goal, step and check
   const {id,msg}=f.messages[0];assert.equal(id,10);
   assert.equal(msg.goal,f.msg.goal);assert.equal(msg.runId,f.msg.runId);assert.equal(msg.step,f.msg.step);
   assert.equal(msg.expectedModelRevision,f.ctx.model);
+  assert.deepEqual(msg.userAnswers,userAnswers);
   assert.deepEqual(msg.history[0],f.msg.history[0]);assert.match(msg.history[1].result,/확인/);
   assert.equal(msg.expectedURL,f.destination);assert.equal(f.store['agent-navigation:1'],undefined);
 });
@@ -1756,5 +1758,22 @@ test('permission approval preserves a public rewrite in the same pinned detour d
     assert.equal(delivered.goal,arm.goal);
     assert.equal(delivered.navigationRecovery.expectedURL,expected);
     assert.match(delivered.history.at(-1).result,/다른 페이지/);
+  }
+});
+
+test('late paid handoffs retain bounded repeat keys, and free, expired or oversized checkpoints fail',async()=>{
+  for (const [plan,step,badKeys,endDate,ok] of [
+    ['pro',33,false,'2099-01-01',true], ['max',256,false,'2099-01-01',true],
+    ['free',33,false,'2099-01-01',false], ['pro',33,false,'2001-01-01',false],
+    ['max',257,false,'2099-01-01',false], ['pro',60,true,'2099-01-01',false],
+  ]) {
+    const f=setup(),key='0'.repeat(24);
+    Object.assign(f.ctx,{plan,owner:'paid-owner',endDate});
+    const msg={...f.msg,step,priorKeys:badKeys ? Array(257).fill(key) : [key]};
+    f.authorize(msg);
+    if (!ok) {await assert.rejects(f.scope.YogiAgentSession.handle(msg,f.sender));continue;}
+    await f.scope.YogiAgentSession.handle(msg,f.sender);
+    const saved=Object.values(f.store).flatMap(v=>Object.values(v || {})).find(v=>v?.runId===msg.runId && v.step===step);
+    assert.deepEqual(Array.from(saved.priorKeys),[key]);
   }
 });

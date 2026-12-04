@@ -175,7 +175,7 @@ test('every worker boot registers the public survey without opening a tab or nee
   assert.deepEqual(restarted.created, []);
   first.onInstalled({ reason: 'install' });
   await new Promise(setImmediate);
-  assert.deepEqual(first.created, [{ url: 'chrome-extension://yogi/settings.html', active: true }]);
+  assert.deepEqual(first.created, [{ url: 'chrome-extension://yogi/welcome.html', active: true }]);
   assert.equal(urls.length, 2);
 });
 
@@ -1461,4 +1461,33 @@ test('a resumed wrong-page task receives direct and search recovery choices with
   assert.deepEqual(Array.from(options.tabDestinations,c=>c.url),[recovery.expectedURL,recovery.searchHome]);
   assert.ok(options.tabDestinations.every(c=>c.recovery));
   assert.equal(panel.calls.some(c=>c.type==='historyStart' || c.type==='agentBegin'),false);
+});
+
+test('a pending question accepts a button or typed answer in the original run and cancels on Stop',async()=>{
+  for (const mode of ['button','typed','stop']) {
+    let answer, calls=0;
+    const panel=taskPanel('auto',async options=>{
+      calls++;
+      answer=await options.askUser('Which session?',['Morning','Evening'],240);
+      return {status:'done',message:'Confirmed'};
+    });
+    panel.send({type:'toggle'}); await turn();
+    panel.ask('Find my programme'); await turn();
+    const root=panel.root(), choices=root.querySelector('.taskChoices');
+    assert.equal(root.querySelector('.status').textContent,'Which session?');
+    assert.deepEqual(Array.from(choices.children,c=>c.textContent),['Morning','Evening']);
+    if (mode==='button') choices.children[1].dispatchEvent(trustedEvent('click'));
+    if (mode==='typed') {
+      root.querySelector('.question').value='Late afternoon';
+      root.querySelector('form').dispatchEvent(trustedEvent('submit'));
+    }
+    if (mode==='stop') root.querySelector('.stopTask').dispatchEvent(trustedEvent('click'));
+    await turn();
+    assert.equal(choices.hidden,true);
+    assert.equal(calls,1);
+    assert.equal(answer,{button:'Evening',typed:'Late afternoon',stop:undefined}[mode]);
+    assert.equal(panel.calls.filter(msg=>msg.type==='historyStart').length,1);
+    const saved=panel.calls.filter(msg=>msg.type==='historyReply' && msg.action==='ask_user');
+    assert.equal(saved.length,mode==='stop' ? 0 : 1);
+  }
 });

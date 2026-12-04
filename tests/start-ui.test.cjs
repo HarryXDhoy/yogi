@@ -313,24 +313,13 @@ test('the native popup starts at toolbar size while standalone and permission pa
   }
 });
 
-test('a blank tab accepts a user-chosen starting site once and keeps the goal out of its URL', async () => {
+test('a fresh blank tab can start a private goal without entering a search address', async () => {
   const f = await fixture({preferredHome:''});
   f.type('Find my evening classes');
-  assert.equal(f.elements.start.disabled, true);
-  assert.equal(f.elements['search-home-label'].hidden, false);
-  const home = f.elements['search-home'];
-  home.value = 'unfamiliar.education';
-  home.input();
   assert.equal(f.elements.start.disabled, false);
   f.submit();
   await settle();
-  assert.equal(f.preferences.searchHome, 'https://unfamiliar.education/');
-  assert.equal(f.messages[0].url, f.preferences.searchHome);
-  const next = await fixture({preferredHome:f.preferences.searchHome});
-  next.type('Open https://other.museum/exhibits');
-  assert.equal(next.elements['search-home-label'].hidden, true);
-  next.submit();
-  await settle();
-  assert.equal(next.messages[0].url, 'https://other.museum/exhibits');
-  assert.equal(next.preferences.searchHome, f.preferences.searchHome);
+  assert.equal(f.messages[0].url, 'https://www.google.com/');
+  assert.equal(f.preferences.searchHome, '');
+  assert.doesNotMatch(read('start.html'), /id="search-home"/);
 });

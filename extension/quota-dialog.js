@@ -116,6 +116,18 @@
     let model, focusBefore, selectedMonths = 1, revision = 0, buying = false, handedOff = false, destroyed = false;
 
     function renderOffer() {
+      if (model.modernPlans) {
+        periods.hidden=savings.hidden=true;
+        for (const selector of ['.yj-quota-price','.yj-quota-terms','.yj-quota-unavailable']) find(selector).hidden=true;
+        find('#yj-quota-plan').textContent='Pro · Max';
+        find('.yj-quota-allowance').hidden=false;
+        find('.yj-quota-allowance').textContent=uiText`앱 연결과 긴 작업에 맞는 이용권을 골라보세요.`;
+        card.hidden=typeof onUpgrade!=='function';
+        buy.disabled=buying;buy.textContent=uiText`이용권 비교`;
+        return;
+      }
+      find('#yj-quota-plan').textContent=uiText`요기 Pro`;
+      buy.textContent=uiText`Pro로 업그레이드`;
       const monthly = Number.isSafeInteger(model.monthlyPriceKrw) && model.monthlyPriceKrw>0 &&
         Number.isSafeInteger(model.proAllowance?.limit) && model.proAllowance.limit>0 && ['krw','tasks'].includes(model.proAllowance.unit);
       const annual = Number.isSafeInteger(model.annualOffer?.priceKrw) && model.annualOffer.priceKrw>0 &&
@@ -173,6 +185,7 @@
         note.textContent = '';
       }
       model = next;
+      title.textContent = next.usagePeriod==='day' ? uiText`오늘의 무료 사용량을 다 썼어요.` : uiText`이번 달 무료 요청을 다 썼어요`;
       find('.yj-quota-reset').textContent = uiText`${resetDate().format(when)}에 무료 사용량이 100%로 채워져요.`;
       renderOffer();
       if (!dialog.open) {

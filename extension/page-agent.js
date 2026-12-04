@@ -503,6 +503,7 @@
     if (actions.includes('type') && plainReplace(r.element)) actions.push('replace');
     return {actions,keys};
   }
+  let nextTargetNumber = 0;
   const tokens = () => [...crypto.getRandomValues(new Uint32Array(3))].map(v => v.toString(36)).join('');
   function keyOf(s) {
     let h = 2166136261;
@@ -656,6 +657,45 @@
     return [...new Set(ordered)].slice(0,24);
   }
 
+  const lists='table,[role=table],[role=grid],ol,ul,[role=list]';
+  const listRows='tr,[role=row],li,[role=listitem]';
+  const outsideList=nonReading+',aside,header,footer,[role=complementary],[role=banner]';
+  function listLabel(group) {
+    const own=clean(group.getAttribute('aria-label'));
+    const ids=(group.getAttribute('aria-labelledby') || '').split(/\s+/u).filter(Boolean);
+    const labels=ids.map(id=>headingName(group.getRootNode().getElementById(id))).filter(Boolean);
+    const previous=group.previousElementSibling;
+    return own || clean(labels.join(' ')) || headingName(group.querySelector('caption')) ||
+      (previous?.matches(headings) && headingName(previous)) || '';
+  }
+  function listLimits(group,rows,tree,area,label) {
+    const search='input[type=search],[role=searchbox],search input,[role=search] input';
+    const filtered=[...area.querySelectorAll(search+',input[type=text],input:not([type])')].some(el=>
+      E.visible(el) && !privateElement(el) && (el.matches(search) || /search|filter|검색|필터/iu.test(E.label(el))) &&
+      (el.matches('input,textarea') ? !!el.value.trim() : el.isContentEditable && !!el.textContent.trim()));
+    if (filtered) return uiText`검색 필터 적용 중`;
+    const paging='a[rel~=next],a[rel~=prev],nav[aria-label],[role=navigation][aria-label]';
+    const pages=tree.querySelector('link[rel~=next],link[rel~=prev]') || [...area.querySelectorAll(paging)].some(el=>
+      painted(el) && (el.matches('a[rel]') || /pagination|page navigation|페이지|쪽 이동/iu.test(el.getAttribute('aria-label'))));
+    const region=group.closest('section,article,[role=region]') || area;
+    const pageControl=/^(?:(?:go to (?:the )?)?(?:next|prev(?:ious)?)(?: page)?|(?:load|show|view) more(?: (?:rows|results|items|entries))?|다음(?:\s*(?:페이지|쪽))?|이전(?:\s*(?:페이지|쪽))?|(?:결과|항목|목록)?\s*더\s*(?:보기|불러오기))$/iu;
+    const anotherPage=pages || [...region.querySelectorAll('button,a[href],[role=button]')].some(el=>{
+      if (!painted(el) || el.closest(lists) && !el.closest('tfoot')) return false;
+      return el.getAttribute('aria-current')==='page' || pageControl.test(E.label(el));
+    });
+    if (anotherPage) return uiText`다른 페이지도 확인해야 함`;
+    const siblings=[...area.querySelectorAll(lists)].filter(el=>el!==group && !el.closest(outsideList) && !group.contains(el));
+    if (siblings.some(el=>!label || label===listLabel(el))) return uiText`같은 문서에 더 확인할 목록이 있음`;
+    const dataRows=rows.filter(row=>!row.matches('tr,[role=row]') || row.querySelector('td,[role=cell],[role=gridcell]'));
+    if (!dataRows.length || dataRows.every(row=>[...row.querySelectorAll('a[href]')].some(link=>
+        row.innerText.trim()===link.innerText.trim()))) return uiText`링크가 가리키는 원문을 확인해야 함`;
+    const count=group.getAttribute('aria-rowcount');
+    if (count!==null && Number(count)!==rows.length || rows.some(row=>{
+      const size=row.getAttribute('aria-setsize');
+      return size!==null && Number(size)!==rows.length;
+    }) || group.closest('[aria-busy=true]')) return uiText`아직 일부만 읽음`;
+    return '';
+  }
   function create({host,signal:scopeSignal,backgroundAllowed,subject} = {}) {
     let rows = new Map(), batch = '', url = '', originalQuestion = '', busy = false;
     const attempts = new WeakMap(), marks = new WeakMap(), lastObserved = new WeakMap(), writes = new WeakMap();
@@ -748,6 +788,10 @@
       if (!name && glyphBox({element:el,name:''})) return uiText`이름 없는 아이콘`;
       return clean(name) || (el.isContentEditable || el.editContext ? uiText`본문 편집기` : '');
     }
+    function modelRole(el, editor=globalThis.YogiCodeTask?.isCodeSurface?.(el)) {
+      if (editor) return 'textbox';
+      return structuralButton(el) ? 'button' : el.getAttribute('role')==='option' ? 'option' : E.role(el);
+    }
     function candidateNavigation(row) {
       if (row.scroll || row.section || structuralButton(row.element) || blocked(row.element,row.name)) return null;
       return navigation(row.element);
@@ -761,12 +805,87 @@
         const modal = document.querySelector('dialog:modal,[aria-modal=true]');
         if (modal && E.visible(modal) && !modal.contains(el)) return null;
         if (el !== document.scrollingElement && !E.visible(el)) return null;
-      } else if (E.anchor(el)!==row.anchor || !E.visible(row.anchor) || modelName(el) !== row.name || relatedContext(el) !== row.context ||
+      } else if (E.anchor(el)!==row.anchor || !E.visible(row.anchor) || modelName(el) !== row.name || modelRole(el) !== row.role || relatedContext(el) !== row.context ||
           selectionState(el) !== row.initialState || dismissal(el,row.name) !== row.dismissal ||
           sectionHeading(el,row.name) !== row.section) return null;
       const nav = candidateNavigation(row);
       if (row.issuedNav?.url!==nav?.url || row.issuedNav?.newTab!==nav?.newTab) return null;
       return {...row, existing:!row.scroll && textSize(el)>0, navigation:nav};
+    }
+    // Remember only rows actually inspected on this document. A later viewport
+    // can finish the same list, but a replaced row or a changed value loses credit.
+    let lookupURL = '', lookupRows = new WeakMap();
+    function inspectLists(term) {
+      if (!current() || !term || clean(term)!==term || !document.createRange) return [];
+      if (lookupURL!==location.href) { lookupURL=location.href; lookupRows=new WeakMap(); }
+      const normalize=text=>String(text || '').normalize('NFC').replace(/\s+/gu,' ').trim();
+      const word=char=>char && /[\p{L}\p{M}\p{N}_]/u.test(char);
+      const needle=normalize(term).toLowerCase();
+      function matchIndex(text) {
+        const line=normalize(text).toLowerCase();
+        for (let i=line.indexOf(needle); i>=0; i=line.indexOf(needle,i+1)) {
+          if (!(word(needle[0]) && word(line[i-1])) && !(word(needle.at(-1)) && word(line[i+needle.length]))) return i;
+        }
+        return -1;
+      }
+      const checks=[], budget={ranges:1800};
+      for (const tree of E.roots(host)) {
+        for (const group of tree.querySelectorAll(lists)) {
+          if (checks.length>=12) return checks;
+          if (group.closest(outsideList) || privateElement(group) || !E.visible(group)) continue;
+          const area=group.closest(documentArea) || (tree.host ? tree : group.ownerDocument.body);
+          if (area && [...area.querySelectorAll(composer)].some(el=>!el.matches('[role=searchbox],textarea[role=combobox]') &&
+              !el.closest('search,[role=search]') && painted(el))) continue;
+          const rows=[...group.querySelectorAll(listRows)].filter(row=>row.closest(lists)===group);
+          if (!rows.length) continue;
+          const title=clean(document.title), label=listLabel(group);
+          const source=[location.hostname,title,label].filter((v,i,all)=>v && all.indexOf(v)===i).join(' · ').slice(0,120);
+          let inspected=0, matched=false;
+          for (const row of rows) {
+            const saved=lookupRows.get(row);
+            if (!saved) {
+              const box=row.getBoundingClientRect();
+              if (box.bottom<=0 || box.top>=innerHeight || box.right<=0 || box.left>=innerWidth) continue;
+            }
+            if (privateElement(row) || !painted(row) || row.querySelector(privateArea+','+nonReading) || E.containsPrivateMetadata?.(row)) continue;
+            if (!E.visible(row)) {
+              if (saved?.group===group && saved.term===term && saved.text===normalize(row.innerText)) inspected++;
+              continue;
+            }
+            const fields=row.matches('tr,[role=row]') ? [...row.querySelectorAll('td,th,[role=cell],[role=gridcell],[role=rowheader],[role=columnheader]')]
+              .filter(cell=>cell.closest(listRows)===row) : [row];
+            let full=fields.length>0;
+            for (const field of fields) {
+              const rendered=visiblePassages(field,budget,()=>false).join(' ');
+              const pos=matchIndex(rendered);
+              if (pos>=0) {
+                const quote=rendered.slice(Math.max(0,pos-12),pos+term.length+18);
+                const line=uiText`원문 ${source} · “${term}” 확인 · ${quote}`;
+                const href=location.href;
+                const currentMatch=()=>current() && location.href===href && field.closest(lists)===group &&
+                  !group.closest(outsideList) && clean(document.title)===title && listLabel(group)===label && !privateElement(field) && E.visible(field) &&
+                  visiblePassages(field,{ranges:200},()=>false).join(' ')===rendered;
+                checks.push({line,element:field,found:true,currentMatch});
+                matched=true;
+                break;
+              }
+              if (!rendered || normalize(rendered)!==normalize(field.innerText)) full=false;
+            }
+            if (matched) break;
+            if (full) {
+              inspected++;
+              lookupRows.set(row,{group,term,text:normalize(row.innerText)});
+            } else lookupRows.delete(row);
+          }
+          if (matched) continue;
+          const limit=inspected===rows.length ? listLimits(group,rows,tree,area || tree,label) : '';
+          if (limit && inspected) checks.push({line:uiText`원문 ${source} · ${inspected}개 행 확인 · ${limit}`,partial:true});
+          else if (!limit && (title || label) && inspected===rows.length)
+            checks.push({line:uiText`원문 ${source} · 이 목록에서 읽은 ${inspected}개 행에 “${term}” 없음`,found:false});
+          else if (inspected) checks.push({line:uiText`원문 ${source} · ${inspected}/${rows.length}개 행 확인 · 아직 일부만 읽음`,partial:true});
+        }
+      }
+      return checks;
     }
     function observe(question = '') {
       if (url!==location.href) confirmed.clear();
@@ -815,7 +934,7 @@
         const editor = globalThis.YogiCodeTask?.isCodeSurface?.(el) === true;
         const name = modelName(el);
         if (!name) continue;
-        const role = editor ? 'textbox' : structuralButton(el) ? 'button' : el.getAttribute('role')==='option' ? 'option' : E.role(el), context = relatedContext(el);
+        const role = modelRole(el,editor), context = relatedContext(el);
         const relevance = terms.filter(t => (name+' '+context).toLowerCase().includes(t)).length;
         pool.push({element:el,anchor,name,role,context,editor,relevance,unnamed:name===uiText`이름 없는 아이콘` && !E.label(el)});
         findScrollArea(el.parentElement);
@@ -852,7 +971,7 @@
       }
       const endTargets=[];
       for (const r of shown) {
-        const id = batch+'_'+candidates.length;
+        const id = String(++nextTargetNumber);
         rows.set(id,r);
         if (!r.scroll) {
           r.dismissal=dismissal(r.element,r.name);
@@ -884,7 +1003,7 @@
           const editor = r.editor ? globalThis.YogiCodeTask?.capture(mark) : null;
           lastObserved.set(r.element, {batch, mark, editor});
           if (editor?.canAppend && textSize(r.element)>0) {
-            endTargets.push({row:r,id:id+'_end',name:r.name,context:r.context,state:candidateState});
+            endTargets.push({row:r,id:String(++nextTargetNumber),name:r.name,context:r.context,state:candidateState});
           }
         }
       }
@@ -1243,11 +1362,15 @@
         if (action==='click') {
           if (r.navigation && (opts.navigation?.url!==r.navigation.url || opts.navigation?.newTab!==r.navigation.newTab)) return failure(uiText`탐색할 실제 링크를 먼저 확인해 주세요.`);
           if (opts.navigation && !r.navigation) return failure(uiText`탐색할 링크가 바뀌었어요.`);
-          remember();
-          if (r.section) r.section.scrollIntoView({behavior:'instant',block:'center',inline:'nearest'});
-          // click() exists only on HTMLElement. SVG controls such as <svg role=button> need a dispatched click.
-          else if (typeof el.click === 'function') el.click();
-          else el.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,composed:true,view:window}));
+          if (r.section) {
+            remember(); r.section.scrollIntoView({behavior:'instant',block:'center',inline:'nearest'});
+          } else {
+            const anchor=r.anchor, point=E.hitPoint(anchor);
+            if (!point || (anchor!==el && anchor.control!==el)) return failure(uiText`대상의 위치가 바뀌었어요.`);
+            remember();
+            anchor.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,composed:true,
+              view:window,button:0,detail:1,clientX:point.x,clientY:point.y}));
+          }
           if (r.navigation) return {ok:true,changed:false,evidence:[],navigationPending:true};
         } else if (action==='press') {
           const keys=globalThis.YogiAgentKeys;
@@ -1317,7 +1440,7 @@
     }
     activeClick=canArmClick;
     scopeSignal?.addEventListener('abort',()=>{ if (activeClick===canArmClick) activeClick=()=>false; },{once:true});
-    return {valueEvidence,observe,resolve,scrollPosition,verify,destinationMarker,waitForUser,guidedReplacement,execute,canType,canReplace,canArmClick,navigation:stepNavigation,key:id=>resolve(id)?.key || ''};
+    return {valueEvidence,inspectLists,observe,resolve,scrollPosition,verify,destinationMarker,waitForUser,guidedReplacement,execute,canType,canReplace,canArmClick,navigation:stepNavigation,key:id=>resolve(id)?.key || ''};
   }
   globalThis.YogiPageAgent=Object.freeze({create,visualControlAllowed:el=>el.isConnected && !privateElement(el) && !blocked(el,E.label(el)),dictationField,navigationFor,searchNavigation,publicNavigationURL,subjectControls,subjectText,describeSubject,canArmClick:id=>activeClick(id),visualMap:(...args)=>checkVisual(...args)});
 })();

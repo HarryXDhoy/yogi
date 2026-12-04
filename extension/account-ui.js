@@ -15,8 +15,9 @@
     let details = free || monthlyReset ? uiText`${end} 갱신` : uiText`이번 이용 기간 ${end}까지`;
     if (left > 0) return {heading, percent, details, exhausted: false};
 
-    const reason = limit === 0 ? uiText`이번 회차에 쓸 수 있는 Pro 사용량이 없어요`
-      : free ? uiText`이번 달 무료 사용량을 다 썼어요` : uiText`이번 회차의 Pro 사용량을 다 썼어요`;
+    if (account.trial) return {heading,percent,details:uiText`체험 사용량을 다 썼어요. 체험은 ${end}에 끝나요.`,exhausted:true};
+    const reason = account.state==='max' ? uiText`이번 회차의 Max 사용량을 다 썼어요` : limit === 0 ? uiText`이번 회차에 쓸 수 있는 Pro 사용량이 없어요`
+      : free ? (account.usagePeriod==='day' ? uiText`오늘의 무료 사용량을 다 썼어요` : uiText`이번 달 무료 사용량을 다 썼어요`) : uiText`이번 회차의 Pro 사용량을 다 썼어요`;
     if (free) details = uiText`${end}부터 새 요청을 보낼 수 있어요.`;
     else if (monthlyReset) details = uiText`${end}에 다음 달 AI 예산이 채워져요.`;
     else details = uiText`이번 이용 기간은 ${end}까지예요. 다음 구독 결제가 완료되면 새 사용량이 생겨요.`;
@@ -47,6 +48,7 @@
     const login=button(uiText`Google로 로그인`,'accountSignIn');
     const upgrade=button(uiText`Pro로 업그레이드`,'accountCheckout');
     const annualUpgrade=button(uiText`연간 구독`,'accountCheckout',12);
+    const compare=button(uiText`이용권 비교`,'planCompare');
     const refresh=button(uiText`상태 다시 확인`,'accountStatus');
     const logout=button(uiText`로그아웃`,'accountSignOut');
     function hasOffer(account) {
@@ -56,11 +58,11 @@
     }
     function freeExhaustion() {
       const account=view?.account, usage=account?.usage;
-      if (account?.state!=='free' || usage?.unit!=='tasks' || usage.limit!==10 ||
+      if (account?.state!=='free' || usage?.unit!=='tasks' || (account.usagePeriod==='day' ? !Number.isSafeInteger(usage.limit) || usage.limit<1 : usage.limit!==10) ||
           !Number.isSafeInteger(usage.used) || usage.used<usage.limit ||
           !(Date.parse(usage.resetsAt)>Date.now())) return null;
       const forSale=hasOffer(account);
-      return {key:revision+'@'+usage.resetsAt,limit:usage.limit,resetsAt:usage.resetsAt,
+      return {...(Array.isArray(account.sales) ? {modernPlans:true} : {}),...(account.usagePeriod==='day' ? {usagePeriod:'day'} : {}),key:revision+'@'+usage.resetsAt,limit:usage.limit,resetsAt:usage.resetsAt,
         annualOffer:account.annualOffer ? {...account.annualOffer} : null,
         monthlyPriceKrw:forSale ? account.monthlyPriceKrw : null,
         proAllowance:forSale ? {...account.proAllowance} : null};
@@ -78,12 +80,13 @@
       const labels={
         update_required:uiText`새 이용권을 적용하려면 chrome://extensions에서 요기를 다시 로드한 뒤 이 페이지를 새로고침해 주세요.`,
         setup:uiText`이 설치본에는 로그인 설정이 없어요. 서비스 운영자가 제공하는 배포본을 설치해 주세요.`,
-        signed_out:uiText`Google로 로그인하면 매달 10건까지 요기에 무료로 요청할 수 있어요.`,
+        signed_out:uiText`Google로 로그인하면 무료 작업을 시작할 수 있어요.`,
         unavailable:uiText`로그인했지만 이용권 상태를 확인하지 못했어요. ${issueText[account.issue] || ''}`,
-        free:uiText`요기 무료`,pro:(account.billingIntervalMonths===12 ? uiText`요기 Pro 연간 이용 중` : uiText`요기 Pro 이용 중`)+until,
+        max:uiText`요기 Max 이용 중`+until,free:uiText`요기 무료`,pro:(account.billingIntervalMonths===12 ? uiText`요기 Pro 연간 이용 중` : uiText`요기 Pro 이용 중`)+until,
       };
       let label=labels[state] || uiText`이용 상태를 확인하고 있어요…`;
-      const active=state==='free' || state==='pro';
+      if (account.trial) label+=uiText` · 무료 체험 중`;
+      const active=['free','pro','max'].includes(state);
       if (active && !account.defaultModel) {
         if (state==='pro' && account.usage?.unit==='krw' && account.usage.limit===0)
           label+=uiText` · 이번 이용 기간에 쓸 수 있는 AI 예산이 없어요.`;
@@ -98,7 +101,9 @@
         if (period.textContent !== details) period.textContent = details;
         meter.value = usage?.percent || 0;
       } else if (usage) label += ' · ' + usage.heading + ' · ' + usage.details;
-      const canBuy=state==='free';
+      const modern=Array.isArray(account.sales);
+      const canBuy=state==='free' && !modern;
+      compare.hidden=settings || !modern;
       const price=account.monthlyPriceKrw;
       const included=account.proAllowance;
       const hasPrice=hasOffer(account);
@@ -121,7 +126,7 @@
       upgrade.textContent=canBuy && annual && hasPrice ? uiText`월간 구독 · ${price.toLocaleString(locale())}원` : uiText`Pro로 업그레이드`;
       if (annual) annualUpgrade.textContent=uiText`연간 구독 · ${annual.priceKrw.toLocaleString(locale())}원`;
       refresh.hidden=['setup','update_required'].includes(state) || (state!=='unavailable' && !(canBuy && upgrade.hidden && annualUpgrade.hidden) && !(active && !account.defaultModel) && !pendingUntil && note.hidden);
-      logout.hidden=!settings || !['free','pro','unavailable'].includes(state);
+      logout.hidden=!settings || !['free','pro','max','unavailable'].includes(state);
       for (const el of buttons.children) el.disabled=busy;
       if (focused?.hidden && buttons.contains?.(focused)) text.focus({preventScroll:true});
     }
@@ -134,10 +139,10 @@
       usageRevision=nextUsage;
       // An open settings page may temporarily talk to the previous extension worker.
       // Only a worker enforcing the monthly allowance may offer this checkout.
-      if ((next.includedAI!==true || next.monthlyQuota!==true) && ['free','trial','pro','expired'].includes(next.account.state))
+      if ((next.includedAI!==true || next.monthlyQuota!==true) && ['free','trial','pro','max','expired'].includes(next.account.state))
         next={...next,account:{state:'update_required'}};
       view=next;
-      if (['pro','signed_out','setup','update_required'].includes(next.account.state) || pendingUntil<=Date.now()) pendingUntil=0;
+      if (['pro','max','signed_out','setup','update_required'].includes(next.account.state) || pendingUntil<=Date.now()) pendingUntil=0;
       note.hidden=!pendingUntil;
       if (pendingUntil) note.textContent=uiText`결제 후 이 화면으로 돌아오면 자동으로 확인해요.`;
       draw(); onChange?.(next); schedule();
@@ -150,7 +155,7 @@
       clearTimeout(timer);
       if (document.hidden || signal?.aborted) return;
       const account=view?.account, now=Date.now();
-      const deadlines=[account?.usage?.resetsAt, account?.state==='pro' ? account.proEndsAt : null]
+      const deadlines=[account?.usage?.resetsAt, ['pro','max'].includes(account?.state) ? account.proEndsAt : null]
         .map(value=>Date.parse(value)).filter(time=>Number.isFinite(time) && time>checkedEnd);
       const end=Math.min(...deadlines);
       const deadline=Math.max(0,end-now+100);
@@ -170,6 +175,7 @@
     }
     async function act(type,displayed,intervalMonths=1) {
       if (busy || signal?.aborted) return {ok:false,message:uiText`이용 상태를 확인하고 있어요.`};
+      if (type==='planCompare') { try { await send(type);return {ok:true}; } catch(err) { return error(err); } }
       const isCheckout=type==='accountCheckout';
       const fields=isCheckout ? {expectedPriceKrw:view?.account.monthlyPriceKrw,expectedAllowance:view?.account.proAllowance} : undefined;
       if (isCheckout && ![1,12].includes(intervalMonths)) return {ok:false,message:uiText`결제 주기를 다시 선택해 주세요.`};
@@ -229,7 +235,7 @@
     return {apply,check,get limitMessage() { return limitMessage; },get freeExhaustion() { return freeExhaustion(); },
       checkoutExhausted(displayed) {
         if (!displayed) return Promise.resolve({ok:false,message:uiText`이용 상태를 다시 확인해 주세요.`});
-        return act('accountCheckout',displayed,displayed.intervalMonths);
+        return displayed.modernPlans ? act('planCompare') : act('accountCheckout',displayed,displayed.intervalMonths);
       }};
   }
   globalThis.YogiAccountUI=Object.freeze({bind});

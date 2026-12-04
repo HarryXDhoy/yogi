@@ -817,3 +817,16 @@ for (const plan of ['free','pro']) {
     assert.deepEqual(new Set(requests.filter(req=>req.body?.p_task_id).map(req=>req.body.p_task_id)),new Set([taskId]));
   });
 }
+
+test('the hosted assessment validates list lookup intents for clients that support local source receipts',async()=>{
+  const {submit,state}=await fixture();
+  const goal='Check Kim on the volunteer roster';
+  const payload={...sample,goal,phase:'intent',candidates:[],listLookup:true};
+  const reply={...answer,action:'list_lookup',targetId:'',value:'Kim'};
+  state.modelReply=JSON.stringify(reply);
+  const supported=await submit({action:'step',payload,taskGoal:goal});
+  assert.equal(supported.status,200);assert.deepEqual(supported.value.answer,reply);
+  delete payload.listLookup;
+  const old=await submit({action:'step',payload,taskGoal:goal});
+  assert.notEqual(old.status,200);
+});

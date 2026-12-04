@@ -1,6 +1,6 @@
 /* One companion, in viewport coordinates. Load in the content isolated world or options page. */
 (() => {
-  const version = '0.2.3';
+  const version = '0.3.0';
   if (globalThis.YogiCursor?.version === version) return;
   const ns = 'http://www.w3.org/2000/svg';
   const defaultColor = '#8062E8';
@@ -69,12 +69,15 @@
       :host([data-theme-resolved="dark"]) [data-yj-cursor], :root[data-theme-resolved="dark"] [data-yj-cursor] {
         --yj-bubble-bg:#2c2c29; --yj-bubble-ink:#f8f7f4; --yj-bubble-muted:#c8c7bf; --yj-bubble-line:#56564f;
       }`;
-    const halo = el(
-      'div',
-      layer,
-      'position:absolute;left:0;top:0;box-sizing:border-box;border:2px solid var(--yj-color);border-radius:8px;pointer-events:none;opacity:0;',
-    );
-    halo.setAttribute('aria-hidden', 'true');
+    const halo = svgEl('svg', layer, {
+      viewBox: '0 0 100 100', preserveAspectRatio: 'none', 'aria-hidden': 'true', focusable: 'false',
+    });
+    halo.style.cssText = 'position:absolute;left:0;top:0;overflow:visible;pointer-events:none;opacity:0;';
+    const ring = svgEl('path', halo, {
+      d: 'M 77 9 C 50 -2 17 4 7 25 C -4 54 5 83 28 92 C 54 103 85 96 94 75 C 105 48 97 16 76 9 C 70 6 65 5 61 5',
+      fill:'none', stroke:'var(--yj-color)', 'stroke-width':'2.6', 'stroke-linecap':'round',
+      'vector-effect':'non-scaling-stroke', pathLength:'1', 'stroke-dasharray':'1 1',
+    });
     const tip = el('div', layer, 'position:absolute;left:0;top:0;width:0;height:0;pointer-events:none;');
     tip.dataset.yjTip = '';
     const shape = svgEl('svg', tip, {
@@ -114,7 +117,7 @@
     const reason = el('div', bubble, 'font-weight:400;font-size:calc(var(--yj-guide-size,18px) - 2px);color:var(--yj-bubble-muted,#64635d);');
 
     let mode = 'hidden';
-    let target, options, start, current, flight, animation;
+    let target, options, start, current, flight;
     let frameId = 0,
       lastShape = -1,
       angle = 0,
@@ -228,7 +231,7 @@
           const x = edge.x ?? mix(visible.left, visible.right, fraction);
           const y = edge.y ?? mix(visible.top, visible.bottom, fraction);
           if (hitsTarget(x + (edge.dx || 0), y + (edge.dy || 0)))
-            return { x, y, angle: edge.angle, side };
+            return { x, y, angle: edge.angle, side, visible };
         }
       }
       return null;
@@ -278,17 +281,6 @@
       const best = clear.reduce((a, b) => (a.cost <= b.cost ? a : b));
       xy(bubble, best.x - origin.left, best.y - origin.top);
     }
-    function pulse() {
-      animation?.cancel();
-      if (!reduced.matches)
-        animation = halo.animate(
-          [
-            { opacity: 0.9, boxShadow: '0 0 0 0 var(--yj-color)' },
-            { opacity: 0, boxShadow: '0 0 0 5px transparent' },
-          ],
-          { duration: 620, easing: 'ease-out' },
-        );
-    }
     function hide() {
       if (mode === 'destroyed') return;
       win.cancelAnimationFrame(frameId);
@@ -298,7 +290,7 @@
       target = null;
       options = null;
       current = null;
-      animation?.cancel();
+      set(halo, 'opacity', '0');
       set(layer, 'visibility', 'hidden');
       set(bubble, 'display', 'none');
     }
@@ -391,10 +383,17 @@
           const morph = clamp(t * 2.5, 0, 1);
           angle = start.angle + turn * morph;
           paintShape(mix(start.morph, 1, morph));
+          // Draw onto the currently exposed part while the pointer lands. The
+          // final stroke is visible before onArrive releases the pending action.
+          if (t >= 0.6) {
+            const visible = point.visible;
+            xy(halo, visible.left - origin.left - 5, visible.top - origin.top - 5);
+            set(halo, 'width', visible.right - visible.left + 10 + 'px');
+            set(halo, 'height', visible.bottom - visible.top + 10 + 'px');
+            set(ring, 'strokeDashoffset', String(clamp((1-t)/0.4, 0, 1)));
+            set(halo, 'opacity', '1');
+          }
           if (t === 1) {
-            xy(halo, rect.left - origin.left - 2, rect.top - origin.top - 2);
-            set(halo, 'width', rect.width + 4 + 'px');
-            set(halo, 'height', rect.height + 4 + 'px');
             placeBubble(point, rect, area, origin);
           }
         }
@@ -402,7 +401,6 @@
         set(shape, 'transform', 'rotate(' + angle + 'deg)');
         if (mode === 'guide' && !arrived && (reduced.matches || now - flight.time >= flight.duration)) {
           arrived = true;
-          pulse();
           options.onArrive?.(target);
         }
       }
@@ -419,7 +417,7 @@
       mode = 'idle';
       arrived = false;
       flight = null;
-      animation?.cancel();
+      set(halo, 'opacity', '0');
       set(bubble, 'display', 'none');
       wake();
     }
@@ -440,7 +438,7 @@
       instruction.textContent = options.text || '';
       reason.textContent = options.reason || '';
       set(reason, 'marginTop', options.text && options.reason ? '3px' : '0px');
-      animation?.cancel();
+      set(halo, 'opacity', '0');
       set(bubble, 'display', 'none');
       wake();
     }

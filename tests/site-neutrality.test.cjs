@@ -19,7 +19,11 @@ test('the task engine has no fixed destination or dependency on the blind evalua
     'agent-keys','agent-session','agent-runner','agent-model','tab-routing'];
   const paths = [...modules.map(name => 'extension/' + name + '.js'), 'supabase/functions/_shared/agent-model.js'];
   for (const path of paths) {
-    const src = read(path);
+    // A fresh account has one query-free discovery homepage. No page operation
+    // may branch on that provider or ship other per-site destinations.
+    const src = path === 'extension/destinations.js'
+      ? read(path).replace("const defaultSearchHome = 'https://www.google.com/';", '')
+      : read(path);
     // Account and billing clients have service endpoints. Page operation modules
     // use addresses supplied by the user or discovered in the current document.
     assert.doesNotMatch(src, /https?:\/\/[a-z0-9-]+\.[a-z0-9.-]+/iu, path);

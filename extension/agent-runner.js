@@ -2,10 +2,10 @@
 (() => {
   const uiText = globalThis.YogiI18n?.message || String.raw;
   if (globalThis.YogiAgentRunner) return;
-  const maxSteps = 32;
+  const {windowSize,historySize}=YogiTaskLimits;
   const clip = (text, n = 300) => String(text || '').slice(0, n);
   const normalize = s => String(s || '').normalize('NFKC').replace(/\s+/gu, ' ').trim();
-  const watchingSource = () => globalThis.document?.visibilityState==='visible' && document.hasFocus();
+  const watchingSource = () => globalThis.document?.visibilityState==='visible' && document.hasFocus?.();
   const verificationHeading=/^(?:performing security verification|security (?:verification|check)|human verification|verify (?:that )?you(?: are|'re) (?:a )?human|are you (?:a )?human\??|사람인지 확인(?:해 주세요)?|보안 (?:확인|검증)(?: 중)?|로봇이 아님을 확인(?:해 주세요)?)[.!…]*$/iu;
   const verificationInstruction=/\b(?:verif(?:y|ies|ying) (?:that )?you (?:are|are not) (?:a )?(?:human|bot)|confirm (?:that )?you are (?:a )?human|complete (?:the|a) security check|security service to protect against (?:malicious )?bots|not a robot)\b|사람인지\s*확인|로봇이\s*아(?:닌지|님을)\s*확인/iu;
   const waitingTitle=/^(?:just a moment|checking your browser|잠시만(?: 기다려 주세요)?)[ .…!]*$/iu;
@@ -232,11 +232,21 @@
       throw error;
     }
   }
-  async function runSteps({goal, runId, page, signal, history = [], conversation = [], attachments = [], step = 0, decide, assess, authorize, point,
+  async function runSteps({goal, runId, page, signal, history = [], conversation = [], attachments = [], step = 0, plan, verifiedArrival=false, priorKeys=[], userAnswers=[], askUser, decide, assess, authorize, point,
     arm, follow, openDestination, returnDestination, returnTab, reference, tabDestinations = [], allowNewTabs = true, disarm, waitForNavigation, expectRoute, update, control, current, computer, guideOnly = false, mode = 'auto', subjectMode}) {
     if (guideOnly) mode = 'guide';
     if (!['auto','browser','ask','guide'].includes(mode)) throw Error(uiText`승인 방식을 다시 확인해 주세요.`);
-    const log = history.slice();
+    if (!YogiTaskLimits.validStep(step)) throw Error(uiText`현재 화면을 다시 관찰해 주세요.`);
+    const log = history.slice(-historySize);
+    const seenKeys=new Set([...priorKeys,...log.map(entry=>entry.key)].filter(YogiTaskLimits.validKey));
+    const answers=userAnswers.slice();
+    const answerContext=()=>askUser || answers.length ? {userAnswers:answers.slice()} : {};
+    const handoffContext=()=>({
+      ...(extended && seenKeys.size ? {priorKeys:[...seenKeys].filter(YogiTaskLimits.validKey).slice(-YogiTaskLimits.maxSteps)} : {}),
+      ...(answers.length ? {userAnswers:answers.slice()} : {}),
+    });
+    const extended=YogiTaskLimits.extended(plan);
+    let stepLimit=extended ? Math.max(windowSize,Math.ceil(step/windowSize)*windowSize) : windowSize;
     const check = () => {
       signal.throwIfAborted();
       if (!current()) throw Error(uiText`활성 화면이 바뀌어 작업을 멈췄어요.`);
@@ -276,20 +286,42 @@
     }
     const error=documentError(current);
     if (error) return {status:'blocked',message:errorMessage(error),history:log};
+    async function clarify(question, options, kind) {
+      if (!askUser || answers.length>=12 || answers.some(entry=>entry.question===question)) return '';
+      const limit=kind==='lookup' ? 80 : 240;
+      const answer=await askUser(question,options,limit);
+      check();
+      if (typeof answer!=='string' || !answer.trim() || answer.length>limit) return '';
+      answers.push({question,answer:answer.trim(),...(kind ? {kind} : {})});
+      return answer.trim();
+    }
     let contract;
     if (assess && !subjectMode) {
       signal.throwIfAborted();
       const observationIdValue=observationId();
-      contract=await assess({phase:'intent',goal,observationId:observationIdValue,observation:[],candidates:[],conversation,history:[]});
+      contract=await assess({phase:'intent',listLookup:true,goal,observationId:observationIdValue,observation:[],candidates:[],conversation,history:[]});
       signal.throwIfAborted();
       if (!current() || contract?.observationId!==observationIdValue ||
-          !['task','set_value','drag_value','visual_task','locate'].includes(contract.action)) throw Error(uiText`현재 화면을 다시 관찰해 주세요.`);
+          !['task','set_value','drag_value','visual_task','locate','list_lookup'].includes(contract.action)) throw Error(uiText`현재 화면을 다시 관찰해 주세요.`);
     }
+    const lookup=contract?.action==='list_lookup';
+    if (lookup && answers.some(entry=>entry.kind==='lookup')) {
+      contract={...contract,value:answers.find(entry=>entry.kind==='lookup').answer};
+    } else if (lookup && (!contract.value?.trim() || /^(?:(?:제|내|본인(?:의)?)\s*(?:이름|성명)|my (?:own )?name)$/iu.test(contract.value.trim()) || ![goal,...conversation.map(turn=>turn.question)]
+        .some(question=>question?.includes(contract.value)))) {
+      const question=uiText`목록에서 확인할 이름이나 항목을 알려주세요.`;
+      const term=await clarify(question,[],'lookup');
+      if (!term) return {status:'blocked',message:question,history:log};
+      contract={...contract,value:term};
+    }
+    const inspect=()=>lookup ? page.inspectLists(contract.value) : [];
     const pointOnly = subjectMode==='locate' || (contract ? contract.action==='locate' : asksForControlLocation(goal));
     if (pointOnly) mode = 'guide';
     guideOnly = mode === 'guide';
     const keepScrollPosition=keepPosition(goal);
     const record = (action, target, result, key = '', value = '') => {
+      if (key) seenKeys.add(key);
+      if (log.length===historySize) log.shift();
       log.push({action, target:clip(target, 110), result:clip(result), key, ...(value ? {value} : {})});
       update({history:log.slice(), step});
     };
@@ -324,10 +356,12 @@
     const enteredValue=move=>['type','replace','select'].includes(move.action) && typeof move.value==='string' ? clip(move.value,120) : '';
     let stalls=0, blockedReplans=0, lastNonScrollStep=step, lastVerifiedStep=step;
     let arrivedURL='', previousView='', lastObstacle='';
-    while (step <= maxSteps) {
+    while (step <= stepLimit) {
+      if (extended && step===stepLimit && stepLimit<YogiTaskLimits.maxSteps &&
+          lastVerifiedStep>stepLimit-windowSize && (lastVerifiedStep>arrivalStep || verifiedArrival)) stepLimit+=windowSize;
       check();
       // Even the last permitted action deserves a fresh, read-only result check.
-      const finalCheck=step===maxSteps;
+      const finalCheck=step===stepLimit;
       step++;
       let frame = page.observe(goal);
       if (step===arrivalStep+1 && arrivalStep>0) {
@@ -342,7 +376,7 @@
       const receipts = canReportLookup ? references : [];
       if (automatic && computer && (!contract || ['visual_task','drag_value'].includes(contract.action)) && !subjectMode && !attachments.length && !finalCheck) {
         const recent=plannerHistory(8,210,true);
-        const visual=await computer({frame,contract,visitedSurfaces,history:recent,remaining:maxSteps-step+1,record});
+        const visual=await computer({frame,contract,...answerContext(),visitedSurfaces,history:recent,remaining:stepLimit-step+1,record});
         check();
         if (visual) {
           canReportLookup=false;
@@ -353,7 +387,7 @@
           continue;
         }
       }
-      const localEvidence = frame.evidence.slice(0,20-receipts.length).map(line=>clip(line)).filter(Boolean);
+      const localEvidence = [...inspect().map(item=>item.line),...frame.evidence].slice(0,20-receipts.length).map(line=>clip(line)).filter(Boolean);
       const observation = [...localEvidence,...receipts.map(r=>r.line)];
       const observedURL = location.href;
       const stateKey = screenKey(frame);
@@ -379,7 +413,7 @@
       const routes = new Map();
       if (!finalCheck) {
         for (const site of destinations) {
-          if (log.some(previous=>previous.key===site.key) || candidates.length>=100) continue;
+          if (seenKeys.has(site.key) || candidates.length>=100) continue;
           const id = 'tab_'+frameId+'_'+routes.size;
           routes.set(id,site);
           candidates.push({id,role:'browser',name:site.name,actions:[site.action]});
@@ -397,7 +431,7 @@
         replannedSteps.add(lastVerifiedStep);
         record(uiText`다른 방법 찾기`,'',[lastObstacle,uiText`현재 보이는 메뉴·검색·편집기 중 목표와 관련된 다른 경로를 선택하거나 화면에 생긴 결과를 확인하세요.`].filter(Boolean).join(' · '));
       }
-      const payload = {goal, ...(guideOnly ? {actor:'user'} : {}), observationId:frameId, observation, candidates, conversation,
+      const payload = {goal, ...answerContext(), ...(guideOnly ? {actor:'user'} : {}), observationId:frameId, observation, candidates, conversation,
         ...(attachments.length ? {attachments} : {}),
         history:plannerHistory(12,300,!canReportLookup)};
       update({recovering,message:recovering ? uiText`다른 방법을 찾고 있어요…` :
@@ -420,6 +454,20 @@
       if (!answer || answer.observationId !== payload.observationId) {
         stalls++;
         record(uiText`재관찰`,'',uiText`이전 화면의 응답을 버렸어요. 현재 화면에서 대상을 다시 찾으세요.`);
+        continue;
+      }
+      if (answer.action==='ask_user') {
+        if (finalCheck || !askUser) return {status:'blocked',message:answer.guide,history:log};
+        const question=answer.guide.trim();
+        if (answers.some(entry=>entry.question===question)) {
+          record(uiText`재계획`,'',uiText`사용자 선택`);
+          stalls++;
+          continue;
+        }
+        if (!await clarify(question,answer.value ? answer.value.split('\n') : []))
+          return {status:'blocked',message:question,history:log};
+        // A user may answer long after the observation was issued. Obtain new IDs and positions.
+        stalls=blockedReplans=0;
         continue;
       }
       if (pointOnly && ['recall','done'].includes(answer.action)) {
@@ -450,7 +498,8 @@ ${quote}`,history:log};
       }
       if (answer.action === 'blocked') {
         const reason = [answer.reason,answer.guide].join(' ');
-        lastObstacle=clip(answer.reason || answer.guide || uiText`요청한 결과를 화면에서 확인하지 못했어요.`,160);
+        const reported=clip(answer.reason || answer.guide || uiText`요청한 결과를 화면에서 확인하지 못했어요.`,160);
+        lastObstacle=lookup ? uiText`목록 확인을 마치지 못했어요. ${reported}` : reported;
         if (memoryMiss.test(String(answer.reason).trim()) || requiresUser(reason))
           return {status:'blocked',message:lastObstacle,history:log};
         if (blockedReplans < 2) {
@@ -480,6 +529,7 @@ ${quote}`,history:log};
       if (answer.action === 'done' && assess && contract) {
         const read = () => {
           const fresh=page.observe(goal);
+          if (lookup) return inspect().filter(item=>!item.partial).map(item=>item.line);
           return ['set_value','drag_value'].includes(contract.action) ? page.valueEvidence(contract.value) :
             receipts.map(r=>r.line).concat(fresh.evidence.map(line=>clip(line))).slice(0,20);
         };
@@ -487,17 +537,31 @@ ${quote}`,history:log};
         let objection='';
         if (observed.length && location.href===observedURL) {
           const verificationId=observationId();
-          const done=['set_value','drag_value'].includes(contract.action) ? [] : actionReceipts();
-          const verified=await assess({phase:'verify',goal,observationId:verificationId,
+          const done=lookup ? frame.candidates.filter(row=>row.role==='link').slice(0,4).map(row=>uiText`현재 보이는 링크 · ${row.name}`) :
+            ['set_value','drag_value'].includes(contract.action) ? [] : actionReceipts();
+          const verified=await assess({phase:'verify',goal,...answerContext(),observationId:verificationId,
             observation:[...observed.slice(0,20-done.length),...done],candidates:[],history:[],conversation});
           check();
           // The supporting line must come from the page (or a visited tab), never from an action receipt.
           if (verified?.observationId===verificationId && verified.action==='done' && location.href===observedURL &&
               observed.includes(verified.value) && read().includes(verified.value)) {
-            return {status:'done',message:verified.guide,evidence:verified.value,history:log};
+            if (lookup) {
+              const witness=inspect().find(item=>!item.partial && item.line===verified.value);
+              if (witness?.found) {
+                const stillMatches=()=>location.href===observedURL && witness.currentMatch();
+                try {
+                  await point({element:witness.element},{guide:contract.value,reason:''},signal,stillMatches);
+                } catch { check(); continue; }
+                check();
+                if (!stillMatches()) continue;
+                return {status:'done',message:witness.line,holdPointer:true,history:log};
+              }
+              if (witness) return {status:'done',message:witness.line,history:log};
+            } else return {status:'done',message:verified.guide,evidence:verified.value,history:log};
           }
           if (verified?.observationId===verificationId && verified.action==='blocked') objection=clip(verified.reason,200);
         }
+        if (lookup && !observed.length) objection=uiText`요청한 원문 목록을 끝까지 읽지 못해 포함 여부를 확인할 수 없어요.`;
         // An unchanged page gives the same verdict again. Stop with the checker's reason
         // instead of asking for the same completion over and over.
         const rejections=(rejectedCompletions.get(view) || 0)+1;
@@ -544,7 +608,7 @@ ${quote}`,history:log};
         const opened = await control('tab',async () => {
           check();
           if (location.href!==observedURL) return {ok:false};
-          const task = {runId,goal,step,history};
+          const task = {runId,goal,step,history,...handoffContext()};
           // Reread after model latency and any approval dialog.
           if (returning) {
             const latest=page.observe(goal).evidence.map(line=>clip(line));
@@ -599,7 +663,7 @@ ${quote}`,history:log};
         let handedOff=false, armed=false;
         try {
           if (nav && !nav.fragment) {
-            await arm({runId,goal,step,expectedURL:nav.url,newTab:nav.newTab,
+            await arm({runId,goal,step,...handoffContext(),expectedURL:nav.url,newTab:nav.newTab,
               ...(answer.action==='press' ? {keyboardKey:answer.value} : {}),...(!allowNewTabs ? {allowPageTab:false} : {}),
               history:[...log,{action:uiText`사용자 안내`,target:clip(row.name,110),result:uiText`목적지 화면에서 이동 결과를 확인하세요.`}].slice(-32)});
             armed=true;
@@ -646,6 +710,7 @@ ${quote}`,history:log};
             if (arrival==='same-document') {
               arrivedURL=nav.url;
               record(uiText`사용자 ${answer.action}`,row.name,uiText`안내한 목적지 주소로 이동한 것을 확인했어요.`);
+              lastVerifiedStep=step;
               stalls=0;
               continue;
             }
@@ -653,6 +718,7 @@ ${quote}`,history:log};
           check();
           if (result.ok && result.changed) {
             record(uiText`사용자 ${answer.action}`,row.name,(result.evidence || []).join(' / '));
+            lastVerifiedStep=step;
             stalls=blockedReplans=0;
           } else {
             record(uiText`재관찰`,row.name,result.reason || uiText`안내한 조작의 결과를 다시 확인하세요.`);
@@ -674,7 +740,7 @@ ${quote}`,history:log};
       if (move.action==='scroll') identity.push(page.scrollPosition?.(row.id)?.top);
       const key = await digest([...identity, row.state, observation]);
       const failedKey = await digest(['unverified',observedURL,...identity,row.state,lastNonScrollStep]);
-      if (log.some(h => h.key === key || h.key === failedKey)) {
+      if (seenKeys.has(key) || seenKeys.has(failedKey)) {
         record(uiText`재계획`, row.name, uiText`같은 상태에서 이미 시도한 행동입니다. 다른 동작이나 완료 근거를 찾으세요.`);
         stalls++;
         continue;
@@ -687,6 +753,7 @@ ${quote}`,history:log};
         continue;
       }
       check();
+      if (watchingSource()) await pause(90,signal);
       const allowed = mode !== 'ask' || await authorize(hit, answer);
       check();
       if (!allowed) return {status:'blocked',message:uiText`조작 승인을 받지 않아 멈췄어요.`,history:log};
@@ -703,7 +770,7 @@ ${quote}`,history:log};
       const selectedHref=subjectMode==='act' && redirectedLink ? nav.url : '';
       const previousMarker=selectedHref ? page.destinationMarker(selectedHref) : '';
       const intent = scripted ? {url:observedURL,newTab:false,sameOriginClick:true} : redirectedLink ? {...nav,allowRedirect:true} : nav;
-      const checkpoint = intent && {runId,goal,step,expectedURL:intent.url,newTab:intent.newTab,
+      const checkpoint = intent && {runId,goal,step,...handoffContext(),expectedURL:intent.url,newTab:intent.newTab,
         ...(intent.allowRedirect ? {allowRedirect:true} : {}),
         ...(move.action === 'press' ? {keyboardKey:move.value} : {}),...(!allowNewTabs ? {allowPageTab:false} : {}),
         ...(scripted ? {sameOriginClick:true,clickTargetId:row.id,allowPageTab:false} : {}),
@@ -826,8 +893,8 @@ ${quote}`,history:log};
     const lastTarget=log.at(-1)?.target;
     const obstacle=lastObstacle || (lastTarget ? uiText`‘${lastTarget}’ 이후 요청한 결과를 화면에서 확인하지 못했어요.` :
       uiText`현재 화면에서 요청한 결과를 확인하거나 이어서 조작할 대상을 찾지 못했어요.`);
-    return {status:'blocked',message:step>maxSteps ? uiText`단계 한도에 도달했어요. 아래 기록에서 마지막으로 확인한 화면을 볼 수 있어요.` :
+    return {status:'blocked',message:step>stepLimit ? uiText`단계 한도에 도달했어요. 아래 기록에서 마지막으로 확인한 화면을 볼 수 있어요.` :
       obstacle,history:log};
   }
-  globalThis.YogiAgentRunner = Object.freeze({run,maxSteps,documentError,errorMessage,documentRoute,asksForControlLocation});
+  globalThis.YogiAgentRunner = Object.freeze({run,maxSteps:windowSize,documentError,errorMessage,documentRoute,asksForControlLocation});
 })();

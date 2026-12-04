@@ -17,6 +17,7 @@ globalThis.YogiAccount = (() => {
     get auth_busy() { return uiText`로그인 확인 요청이 몰렸어요. 잠시 후 다시 시도해 주세요.`; },
     get service_busy() { return uiText`요기 서버에 요청이 몰렸어요. 잠시 후 다시 시도해 주세요.`; },
     get duplicate() { return uiText`이미 처리한 요청이에요. 현재 화면에서 다시 시도해 주세요.`; },
+    get trial_used() { return uiText`이 계정은 체험을 이미 이용했어요.`; },
     get already_pro() { return uiText`이미 Pro를 사용하고 있어요. 계정 상태를 새로고침해 주세요.`; },
     get price_changed() { return uiText`구독 조건이 변경됐어요. 결제 주기와 금액, 포함된 사용량을 확인한 뒤 다시 눌러 주세요.`; },
     get update_required() { return uiText`요기를 최신 버전으로 업데이트한 뒤 다시 열어 주세요.`; },
@@ -29,6 +30,7 @@ globalThis.YogiAccount = (() => {
   });
   const problem = code => Object.assign(new Error(errors[code]), {code});
   const quotaMessages = Object.freeze({
+    get free_daily() { return uiText`오늘의 무료 사용량을 다 썼어요.`; },
     get free_exhausted() { return uiText`남은 사용량 0% · 이번 달 무료 사용량을 다 썼어요.`; },
     get pro_budget_exhausted() { return uiText`남은 사용량 0% · 이번 회차의 Pro 사용량을 다 썼어요.`; },
     get pro_tasks_exhausted() { return this.pro_budget_exhausted; },
@@ -230,13 +232,13 @@ globalThis.YogiAccount = (() => {
       if (data?.monthlyQuota!==true || data.includedAI!==true) throw problem('setup');
       const {plan,usage,defaultModel,modelRevisionKey,offer,annualOffer,proUntil,billingIntervalMonths}=data;
       const unitSupported=unit=>unit==='tasks' || unit==='krw';
-      if (!['free','pro'].includes(plan) || typeof defaultModel!=='string' ||
+      if (!['free','pro','max'].includes(plan) || typeof defaultModel!=='string' ||
           (modelRevisionKey!==undefined && (typeof modelRevisionKey!=='string' ||
             (defaultModel ? !/^[a-f0-9]{64}$/.test(modelRevisionKey) : modelRevisionKey!==''))) ||
-          ((plan==='pro' || proUntil!=null) && !Number.isFinite(Date.parse(proUntil))) ||
+          ((plan!=='free' || proUntil!=null) && !Number.isFinite(Date.parse(proUntil))) ||
           !usage || !Number.isSafeInteger(usage.used) || usage.used<0 ||
           !Number.isSafeInteger(usage.limit) || usage.limit<0 ||
-          !unitSupported(usage.unit) || (plan==='free' && (usage.limit!==10 || usage.unit!=='tasks')) ||
+          !unitSupported(usage.unit) || (plan==='free' && ((data.usagePeriod==='day' ? usage.limit<=0 : usage.limit!==10) || usage.unit!=='tasks')) ||
           !Number.isFinite(Date.parse(usage.resetsAt)))
         throw problem('invalid');
       function offered(quote,months) {
@@ -246,8 +248,15 @@ globalThis.YogiAccount = (() => {
       }
       const forSale=offered(offer,1);
       const yearly=offered(annualOffer,12) && annualOffer.allowanceIntervalMonths===1 && annualOffer.allowance.unit==='krw';
-      return {state:plan,proEndsAt:proUntil ?? null,defaultModel,
-        billingIntervalMonths:plan==='pro' && [1,12].includes(billingIntervalMonths) ? billingIntervalMonths : null,
+      const positive = n=>Number.isSafeInteger(n) && n>0 && n<=2147483647;
+      const sales=Array.isArray(data.sales) && data.sales.filter(s=>['pro','max'].includes(s?.tier) && [1,12].includes(s.months) &&
+        positive(s.amount) && positive(s.monthlyBudget) && s.monthlyBudget<=s.amount)
+        .map(({tier,months,amount,monthlyBudget})=>({tier,months,amount,monthlyBudget}));
+      const trials=Array.isArray(data.trials) && data.trials.filter(t=>['pro','max'].includes(t?.tier) && positive(t.days) && positive(t.tasks))
+        .map(({tier,days,tasks})=>({tier,days,tasks}));
+      return {state:plan,...(sales && trials ? {sales,trials,trial:data.trial===true} : {}),
+        ...(data.usagePeriod==='day' ? {usagePeriod:'day'} : {}),proEndsAt:proUntil ?? null,defaultModel,
+        billingIntervalMonths:plan!=='free' && [1,12].includes(billingIntervalMonths) ? billingIntervalMonths : null,
         annualOffer:yearly ? {priceKrw:annualOffer.amount,monthlyBudgetKrw:annualOffer.allowance.limit} : null,
         ...(modelRevisionKey!==undefined ? {modelRevisionKey} : {}),
         usage:{used:usage.used,limit:usage.limit,unit:usage.unit,resetsAt:usage.resetsAt},
@@ -266,13 +275,14 @@ globalThis.YogiAccount = (() => {
     }
   }
   const base64url = bytes => btoa(String.fromCharCode(...bytes)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
-  async function authorize(owner) {
+  async function authorize(owner, connection) {
     const callback = chrome.identity.getRedirectURL('supabase');
     const verifier = base64url(crypto.getRandomValues(new Uint8Array(48)));
     const challenge = base64url(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(verifier))));
     const url = new URL('/auth/v1/authorize',service);
     url.search = new URLSearchParams({provider:'google',redirect_to:callback,code_challenge:challenge,
       code_challenge_method:'s256',prompt:'select_account'});
+    if (connection) url.searchParams.set('scopes',connection.scope);
     let redirect;
     try {
       check(owner);
@@ -291,6 +301,11 @@ globalThis.YogiAccount = (() => {
     const {response,data} = await send('/auth/v1/token?grant_type=pkce',{auth_code:code,code_verifier:verifier},{owner});
     if (response.status === 429) throw problem('auth_busy');
     if (!response.ok) throw problem(response.status >= 500 ? 'network' : 'login');
+    if (connection) {
+      if (data?.user?.id!==connection.userId || !data.provider_token || typeof data.provider_token!=='string' ||
+          (await read())?.loginKey!==connection.session) throw problem('stale');
+      return data.provider_token;
+    }
     await save(tokenRecord(data,crypto.randomUUID()),owner);
     return status();
   }
@@ -347,7 +362,22 @@ globalThis.YogiAccount = (() => {
                                 : typeof result.message!=='string')) throw problem('invalid');
     return result;
   }
+  async function planAction(action,offer,owner) {
+    const data=await authenticatedPost('/functions/v1/yogi-api',{action,...offer},{expectedUserId:owner});
+    if (action==='agentTrial') {
+      if (data?.started!==true) throw problem('invalid');
+      return;
+    }
+    const {tier,months,amount,monthlyBudget}=offer;
+    if (!data || data.tier!==tier || data.months!==months || data.amount!==amount || data.monthlyBudget!==monthlyBudget)
+      throw problem('price_changed');
+    const url=new URL(data.url);
+    if (url.protocol!=='https:' || url.port || url.username || url.password || url.hash ||
+        !/^(?:[a-z0-9-]+\.)*groble\.im$/.test(url.hostname)) throw problem('invalid');
+    return url.href;
+  }
+  const connectGoogle = connection => authorize(lifetime,connection);
   const accountKey = async () => (await read())?.loginKey || '';
   const userId = async () => (await read())?.userId || '';
-  return Object.freeze({signIn,signOut,status,checkout,model,computer,accountKey,userId,syncHistory});
+  return Object.freeze({signIn,signOut,status,checkout,model,computer,accountKey,userId,syncHistory,planAction,connectGoogle});
 })();

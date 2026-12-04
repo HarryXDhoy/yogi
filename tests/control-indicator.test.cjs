@@ -34,6 +34,7 @@ function indicatorFixture() {
   return {
     ui,layer,root,
     live:() => parts.get('.yj-control-live').textContent,
+    expression:() => parts.get('.yj-control-mark')['data-yj-expression'],
     stop:trusted => parts.get('.yj-control-stop').click({isTrusted:trusted,stopPropagation() {}}),
     stops:() => stops,
     tick() { for (const callback of pending) { pending.delete(callback); callback(); } },
@@ -68,6 +69,23 @@ test('observing and recovering stay visible between actions; only active input a
   ui.hide();
   assert.equal(live(),'');
   assert.equal(layer.dataset.state,'idle');
+});
+
+test('the companion keeps its identity while observing, acting, and waiting for a choice', () => {
+  const {ui,layer,expression,live,tick} = indicatorFixture();
+  ui.phase('checking');
+  assert.equal(expression(),'reading');
+  ui.show('click');
+  assert.equal(expression(),'acting');
+  ui.phase('choice');
+  assert.equal(expression(),'waiting');
+  assert.match(live(), /답변을 기다리고/);
+  // A completion notification from the previous click must not dismiss the question.
+  ui.done('click');
+  tick();
+  assert.equal(layer.dataset.state, 'choice');
+  ui.phase('loading');
+  assert.equal(expression(),'reading');
 });
 
 test('stale completion never hides a new task, and a single completed action clears itself', () => {

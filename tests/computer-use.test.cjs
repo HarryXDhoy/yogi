@@ -59,7 +59,7 @@ function pointerPage({reply,language='ko',decide,prepare=()=>({ok:true}),input=(
   const ctx=vm.createContext({document,location:new URL('https://player.test/'),innerWidth:800,innerHeight:600,
     visualViewport:{scale:1,offsetLeft:0,offsetTop:0},crypto:require('node:crypto').webcrypto,URL,TextEncoder,AbortController,
     setTimeout:fn=>setTimeout(fn,0),clearTimeout,YogiElements:{label:()=>'Volume'},YogiPageAgent:{visualControlAllowed:()=>true}});
-  for (const name of ['english.js','i18n.js','destinations.js','agent-runner.js','computer-page.js']) run(name);
+  for (const name of ['english.js','i18n.js','destinations.js','task-limits.js','agent-runner.js','computer-page.js']) run(name);
   ctx.YogiI18n.set(language);
   const page={observe:()=>({evidence:['Volume','Volume value '+slider.value],candidates:[{id:'c1',name:'Volume',role:'slider',actions:['select'],state:slider.value,range:{min:0,max:100,step:1}}]}),
     resolve:()=>({element:slider}),key:()=>'volume',snapshot:()=>({})};

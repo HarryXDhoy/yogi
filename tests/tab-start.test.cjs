@@ -346,3 +346,18 @@ test('detaching or replacing a toolbar target prevents the goal from reaching th
     assert.ok(!f.sent.some(entry=>entry.msg.question));
   }
 });
+
+test('the first-run guide delivers an address-free task directly to its verified destination', async () => {
+  const f = starterFixture();
+  const welcome = f.chrome.runtime.getURL('welcome.html');
+  f.sender.url = f.tabs.get(1).url = welcome;
+  f.chrome.storage.local = {get:async () => ({})};
+  const url = 'https://www.google.com/';
+  f.grants.add(new URL(url).origin);
+  const goal = 'Find public library opening hours';
+  const result = await f.router.startWebGoal({goal,url}, f.sender);
+  assert.ok(result.opened);
+  assert.equal(f.tabs.get(4).url,url);
+  assert.equal(f.records['route-arrival:4'].question,goal);
+  assert.equal(f.records['route-arrival:4'].starter.welcome,true);
+});

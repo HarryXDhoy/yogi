@@ -107,3 +107,27 @@ test('file inputs accept only bounded local text and normalized PNG; file answer
   assert.match(agent.instructionsFor({...sample,attachments}),/파일명·본문·이미지/);
   assert.doesNotMatch(agent.instructionsFor(sample),/file_answer/);
 });
+
+test('list lookup intent carries a bounded literal or an empty value for a missing name',()=>{
+  const older=agent.checked({...sample,phase:'intent',candidates:[]});
+  assert.doesNotMatch(agent.instructionsFor(older),/list_lookup/);
+  assert.throws(()=>agent.parse(JSON.stringify({...selected,action:'list_lookup',targetId:'',value:'Kim'}),older));
+  const payload=agent.checked({...sample,phase:'intent',listLookup:true,candidates:[]});
+  const parse=value=>agent.parse(JSON.stringify({...selected,action:'list_lookup',targetId:'',value}),payload);
+  assert.equal(parse('김미나').value,'김미나');
+  assert.equal(parse('').action,'list_lookup');
+  assert.throws(()=>parse('a'.repeat(81)),{code:'invalid'});
+});
+
+test('only a choice-capable client receives a bounded question, and user replies never verify completion',()=>{
+  const answers=[{question:'Which site?',answer:'My library',secret:'omit'}];
+  const p=agent.checked({...sample,userAnswers:answers});
+  assert.deepEqual(structuredClone(p.userAnswers),[{question:'Which site?',answer:'My library'}]);
+  const ask=(value,payload=p,overrides={})=>agent.parse(JSON.stringify({...selected,action:'ask_user',targetId:'',value,...overrides}),payload);
+  for (const value of ['','Morning\nEvening']) assert.equal(ask(value).value,value);
+  for (const value of ['Morning','A\nA','A\n','a\nb\nc\nd\ne']) assert.throws(()=>ask(value),{code:'invalid'});
+  assert.throws(()=>ask('',agent.checked(sample)),{code:'invalid'});
+  assert.throws(()=>ask('',p,{targetId:'choice'}),{code:'invalid'});
+  assert.throws(()=>ask('My library',p,{action:'done'}),{code:'unverified'});
+  assert.throws(()=>agent.checked({...sample,userAnswers:[{question:'Q',answer:'x'.repeat(241)}]}),{code:'invalid'});
+});

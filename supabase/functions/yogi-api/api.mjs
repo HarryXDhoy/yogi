@@ -1,4 +1,5 @@
 import '../_shared/agent-model.js';
+import {planCatalog, publicSale} from './plan-catalog.mjs';
 import {finalText} from './responses.mjs';
 import {computerInput,computerResult} from './computer.mjs';
 import {actualCost, costReady, countedSol, reserveCost, PRO_MODEL, MAX_COMPLETION_TOKENS} from './cost.mjs';
@@ -103,10 +104,10 @@ function offeredAllowance(env) {
   return {tasks:0,krw:won <= amount ? won : 0};
 }
 
-function validUsage(usage, paid) {
+function validUsage(usage, paid, daily) {
   return Number.isSafeInteger(usage?.used) && usage.used >= 0 && Number.isInteger(usage.limit) &&
     (paid ? ['tasks','krw'].includes(usage.unit) && usage.limit >= 0 && usage.limit <= 2147483647
-      : usage.unit==='tasks' && usage.limit===10) &&
+      : usage.unit==='tasks' && (daily ? usage.limit>0 : usage.limit===10)) &&
     typeof usage.resetsAt === 'string' && Number.isFinite(Date.parse(usage.resetsAt));
 }
 
@@ -133,6 +134,7 @@ function matchesKeys(obj, allowed) {
 }
 
 const quotaMessages = {
+  free_daily:'오늘의 무료 사용량을 다 썼어요.',
   free_exhausted:'이번 달 무료 요청 10건을 모두 사용했어요.',
   no_allowance:'이번 이용 기간에 사용할 수 있는 Pro 이용량이 없어요.',
   pro_tasks_exhausted:'이번 이용 기간의 Pro 요청을 모두 사용했어요.',
@@ -142,7 +144,7 @@ const quotaMessages = {
 
 function monthlyLimit(plan, usage) {
   let quotaState = 'insufficient_budget';
-  if (plan==='free' && usage?.unit==='tasks') quotaState = 'free_exhausted';
+  if (plan==='free' && usage?.unit==='tasks') quotaState = usage.period==='day' ? 'free_daily' : 'free_exhausted';
   else if (usage?.limit===0) quotaState = 'no_allowance';
   else if (usage?.unit==='tasks') quotaState = 'pro_tasks_exhausted';
   else if (usage?.unit==='krw' && usage.used>=usage.limit) quotaState = 'pro_budget_exhausted';
@@ -330,6 +332,22 @@ async function modelStep(send, config, payload, image, signal,billing,counted,co
   return {answer,model:publicModelName,usedImage:!!picture};
 }
 
+function catalog(env, premium, limits) {
+  const allowance = paidOffer(env,premium,limits);
+  const legacy = [];
+  for (const months of [1,12]) {
+    const sale = allowance && checkoutConfig(env,months);
+    if (sale) legacy.push({...sale,tier:'pro',months,monthlyBudget:allowance.limit});
+  }
+  const ready=countedSol(premium) && costReady(env,premium);
+  const offers=planCatalog(env,legacy,ready);
+  if (ready) {
+    const minimum=reserveCost(env,premium,1,512);
+    offers.sales=offers.sales.filter(s=>s.monthlyBudget*1_000_000>=minimum);
+  }
+  return offers;
+}
+
 export function createHandler(env, send = fetch, assessmentOnly = false) {
   const db = createSupabase(env,send);
   const allowedOrigins = new Set([extensionOrigin]);
@@ -360,7 +378,7 @@ export function createHandler(env, send = fetch, assessmentOnly = false) {
           const limits = offeredAllowance(env);
           const access = await db.rpc('yogi_monthly_access',{p_user_id:userId,p_pro_limit:limits.tasks,p_pro_budget_krw:limits.krw});
           const paid = access?.plan==='pro';
-          if ((!paid && access?.plan!=='free') || !validUsage(access.usage,paid) ||
+          if ((!paid && access?.plan!=='free') || !validUsage(access.usage,paid,access.usagePeriod==='day') ||
               (paid && !Number.isFinite(Date.parse(access.proUntil)))) throw problem(503,'network','요기 이용량을 확인하지 못했어요.');
           const premium = modelConfig(env,'pro');
           const ready = premium && (access.usage.unit==='tasks' || costReady(env,premium));
@@ -374,9 +392,35 @@ export function createHandler(env, send = fetch, assessmentOnly = false) {
           // Older clients display defaultModel verbatim. Expose availability and
           // changes to the configured model without including its name in the UI.
           const modelRevisionKey = model ? await sha256('yogi-model/'+model.model) : '';
-          return json({plan:access.plan,proUntil:paid ? access.proUntil : null,usage:{used,limit,unit,resetsAt},
+          const modern=access.tier===access.plan || (access.plan==='pro' && access.tier==='max');
+          const offers=modern && catalog(env,premium,limits);
+          return json({plan:modern ? access.tier : access.plan,...(modern ? {
+            sales:offers.sales.map(publicSale),trials:access.trialEligible ? offers.trials : [],
+            trial:access.trial===true,usagePeriod:access.usagePeriod || null} : {}),proUntil:paid ? access.proUntil : null,usage:{used,limit,unit,resetsAt},
             defaultModel:model ? publicModelName : '',modelRevisionKey,includedAI:true,monthlyQuota:true,offer,annualOffer,
             billingIntervalMonths:paid ? access.billingMonths ?? 1 : null});
+        }
+        case 'agentTrial':
+        case 'agentCheckout': {
+          const trial=body.action==='agentTrial';
+          if (!matchesKeys(body,trial ? ['action','tier','days','tasks'] : ['action','tier','months','amount','monthlyBudget'])) throw invalid();
+          const offers=catalog(env,modelConfig(env,'pro'),offeredAllowance(env));
+          if (trial) {
+            const offer=offers.trials.find(x=>x.tier===body.tier && x.days===body.days && x.tasks===body.tasks);
+            if (!offer) throw problem(409,'price_changed','체험 조건을 다시 확인해 주세요.');
+            if (await db.rpc('yogi_start_agent_trial',{p_user_id:userId,p_tier:offer.tier,p_days:offer.days,p_tasks:offer.tasks})!==true)
+              throw problem(409,'trial_used','이 계정은 체험을 이미 이용했어요.');
+            return json({started:true});
+          }
+          const sale=offers.sales.find(x=>x.tier===body.tier && x.months===body.months &&
+            x.amount===body.amount && x.monthlyBudget===body.monthlyBudget);
+          if (!sale) throw problem(409,'price_changed','새 구독 조건을 확인해 주세요.');
+          const quote=await db.rpc('yogi_agent_checkout',{p_user_id:userId,p_tier:sale.tier,p_product_id:sale.productId,
+            p_amount:sale.amount,p_budget:sale.monthlyBudget,p_months:sale.months});
+          if (quote?.error==='already_pro') throw problem(409,'already_pro','현재 유료 구독을 이용하고 있어요.');
+          if (!/^[a-zA-Z0-9_-]{16,128}$/.test(quote?.ref || '')) throw setup();
+          sale.url.searchParams.set('ref',quote.ref);
+          return json({url:sale.url.href,...publicSale(sale)});
         }
         case 'checkout': {
           if (!matchesKeys(body,['action','expectedPriceKrw','expectedAllowance','includedAI','monthlyQuota','intervalMonths'])) throw invalid();

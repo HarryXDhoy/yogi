@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
 const {webcrypto} = require('node:crypto');
-const source = fs.readFileSync(path.join(__dirname,'../extension/agent-runner.js'),'utf8');
+const source = ['task-limits','agent-runner'].map(name=>fs.readFileSync(path.join(__dirname,'../extension',name+'.js'),'utf8')).join('\n');
 function harness(choose, change = true, language = '') {
   const ctx = vm.createContext({crypto:webcrypto,URL,TextEncoder,AbortController,setTimeout,clearTimeout,location:{origin:'',pathname:''}});
   if (language) {
@@ -1205,13 +1205,10 @@ test('guide mode never delegates a pointer action and an ambiguous pointer mutat
   assert.equal(examined,1);
 });
 
-test('the public page states the step limit that Yogi actually uses',()=>{
-  const fs=require('node:fs'),path=require('node:path');
+test('the public page describes continuing verified progress for paid plans',()=>{
   const read=name=>fs.readFileSync(path.join(__dirname,'../landing',name),'utf8');
-  const limit=harness(()=>({})).ctx.YogiAgentRunner.maxSteps;
-  assert.equal(read('index.html').match(/한 번의 요청은 최대 (\d+)단계/u)[1],String(limit));
-  const [,ko,en]=read('english.js').match(/한 번의 요청은 최대 (\d+)단계[^"]*": "[^"]*up to (\d+) steps/u);
-  assert.deepEqual([ko,en],[String(limit),String(limit)]);
+  assert.match(read('index.html'),/Pro와 Max는 긴 작업에서 진행 상황이 확인되면/);
+  assert.match(read('english.js'),/Pro and Max continue longer tasks when Yogi verifies progress/);
 });
 
 test('a semantic location request has no executable input even when a slider and another tab are available', async()=>{
@@ -1408,4 +1405,110 @@ test('wrong-page recovery carries the same goal and history without repeating th
   });
   await last.run({goal,history:recovered.history,step:recovered.step,
     tabDestinations:[{url,name:'올바른 페이지',recovery:true}],openDestination:()=>assert.fail('duplicate recovery')});
+});
+
+test('a list membership answer points to the rechecked entry and scopes absence to inspected rows',async()=>{
+  for (const found of [true,false]) {
+    const h=harness(p=>({action:'done',value:p.observation[0]}));
+    const element={}, line=found ? 'Source · Treasury roster · Found Mina' : 'Source · Treasury roster · Mina absent from 6 inspected rows';
+    const page={...h.page,inspectLists:()=>[{line,found,element:found ? element : undefined,currentMatch:()=>true}]};
+    const points=[];
+    const assess=async p=>p.phase==='intent' ? {observationId:p.observationId,action:'list_lookup',value:'Mina'} :
+      {observationId:p.observationId,action:'done',value:p.observation[0],guide:'a freeform verdict must not broaden the checked scope'};
+    const r=await h.run({goal:'Check whether Mina is listed',page,assess,
+      point:async(hit,answer,signal,stillMatches)=>{assert.equal(hit.element,element);assert.ok(stillMatches());points.push(hit);}});
+    assert.equal(r.status,'done');assert.equal(r.message,line);
+    assert.equal(Boolean(r.holdPointer),found);assert.equal(points.length,found ? 1 : 0);
+  }
+});
+
+test('a linked list title, a partial scan and an invented lookup name cannot verify membership',async()=>{
+  const h=harness(p=>({action:'done',value:p.observation[0]}));
+  const line='Roster available for download';
+  const page={...h.page,observe:()=>({candidates:[],evidence:[line]}),inspectLists:()=>[{line:'Read 1/3 rows',partial:true}]};
+  let term='Mina';
+  const assess=async p=>p.phase==='intent' ? {observationId:p.observationId,action:'list_lookup',value:term} :
+    assert.fail('No complete source could be checked');
+  const r=await h.run({goal:'Look for Mina on the roster',page,assess});
+  assert.equal(r.status,'blocked');assert.match(r.message,/끝까지 읽지 못/);
+  term='invented';
+  const unknown=await h.run({goal:'Look for my name on the roster',page,assess,conversation:[{question:'Hello',answer:term}]});
+  assert.equal(unknown.status,'blocked');assert.match(unknown.message,/이름이나 항목/);
+});
+
+test('paid tasks continue after verified progress with bounded history and a final read-only ceiling',async()=>{
+  for (const [plan,start,expected] of [['free',31,1],['pro',31,3],['max',63,3],['max',255,1]]) {
+    let clicks=0;
+    const h=harness(p=>p.candidates.length && clicks<3 ? {action:'click',targetId:p.candidates[0].id} :
+      {action:'done',value:p.observation[0]});
+    const page={...h.page,observe:()=>({candidates:[{id:'go',name:'Next '+clicks,role:'button',actions:['click']}],evidence:['Page '+clicks]}),
+      resolve:()=>({element:page}),key:()=>'page '+clicks,execute:()=>({ok:true,changed:true,evidence:['Page '+(++clicks)]})};
+    const history=Array.from({length:32},(_,i)=>({action:'prior',target:'page '+i,result:'read'}));
+    const r=await h.run({plan,page,step:start,history});
+    assert.equal(r.status,'done');assert.equal(clicks,expected);assert.equal(r.history.length,32);
+  }
+});
+test('a paid window without verified progress is read-only, and only a verified arrival unlocks its next window',async()=>{
+  for (const verifiedArrival of [false,true]) {
+    const h=harness(p=>({action:'done',value:p.observation[0]}));
+    await h.run({step:32,plan:'pro',verifiedArrival});
+    assert.equal(h.callsSeen[0].candidates.length,verifiedArrival?1:0);
+  }
+});
+
+test('membership in an unrelated list does not complete the task when the requested source still needs opening',async()=>{
+  const h=harness(p=>({action:'done',value:p.observation[0]}));
+  const line='Source · Sponsors · Kim found';
+  const page={...h.page,inspectLists:()=>[{line,found:true,currentMatch:()=>true,element:{}}],
+    observe:()=>({candidates:[{id:'target',role:'link',name:'Workshop roster',actions:['click']}],evidence:['Sponsors']})};
+  const assess=async p=>{
+    if (p.phase==='intent') return {observationId:p.observationId,action:'list_lookup',value:'Kim'};
+    assert.ok(p.observation.some(s=>s.includes('Workshop roster')));
+    return {observationId:p.observationId,action:'blocked',reason:'Open the workshop roster, not the sponsors list.'};
+  };
+  const r=await h.run({goal:'Check Kim in the workshop roster',page,assess,point:()=>assert.fail('Wrong source was pointed at')});
+  assert.equal(r.status,'blocked');assert.match(r.message,/workshop roster/);
+});
+
+test('a user choice refreshes target IDs, stays with the same goal and travels to the destination',async()=>{
+  const goal='Find the programme for my preferred session';
+  const question='Which session?';
+  let opened, questions=0;
+  const h=harness((p,n)=>{
+    assert.equal(p.goal,goal);
+    if (n===1) return {action:'ask_user',targetId:'',guide:question,value:'Morning\nEvening'};
+    assert.deepEqual(structuredClone(p.userAnswers),[{question,answer:'Evening'}]);
+    return {action:'open_tab',targetId:p.candidates.find(c=>c.role==='browser').id};
+  });
+  const result=await h.run({goal,askUser:async(prompt,options)=>{
+    questions++; assert.equal(prompt,question); assert.deepEqual(Array.from(options),['Morning','Evening']);
+    return 'Evening';
+  },tabDestinations:[{name:'Programme',url:'https://programme.test/'}],
+  openDestination:async checkpoint=>{opened=checkpoint;return {opened:true};}});
+  assert.equal(questions,1);assert.equal(result.status,'handoff');
+  assert.notEqual(h.callsSeen[0].candidates[0].id,h.callsSeen[1].candidates[0].id);
+  assert.equal(opened.goal,goal);assert.equal(opened.runId,'test');
+  assert.deepEqual(structuredClone(opened.userAnswers),[{question,answer:'Evening'}]);
+  const next=harness(p=>({action:'done',value:p.observation[0]}));
+  const verified=await next.run({...opened,askUser:()=>assert.fail('already answered'),assess:async p=>{
+    if(p.phase==='intent') return {observationId:p.observationId,action:'task',value:''};
+    assert.deepEqual(structuredClone(p.userAnswers),[{question,answer:'Evening'}]);
+    return {observationId:p.observationId,action:'done',value:p.observation[0],guide:'Confirmed'};
+  }});
+  assert.equal(verified.status,'done');
+});
+
+test('a list lookup asks for the missing name once and uses the same literal after navigation',async()=>{
+  const goal='Look for my name on the roster',line='Roster · Mina · present';
+  const h=harness(p=>({action:'done',value:p.observation[0]}));
+  const page={...h.page,inspectLists(term){assert.equal(term,'Mina');return [{line,found:true,element:{},currentMatch:()=>true}];}};
+  const assess=async p=>p.phase==='intent' ? {observationId:p.observationId,action:'list_lookup',value:''} :
+    {observationId:p.observationId,action:'done',value:line};
+  let answers=[];
+  const first=await h.run({goal,page,assess,askUser:async(question,options,limit)=>{
+    assert.equal(limit,80);assert.equal(options.length,0);answers.push({kind:'lookup',question,answer:'Mina'});return 'Mina';
+  }});
+  assert.equal(first.status,'done');
+  const later=await h.run({goal,page,assess,step:4,userAnswers:answers,askUser:()=>assert.fail('should resume with the name')});
+  assert.equal(later.status,'done');
 });

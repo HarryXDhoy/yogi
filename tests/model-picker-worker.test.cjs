@@ -162,18 +162,22 @@ test('an automatic run cannot move to another document without a verified transf
   await assert.rejects(f.rpc(step,arrival),{code:'document_changed'});
   assert.equal(f.hosted.length,1);
 });
-test('automatic runs classify the goal once across a worker restart and authorized tab transfer',async()=>{
+for (const [action,goal,value] of [
+  ['drag_value','Set the slider to 50','50'],
+  ['list_lookup','Find Kim in the workshop roster','Kim'],
+]) test(action+' follows the task through a worker restart and authorized document transfer',async()=>{
   const f=fixture();
   const {modelRevision}=await f.rpc({type:'preferences'});
   const step={...agentMessage(modelRevision),backgroundAuthorized:true};
   step.payload.phase='intent';
   step.payload.observation=[];
-  step.payload.goal='Set the slider to 50';
-  const decide=data=>({reply:{action:data.phase==='intent'?'drag_value':'done',targetId:'',
-    value:'50',guide:'Set the value',reason:'Requested value',observationId:data.observationId}});
+  step.payload.goal=goal;
+  if (action==='list_lookup') step.payload.listLookup=true;
+  const decide=data=>({reply:{action:data.phase==='intent'?action:'done',targetId:'',
+    value,guide:'Set the value',reason:'Requested value',observationId:data.observationId}});
   f.state.respond=decide;
   await f.rpc(begin(step));
-  assert.equal((await f.rpc(step)).answer.value,'50');
+  assert.equal((await f.rpc(step)).answer.value,value);
   const restarted=fixture();
   Object.assign(restarted.session.data,structuredClone(f.session.data));
   Object.assign(restarted.local.data,structuredClone(f.local.data));
@@ -182,13 +186,13 @@ test('automatic runs classify the goal once across a worker restart and authoriz
   restarted.session.data.next=71;
   const grant=await restarted.grants.forSource(f.source,step.taskId,step.payload.goal);
   assert.ok(await restarted.grants.transfer(grant,{tabId:71,documentId:'next',windowId:4}));
-  const request=phase=>({...step,payload:{...step.payload,phase,observation:phase==='verify'?['50']:[],
+  const request=phase=>({...step,payload:{...step.payload,phase,observation:phase==='verify'?[value]:[],
     observationId:require('node:crypto').randomUUID()}});
   const intent=request('intent');
   const answer=(await restarted.rpc(intent,dest)).answer;
   assert.equal(answer.observationId,intent.payload.observationId);
-  assert.equal(answer.action,'drag_value');
-  assert.equal(answer.value,'50');
+  assert.equal(answer.action,action);
+  assert.equal(answer.value,value);
   assert.equal(f.hosted.length+restarted.hosted.length,1);
   await assert.rejects(restarted.rpc(intent,f.source),{code:'document_changed'});
   assert.equal((await restarted.rpc(request('verify'),dest)).answer.action,'done');

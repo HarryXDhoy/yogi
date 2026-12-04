@@ -95,15 +95,17 @@ def public_files(folder, url, key):
     }
 
 
-def paid_allowance_ready(values):
+def paid_allowance_ready(values, budget=None):
     # Check the same public offer as the Edge Function. Older contracts can
     # continue on their stored terms without becoming available for new orders.
     model = "gpt-6.2-sol"
     endpoint = (values.get("YOGI_MODEL_BASE_URL") or "https://api.openai.com/v1").rstrip("/")
-    if (values.get("GROBLE_PRICE_KRW") != "4900"
-            or (values.get("YOGI_PRO_MONTHLY_BUDGET_KRW") or "4500") != "4500"
-            or values.get("YOGI_PRO_MONTHLY_TASKS")
-            or values.get("YOGI_PRO_MODEL", model) != model
+    if budget is None:
+        if (values.get("GROBLE_PRICE_KRW") != "4900" or (values.get("YOGI_PRO_MONTHLY_BUDGET_KRW") or "4500") != "4500"
+                or values.get("YOGI_PRO_MONTHLY_TASKS")):
+            return False
+        budget = 4500
+    if (values.get("YOGI_PRO_MODEL", model) != model
             or values.get("YOGI_PRO_PRICED_MODEL", model) != model
             or endpoint not in ("https://api.openai.com/v1", "https://api.openai.com/v1/chat/completions")
             or not re.fullmatch(r"[1-9][0-9]{0,7}", values.get("YOGI_PRO_CONTEXT_TOKENS", "922000"))):
@@ -117,7 +119,46 @@ def paid_allowance_ready(values):
     output_rate = rate("YOGI_PRO_OUTPUT_KRW_PER_MILLION", "14000")
     cached_rate = rate("YOGI_PRO_CACHED_INPUT_KRW_PER_MILLION", "140")
     return (input_rate > 0 and output_rate > 0 and 0 <= cached_rate <= input_rate
-            and input_rate + 512 * output_rate <= 4500 * 1_000_000)
+            and input_rate + 512 * output_rate <= budget * 1_000_000)
+
+
+def check_catalog(values):
+    try:
+        offers = json.loads(values["YOGI_AGENT_OFFERS"])
+        sales, trials = offers.get("sales", []), offers.get("trials", [])
+        if not isinstance(sales, list) or not isinstance(trials, list):
+            raise ValueError()
+
+        def positive(value):
+            return type(value) is int and 0 < value <= 2147483647
+
+        intervals, ids, paths, trial_tiers = set(), set(), set(), set()
+        for sale in sales:
+            tier, months = sale["tier"], sale["months"]
+            amount, budget, product = sale["amount"], sale["monthlyBudget"], sale["productId"]
+            url = urlsplit(sale["url"])
+            path = (url.hostname, url.path.rstrip("/"))
+            if (tier not in ("pro", "max") or type(months) is not int or months not in (1, 12)
+                    or not positive(amount) or not positive(budget) or budget > amount or not paid_allowance_ready(values, budget)
+                    or not isinstance(product, str) or not product.strip() or len(product) > 200 or product in ids
+                    or (tier, months) in intervals or path in paths or url.scheme != "https" or url.username or url.password
+                    or url.port not in (None, 443) or url.fragment or not re.fullmatch(r"(?:[a-z0-9-]+\.)*groble\.im", url.hostname or "")):
+                raise ValueError()
+            ids.add(product)
+            paths.add(path)
+            intervals.add((tier, months))
+        for trial in trials:
+            tier = trial["tier"]
+            if tier not in ("pro", "max") or tier in trial_tiers or not positive(trial["days"]) or not positive(trial["tasks"]):
+                raise ValueError()
+            trial_tiers.add(tier)
+        if trials and not paid_allowance_ready(values, 2147483647):
+            raise ValueError()
+        print("  YOGI_AGENT_OFFERS — 판매 조건 %d개, 체험 옵션 %d개" % (len(sales), len(trials)))
+        return True, bool(sales)
+    except (ValueError, TypeError, KeyError, AttributeError):
+        print("  YOGI_AGENT_OFFERS — 상품 형식, 모델 설정과 조건을 확인하세요.")
+        return False, False
 
 
 def check_local_settings(folder, env_file, archive):
@@ -155,7 +196,7 @@ def check_local_settings(folder, env_file, archive):
                     value = raw.partition("#")[0].strip()
                 name = match[1]
                 supplied[name] = bool(value)
-                if name.startswith(("YOGI_PRO_", "GROBLE_ANNUAL_")) or name in ("YOGI_DEFAULT_MODEL", "YOGI_MODEL_BASE_URL", "GROBLE_PRICE_KRW", "GROBLE_CHECKOUT_URL", "GROBLE_PRODUCT_ID"):
+                if name.startswith(("YOGI_PRO_", "GROBLE_ANNUAL_")) or name in ("YOGI_AGENT_OFFERS", "YOGI_DEFAULT_MODEL", "YOGI_MODEL_BASE_URL", "GROBLE_PRICE_KRW", "GROBLE_CHECKOUT_URL", "GROBLE_PRODUCT_ID"):
                     plan_settings[name] = value
     except FileNotFoundError:
         print("\n서버 .env 파일이 없습니다. supabase/.env.example을 supabase/functions/.env로 복사해 채우세요.")
@@ -163,20 +204,31 @@ def check_local_settings(folder, env_file, archive):
         print("\n서버 .env 파일을 읽을 수 없습니다. 파일 위치와 인코딩을 확인하세요.")
 
     ready = bool(public and origin and scoped)
-    for title, names in (
-            ("요기가 제공하는 AI", ("YOGI_MODEL_API_KEY", "YOGI_DEFAULT_MODEL", "YOGI_PRO_MODEL")),
-            ("Pro 월간 구독 · 그로블 결제", ("GROBLE_CHECKOUT_URL", "GROBLE_PRODUCT_ID", "GROBLE_PRICE_KRW", "GROBLE_WEBHOOK_SECRET"))):
+    has_catalog = supplied.get("YOGI_AGENT_OFFERS", False)
+    legacy = not has_catalog or any(supplied.get(k) for k in ("GROBLE_CHECKOUT_URL", "GROBLE_PRODUCT_ID", "GROBLE_PRICE_KRW"))
+    sections = [("요기가 제공하는 AI", ("YOGI_MODEL_API_KEY", "YOGI_DEFAULT_MODEL", "YOGI_PRO_MODEL"))]
+    if has_catalog:
+        print("\n[Pro · Max 상품 카탈로그]")
+        catalog_ready, has_sales = check_catalog(plan_settings)
+        ready = ready and catalog_ready
+        if has_sales and not legacy:
+            sections.append(("카탈로그 결제", ("GROBLE_WEBHOOK_SECRET",)))
+    if legacy:
+        sections.append(("기존 Pro 월간 호환 판매", ("GROBLE_CHECKOUT_URL", "GROBLE_PRODUCT_ID", "GROBLE_PRICE_KRW", "GROBLE_WEBHOOK_SECRET")))
+    official = (plan_settings.get("YOGI_MODEL_BASE_URL") or "https://api.openai.com/v1").rstrip("/") in (
+        "https://api.openai.com/v1", "https://api.openai.com/v1/chat/completions")
+    for title, names in sections:
         print(f"\n[{title}]")
         for name in names:
             present = supplied.get(name, False)
             default_model = "gpt-6.2-sol" if name in ("YOGI_DEFAULT_MODEL", "YOGI_PRO_MODEL") else None
-            if name not in supplied and default_model and paid_allowance_ready(plan_settings):
+            if name not in supplied and default_model and ((has_catalog and official) or paid_allowance_ready(plan_settings)):
                 print(f"  {name} — 기본 모델 {default_model}")
                 continue
             print(f"  {name} — {'입력됨' if present else '미입력'}")
             ready = ready and present
-    if not paid_allowance_ready(plan_settings):
-        print("  Pro 판매 설정을 확인하세요. 월 4,900원, AI 예산 4,500원, 공식 GPT-6.2 Sol 모델과 단가가 필요합니다.")
+    if legacy and not paid_allowance_ready(plan_settings):
+        print("  기존 Pro 호환 판매 설정을 확인하세요. 월 4,900원, AI 예산 4,500원, 공식 GPT-6.2 Sol 모델과 단가가 필요합니다.")
         ready = False
     annual_keys = ("GROBLE_ANNUAL_CHECKOUT_URL", "GROBLE_ANNUAL_PRODUCT_ID", "GROBLE_ANNUAL_PRICE_KRW")
     if supplied.get("GROBLE_ANNUAL_CHECKOUT_URL") or supplied.get("GROBLE_ANNUAL_PRODUCT_ID"):
@@ -194,7 +246,7 @@ def check_local_settings(folder, env_file, archive):
                         and plan_settings.get("GROBLE_ANNUAL_PRICE_KRW") == "53900"
                         and annual_id != plan_settings.get("GROBLE_PRODUCT_ID")
                         and annual_url.split("?")[0].rstrip("/") != plan_settings.get("GROBLE_CHECKOUT_URL", "").split("?")[0].rstrip("/"))
-        print("  Pro 연간 구독 — " + ("설정됨" if annual_ready else "연 53,900원과 월간과 구별되는 그로블 결제 링크·상품 ID를 확인하세요."))
+        print("  기존 Pro 연간 호환 판매 — " + ("설정됨" if annual_ready else "연 53,900원과 월간과 구별되는 그로블 결제 링크·상품 ID를 확인하세요."))
         ready = ready and annual_ready
     return ready
 

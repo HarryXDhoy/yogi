@@ -3,6 +3,25 @@
   const C = YogiConfig,
     $ = (id) => document.getElementById(id);
   const state = await C.read();
+  const search = $('search-preference');
+  if (search && globalThis.YogiDestinations) {
+    search.value = YogiDestinations.searchOrigin(state.searchHome);
+    $('search-home-form').onsubmit = async event => {
+      event.preventDefault();
+      if (!event.isTrusted) return;
+      const home = YogiDestinations.searchOrigin(search.value);
+      const note = $('search-saved');
+      if (search.value.trim() && !home) {
+        note.textContent = uiText`검색 사이트의 HTTPS 홈페이지 주소를 적어 주세요.`;
+        return;
+      }
+      try {
+        await chrome.storage.local.set({searchHome:home});
+        search.value = home;
+        note.textContent = uiText`저장했어요.`;
+      } catch { note.textContent = uiText`설정을 저장하지 못했어요. 다시 선택해 주세요.`; }
+    };
+  }
   for (const key of ['guideTextSize','speechRate','readAloud','showSuggestions','computerControl']) {
     const field = $(key);
     const toggle = key === 'readAloud' || key === 'showSuggestions' || key === 'computerControl';
@@ -277,7 +296,7 @@
   window.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') preview.idle($('start'));
   });
-  const accountControls = YogiAccountUI.bind($('account-controls'), {settings:true, send:rpc, summary:$('plan-summary')});
+  const accountControls = YogiAccountUI.bind($('account-controls'), {settings:true, send:rpc, onChange:value=>globalThis.YogiPlanSettings?.update(value), summary:$('plan-summary')});
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== 'local') return;
     if (changes.color?.newValue && changes.color.newValue !== currentColor)

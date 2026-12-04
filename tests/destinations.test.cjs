@@ -74,14 +74,14 @@ test('ordinary rows of years, dates and small numbers are not treated as long id
     assert.equal(longNumber(text),true,text);
 });
 
-test('a goal never selects an implicit destination without a user preference', () => {
+test('a goal without an address uses a query-free search homepage by default', () => {
   const goal = 'Find evening classes at a new school';
-  assert.equal(YogiDestinations.startURL(goal), '');
-  assert.deepEqual(YogiDestinations.tabDestinations(goal, 'https://unknown.example/'), []);
+  assert.equal(YogiDestinations.startURL(goal), 'https://www.google.com/');
+  assert.deepEqual(YogiDestinations.tabDestinations(goal, 'https://unknown.example/').map(s => s.url), ['https://www.google.com/']);
   for (const value of ['http://library.example/', 'https://user@library.example/', 'https://library.example/a',
     'https://library.example/?q=private', 'https://library.example/#topic', 'http://127.0.0.1', 'https://host.internal/']) {
     assert.equal(YogiDestinations.searchOrigin(value), '');
-    assert.equal(YogiDestinations.startURL(goal, value), '');
+    assert.equal(YogiDestinations.startURL(goal, value), 'https://www.google.com/');
   }
   assert.equal(YogiDestinations.startURL(goal, ' library.education '), 'https://library.education/');
   assert.equal(YogiDestinations.startURL('Open unseen.museum/exhibits', searchHome), 'https://unseen.museum/exhibits');

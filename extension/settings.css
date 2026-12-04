@@ -296,3 +296,16 @@ main > p a { color: var(--focus); text-underline-offset:3px; }
 .permission-page .primary { color:var(--button-ink); background:var(--ink); border:1px solid var(--ink); }
 .permission-page .text { color:var(--muted); background:transparent; border:0; }
 .permission-page .text:hover { background:var(--hover); color:var(--ink); }
+
+#plans,#connections{scroll-margin-top:20px}
+.plan-period{display:inline-flex;gap:3px;padding:3px;background:var(--line,#e4e4e4);border-radius:10px}
+.plan-period button{border:0;border-radius:8px;background:transparent}
+.plan-period button[aria-pressed=true]{background:var(--paper,Canvas);color:var(--ink,CanvasText)}
+#plan-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:10px;margin:14px 0}
+.plan-card{display:flex;flex-direction:column;gap:8px;padding:14px;border:1px solid var(--line,#aaa);border-radius:12px}
+.plan-card h3,.plan-card p{margin:0}.plan-card button{margin-top:auto}
+#resource-browser,#mcp-fields{margin:14px 0}#mcp-fields label,#resource-browser label{display:block;margin:9px 0 3px}
+#mcp-fields input,#resource-query{max-width:100%;padding:8px;box-sizing:border-box}
+#resource-items{list-style:none;padding:0}#resource-items button{text-align:start;overflow-wrap:anywhere}
+#resource-body{white-space:pre-wrap;overflow:auto;max-height:22rem;word-break:break-word}
+#plan-followup{border-inline-start:3px solid var(--accent,#7662aa);padding-inline:10px}

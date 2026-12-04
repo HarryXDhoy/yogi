@@ -2,22 +2,62 @@
   const uiText = globalThis.YogiI18n?.message || String.raw;
   if (globalThis.YogiControlIndicator) return;
 
-  const cursor = 'm5 4 4.2 15 3-6.1 6.6-1.9z';
+  // This face also accompanies the first-run practice task.
+  function attachFace(holder) {
+    holder.setAttribute('aria-hidden', 'true');
+    holder.innerHTML = `
+      <style>
+        [data-yj-expression] {
+          display:inline-grid; place-items:center; flex:none; width:36px; height:36px;
+          border-radius:12px; background:color-mix(in srgb,var(--yj-control-accent,#8062e8) 22%,#f4efff);
+        }
+        .yj-bot-head {
+          display:grid; place-items:center; width:27px; height:23px; border-radius:47% 47% 42% 42%;
+          background:#292632; box-shadow:inset 0 1.5px 0 #ffffff38,0 2px 0 #2926322b;
+        }
+        .yj-bot-eyes { display:flex; align-items:center; justify-content:center; gap:4px; }
+        .yj-bot-eyes::before,.yj-bot-eyes::after { content:''; width:4px; height:7px; border-radius:3px; background:#fffaf5; }
+        [data-yj-expression="reading"] .yj-bot-eyes { animation:yj-bot-scan 2.1s ease-in-out infinite; }
+        [data-yj-expression="acting"] .yj-bot-head { transform:rotate(9deg); animation:yj-bot-nod .8s ease-in-out infinite alternate; }
+        [data-yj-expression="acting"] .yj-bot-eyes { transform:translate(2px,2px); }
+        [data-yj-expression="acting"] .yj-bot-eyes::after { height:4px; }
+        [data-yj-expression="waiting"] .yj-bot-head { transform:rotate(-12deg); }
+        [data-yj-expression="waiting"] .yj-bot-eyes::before { transform:translateY(-2px); height:8px; }
+        [data-yj-expression="waiting"] .yj-bot-eyes::after { height:5px; }
+        [data-yj-expression="done"] .yj-bot-eyes::before,[data-yj-expression="done"] .yj-bot-eyes::after {
+          height:3px; width:6px; background:transparent; border:2px solid #fffaf5; border-bottom:0; border-radius:6px 6px 0 0;
+        }
+        @keyframes yj-bot-scan { 0%,100% {transform:translateX(-2px)} 50%,64% {transform:translateX(2px)} }
+        @keyframes yj-bot-nod { to {transform:translateY(1.5px) rotate(4deg)} }
+        @media(prefers-reduced-motion:reduce) { [data-yj-expression] :is(.yj-bot-head,.yj-bot-eyes) { animation:none; } }
+        @media(forced-colors:active) {
+          [data-yj-expression] { border:1px solid CanvasText; }
+          .yj-bot-head { background:CanvasText; forced-color-adjust:none; }
+          .yj-bot-eyes::before,.yj-bot-eyes::after { background:Canvas; }
+        }
+      </style>
+      <span class="yj-bot-head"><span class="yj-bot-eyes"></span></span>`;
+    const setExpression = expression => holder.setAttribute('data-yj-expression', expression);
+    setExpression('reading');
+    return setExpression;
+  }
+
   const actions = {
-    scroll: ['화면을 스크롤하고 있어요', '스크롤을 마쳤어요', 'M12 3v18m-4-14 4-4 4 4m-8 10 4 4 4-4'],
-    click: ['버튼을 누르고 있어요', '버튼을 눌렀어요', cursor],
-    drag: ['화면에서 드래그하고 있어요', '드래그를 마쳤어요', cursor],
-    move: ['커서를 옮기고 있어요', '커서를 옮겼어요', cursor],
-    type: ['내용을 입력하고 있어요', '입력을 마쳤어요', 'M4 7h16v10H4zM7 10h1m3 0h1m3 0h1m-8 4h8'],
-    select: ['값을 선택하고 있어요', '값을 선택했어요', 'M4 5h16v14H4zM8 11l3 3 5-5'],
-    key: ['키보드로 조작하고 있어요', '키보드 조작을 마쳤어요', 'M3 6h18v12H3zM6 10h1m2 0h1m2 0h1m2 0h1m-9 4h8'],
-    tab: ['탭을 전환하고 있어요', '탭을 전환했어요', 'M3 6h10v3M3 6v10h4m1-6h13v9H8z'],
+    scroll: ['화면을 스크롤하고 있어요', '스크롤을 마쳤어요'],
+    click: ['버튼을 누르고 있어요', '버튼을 눌렀어요'],
+    drag: ['화면에서 드래그하고 있어요', '드래그를 마쳤어요'],
+    move: ['커서를 옮기고 있어요', '커서를 옮겼어요'],
+    type: ['내용을 입력하고 있어요', '입력을 마쳤어요'],
+    select: ['값을 선택하고 있어요', '값을 선택했어요'],
+    key: ['키보드로 조작하고 있어요', '키보드 조작을 마쳤어요'],
+    tab: ['탭을 전환하고 있어요', '탭을 전환했어요'],
   };
   const phases = {
-    checking: ['화면 확인 중', '다음 행동을 찾고 있어요.', 'M11 4a7 7 0 1 0 0 14 7 7 0 1 0 0-14m5 12 5 5'],
-    recovery: ['다른 방법 찾는 중', '바뀐 화면과 다른 선택지를 확인해요.', 'M4 10h5v5m-5-5a8 8 0 1 1 2 9'],
-    loading: ['페이지 이동 중', '새 화면에서 작업을 이어갈게요.', actions.tab[2]],
-    approval: ['승인 대기 중', '요기 패널에서 이번 조작을 허용해 주세요.', 'M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18m0 5v5m0 3v.1'],
+    checking: ['화면 확인 중', '다음 행동을 찾고 있어요.'],
+    recovery: ['다른 방법 찾는 중', '바뀐 화면과 다른 선택지를 확인해요.'],
+    loading: ['페이지 이동 중', '새 화면에서 작업을 이어갈게요.'],
+    approval: ['승인 대기 중', '요기 패널에서 이번 조작을 허용해 주세요.'],
+    choice: ['사용자 선택', '답변을 기다리고 있어요.'],
   };
   const caution = '잠시 마우스와 키보드를 사용하지 마세요.';
   const template = `
@@ -43,11 +83,6 @@
         box-shadow:0 4px 20px #171c392e,0 1px 3px #11121e55;
         text-align:left; letter-spacing:-.018em; word-break:keep-all; overflow-wrap:anywhere;
       }
-      .yj-control-mark {
-        flex:none; display:grid; place-items:center; width:30px; height:30px; border-radius:10px;
-        color:#242436; background:linear-gradient(140deg,#bddeff,color-mix(in srgb,var(--yj-control-accent) 40%,#f1edff));
-      }
-      .yj-control-mark svg { width:18px; height:18px; }
       .yj-control-lines { display:grid; gap:1px; min-width:0; }
       .yj-control-title { font-weight:650; font-size:14px; }
       .yj-control-caution { color:var(--pill-muted); font-size:12px; }
@@ -58,10 +93,8 @@
       .yj-control-stop:hover { background:var(--pill-hover); }
       .yj-control-stop:focus-visible { outline:2px solid var(--pill-focus); outline-offset:0; }
       .yj-control-stop kbd { font:500 10px/1.6 system-ui,sans-serif; border:1px solid var(--pill-line); border-radius:4px; padding:0 3px; }
-      [data-state="approval"] .yj-control-mark { background:#f7dca8; }
       [data-state="done"] .yj-control-caution,[data-yj-control][data-state="done"] .yj-control-stop { display:none; }
       [data-state="done"] .yj-control-pill { padding:6px 11px 6px 7px; }
-      [data-state="done"] .yj-control-mark { width:23px; height:23px; }
       .yj-control-live {
         position:absolute; width:1px; height:1px; padding:0; overflow:hidden;
         clip-path:inset(50%); white-space:nowrap;
@@ -81,7 +114,7 @@
       }
     </style>
     <div class="yj-control-pill">
-      <span class="yj-control-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path></path></svg></span>
+      <span class="yj-control-mark"></span>
       <span class="yj-control-lines" aria-hidden="true"><span class="yj-control-title"></span><span class="yj-control-caution"></span></span>
       <button class="yj-control-stop" type="button" aria-label="요기 작업 멈추기" aria-keyshortcuts="Escape">멈추기 <kbd aria-hidden="true">Esc</kbd></button>
     </div>
@@ -99,7 +132,7 @@
     const title = layer.querySelector('.yj-control-title');
     const warning = layer.querySelector('.yj-control-caution');
     const live = layer.querySelector('.yj-control-live');
-    const path = layer.querySelector('path');
+    const expression = attachFace(layer.querySelector('.yj-control-mark'));
     layer.querySelector('.yj-control-stop').addEventListener('click', event => {
       if (!event.isTrusted || layer.dataset.state === 'idle' || layer.dataset.state === 'done') return;
       event.stopPropagation();
@@ -113,33 +146,33 @@
       delete layer.dataset.action;
       title.textContent = warning.textContent = live.textContent = '';
     }
-    function render(state, label, detail, icon) {
+    function render(state, label, detail, mood) {
       clearTimeout(timer);
       layer.dataset.state = state;
       title.textContent = label;
       warning.textContent = detail;
       live.textContent = [label,detail].filter(Boolean).join('. ');
-      path.setAttribute('d',icon);
+      expression(mood);
     }
     function phase(state) {
       if (!Object.hasOwn(phases,state) || layer.dataset.state===state) return;
       delete layer.dataset.action;
-      const [label,detail,icon] = phases[state].map(translate);
-      render(state,uiText`요기 · ${label}`,detail,icon);
+      const [label,detail] = phases[state].map(translate);
+      render(state,uiText`요기 · ${label}`,detail,['choice','approval'].includes(state) ? 'waiting' : 'reading');
     }
     function show(action) {
       if (!Object.hasOwn(actions,action)) return hide();
       if (layer.dataset.state==='active' && layer.dataset.action===action) return;
-      const [label,,icon] = actions[action].map(translate);
+      const label = translate(actions[action][0]);
       layer.dataset.action = action;
-      render('active',uiText`요기가 ${label}`,translate(caution),icon);
+      render('active',uiText`요기가 ${label}`,translate(caution),'acting');
     }
     function done(action = layer.dataset.action) {
       const arrival = layer.dataset.state==='idle' && action==='tab';
       const finishing = layer.dataset.state==='active' && action===layer.dataset.action;
       if (!arrival && !finishing) return;
       layer.dataset.action = action;
-      render('done',translate(actions[action][1]),'','m5 12 4.5 4.5L19 7');
+      render('done',translate(actions[action][1]),'','done');
       timer = setTimeout(hide,1100);
     }
     function color(hex) {
@@ -151,5 +184,5 @@
     }
     return {phase,show,hide,color,done,destroy};
   }
-  globalThis.YogiControlIndicator = Object.freeze({create});
+  globalThis.YogiControlIndicator = Object.freeze({create,attachFace});
 })();

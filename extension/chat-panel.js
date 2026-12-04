@@ -55,13 +55,16 @@
           const response = element('p');
           const details = element('details','','chatSteps');
           const lines = element('div');
-          details.append(element('summary',uiText`안내 자세히 보기`),lines);
+          const summary = element('summary');
+          details.append(summary,lines);
           body.append(response,details);
           block.append(element('p',row.question,'chatUser'),body);
           log.append(block);
-          view = {block, body, response, details, lines};
+          view = {block, body, response, details, summary, lines};
           rendered.set(row.id, view);
         }
+        const label = uiText`안내 자세히 보기`;
+        if (view.summary.textContent !== label) view.summary.textContent = label;
         const text = answer(row);
         if (view.response.textContent !== text) view.response.textContent = text;
         view.response.hidden = !text;
@@ -326,7 +329,12 @@
       }
       if (archiveOpen || !turns.length) void list();
     }
-    return {begin,change,resume,clear,deleted,refresh:() => { if (archiveOpen || !turns.length) void list(); }};
+    function refresh() { if (archiveOpen || !turns.length) void list(); }
+    function relocalize() {
+      paint();
+      if (!removal && (archiveOpen || find('recentChats').children.length)) refresh();
+    }
+    return {begin,change,resume,clear,deleted,refresh,relocalize};
   }
   globalThis.YogiChatPanel = {attach};
 })();

@@ -89,13 +89,13 @@
     return (containsPrivateMetadata(el) ? referenceLabel(el) : clean(el.innerText)) || clean(el.querySelector('img[alt]')?.alt) ||
       clean(el.querySelector('svg title')?.textContent) || clean(el.title);
   }
-  function visible(el) {
+  function hitPoint(el) {
     if (
       !el?.isConnected ||
       el.matches(':disabled') ||
       el.closest('[inert],[aria-hidden=true],[aria-disabled=true]')
     )
-      return false;
+      return null;
     const r = el.getBoundingClientRect();
     const l = Math.max(0, r.left),
       t = Math.max(0, r.top),
@@ -106,27 +106,28 @@
       b - t < 2 ||
       !el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
     )
-      return false;
+      return null;
     // The composed hit path respects clipping, sticky headers and modal overlays.
-    return [
+    for (const [fx,fy] of [
       [0.5, 0.5],
       [0.15, 0.5],
       [0.85, 0.5],
       [0.5, 0.2],
       [0.5, 0.8],
-    ].some(([fx, fy]) => {
+    ]) {
       const x = l + (right - l) * fx,
         y = t + (b - t) * fy;
       let hit = document.elementFromPoint(x, y);
       while (hit) {
-        if (hit === el || el.contains(hit)) return true;
+        if (hit === el || el.contains(hit)) return {x,y};
         const next = hit.shadowRoot?.elementFromPoint(x, y);
         if (!next || next === hit) break;
         hit = next;
       }
-      return false;
-    });
+    }
+    return null;
   }
+  const visible = el => !!hitPoint(el);
   // These are privacy boundaries, never targets. Match command surfaces by their
   // semantics or terminal metadata even when they contain an ordinary textarea.
   const commandArea = '[role=log],[data-terminal],[aria-label*="terminal" i],[aria-roledescription*="terminal" i],[aria-label*="command line" i],[aria-label*="터미널"],[class*="terminal" i],[class$="term" i],[class*="term " i],[class*="term-" i]';
@@ -185,5 +186,5 @@
       panel.getAttribute('role') === 'region' &&
       (panel.getAttribute('aria-labelledby') || '').split(/\s+/).includes(el.id);
   }
-  globalThis.YogiElements = {visible, anchor, label, role, safeButton, roots, controls, commandArea, privateMetadata, containsPrivateMetadata};
+  globalThis.YogiElements = {visible, hitPoint, anchor, label, role, safeButton, roots, controls, commandArea, privateMetadata, containsPrivateMetadata};
 })();

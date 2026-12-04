@@ -30,6 +30,11 @@ globalThis.YogiDestinations = (() => {
         /\.(?:localhost|local|internal)\.?$/iu.test(u.hostname)) return '';
     return u.href;
   }
+  // The search service is only a starting page. Its URL never contains the request.
+  const defaultSearchHome = 'https://www.google.com/';
+  function searchHomepage(preference) {
+    return searchOrigin(preference) || defaultSearchHome;
+  }
   // Korean particles attach to an address without a space. Hangul right after an
   // ASCII top-level domain is never part of that host name. In a path, only a
   // known particle that follows an ASCII character is removed.
@@ -91,7 +96,7 @@ globalThis.YogiDestinations = (() => {
   // Browser destinations are selected by observation ID. Their addresses stay
   // local: explicit URLs and the user's query-free starting site.
   function tabDestinations(goal, currentURL, preferredHome) {
-    const searchHome = searchOrigin(preferredHome);
+    const searchHome = searchHomepage(preferredHome);
     const urls = explicitURLs(goal);
     const current = webURL(currentURL);
     if (!current) return [];
@@ -126,7 +131,7 @@ globalThis.YogiDestinations = (() => {
   }
   function startURL(goal, preferredHome) {
     const requested = requestedURL(goal);
-    return requested === '' ? searchOrigin(preferredHome) : requested || '';
+    return requested === '' ? searchHomepage(preferredHome) : requested || '';
   }
-  return {webURL,permittedURL,searchOrigin,requestedURL,longNumber,explicitURLs,tabDestinations,recoveryDestinations,shareableObservation,startURL};
+  return {webURL,permittedURL,searchOrigin,searchHomepage,requestedURL,longNumber,explicitURLs,tabDestinations,recoveryDestinations,shareableObservation,startURL};
 })();

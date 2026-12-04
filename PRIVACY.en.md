@@ -1,6 +1,6 @@
 # Yogi privacy policy
 
-Updated December 4, 2026. Applies to Yogi 0.30.8 for Chrome, the Yogi service and its public landing website. [한국어](PRIVACY.md)
+Updated December 4, 2026. Applies to Yogi 0.31.0 for Chrome, the Yogi service and its public landing website. [한국어](PRIVACY.md)
 
 ## Public website analytics
 
@@ -20,15 +20,19 @@ Usage records include task and observation IDs, timestamps, step counts, failed 
 
 ## What a request shares
 
-Yogi’s server sends your goal, guidance language and information about the task page to OpenAI to determine the next step. Page information can include temporary element IDs, labels, roles, state, nearby headings and visible passages such as prices or table entries, including on signed-in pages. Yogi filters common sensitive patterns and skips existing form values, code editors and message composition regions when gathering page excerpts. If you switch to another tab, the running task can continue observing its own task document.
+Yogi’s server sends your goal, guidance language and information about the task page to OpenAI to determine the next step. Page information can include temporary element IDs, labels, roles, state, nearby headings and visible passages such as prices or table entries, including on signed-in pages. Yogi filters common sensitive patterns and skips existing form values, code editors and message composition regions when gathering page excerpts. If you switch to another tab, the running task can continue observing its own task document. When Yogi asks you to make a choice, your selection or typed reply is included in subsequent model requests. Chrome temporarily retains the question and answer across page changes. In regular windows they are also saved in your account conversation history.
 
-If a navigation Yogi started reaches another public address, Yogi can inspect that authorized task page and continue the same request. If the page is unsuitable, it can use a previously checked destination address or the search homepage you selected to find the right page. Recovery routes and attempted addresses are held temporarily in device session storage, bound to the task document, account and approval state; the model receives choice labels and one-use IDs. Access to another site still needs Chrome permission. Recovery does not authorize login or verification routes, or the final sending, payment or deletion action.
+If a navigation Yogi started reaches another public address, Yogi can inspect that authorized task page and continue the same request. If the page is unsuitable, it can use a previously checked destination address or the search homepage (Google by default, or the homepage selected in Settings) to find the right page. Recovery routes and attempted addresses are held temporarily in device session storage, bound to the task document, account and approval state; the model receives choice labels and one-use IDs. Access to another site still needs Chrome permission. Recovery does not authorize login or verification routes, or the final sending, payment or deletion action.
 
 A request can include summaries of the last 12 actions and excerpts of up to six earlier turns in the same conversation, including suggested drafts, up to 5,200 characters in total. A new conversation starts with empty context. Visual requests may include a numbered layout or symbol diagram generated on the device. The visual pointer setting described above allows the task drawing and verified control crops. Website cookies, credentials and existing form contents are excluded.
 
 Files you explicitly attach are sent with their names when you send the request. Text is sent as text. Images are resized and converted into PNGs on the device. The server excludes the attachments themselves from conversation storage. A saved response might quote an attachment. If you ask Yogi to revise its dictation or explain a selected item, the relevant dictated or selected text and surrounding cues can be included.
 
 ## Storage and controls
+
+When you save a routine or project, Chrome stores its request, starting page, schedule and most recent result for the signed-in account on this device. Routines run in their own task tabs while Chrome is open. Yogi catches up once when a scheduled time was missed and records the run in the account’s usage and history. You can delete saved work in Settings.
+
+You can grant read access separately to Gmail, Google Docs and Google Calendar. Yogi uses Supabase’s Google sign-in flow and keeps the provider access token in Chrome session storage. For a custom MCP server, Yogi stores its name and address locally for your account and keeps its optional bearer token in session storage. Listing and previewing resources contacts the selected provider. When you attach a resource and send the request, its selected text goes to the Yogi service and model provider. Yogi stores whether it has shown a follow-up offer after checkout locally for each account.
 
 Supabase stores the latest 30 turns per account, up to about 1 MB, including questions, answers, drafts, results, timestamps and identifiers. Signed-in devices can sync that history. Earlier local-only conversations are imported when you choose to do so. Private browsing uses the current panel’s in-memory context. Raw page observations are excluded from saved conversations.
 

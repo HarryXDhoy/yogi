@@ -9,8 +9,8 @@ function ensureUninstallSurvey() {
 }
 ensureUninstallSurvey();
 
-importScripts('english.js', 'i18n.js', 'config.js', 'account-config.js', 'account.js', 'membership.js', 'agent-model.js', 'agent-vision.js', 'agent-layout.js', 'destinations.js', 'tab-routing.js', 'navigation-ownership.js', 'agent-session.js', 'presence.js');
-importScripts('conversation-history.js');
+importScripts('task-limits.js', 'english.js', 'i18n.js', 'config.js', 'account-config.js', 'account.js', 'membership.js', 'agent-model.js', 'agent-vision.js', 'agent-layout.js', 'destinations.js', 'tab-routing.js', 'navigation-ownership.js', 'agent-session.js', 'presence.js');
+importScripts('conversation-history.js','routines.js','scheduled-work.js');
 importScripts('browser-driver.js','computer-worker.js');
 importScripts('handoff-permission.js');
 importScripts('voice-bridge.js','voice-capture.js');
@@ -18,9 +18,10 @@ importScripts('voice-bridge.js','voice-capture.js');
 const uiText = globalThis.YogiI18n?.message || String.raw;
 const configStore = YogiConfig;
 const languageReady = globalThis.YogiI18n?.connectStorage();
-const files = ['english.js', 'i18n.js', 'attachments.js', 'theme.js', 'dock.js', 'destinations.js', 'cursor.js', 'control-indicator.js', 'elements.js', 'scroll.js', 'typing.js', 'narration.js', 'voice.js', 'dictation.js', 'subject-selection.js',
-  'code-task.js', 'account-ui.js', 'quota-dialog.js', 'agent-keys.js', 'page-agent.js', 'agent-model.js', 'agent-runner.js', 'computer-page.js', 'first-use.js', 'chat-panel.js', 'followups.js', 'companion.js'];
+const files = ['task-limits.js', 'english.js', 'i18n.js', 'attachments.js', 'theme.js', 'dock.js', 'destinations.js', 'cursor.js', 'control-indicator.js', 'elements.js', 'scroll.js', 'typing.js', 'narration.js', 'voice.js', 'dictation.js', 'subject-selection.js',
+  'code-task.js', 'account-ui.js', 'quota-dialog.js', 'agent-keys.js', 'page-agent.js', 'agent-model.js', 'agent-runner.js', 'computer-page.js', 'routines.js', 'first-use.js', 'chat-panel.js', 'followups.js', 'companion.js'];
 const inflight = new Map();
+importScripts('plan-worker.js');
 const settingsURL = chrome.runtime.getURL('settings.html');
 let firstUseWrite = Promise.resolve();
 function offerFirstUse(sender) {
@@ -66,7 +67,7 @@ function serializeModel(operation) {
 }
 function publicSelection(state, access) {
   const stored=YogiMembership.publicView(state.accountBinding || {state:'signed_out'});
-  const info={provider:'yogi',mode:'hosted',name:stored.state==='pro' ? uiText`요기 Pro` : uiText`요기`,
+  const info={provider:'yogi',mode:'hosted',name:stored.state==='max' ? uiText`요기 Max` : stored.state==='pro' ? uiText`요기 Pro` : uiText`요기`,
     method:uiText`요기 제공`,model:stored.defaultModel};
   // The document that asked sees a failed check even when the saved plan is kept.
   const account=access?.state==='unavailable' ? YogiMembership.publicView(access) : stored;
@@ -126,18 +127,35 @@ globalThis.YogiRunGrants = (() => {
         record.windowId!==sender.tab.windowId || (goal!==undefined && record.goal!==goal)) return null;
     return await matches(record) ? record : null;
   }
-  function begin(msg,sender) {
+  async function liveGrant(owner,predicate) {
+    const state = await storage.get(null);
+    for (const [id,record] of Object.entries(state)) {
+      if (!id.startsWith('running-task:') || record?.owner!==owner || !predicate(record) || !await matches(record)) continue;
+      const tab = await chrome.tabs.get(record.tabId).catch(()=>null);
+      if (!tab || tab.discarded || tab.frozen) continue;
+      const frame = await chrome.webNavigation?.getFrame?.({tabId:record.tabId,frameId:0}).catch(()=>null);
+      const handoffs = Object.values(state['agent-navigation-runs:'+record.windowId] || {});
+      if (!frame || frame.documentId===record.documentId || handoffs.some(p=>p.runId===record.runId && p.expires>Date.now()))
+        return record;
+    }
+    return null;
+  }
+  const find = (owner,runId) => liveGrant(owner,record=>record.runId===runId);
+  const busy = (account,exceptId,exceptTab) => liveGrant(account.owner,record=>record.runId!==exceptId && record.tabId!==exceptTab);
+  function begin(msg,sender,workerLaunch=false) {
     return change(async()=>{
-      if (sender.tab.active===false || !Number.isInteger(sender.tab.windowId) || typeof msg.runId!=='string' || !taskIdPattern.test(msg.runId) ||
+      if ((!workerLaunch && sender.tab.active===false) || !Number.isInteger(sender.tab.windowId) || typeof msg.runId!=='string' || !taskIdPattern.test(msg.runId) ||
           typeof msg.goal!=='string' || !msg.goal.trim() || msg.goal.length>1000) throw modelFailure('document_changed');
       // MessageSender.tab is Chrome's snapshot at submission. A switch during this
       // asynchronous validation is fine; the URL, document and window must still match.
-      await modelDocument(sender,msg.observedURL,sender.tab.active===true);
+      await modelDocument(sender,msg.observedURL,workerLaunch || sender.tab.active===true);
       const state=await modelState(msg.expectedModelRevision);
       if (!Number.isSafeInteger(msg.expectedModelRevision) || !['auto','browser'].includes(state.approvalMode) ||
           msg.approvalRevision!==state.approvalRevision) throw modelFailure('stale');
       const account=YogiMembership.check(state.accountBinding || {state:'signed_out'});
       await YogiMembership.unchanged(account);
+      if (!YogiMembership.can(account,'parallel') && await busy(account,msg.runId,workerLaunch ? undefined : sender.tab.id))
+        throw Error(uiText`다른 작업이 진행 중이에요. 끝난 뒤 다시 요청하거나 Max로 동시에 실행하세요.`);
       await storage.set({[key(sender.tab.id)]:{tabId:sender.tab.id,windowId:sender.tab.windowId,
         documentId:sender.documentId,runId:msg.runId,goal:msg.goal,mode:state.approvalMode,
         approvalRevision:state.approvalRevision,modelRevision:state.modelRevision,owner:account.owner}});
@@ -153,7 +171,7 @@ globalThis.YogiRunGrants = (() => {
       await storage.remove(key(sender.tab.id));
     });
   }
-  function rememberIntent(grant, reply, signal) {
+  function rememberIntent(grant, reply, signal, listLookup) {
     return change(async()=>{
       const record=await read(grant.tabId);
       signal.throwIfAborted();
@@ -164,6 +182,7 @@ globalThis.YogiRunGrants = (() => {
       // The hosted reply has already passed the intent schema in YogiAccount.model.
       // Only the goal classification follows the task, never page data or target IDs.
       record.intent={action:reply.action,value:reply.value};
+      record.listLookup=listLookup===true;
       await storage.set({[key(grant.tabId)]:record});
     });
   }
@@ -209,7 +228,7 @@ globalThis.YogiRunGrants = (() => {
   chrome.tabs?.onReplaced?.addListener((_added,removed)=>forget(removed));
   chrome.tabs?.onDetached?.addListener(forget);
   chrome.tabs?.onUpdated?.addListener((id,delta)=>{if (delta.frozen || delta.discarded) forget(id);});
-  return {begin,end,forSource,rememberIntent,transfer,consumeNavigationRecovery};
+  return {begin,end,forSource,rememberIntent,transfer,consumeNavigationRecovery,busy,find};
 })();
 async function openSettingsTab(windowId) {
   // First install has no window to target; otherwise stay in the window that asked.
@@ -221,7 +240,7 @@ async function openSettingsTab(windowId) {
 
 chrome.runtime.onInstalled?.addListener(({ reason }) => {
   ensureUninstallSurvey();
-  if (reason === 'install') void openSettingsTab().catch(() => {});
+  if (reason === 'install') void chrome.tabs.create({url:chrome.runtime.getURL('welcome.html'), active:true}).catch(() => {});
 });
 
 // Chrome opens the action popup even on tabs that cannot host a content script.
@@ -273,6 +292,18 @@ async function notifyHistoryDeletion(result) {
   }
   return result;
 }
+if (globalThis.YogiWork) {
+  YogiWork.kick();
+  chrome.alarms.onAlarm.addListener(alarm => { if (alarm.name === YogiWork.alarm) YogiWork.kick(); });
+  chrome.runtime.onStartup?.addListener(YogiWork.kick);
+  chrome.windows.onCreated?.addListener(YogiWork.kick);
+  chrome.permissions.onAdded?.addListener(YogiWork.kick);
+  chrome.tabs.onUpdated.addListener((id,change) => {
+    if (change.status !== 'complete') return;
+    const key=YogiWork.tabKey(id);
+    void chrome.storage.session.get(key).then(s=>{if(s[key]) YogiWork.kick();}).catch(()=>{});
+  });
+}
 const retryHistory = () => { void globalThis.YogiHistory?.retryPending().catch(() => {}); };
 chrome.runtime.onStartup?.addListener(retryHistory);
 globalThis.addEventListener?.('online', retryHistory);
@@ -281,6 +312,8 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (changes.accountBinding?.oldValue?.owner !== changes.accountBinding?.newValue?.owner ||
       changes.yogiCloudSession?.oldValue?.userId !== changes.yogiCloudSession?.newValue?.userId)
     void broadcast('chatAccountChanged', {});
+  if (changes.yogiCloudSession || changes.approvalMode ||
+      changes.accountBinding?.oldValue?.state !== changes.accountBinding?.newValue?.state) globalThis.YogiWork?.kick();
   if (changes.language) void broadcast('language', {language:globalThis.YogiI18n?.normalize(changes.language.newValue) || 'ko'});
   if (changes.theme) void broadcast('theme', {theme:configStore.theme(changes.theme.newValue)});
   if (changes.guideTextSize || changes.speechRate || changes.narrationVoice || changes.readAloud || changes.showSuggestions) {
@@ -331,6 +364,12 @@ async function handle(msg, sender) {
   if (content && msg.type === 'voiceCaptureStop') return YogiVoiceCapture.cancel(sender,msg);
   if (content && msg.type === 'openVoicePage') return YogiVoiceBridge.open(await modelDocument(sender,msg.observedURL),msg);
   if (msg.type === 'toolbarOpen') return openFromToolbar(msg, sender);
+  if (['workCreate','workList','workRemove','workContinue','workOpen'].includes(msg.type)) {
+    const starter = sender.frameId===0 && (sender.url===chrome.runtime.getURL('start.html') ||
+      (msg.type==='workCreate' && !!sender.tab && sender.url===chrome.runtime.getURL('welcome.html')));
+    if (!content && !trusted && !starter) throw Error(uiText`허용되지 않은 화면이에요.`);
+    return YogiWork.handle(msg,sender,trusted,starter);
+  }
   if (msg.type === 'startWebGoal') return YogiTabs.startWebGoal(msg,sender);
   if (sender.url === chrome.runtime.getURL('start.html') + '#permission' && sender.frameId === 0 &&
       ['getStartPermission','finishStartPermission','cancelStartPermission'].includes(msg.type)) {
@@ -338,7 +377,12 @@ async function handle(msg, sender) {
   }
   if (sender.frameId===0 && sender.url?.startsWith(chrome.runtime.getURL('handoff-access.html')+'?') &&
       ['agentAccessInfo','agentAccessFinish','agentAccessCancel'].includes(msg.type)) return YogiHandoffPermission.handle(msg,sender);
-  if (!trusted && !content) throw Error(uiText`허용되지 않은 화면이에요.`);
+  const tourAccount = sender.frameId === 0 && sender.url === chrome.runtime.getURL('welcome.html') &&
+    ['accountStatus','accountSignIn'].includes(msg.type);
+  if (!trusted && !content && !tourAccount) throw Error(uiText`허용되지 않은 화면이에요.`);
+  if ((trusted || content) && msg.type==='planCompare') return YogiPlans.compare(content ? await modelDocument(sender,msg.observedURL) : sender);
+  if (content && msg.type==='planPickResource') return YogiPlans.pick(await modelDocument(sender,msg.observedURL));
+  if (trusted && sender.frameId===0 && msg.type==='planSettings') return YogiPlans.settings(msg,sender);
   if (content && msg.type === 'firstUse') return offerFirstUse(sender);
   if(content && ['computerPrepare','computerStep','computerInput','computerClose'].includes(msg.type)) return YogiComputerWorker.handle(msg,sender);
   if (content && msg.type === 'agentBegin') return YogiRunGrants.begin(msg,sender);
@@ -365,8 +409,10 @@ async function handle(msg, sender) {
   }
   if (['historyList','historyImport','historyDelete','historyStart','historyReply','historyOutcome'].includes(msg.type)) {
     const done=content && msg.type==='historyOutcome' && typeof msg.runId==='string' && taskIdPattern.test(msg.runId);
+    if (done) await globalThis.YogiWork?.outcome(msg,sender);
     const [result]=await Promise.all([YogiHistory.handle(msg,sender,trusted),
       done && YogiRunGrants.end(sender,msg.runId),done && YogiAgentSession.finished(sender,msg.runId)]);
+    if (done) globalThis.YogiWork?.kick();
     return notifyHistoryDeletion(result);
   }
   const documentKey = sender.documentId;
@@ -394,7 +440,7 @@ async function handle(msg, sender) {
           return {...selection,checkoutOpened:false};
       }
       YogiMembership.check(access);
-      if (access.state!=='pro') {
+      if (access.state==='free') {
         const {url}=await YogiAccount.checkout(msg.expectedPriceKrw,msg.expectedAllowance,msg.intervalMonths);
         if (access.session!==await YogiAccount.accountKey()) throw modelFailure('stale');
         if (content) await modelDocument(sender);
@@ -448,7 +494,7 @@ async function handle(msg, sender) {
     }
     const access = await YogiMembership.read();
     const state = await configStore.read();
-    return { searchHome:YogiDestinations.searchOrigin(state.searchHome), language:state.language, color: state.color, theme:state.theme, logoCorner:state.logoCorner, guideTextSize:state.guideTextSize, speechRate:state.speechRate, narrationVoice:state.narrationVoice, readAloud:state.readAloud, showSuggestions:state.showSuggestions, computerControl:state.computerControl, ...publicSelection(state,access), ...configStore.approval(state) };
+    return { searchHome:YogiDestinations.searchHomepage(state.searchHome), language:state.language, color: state.color, theme:state.theme, logoCorner:state.logoCorner, guideTextSize:state.guideTextSize, speechRate:state.speechRate, narrationVoice:state.narrationVoice, readAloud:state.readAloud, showSuggestions:state.showSuggestions, computerControl:state.computerControl, ...publicSelection(state,access), ...configStore.approval(state) };
   }
   if (msg.type === 'setApprovalMode') return saveApproval(msg.approvalMode);
   if (msg.type === 'setLogoCorner' && configStore.logoCorners.includes(msg.corner)) {
@@ -497,7 +543,7 @@ async function handle(msg, sender) {
       await checkDocument();
       options.signal.throwIfAborted();
       const intentRequest=grant && payload.phase==='intent';
-      if (intentRequest && grant.intent) {
+      if (intentRequest && grant.intent && (grant.listLookup===true)===(payload.listLookup===true)) {
         answerReady=true;
         return {answer:{observationId:payload.observationId,...grant.intent},model:YogiMembership.serviceName,usedImage:false};
       }
@@ -507,7 +553,7 @@ async function handle(msg, sender) {
       if (current.controller.signal.aborted) throw current.controller.signal.reason?.code==='document_changed'
         ? current.controller.signal.reason : modelFailure('stale');
       await checkDocument();
-      if (intentRequest) await YogiRunGrants.rememberIntent(grant,result.reply,current.controller.signal);
+      if (intentRequest) await YogiRunGrants.rememberIntent(grant,result.reply,current.controller.signal,payload.listLookup);
       answerReady=true;
       return {answer:agent ? result.reply : guidanceReply(result.reply,payload,msg.payload.draft===true),
         model:YogiMembership.serviceName,...(agent ? {usedImage:result.usedImage===true} : {})};

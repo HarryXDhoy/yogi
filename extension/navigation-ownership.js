@@ -28,7 +28,7 @@ globalThis.YogiNavigation = (() => {
   }
   function validRecord(record) {
     return record && typeof record.runId === 'string' && /^[a-zA-Z0-9_-]{1,96}$/.test(record.runId) &&
-      Number.isInteger(record.step) && record.step >= 0 && record.step <= 32 &&
+      YogiTaskLimits.validStep(record.step) &&
       tabId(record.windowId) && tabId(record.sourceTab) && opaque(record.sourceDocument) &&
       (record.targetTab === null || tabId(record.targetTab)) && webURL(record.expectedURL) &&
       Number.isFinite(record.expires);

@@ -3,7 +3,7 @@ const assert=require('node:assert/strict');
 const {readFileSync}=require('node:fs');
 const {join}=require('node:path');
 const vm=require('node:vm');
-const source=readFileSync(join(__dirname,'../extension/navigation-ownership.js'),'utf8');
+const source=['task-limits','navigation-ownership'].map(name=>readFileSync(join(__dirname,'../extension',name+'.js'),'utf8')).join('\n');
 
 function fixture() {
   let now=100000;
@@ -180,3 +180,11 @@ test('late events for the exact owned reservation do not interrupt the real back
   assert.equal((await f.read(r)).documentId,'DEST_exact');
 });
 
+
+test('a long-task lease accepts only bounded step numbers and rejects an earlier step after restart',async()=>{
+  const f=fixture(),record=f.record({step:200});
+  await f.api.begin(record,{kind:'click'});
+  f.restart();
+  await assert.rejects(f.api.begin({...record,step:199},{kind:'click'}));
+  for (const step of [257,-1,0.1,Number.MAX_SAFE_INTEGER]) await assert.rejects(f.api.begin({...record,step},{kind:'click'}));
+});

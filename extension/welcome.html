@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <script src="english.js"></script>
+    <script src="i18n.js"></script>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="color-scheme" content="light dark">
+    <title>요기 · 처음 만나기</title>
+    <link rel="icon" href="icons/icon-48.png">
+    <link rel="stylesheet" href="settings.css">
+    <link rel="stylesheet" href="welcome.css">
+    <script src="theme.js"></script>
+    <script src="theme-page.js"></script>
+  </head>
+  <body>
+    <main class="tour" data-step="0">
+      <header class="mast">
+        <div class="brand"><img src="icons/icon-48.png" width="28" height="28" alt=""><strong>요기</strong></div>
+        <button type="button" id="skip" class="quiet">건너뛰기</button>
+      </header>
+
+      <section class="page" data-page="0" aria-labelledby="t0">
+        <h1 id="t0">안녕하세요, 요기예요.</h1>
+        <p class="lead">웹에서 할 일을 한 문장으로 적어 주세요. 필요한 페이지를 찾아가고, 선택이 필요하면 물어볼게요.</p>
+        <div class="row">
+          <button type="button" class="primary" id="try-first">첫 무료 작업 시작</button>
+          <button type="button" class="quiet" data-next>작동 모습 보기</button>
+        </div>
+      </section>
+
+      <section class="page" data-page="1" aria-labelledby="t1" hidden>
+        <h1 id="t1">이렇게 일해요</h1>
+        <div class="demo">
+          <div class="stage" id="stage" aria-label="요기가 연습 페이지에서 일하는 모습">
+            <div class="chrome" aria-hidden="true"><i></i><i></i><i></i><span>연습 페이지 · 장보기 목록</span></div>
+            <div class="sheet">
+              <h2>장보기 목록</h2>
+              <div class="adder"><input id="demo-input" type="text" readonly tabindex="-1" aria-label="추가할 물건" placeholder="추가할 물건"><button type="button" id="demo-add" tabindex="-1">추가</button></div>
+              <div id="demo-choice" class="demo-choice" role="group" aria-labelledby="demo-question" hidden>
+                <b id="demo-question">어떤 음료를 담을까요?</b>
+                <button type="button">우유</button><button type="button">물</button>
+              </div>
+              <ul id="demo-list"></ul>
+            </div>
+            <p class="ask" id="demo-ask" aria-live="polite"></p>
+            <div class="pill" id="demo-pill" hidden><span id="demo-face"></span><b id="demo-status" role="status"></b><kbd>Esc</kbd></div>
+            <span class="rest" id="demo-rest" aria-hidden="true"></span>
+          </div>
+          <ol class="beats" id="beats">
+            <li><b>화면을 읽어요</b><span>지금 보이는 버튼과 글을 살펴보고 다음에 할 일을 정해요.</span></li>
+            <li><b>직접 조작해요</b><span>선택이 필요하면 물어봐요. 답하면 커서가 대상을 둘러싸고 눌러요.</span></li>
+            <li><b>결과를 확인해요</b><span>화면이 실제로 바뀌었는지 보고 나서 끝났다고 말해요.</span></li>
+          </ol>
+        </div>
+        <p class="done" id="demo-done" role="status"></p>
+        <div class="row"><button type="button" class="quiet" id="replay" hidden>다시 보기</button></div>
+      </section>
+
+      <section class="page" data-page="2" aria-labelledby="t2" hidden>
+        <h1 id="t2">맡겨도 되는 이유</h1>
+        <ul class="cards">
+          <li><b>언제든 멈출 수 있어요</b><span>Esc를 누르거나 멈추기를 누르면 그 자리에서 손을 떼요.</span></li>
+          <li><b>보내기·결제·삭제는 직접 하세요</b><span>되돌리기 어려운 마지막 한 번은 요기가 누르지 않아요.</span></li>
+          <li><b>보던 탭은 그대로예요</b><span>다른 탭을 보고 있어도 요기는 작업 탭에서만 일해요.</span></li>
+        </ul>
+      </section>
+
+      <section class="page" data-page="3" aria-labelledby="t3" hidden>
+        <h1 id="t3">첫 부탁을 해 보세요</h1>
+        <p class="lead" id="account-line" role="status">로그인 상태를 확인하고 있어요.</p>
+        <div class="row"><button type="button" class="primary" id="login" hidden>Google로 로그인</button></div>
+        <form id="first" class="first" hidden>
+          <label class="sr-only" for="first-goal">요기에게 맡길 일</label>
+          <textarea id="first-goal" rows="2" maxlength="1000" placeholder="세종대왕이 태어난 해를 찾아줘"></textarea>
+          <div class="chips" id="chips" role="group" aria-label="예시"></div>
+          <div class="row"><button type="submit" class="primary" id="first-start">시작하기</button></div>
+        </form>
+        <p id="launch-status" role="status"></p>
+        <p class="hint">다음부터는 아무 웹페이지에서 Chrome 오른쪽 위 퍼즐 아이콘을 누르고 요기를 고르면 돼요.</p>
+      </section>
+
+      <footer class="nav">
+        <button type="button" class="quiet" id="back" hidden>이전</button>
+        <ol class="dots-nav" id="progress" aria-label="안내 단계"><li></li><li></li><li></li><li></li></ol>
+        <button type="button" class="primary" id="next" hidden>다음</button>
+      </footer>
+    </main>
+    <script src="destinations.js"></script>
+    <script src="routines.js"></script>
+    <script src="cursor.js"></script>
+    <script src="control-indicator.js"></script>
+    <script src="welcome.js"></script>
+  </body>
+</html>

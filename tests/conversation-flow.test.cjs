@@ -41,7 +41,7 @@ function profile(language = '') {
     for (const name of ['english','i18n']) vm.runInContext(readFileSync(join(__dirname,'../extension',name+'.js'),'utf8'),ctx);
     ctx.YogiI18n.set(language);
   }
-  for (const name of ['conversation-history','chat-panel','destinations','agent-model','agent-runner']) {
+  for (const name of ['conversation-history','chat-panel','destinations','agent-model','task-limits','agent-runner']) {
     vm.runInContext(readFileSync(join(__dirname,'../extension',name+'.js'),'utf8'),ctx,{filename:name+'.js'});
   }
   function open({incognito=false}={}) {
@@ -113,6 +113,22 @@ test('a finished answer stays finished and reads naturally in either display lan
       assert.equal(shown(),language==='en' ? 'Task stopped.' : '작업을 중단했어요.');
     }
   }
+});
+
+test('a restored turn keeps its disclosure open and translates its controls once preferences arrive',async () => {
+  const {open,ctx}=profile('ko'), panel=open();
+  const {id}=await panel.begin('원문에서 이름을 찾아줘');
+  await panel.reply(id, 'Lena');
+  const block=panel.root.querySelector('.chatLog').children[0], details=block.children[1].children[1];
+  const summary=details.children[0];
+  assert.equal(summary.textContent,'안내 자세히 보기');
+  details.open=true;
+  ctx.YogiI18n.set('en');
+  panel.chat.relocalize();
+  assert.equal(details.children[0],summary);
+  assert.equal(summary.textContent,'Show details');
+  assert.equal(details.open,true);
+  assert.equal(block.children[0].textContent,'원문에서 이름을 찾아줘');
 });
 
 test('a later question gets the useful guidance of a stopped turn before its stop notice in either display language',async () => {

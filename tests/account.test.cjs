@@ -302,6 +302,23 @@ test('offline readiness checks the installed folder or chosen ZIP without leakin
     assert.match(missingPro.stdout,/YOGI_PRO_MODEL — 미입력/);
     writeFileSync(envFile,configured.replace('private-trial-model','gpt-6.2-sol'));
     assert.equal(check('--zip',archive).status,0);
+    const catalogOnly = [
+      'YOGI_MODEL_API_KEY=fixture-private-model-key',
+      'GROBLE_WEBHOOK_SECRET=fixture-private-webhook',
+      'YOGI_AGENT_OFFERS=\'' + JSON.stringify({sales:[{tier:'max',months:12,amount:10000,monthlyBudget:100,
+        productId:'private-product',url:'https://groble.im/private-catalog-path'}],trials:[]}) + '\'',
+    ].join('\n');
+    writeFileSync(envFile,catalogOnly);
+    const catalogCheck=check('--zip',archive);
+    assert.equal(catalogCheck.status,0,catalogCheck.stdout);
+    assert.match(catalogCheck.stdout,/판매 조건 1개/);
+    assert.doesNotMatch(catalogCheck.stdout,/fixture-private|private-product|private-catalog-path/);
+    writeFileSync(envFile,catalogOnly.replace('GROBLE_WEBHOOK_SECRET=fixture-private-webhook','GROBLE_WEBHOOK_SECRET='));
+    assert.equal(check('--zip',archive).status,1);
+    writeFileSync(envFile,catalogOnly.replace('"amount":10000','"amount":-1'));
+    assert.equal(check('--zip',archive).status,1);
+    writeFileSync(envFile,'YOGI_MODEL_API_KEY=example\nYOGI_AGENT_OFFERS={"sales":[],"trials":[]}');
+    assert.equal(check('--zip',archive).status,0);
     writeFileSync(envFile,'YOGI_MODEL_API_KEY="" # 아직 비어 있음\n');
     const partial=check('--zip',archive);
     assert.equal(partial.status,1);

@@ -6,7 +6,7 @@ globalThis.YogiMembership = (() => {
   const descriptions = {
     get setup() { return uiText`요기의 로그인 서버가 아직 설정되지 않았어요.`; },
     get unavailable() { return uiText`이용권 상태를 확인하지 못했어요. 상태를 다시 확인해 주세요.`; },
-    get signed_out() { return uiText`Google로 로그인하면 매달 10건까지 무료로 요청할 수 있어요.`; },
+    get signed_out() { return uiText`Google로 로그인하면 무료 작업을 시작할 수 있어요.`; },
     get stale() { return uiText`계정이나 이용 상태가 바뀌었어요. 현재 화면에서 다시 시도해 주세요.`; },
   };
   const transientIssues=['network','limit','auth_busy','service_busy'];
@@ -19,8 +19,9 @@ globalThis.YogiMembership = (() => {
     const annualOffer=Number.isSafeInteger(annual?.priceKrw) && annual.priceKrw>0 &&
       Number.isSafeInteger(annual.monthlyBudgetKrw) && annual.monthlyBudgetKrw>0
       ? {priceKrw:annual.priceKrw,monthlyBudgetKrw:annual.monthlyBudgetKrw} : null;
-    return {state:a.state, ...issue, usage, proAllowance, annualOffer,
-      billingIntervalMonths:a.state==='pro' && [1,12].includes(a.billingIntervalMonths) ? a.billingIntervalMonths : null, proEndsAt:a.proEndsAt || null, defaultModel:a.defaultModel ? serviceName() : '',
+    return {state:a.state,...(a.usagePeriod==='day' ? {usagePeriod:'day'} : {}),
+      ...(Array.isArray(a.sales) && Array.isArray(a.trials) ? {sales:a.sales,trials:a.trials,trial:a.trial===true} : {}), ...issue, usage, proAllowance, annualOffer,
+      billingIntervalMonths:['pro','max'].includes(a.state) && [1,12].includes(a.billingIntervalMonths) ? a.billingIntervalMonths : null, proEndsAt:a.proEndsAt || null, defaultModel:a.defaultModel ? serviceName() : '',
       monthlyPriceKrw:Number.isSafeInteger(a.monthlyPriceKrw) && a.monthlyPriceKrw>0 ? a.monthlyPriceKrw : null};
   }
   async function selectionKey(account) {
@@ -31,12 +32,12 @@ globalThis.YogiMembership = (() => {
     return Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,'0')).join('');
   }
   function check(view) {
-    if (view.state !== 'free' && view.state !== 'pro') fail(view.state in descriptions ? view.state : 'signed_out');
+    if (!['free','pro','max'].includes(view.state)) fail(view.state in descriptions ? view.state : 'signed_out');
     return view;
   }
   async function unchanged(view) {
     if (view.session !== await YogiAccount.accountKey()) fail('stale');
-    const until=view.state==='pro' ? view.proEndsAt : null;
+    const until=['pro','max'].includes(view.state) ? view.proEndsAt : null;
     if (until && Date.parse(until)<=Date.now()) fail('stale');
   }
   async function load(session,statusOnly) {
@@ -52,7 +53,7 @@ globalThis.YogiMembership = (() => {
     if (account.state==='signed_out' && !owner) session='';
     if (session !== await YogiAccount.accountKey()) fail('stale');
     const view={...publicView(account),modelRevisionKey:await selectionKey(account),owner,session};
-    if ((account.state==='pro' || account.state==='free' || account.state==='unavailable') && (!owner || !session)) fail('stale');
+    if ((['free','pro','max','unavailable'].includes(account.state)) && (!owner || !session)) fail('stale');
     // An optional balance refresh must not replace a completed step or its
     // billing error when that separate status call temporarily loses network.
     if (statusOnly && account.state==='unavailable') return view;
@@ -63,13 +64,15 @@ globalThis.YogiMembership = (() => {
       // A lost connection says nothing about the plan. Report it to the caller, but
       // keep the last verified binding so it cannot cancel work in other tabs.
       if (account.state==='unavailable' && transientIssues.includes(account.issue) && previous.session===session &&
-          previous.owner===owner && ['free','pro'].includes(previous.state)) return;
+          previous.owner===owner && ['free','pro','max'].includes(previous.state)) return;
       if (previous.session===session && previous.owner===owner && previous.state===account.state && previous.issue===account.issue &&
           (previous.proEndsAt ?? null)===view.proEndsAt &&
           await selectionKey(previous)===view.modelRevisionKey) {
         // Charging or settling usage must keep the same model revision
         // so all subsequent steps can finish and other tabs see the new balance.
-        if (previous.defaultModel!==view.defaultModel || previous.modelRevisionKey!==view.modelRevisionKey ||
+        if (previous.trial!==view.trial || previous.usagePeriod!==view.usagePeriod ||
+            JSON.stringify(previous.sales)!==JSON.stringify(view.sales) || JSON.stringify(previous.trials)!==JSON.stringify(view.trials) ||
+            previous.defaultModel!==view.defaultModel || previous.modelRevisionKey!==view.modelRevisionKey ||
             (previous.monthlyPriceKrw ?? null)!==view.monthlyPriceKrw ||
             (previous.billingIntervalMonths ?? null)!==view.billingIntervalMonths ||
             previous.annualOffer?.priceKrw!==view.annualOffer?.priceKrw ||
@@ -108,5 +111,12 @@ globalThis.YogiMembership = (() => {
     if (previous) await previous.catch(() => {});
     return read(true);
   }
-  return {get serviceName() { return serviceName(); },read,check,publicView,unchanged,refreshAfterStep};
+  function can(view,feature) {
+    if (!['free','pro','max'].includes(view?.state)) return false;
+    if (view.state!=='free' && !(Date.parse(view.proEndsAt)>Date.now())) return false;
+    if (feature==='connections') return view.state!=='free';
+    if (feature==='parallel' || feature==='projects') return view.state==='max';
+    return feature==='browser' || feature==='routines';
+  }
+  return {can,get serviceName() { return serviceName(); },read,check,publicView,unchanged,refreshAfterStep};
 })();

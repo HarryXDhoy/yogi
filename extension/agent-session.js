@@ -164,8 +164,10 @@ globalThis.YogiAgentSession = (() => {
     const sourceURL=webURL(msg.sourceURL ?? sender.url);
     if (!sourceURL || new URL(sourceURL).origin!==new URL(sender.url).origin) throw stale();
     if (!expectedURL || !validId(msg.runId) || typeof msg.goal !== 'string' ||
-        !msg.goal.trim() || msg.goal.length > 1000 || !Number.isInteger(msg.step) || msg.step < 0 || msg.step > 32 ||
-        !Array.isArray(msg.history) || msg.history.length > 32 || !sender.documentId || sender.frameId !== 0) throw stale();
+        !msg.goal.trim() || msg.goal.length > 1000 || !YogiTaskLimits.validStep(msg.step) ||
+        !Array.isArray(msg.history) || msg.history.length > YogiTaskLimits.historySize || !sender.documentId || sender.frameId !== 0) throw stale();
+    if (msg.priorKeys!==undefined && (!Array.isArray(msg.priorKeys) || msg.priorKeys.length>YogiTaskLimits.maxSteps ||
+        !msg.priorKeys.every(YogiTaskLimits.validKey))) throw stale();
     const history = msg.history.map(row => {
       if (!row || ['action','target','result'].some(k => typeof row[k] !== 'string' || row[k].length > 360) ||
           (row.key !== undefined && (typeof row.key !== 'string' || row.key.length > 360))) throw stale();
@@ -173,8 +175,11 @@ globalThis.YogiAgentSession = (() => {
       const {action,target,result} = row;
       return {action,target,result,...(row.key ? {key:row.key} : {}),...(row.value ? {value:row.value} : {})};
     });
+    const userAnswers = msg.userAnswers===undefined ? [] : YogiAgentModel.checkedAnswers(msg.userAnswers);
     const attachments = msg.attachments === undefined ? [] : YogiAgentModel.checkedAttachments(msg.attachments);
     return {runId:msg.runId, goal:msg.goal.trim(), history, step:msg.step, expectedURL,
+      ...(msg.priorKeys?.length ? {priorKeys:[...new Set(msg.priorKeys)]} : {}),
+      ...(userAnswers.length ? {userAnswers} : {}),
       ...(msg.stopAfterNavigation===true ? {stopAfterNavigation:true} : {}),
       ...(sender.tab.incognito ? {incognito:true} : {}),
       ...(attachments.length ? {attachments} : {}),
@@ -527,6 +532,7 @@ globalThis.YogiAgentSession = (() => {
       await persist(record);
     }
     await stillAuthorized(record);
+    await globalThis.YogiI18n?.connectStorage?.();
     const hostname = new URL(frame.result).hostname;
     const detoured = frame.documentId===record.detourDocument;
     // The planner reads this on the page that opened and decides whether it is the right one.
@@ -547,7 +553,7 @@ globalThis.YogiAgentSession = (() => {
         func:url=>globalThis.YogiPageAgent.publicNavigationURL(url),args:[record.clickTargetId ? '' : record.expectedURL]});
       const tried=record.grant.recoveryTried || [];
       const expectedURL=known?.documentId===frame.documentId && known.result!==frame.result && !tried.includes(known.result) ? known.result : '';
-      const home=YogiDestinations.searchOrigin((await chrome.storage.local.get('searchHome')).searchHome);
+      const home=YogiDestinations.searchHomepage((await chrome.storage.local.get('searchHome')).searchHome);
       const searchHome=home && new URL(frame.result).origin!==new URL(home).origin && !tried.includes(home) ? home : '';
       if (expectedURL || searchHome) recovery={step:record.step,expectedURL,searchHome};
     }
@@ -558,7 +564,9 @@ globalThis.YogiAgentSession = (() => {
       for (let attempt=0; attempt<2; attempt++) {
         await stillAuthorized(record,false);
         reply = await chrome.tabs.sendMessage(tab.id, {type:'agentResume',runId:record.runId,goal:record.goal,
-          history,step:record.step,expectedURL:frame.result,expectedModelRevision:record.modelRevision,approvalRevision:record.approvalRevision,
+          language:globalThis.YogiI18n?.preference || 'ko',
+          history,step:record.step,...(record.priorKeys ? {priorKeys:record.priorKeys} : {}),expectedURL:frame.result,expectedModelRevision:record.modelRevision,approvalRevision:record.approvalRevision,
+          ...(record.userAnswers?.length ? {userAnswers:record.userAnswers} : {}),
           ...(record.stopAfterNavigation ? {stopAfterNavigation:true} : {}),
           ...(record.attachments ? {attachments:record.attachments} : {}),
           ...(record.grant ? {backgroundAuthorized:true} : {}),
@@ -708,6 +716,10 @@ globalThis.YogiAgentSession = (() => {
     const explicit = msg.type === 'agentOpen', following = msg.type === 'agentFollow';
     const returning = msg.type==='agentReturn';
     const opening = explicit || following || returning, newTab = msg.newTab === true;
+    if (record.step>YogiTaskLimits.windowSize) {
+      const {accountBinding}=await chrome.storage.local.get('accountBinding');
+      if (!YogiTaskLimits.extended(accountBinding?.state) || !(Date.parse(accountBinding.proEndsAt)>Date.now())) throw stale();
+    }
     if (record.attachments) {
       record.fileSession = await YogiAccount.accountKey();
       if (!record.fileSession) throw stale();
@@ -734,7 +746,7 @@ globalThis.YogiAgentSession = (() => {
         ![recovery.expectedURL,recovery.searchHome].includes(record.expectedURL))) throw stale();
     const search = explicit && msg.searchHome === true &&
       (recovery ? record.expectedURL===recovery.searchHome : !YogiDestinations.explicitURLs(record.goal).length &&
-        record.expectedURL === YogiDestinations.searchOrigin((await chrome.storage.local.get('searchHome')).searchHome));
+        record.expectedURL === YogiDestinations.searchHomepage((await chrome.storage.local.get('searchHome')).searchHome));
     if (explicit && !recovery && !search && !YogiDestinations.explicitURLs(record.goal).includes(record.expectedURL))
       throw Error(uiText`열 웹 주소를 질문에 직접 적어 주세요.`);
     if (following && !newTab) throw stale();
