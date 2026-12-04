@@ -98,16 +98,25 @@ test('a native GET receipt requires the complete verified form and Chrome submis
 });
 
 test('a native GET child is attributed on the source, initial URL and form commit',async()=>{
-  const f=fixture(),r=f.record({targetTab:null,beforeClick:[1],expectedURL:'https://source.example/find?q=snow'});
+  for (const createdURL of ['form','about:blank']) for (const cause of ['link','form_submit']) {
+    const f=fixture(),r=f.record({targetTab:null,beforeClick:[1],expectedURL:'https://source.example/find?q=snow'});
+    const actual=r.expectedURL+'&language=en';
+    await f.api.begin(r,{kind:'click',formURL:actual});
+    await f.emit('onCreatedNavigationTarget',{sourceTabId:1,sourceFrameId:0,tabId:12,url:r.expectedURL});
+    assert.equal(await f.api.child(r,12),false);
+    await f.emit('onCreatedNavigationTarget',{sourceTabId:1,sourceFrameId:0,tabId:11,url:createdURL==='form' ? actual : createdURL});
+    assert.equal(await f.api.child(r,11),true);
+    await f.before({...r,targetTab:11},actual);
+    await f.commit({...r,targetTab:11},{url:actual,transitionType:cause});
+    const arrived=await f.read(r,11);
+    if (cause==='link' && createdURL==='about:blank') assert.equal(arrived.state,'interrupted');
+    else assert.equal(arrived.formSubmission,true);
+  }
+  const f=fixture(),r=f.record({targetTab:1,beforeClick:[1],expectedURL:'https://source.example/find?q=snow'});
   const actual=r.expectedURL+'&language=en';
   await f.api.begin(r,{kind:'click',formURL:actual});
-  await f.emit('onCreatedNavigationTarget',{sourceTabId:1,sourceFrameId:0,tabId:12,url:r.expectedURL});
-  assert.equal(await f.api.child(r,12),false);
-  await f.emit('onCreatedNavigationTarget',{sourceTabId:1,sourceFrameId:0,tabId:11,url:actual});
-  assert.equal(await f.api.child(r,11),true);
-  await f.before({...r,targetTab:11},actual);
-  await f.commit({...r,targetTab:11},{url:actual,transitionType:'form_submit'});
-  assert.equal((await f.read(r,11)).formSubmission,true);
+  await f.emit('onCreatedNavigationTarget',{sourceTabId:1,sourceFrameId:0,tabId:10,url:actual});
+  assert.equal(await f.api.child(r,10),false,'a same-tab GET may not be claimed by a coincident new tab');
 });
 
 test('a fresh child first observed after redirect is bound only by the matching Chrome navigation target',async()=>{

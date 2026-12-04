@@ -93,8 +93,8 @@ function launch(profile) {
 function fixture(req, res) {
   if (req.url === '/redirect') { res.writeHead(302, {Location:'/schedule'}); return res.end(); }
   res.setHeader('Content-Type','text/html;charset=utf-8');
-  if (req.url === '/catalog') return res.end('<title>Catalog</title><h1>Catalog</h1>' +
-    '<form role="search" action="/catalog/results" method="get"><input type="search" name="q" aria-label="Search the catalog">' +
+  if (['/catalog','/catalog/new-tab'].includes(req.url)) return res.end('<title>Catalog</title><h1>Catalog</h1>' +
+    '<form role="search" action="/catalog/results" method="get" target="'+(req.url==='/catalog'?'_self':'_blank')+'"><input type="search" name="q" aria-label="Search the catalog">' +
     '<input type="hidden" name="language" value="en"><input type="hidden" name="context" value="'+catalogContext+'">' +
     '<button type="submit">Search</button></form>');
   const {pathname, searchParams} = new URL(req.url,'http://workshop.test');
@@ -264,19 +264,25 @@ async function run() {
       assert.deepEqual(arrival.userAnswers.map(({question,answer}) => [question,answer]),[[question,'Evening']]);
       console.log(version.product+' passed: selected Evening, followed the redirect into a new tab, read the time, and completed the original task.');
 
-      const search = await startTask('/catalog',searchGoal);
-      const result = await until('search outcome', () => [...history.values()].find(r => r.question === searchGoal && r.outcome));
-      assert.match(result.outcome,/^완료 · .*1986/,'native GET search should continue in the same tab: '+result.outcome);
-      assert.equal(history.size,2);
-      const resultPath = '/catalog/results?q=petrichor&language=en&context='+catalogContext;
-      assert.deepEqual(pages.filter(url => url.startsWith('/catalog/results')),[resultPath]);
-      assert.ok((await browser.targets('page')).some(t => t.targetId === search.initial.targetId && t.url === origin+resultPath));
-      const steps = requests.filter(r => r.payload.goal === searchGoal);
-      assert.deepEqual([...new Set(steps.map(r => r.taskId))],[result.id]);
-      assert.ok(!JSON.stringify(steps).includes(catalogContext),'the hidden catalog context reached the planner');
-      assert.ok(steps.some(r => r.payload.phase === 'verify' && r.payload.observation.some(line => line.includes(searchAnswer))),
-        'original task verified the answer on the search results page');
-      console.log(version.product+' passed: submitted the native GET search, kept hidden values out of the planner, and verified the year in the same tab.');
+      for (const newTab of [false,true]) {
+        const priorIds=new Set(history.keys()), priorCount=requests.length, priorPages=pages.length;
+        const previousTargets=new Set((await browser.targets('page')).map(t=>t.targetId));
+        const search=await startTask(newTab ? '/catalog/new-tab' : '/catalog',searchGoal);
+        const result=await until('search outcome', () => [...history.values()].find(r => !priorIds.has(r.id) && r.question===searchGoal && r.outcome));
+        assert.match(result.outcome,/^완료 · .*1986/,'native GET search should continue in its result tab: '+result.outcome);
+        assert.equal(history.size,priorIds.size+1);
+        const resultPath='/catalog/results?q=petrichor&language=en&context='+catalogContext;
+        assert.deepEqual(pages.slice(priorPages).filter(url => url.startsWith('/catalog/results')),[resultPath]);
+        const targets=await browser.targets('page');
+        assert.ok(targets.some(t => (t.targetId!==search.initial.targetId)===newTab && !previousTargets.has(t.targetId) && t.url===origin+resultPath));
+        if (newTab) assert.ok(targets.some(t => t.targetId===search.initial.targetId && t.url===search.start));
+        const steps=requests.slice(priorCount).filter(r => r.payload.goal===searchGoal);
+        assert.deepEqual([...new Set(steps.map(r => r.taskId))],[result.id]);
+        assert.ok(!JSON.stringify(steps).includes(catalogContext),'the hidden catalog context reached the planner');
+        assert.ok(steps.some(r => r.payload.phase==='verify' && r.payload.observation.some(line => line.includes(searchAnswer))),
+          'original task verified the answer on the search results page');
+        console.log(version.product+' passed: submitted the native GET search and verified the year in '+(newTab?'a new tab.':'the same tab.'));
+      }
     }
     await Promise.race([exercise(),badRequest]);
   } finally {

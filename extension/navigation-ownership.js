@@ -132,7 +132,7 @@ globalThis.YogiNavigation = (() => {
       if (navigation && details.timeStamp < navigation.lastAt) continue;
       const formArrival=navigation?.formSubmission && await matchesForm(lease,details.url);
       if (!navigation || !opaque(details.documentId) || !webURL(details.url) || !allowedCause(details) ||
-          navigation.formSubmission && details.transitionType!=='form_submit' ||
+          navigation.formSubmission && details.transitionType!=='form_submit' && !(lease.nativeChild?.formSubmission && details.transitionType==='link') ||
           prior && (details.documentId === prior.documentId || !details.transitionQualifiers.includes('client_redirect')) ||
           (navigation.formSubmission ? !formArrival : details.url !== navigation.initialURL) && !redirected(details) ||
           details.transitionType === 'typed' && lease.kind !== 'open' && !redirected(details)) {
@@ -160,9 +160,13 @@ globalThis.YogiNavigation = (() => {
           lease.sourceTab !== details.sourceTabId || lease.sourceTab === details.tabId ||
           receivedAt < lease.issuedAt || receivedAt > lease.claimUntil || lease.beforeClick.includes(details.tabId)) continue;
       const formSubmission=await matchesForm(lease,details.url);
+      if (lease.formFingerprint && lease.targetTab!==null) continue;
       if (details.url!=='about:blank' && (lease.formFingerprint ? !formSubmission : details.url!==lease.expectedURL)) continue;
       lease.targetTab = details.tabId;
-      lease.nativeChild = {tabId:details.tabId, url:details.url, createdAt:details.timeStamp};
+      // Chrome reports an actual target=_blank GET as a link in the new tab.
+      // Its creation must carry the exact verified submission to serve as proof.
+      lease.nativeChild = {tabId:details.tabId, url:formSubmission ? lease.expectedURL : details.url, createdAt:details.timeStamp,
+        ...(formSubmission ? {formSubmission:true} : {})};
       delete lease.pending;
       lease.phase = 'armed';
       // Creation itself supplies the initial URL if the child's before event ran first.
