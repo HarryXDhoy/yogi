@@ -48,7 +48,7 @@ async function fixture({paid=false,enabled='true',assessmentOnly=false}={}) {
     if (url.pathname==='/v1/responses/input_tokens') return Response.json({object:'response.input_tokens',input_tokens:2000});
     if (url.pathname==='/v1/responses') {
       state.onGeneration?.();
-      return Response.json({model:'gpt-6.2-sol',status:'completed',output:[{type:'message',role:'assistant',content:[{type:'output_text',text:JSON.stringify(state.answer)}]}],
+      return Response.json({model:'gpt-6.2-sol',status:'completed',output:state.output || [{type:'message',role:'assistant',content:[{type:'output_text',text:JSON.stringify(state.answer)}]}],
         usage:{input_tokens:2000,output_tokens:500,total_tokens:2500}});
     }
     if (url.pathname==='/v1/decisions') return state.decisionReply(body,opts);
@@ -69,9 +69,10 @@ async function fixture({paid=false,enabled='true',assessmentOnly=false}={}) {
 
 test('actual handler sends documented Decisions endpoint/body and returns exact selected action + stable metadata',async()=>{
   const f=await fixture();
+  f.state.decisionReply=body=>Response.json(receipt(body),{headers:{'x-request-id':'req_live-1234'}});
   const result=await f.submit({decisionRequired:true,image:png});
   assert.equal(result.status,200); assert.deepEqual(result.value.answer,answer);
-  assert.deepEqual(result.value.decision,{engine:'decisions',model:'gpt-6-luna',selected:'proposed_click',goalProbability:0.01,progressProbability:0.2});
+  assert.deepEqual(result.value.decision,{engine:'decisions',model:'gpt-6-luna',selected:'proposed_click',requestId:'req_live-1234',goalProbability:0.01,progressProbability:0.2});
   const [call]=f.calls('decisions');
   assert.equal(call.url.href,'https://api.openai.com/v1/decisions');
   assert.equal(call.opts.headers.authorization,'Bearer fixture-provider-key');
@@ -84,6 +85,14 @@ test('actual handler sends documented Decisions endpoint/body and returns exact 
   assert.equal(result.value.usedImage,true);
   assert.deepEqual(f.calls('yogi_reserve_decision')[0].body,{p_user_id:userId,p_request_id:observationId});
   assert.equal(f.provider().length,2);
+});
+
+test('a malformed provider request identifier is omitted from the action receipt',async()=>{
+  const f=await fixture();
+  f.state.decisionReply=body=>Response.json(receipt(body),{headers:{'x-request-id':'invalid response data'}});
+  const result=await f.submit();
+  assert.equal(result.status,200);
+  assert.equal(result.value.decision.requestId,undefined);
 });
 
 test('assessment endpoint keeps speech and Decisions outside its model and quota paths',async()=>{
@@ -330,4 +339,40 @@ test('abort before reservation, after reservation, after generation, during fetc
     if(['before','reserve'].includes(stage))assert.equal(f.provider().length,0);
     if(['decision','body'].includes(stage))assert.deepEqual(f.calls('yogi_settle_monthly_step').map(c=>c.body.p_actual_micro_krw),[12600000]);
   }
+});
+
+test('the native pointer dispatch contains exactly the one visible target and gesture chosen by Decisions',async()=>{
+  for (const choice of ['gesture_2_target_2','wait_for_update','blocked']) {
+    const f=await fixture();
+    const payload={...sample,candidates:[],goal:'Draw on the visible surface',observation:['Drawing canvas']};
+    const path=[{x:15,y:20},{x:40,y:50}];
+    const actions=[{type:'move',x:11,y:18},{type:'drag',path},{type:'click',x:900,y:900}];
+    f.state.output=[{type:'computer_call',call_id:'drawing_1',actions}];
+    f.state.decisionReply=body=>{
+      const choices=body.questions[2].choices.map(c=>c.value);
+      assert.deepEqual(choices,['blocked','wait_for_update','gesture_1_target_2','gesture_2_target_2']);
+      return Response.json(receipt(body,choice));
+    };
+    const computer={surfaces:[{id:'toolbar',kind:'button',name:'Settings',box:[70,12,80,22]},
+      {id:'art',kind:'canvas',name:'Canvas',box:[10,10,100,80]}]};
+    const {status,value}=await f.submit({image:png,payload,computer});
+    assert.equal(status,200);
+    assert.equal(f.calls('yogi_reserve_decision').length,1);
+    assert.equal(value.decision.selected,choice);
+    if (choice==='gesture_2_target_2') {
+      assert.equal(value.computer.targetId,'art');
+      assert.deepEqual(value.computer.actions,[{type:'drag',path}]);
+    } else if (choice==='wait_for_update') assert.deepEqual(value.computer.actions,[{type:'wait'}]);
+    else assert.equal(value.computer.status,'blocked');
+  }
+});
+test('invalid native surface scopes and absent Decisions never return native input',async()=>{
+  const f=await fixture();
+  for (const surfaces of [null,[{id:'x',kind:'button',name:'x',box:[9,0,3,10]}]]) {
+    assert.equal((await f.submit({image:png,computer:{surfaces}})).status,400);
+  }
+  assert.equal(f.provider().length,0);
+  const disabled=await fixture({enabled:'false'});
+  assert.equal((await disabled.submit({image:png,computer:{surfaces:[]}})).status,503);
+  assert.equal(disabled.provider().length,0);
 });

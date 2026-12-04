@@ -454,14 +454,13 @@ export function createHandler(env, send = fetch, assessmentOnly = false, connect
           if (typeof body.taskId!=='string' || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(body.taskId) ||
               body.taskGoal!==payload.goal) throw invalid();
           const image = checkedImage(body.image);
-          // Decisions selects the next page action. Intent, verification and computer
-          // calls use different reply contracts and must not reserve decision quota.
-          if (body.decisionRequired!==undefined && (payload.phase || body.computer!==undefined)) throw invalid();
+          // Read-only assessments are independent of action selection.
+          if (body.decisionRequired!==undefined && (payload.phase || body.computer?.verifyOnly)) throw invalid();
           let computer;
           if (body.computer!==undefined) {
             if (env('YOGI_MODEL_VISION')==='false') throw invalid();
             const context={secret:env('YOGI_MODEL_API_KEY')?.trim(),user:userId,task:body.taskId,goal:payload.goal};
-            computer={...context,...await computerInput({...context,part:body.computer,image,payload})};
+            computer={...context,...await computerInput({...context,part:body.computer,image,payload,requireDecisions:body.decisionRequired===true})};
           }
 
           // Required automatic loops fail before any generative charge when the
@@ -549,7 +548,7 @@ export function createHandler(env, send = fetch, assessmentOnly = false, connect
           // must NOT undo a paid generation or fall back to its proposed action.
           if (decisions) {
             try { step=await selectDecision({config:decisions,send,payload,
-              image:config.vision ? image : null,step,signal:request.signal}); }
+              image:config.vision ? image : null,step,surfaces:computer?.surfaces,signal:request.signal}); }
             catch (error) {
               if (!request.signal.aborted) await release();
               throw error;

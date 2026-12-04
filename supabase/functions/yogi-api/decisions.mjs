@@ -157,8 +157,32 @@ const rules = [
 ].join('\n');
 
 export function decisionRequest(payload,image,generated) {
-  const proposals=actionProposals(payload,generated);
-  const data={observation:evidence(payload),proposals};
+  return encodeDecision(payload,image,actionProposals(payload,generated));
+}
+
+function visualProposals(payload,reply,surfaces) {
+  const proposals=[{id:'blocked',answer:stopAnswer(payload)}];
+  if (reply.status==='actions') {
+    proposals.push({id:'wait_for_update',answer:stopAnswer(payload,true)});
+    for (const [index,gesture] of reply.actions.entries()) {
+      if (!['click','drag','move'].includes(gesture.type)) continue;
+      const path=gesture.type==='drag' ? gesture.path : [gesture];
+      for (const [i,surface] of surfaces.entries()) {
+        const [left,top,right,bottom]=surface.box;
+        if (gesture.type==='drag' && surface.kind==='button' ||
+            !path.every(p=>p.x>=left && p.x<right && p.y>=top && p.y<bottom)) continue;
+        proposals.push({id:`gesture_${index+1}_target_${i+1}`,answer:{action:gesture.type,targetId:surface.id},gesture});
+        if (proposals.length===MAX_CHOICES) return proposals;
+      }
+    }
+  } else {
+    proposals.push({id:'proposed_'+reply.status,answer:{action:reply.status,targetId:'',message:reply.message}});
+  }
+  return proposals;
+}
+
+function encodeDecision(payload,image,proposals,surfaces) {
+  const data={observation:evidence(payload),proposals,...(surfaces ? {surfaces} : {})};
   const text=JSON.stringify(data);
   if (utf8(text)>MAX_TEXT_BYTES) throw inputInvalid();
   const content=[{type:'input_text',text}];
@@ -228,11 +252,13 @@ async function readReceipt(response,signal) {
   } finally { signal.removeEventListener('abort',cancel); reader.releaseLock(); }
 }
 
-export async function selectDecision({config,send,payload,image,step,signal}) {
-  const {wire,proposals}=decisionRequest(payload,image,step.answer);
+export async function selectDecision({config,send,payload,image,step,surfaces,signal}) {
+  const {wire,proposals}=step.computer
+    ? encodeDecision(payload,image,visualProposals(payload,step.computer,surfaces),surfaces)
+    : decisionRequest(payload,image,step.answer);
   const deadline=AbortSignal.any([signal,AbortSignal.timeout(20_000)]);
   deadline.throwIfAborted();
-  let receipt;
+  let receipt, requestId;
   try {
     // No retry: an ambiguous connection/body failure may already be billed.
     const response=await send(DECISION_URL,{method:'POST',redirect:'error',cache:'no-store',signal:deadline,
@@ -240,17 +266,34 @@ export async function selectDecision({config,send,payload,image,step,signal}) {
     deadline.throwIfAborted();
     if (!response.ok) { await response.body?.cancel(); throw unavailable(); }
     receipt=await readReceipt(response,deadline);
+    const upstreamId=response.headers.get('x-request-id');
+    if (upstreamId && /^[a-zA-Z0-9_-]{1,128}$/.test(upstreamId)) requestId=upstreamId;
   } catch (error) {
     if (error.code==='decision_invalid') throw error;
     throw unavailable();
   }
   const result=parseDecision(receipt,proposals);
+  const decision={engine:'decisions',model:DECISION_MODEL,selected:result.selected.id,...(requestId ? {requestId} : {}),
+    goalProbability:result.goalProbability,progressProbability:result.progressProbability};
+  deadline.throwIfAborted();
+  if (step.computer) {
+    const {id,gesture,answer}=result.selected;
+    let computer;
+    if (gesture) computer={status:'actions',ticket:step.computer.ticket,actions:[gesture],targetId:answer.targetId};
+    else if (id==='wait_for_update') computer={status:'actions',ticket:step.computer.ticket,actions:[{type:'wait'}]};
+    else if (id==='blocked') computer={status:'blocked',message:step.computer.status==='blocked' ? step.computer.message : answer.reason};
+    else {
+      if (answer.action==='done' && result.goalProbability<0.95)
+        throw problem(502,'unverified','현재 근거로 목표 완료를 확인할 수 없어요. 새 화면에서 다시 확인해 주세요.');
+      computer={status:answer.action,message:answer.message};
+    }
+    return {...step,computer,decision};
+  }
   const answer=protocol.parse(JSON.stringify(result.selected.answer),payload);
   if (['done','file_answer','recall'].includes(answer.action) &&
       (result.goalProbability<0.95 || !terminalEvidence(answer,payload)))
     throw problem(502,'unverified','현재 근거로 목표 완료를 확인할 수 없어요. 새 화면에서 다시 확인해 주세요.');
   deadline.throwIfAborted();
-  return {...step,answer,usedImage:!!image,decision:{engine:'decisions',model:DECISION_MODEL,
-    selected:result.selected.id,goalProbability:result.goalProbability,progressProbability:result.progressProbability,
+  return {...step,answer,usedImage:!!image,decision:{...decision,
     ...(answer.action==='scroll' ? {scrollPages:result.selected.scrollPages} : {})}};
 }

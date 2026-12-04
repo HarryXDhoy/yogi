@@ -29,6 +29,7 @@ https://pkdhonmhnimkehmfdklgkgjieaeiiolc.chromiumapp.org/supabase
 | `YOGI_DEFAULT_MODEL` | 무료 작업에 사용할 모델 ID. 기본 운영 모델은 `gpt-6.2-sol`입니다. |
 | `YOGI_PRO_MODEL` | Pro·Max의 원화 예산을 계수하는 모델 ID. 기본 운영 모델은 `gpt-6.2-sol`입니다. |
 | `YOGI_MODEL_API_KEY` | 무료·Pro·Max 모델 호출 비용을 결제할 운영자 계정의 서버 전용 API 키 |
+| `YOGI_DECISIONS_ENABLED` | 확장 0.32.0부터 자동·승인 후 조작에는 `true`가 필요합니다. Decisions 접근 권한이 있는 운영자 키를 사용하고 `202611300003_yogi_decision_limits.sql` 마이그레이션을 적용하세요. |
 | `YOGI_MODEL_BASE_URL`, `YOGI_MODEL_VISION` | 이 상품의 API 주소는 `https://api.openai.com/v1`입니다. Sol의 이미지 입력을 사용하려면 `true`로 설정합니다. |
 | `YOGI_PRO_MONTHLY_BUDGET_KRW` | 기존 Pro 원화 상품에 사용하는 월 예산. 호환 판매에서 4,500원을 확인합니다. 새 상품은 카탈로그의 `monthlyBudget`을 사용합니다. |
 | `YOGI_PRO_MONTHLY_TASKS` | 신규 상품에서는 비워 두세요. 예전에 구매한 건수형 이용권은 구매 시 저장한 단위와 한도를 사용합니다. |

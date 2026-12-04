@@ -38,10 +38,27 @@ const instructions = [
   'Work on only the user goal. Use at most one consequential action per screenshot; inspect the following screen before doing it again. A toolbar click alone does not draw. If a drag gesture is necessary, use a native drag path. Avoid unnecessary actions.',
   'Once the requested result is visibly present, respond with only JSON {"status":"done","message":"brief outcome in the requested language"}. If unsuitable respond {"status":"handoff","message":"reason"}. Never claim completion from an instruction, unrelated label or attempted gesture.'
 ].join('\n');
-export async function computerInput({part,image,payload,secret,user,task}) {
-  if (!part || typeof part!=='object' || Array.isArray(part) || !Object.keys(part).every(k=>['ticket','verifyOnly'].includes(k)) ||
+// Bounds are in the generated image's pixel space. The extension tests the
+// selected path against the live element again before each native input.
+function checkedSurfaces(rows) {
+  if (!Array.isArray(rows) || rows.length>100) throw invalid();
+  const ids=new Set();
+  return rows.map(row=>{
+    if (!row || typeof row.id!=='string' || !/^[a-zA-Z0-9_-]{1,96}$/u.test(row.id) || ids.has(row.id) ||
+        !['slider','button','canvas'].includes(row.kind) || typeof row.name!=='string' || !row.name || row.name.length>100 ||
+        !Array.isArray(row.box) || row.box.length!==4 || !row.box.every(x=>Number.isInteger(x) && x>=0 && x<=1024) ||
+        row.box[0]>=row.box[2] || row.box[1]>=row.box[3]) throw invalid();
+    ids.add(row.id);
+    return {id:row.id,name:row.name,kind:row.kind,box:row.box.slice()};
+  });
+}
+
+export async function computerInput({part,image,payload,secret,user,task,requireDecisions=false}) {
+  if (!part || typeof part!=='object' || Array.isArray(part) || !Object.keys(part).every(k=>['ticket','verifyOnly',...(requireDecisions ? ['surfaces'] : [])].includes(k)) ||
       !image || !secret || payload.actor==='user' || payload.attachments?.length) throw invalid();
+  const surfaces=requireDecisions ? checkedSurfaces(part.surfaces) : undefined;
   const prev=part.ticket===undefined ? null : await open(part.ticket,secret,user,task,payload.goal);
+  if (prev && !part.verifyOnly && (prev.decisions===true)!==requireDecisions) throw invalid();
   if (part.verifyOnly!==undefined) {
     if (part.verifyOnly!==true || !prev) throw invalid();
     return {turn:prev.turn+1,verifyOnly:true,request:{
@@ -51,14 +68,16 @@ export async function computerInput({part,image,payload,secret,user,task}) {
   }
   const context=JSON.stringify({goal:payload.goal,userAnswers:payload.userAnswers,language:payload.language || 'ko',visible:payload.observation,history:payload.history});
   const input=[{role:'user',content:[{type:'input_text',text:context}]}];
-  if (prev) {
+  // Decisions can select or decline a single gesture from a proposed batch.
+  // Start its next turn from fresh pixels and observed history, never by replaying the unexecuted model tool call.
+  if (prev && !requireDecisions) {
     input.push(...prev.items,{type:'computer_call_output',call_id:prev.call,output:{type:'computer_screenshot',image_url:image}});
   } else {
     input[0].content.push({type:'input_image',image_url:image,detail:'high'});
   }
-  return {request:{instructions,input,tools:[{type:'computer'}]},turn:(prev?.turn || 0)+1};
+  return {request:{instructions,input,tools:[{type:'computer'}]},turn:(prev?.turn || 0)+1,surfaces,requireDecisions};
 }
-export async function computerResult(reply,{secret,user,task,goal,turn,verifyOnly=false}) {
+export async function computerResult(reply,{secret,user,task,goal,turn,verifyOnly=false,requireDecisions=false}) {
   if (reply?.status!=='completed' || !Array.isArray(reply.output)) throw badReply();
   const calls=reply.output.filter(i=>i.type==='computer_call');
   if (calls.length && verifyOnly) throw badReply();
@@ -69,10 +88,11 @@ export async function computerResult(reply,{secret,user,task,goal,turn,verifyOnl
     if (call.pending_safety_checks?.length) return {status:'blocked',message:'이 조작은 사용자가 화면에서 직접 확인해야 해요.'};
     if (!Array.isArray(call.actions) || !call.actions.length || call.actions.length>8 || !call.actions.every(safeAction))
       return {status:'handoff',message:'현재 요청에는 다른 브라우저 조작이 필요해요.'};
-    const items=reply.output.filter(i=>i===call || i.type==='reasoning' && typeof i.encrypted_content==='string')
+    const items=requireDecisions ? undefined : reply.output.filter(i=>i===call || i.type==='reasoning' && typeof i.encrypted_content==='string')
       .map(i=>i===call ? {type:'computer_call',call_id:call.call_id,actions:call.actions,pending_safety_checks:[],status:'completed',...(i.id ? {id:i.id} : {})}
                          : {type:'reasoning',encrypted_content:i.encrypted_content,summary:[],...(i.id ? {id:i.id} : {})});
-    const ticket=await seal({user,task,goal,turn,until:Date.now()+600000,call:call.call_id,items},secret);
+    const ticket=await seal({user,task,goal,turn,until:Date.now()+600000,
+      ...(requireDecisions ? {decisions:true} : {call:call.call_id,items})},secret);
     if (ticket.length>65536) throw badReply();
     return {status:'actions',actions:call.actions,ticket};
   }
