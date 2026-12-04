@@ -542,6 +542,7 @@
   // SVG inside a known, caption-less control can be sampled by the local worker.
   let checkVisual = () => null;
   let activeClick = () => false;
+  let decisionNodes = () => null;
   function glyphBox(row) {
     const el=row.element;
     if (row.editor || row.scroll || privateElement(el) || blocked(el,row.name) || el.isContentEditable ||
@@ -1452,7 +1453,7 @@
         } else if (action==='scroll') {
           if (!['up','down'].includes(step.direction)) return failure(uiText`스크롤 방향을 확인해 주세요.`);
           remember();
-          await globalThis.YogiScroll.move(el, step.direction, {signal, canContinue:current});
+          await globalThis.YogiScroll.move(el, step.direction, {signal, pages:step.pages ?? 1, canContinue:current});
         }
         const result=await verify(mark,{signal});
         if (result.ok && m.written) writes.set(el,m.written);
@@ -1462,9 +1463,22 @@
         return failure(uiText`페이지에서 조작 결과를 확인하지 못했어요.`);
       } finally {busy=false;}
     }
+    let boundNodes;
+    function bindDecisionTargets(observationId, candidates) {
+      const issuedBatch = batch;
+      const ids = new Set(candidates.map(row => row.id));
+      boundNodes = (request, wanted) => {
+        if (request !== observationId || issuedBatch !== batch || !current()) return null;
+        return wanted.map(id => ids.has(id) ? resolve(id)?.element || null : null);
+      };
+      decisionNodes = boundNodes;
+    }
     activeClick=canArmClick;
-    scopeSignal?.addEventListener('abort',()=>{ if (activeClick===canArmClick) activeClick=()=>false; },{once:true});
-    return {valueEvidence,inspectLists,observe,resolve,scrollPosition,verify,destinationMarker,waitForUser,guidedReplacement,execute,canType,canReplace,canArmClick,navigation:stepNavigation,key:id=>resolve(id)?.key || ''};
+    scopeSignal?.addEventListener('abort',()=>{
+      if (activeClick===canArmClick) activeClick=()=>false;
+      if (decisionNodes===boundNodes) decisionNodes=()=>null;
+    },{once:true});
+    return {valueEvidence,inspectLists,observe,resolve,bindDecisionTargets,scrollPosition,verify,destinationMarker,waitForUser,guidedReplacement,execute,canType,canReplace,canArmClick,navigation:stepNavigation,key:id=>resolve(id)?.key || ''};
   }
-  globalThis.YogiPageAgent=Object.freeze({create,visualControlAllowed:el=>el.isConnected && !privateElement(el) && !blocked(el,E.label(el)),dictationField,navigationFor,searchNavigation,publicNavigationURL,subjectControls,subjectText,describeSubject,canArmClick:id=>activeClick(id),visualMap:(...args)=>checkVisual(...args)});
+  globalThis.YogiPageAgent=Object.freeze({create,decisionNodes:(...args)=>decisionNodes(...args),visualControlAllowed:el=>el.isConnected && !privateElement(el) && !blocked(el,E.label(el)),dictationField,navigationFor,searchNavigation,publicNavigationURL,subjectControls,subjectText,describeSubject,canArmClick:id=>activeClick(id),visualMap:(...args)=>checkVisual(...args)});
 })();

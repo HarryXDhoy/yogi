@@ -4,20 +4,20 @@
   if (globalThis.YogiDock) return;
   const style = `
     .yogi-logo{all:initial;box-sizing:border-box;position:fixed;display:grid;place-items:center;
-      width:44px;height:44px;border:1px solid var(--dock-line,#d8d7d0);border-radius:13px;background:var(--dock-bg,#fff);cursor:pointer;
-      pointer-events:auto;touch-action:none;user-select:none;box-shadow:0 3px 12px #28203229,0 1px 3px #33293918;color:#8062e8;
+      width:44px;height:44px;border:1px solid var(--yj-edge,#c9c9cd);border-radius:13px;background:var(--yj-paper,#fff);cursor:pointer;
+      pointer-events:auto;touch-action:none;user-select:none;box-shadow:var(--yj-shadow);color:#8062e8;
       transition:opacity 130ms,transform 180ms cubic-bezier(.2,.72,.2,1),visibility 0s}
     .yogi-logo svg{width:29px;height:29px;pointer-events:none}
     .yogi-logo[data-mic]::after{content:"";position:absolute;right:1px;bottom:1px;width:9px;height:9px;border-radius:50%;background:#19724e;border:2px solid #fff}
     .yogi-launch-note{position:fixed;bottom:72px;right:18px;width:max-content;max-width:min(280px,85vw);margin:0;padding:9px 12px;
-      background:#302938;color:white;border-radius:10px;box-shadow:0 2px 10px #28203229;font:13px/1.5 system-ui,sans-serif;pointer-events:none}
+      background:var(--yj-paper);color:var(--yj-ink);border:1px solid var(--yj-line);border-radius:12px;box-shadow:var(--yj-shadow);font:13px/1.5 system-ui,sans-serif;pointer-events:none}
     .yogi-launch-note[hidden]{display:none}
     :host([data-yogi-corner^="top-"]) .yogi-launch-note{top:72px;bottom:auto}
     :host([data-yogi-corner$="-left"]) .yogi-launch-note{left:18px;right:auto}
-    .yogi-logo:hover{background:var(--dock-hover,#f4f3ef);transform:translateY(-2px)}
+    .yogi-logo:hover{background:var(--yj-hover,#ececee);transform:translateY(-2px)}
     .yogi-logo:active{transform:scale(.95)}
-    .yogi-logo:focus-visible{outline:2px solid #7155bd;outline-offset:3px}
-    :host([data-theme-resolved="dark"]) .yogi-logo{--dock-bg:#272725;--dock-line:#55554e;--dock-hover:#353531;color-scheme:dark}
+    .yogi-logo:focus-visible{outline:2px solid var(--yj-focus);outline-offset:3px}
+    :host([data-theme-resolved="dark"]) .yogi-logo{color-scheme:dark}
     .yogi-logo[data-resting]{opacity:0;visibility:hidden;pointer-events:none}
     .yogi-logo,.panel{--dock-gap:18px;--dock-top:auto;--dock-right:var(--dock-gap);--dock-bottom:var(--dock-gap);--dock-left:auto;
       inset:var(--dock-top) var(--dock-right) var(--dock-bottom) var(--dock-left)}

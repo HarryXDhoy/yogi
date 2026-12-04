@@ -1777,3 +1777,14 @@ test('late paid handoffs retain bounded repeat keys, and free, expired or oversi
     assert.deepEqual(Array.from(saved.priorKeys),[key]);
   }
 });
+
+test('a challenge accepted by the destination carries the task and reports a manual step to the source',async()=>{
+  const f=setup(),api=f.scope.YogiAgentSession;
+  await api.handle(f.msg,f.sender);
+  const target=f.tabs.get(10);target.status='complete';f.grants.add(target.url);
+  f.ctx.resumeReply={ok:true,waitingForUser:true};
+  assert.equal(await api.resume(target.id),true);
+  assert.deepEqual(f.notices.map(n=>n.msg.state),['manual-verification']);
+  assert.equal(f.notices[0].doc,f.sender.documentId);
+  assert.equal(f.messages[0].msg.goal,f.msg.goal);
+});

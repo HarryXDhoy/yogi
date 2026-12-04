@@ -12,6 +12,9 @@ globalThis.YogiAccount = (() => {
     get monthly_limit() { return uiText`남은 사용량이 이번 단계를 진행하기에 부족해요. 추가 요금 없이 멈췄어요.`; },
     get task_limit() { return uiText`이 작업의 최대 단계 수에 도달했어요. 남은 일을 새 요청으로 맡겨 주세요.`; },
     get task_mismatch() { return uiText`기존 작업의 목표가 바뀌었어요. 새로운 요청으로 시작해 주세요.`; },
+    get decision_unavailable() { return uiText`현재 화면의 행동 판단을 사용할 수 없어요. 잠시 뒤 다시 시도해 주세요.`; },
+    get decision_invalid() { return uiText`현재 화면의 행동 판단을 확인하지 못했어요. 새 화면에서 다시 확인해 주세요.`; },
+    get decision_limit() { return uiText`화면 판단 이용 한도에 도달했어요. 잠시 뒤 다시 시도해 주세요.`; },
     get provider_busy() { return uiText`AI 서비스에 요청이 몰려 응답이 늦어지고 있어요. 잠시 후 다시 시도해 주세요.`; },
     get provider_billing() { return uiText`요기 운영자가 AI 서비스의 결제 상태를 확인해야 해요.`; },
     get auth_busy() { return uiText`로그인 확인 요청이 몰렸어요. 잠시 후 다시 시도해 주세요.`; },
@@ -346,21 +349,55 @@ globalThis.YogiAccount = (() => {
         !(dest.hostname === 'groble.im' || dest.hostname.endsWith('.groble.im'))) throw problem('invalid');
     return {url:dest.href};
   }
-  async function model(payload,{signal,image,taskId,taskGoal} = {}) {
-    const data = await rpc('step',{monthlyQuota:true,includedAI:true,taskId,taskGoal,payload,...(image ? {image} : {})},signal);
-    // Only a response for this particular observation can reach its page.
+  function decisionReceipt(data) {
+    if (!data) throw problem('decision_unavailable');
+    const {engine,model,selected,goalProbability,progressProbability,requestId}=data;
+    if (engine!=='decisions' || model!=='gpt-6-luna' || typeof selected!=='string' || !/^[a-z0-9_]{1,160}$/u.test(selected) ||
+        ![goalProbability,progressProbability].every(p=>Number.isFinite(p) && p>=0 && p<=1) ||
+        requestId!==undefined && (typeof requestId!=='string' || !/^[A-Za-z0-9_.:-]{1,128}$/u.test(requestId))) throw problem('decision_invalid');
+    return {engine,model,selected,goalProbability,progressProbability,...(requestId ? {requestId} : {})};
+  }
+  async function model(payload,{signal,image,taskId,taskGoal,requireDecisions=false} = {}) {
+    const data = await rpc('step',{monthlyQuota:true,includedAI:true,taskId,taskGoal,payload,
+      ...(image ? {image} : {}),...(requireDecisions ? {decisionRequired:true} : {})},signal);
     if (typeof data?.model !== 'string' || !data.model.trim() || typeof data.usedImage !== 'boolean' ||
         !data.answer) throw problem('invalid');
-    return {reply:YogiAgentModel.parse(JSON.stringify(data.answer),payload),model:data.model,usedImage:data.usedImage};
+    const reply=YogiAgentModel.parse(JSON.stringify(data.answer),payload);
+    if (requireDecisions) {
+      reply.decision=decisionReceipt(data.decision);
+      if (reply.action==='scroll') {
+        if (![0.35,1,2].includes(data.decision.scrollPages)) throw problem('decision_invalid');
+        reply.scrollPages=data.decision.scrollPages;
+      } else if (data.decision.scrollPages!==undefined) throw problem('decision_invalid');
+    }
+    return {reply,model:data.model,usedImage:data.usedImage};
   }
-  async function computer(payload,{signal,image,ticket,taskId,verifyOnly=false}) {
+  async function computer(payload,{signal,image,ticket,taskId,verifyOnly=false,surfaces}) {
     const data=await rpc('step',{monthlyQuota:true,includedAI:true,taskId,taskGoal:payload.goal,payload,image,
-      computer:ticket ? {ticket,...(verifyOnly ? {verifyOnly:true} : {})} : {}},signal);
+      ...(!verifyOnly ? {decisionRequired:true} : {}),
+      computer:{...(ticket ? {ticket} : {}),...(verifyOnly ? {verifyOnly:true} : {surfaces})}},signal);
     const result=data?.computer;
     if(data?.usedImage!==true || !result || !['actions','done','blocked','handoff'].includes(result.status) ||
       (result.status==='actions' ? !Array.isArray(result.actions) || !result.actions.length || typeof result.ticket!=='string'
                                 : typeof result.message!=='string')) throw problem('invalid');
-    return result;
+    if (verifyOnly) return result;
+    const decision=decisionReceipt(data.decision);
+    if (result.status==='actions') {
+      const [gesture]=result.actions;
+      if (result.actions.length!==1 || !gesture) throw problem('decision_invalid');
+      if (gesture.type==='wait') {
+        if (decision.selected!=='wait_for_update' || result.targetId!==undefined) throw problem('decision_invalid');
+      } else {
+        const position=/^gesture_[1-8]_target_([1-9]\d{0,2})$/u.exec(decision.selected);
+        const target=position && surfaces?.[Number(position[1])-1];
+        const points=gesture.type==='drag' ? gesture.path : [gesture];
+        if (!['click','drag','move'].includes(gesture.type) || !target || target.id!==result.targetId ||
+            !Array.isArray(points) || !points.length || (gesture.type==='drag' && (points.length<2 || points.length>256 || target.kind==='button')) ||
+            !points.every(p=>p && Number.isInteger(p.x) && Number.isInteger(p.y) &&
+              p.x>=target.box[0] && p.y>=target.box[1] && p.x<target.box[2] && p.y<target.box[3])) throw problem('decision_invalid');
+      }
+    }
+    return {...result,decision};
   }
   async function planAction(action,offer,owner) {
     const data=await authenticatedPost('/functions/v1/yogi-api',{action,...offer},{expectedUserId:owner});

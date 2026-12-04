@@ -174,7 +174,19 @@ globalThis.YogiAgentSession = (() => {
           (row.key !== undefined && (typeof row.key !== 'string' || row.key.length > 360))) throw stale();
       if (row.value !== undefined && (typeof row.value !== 'string' || row.value.length > 120)) throw stale();
       const {action,target,result} = row;
-      return {action,target,result,...(row.key ? {key:row.key} : {}),...(row.value ? {value:row.value} : {})};
+      let decision;
+      if (row.decision!==undefined) {
+        const d=row.decision;
+        if (!d || d.engine!=='decisions' || d.model!=='gpt-6-luna' || !validId(d.observationId) ||
+            typeof d.targetId!=='string' || !/^[a-zA-Z0-9_-]{0,100}$/u.test(d.targetId) ||
+            typeof d.action!=='string' || !/^[a-z_]{1,30}$/u.test(d.action) ||
+            typeof d.selected!=='string' || !/^[a-z0-9_]{1,160}$/u.test(d.selected) ||
+            ![d.goalProbability,d.progressProbability].every(p=>Number.isFinite(p) && p>=0 && p<=1) ||
+            d.requestId!==undefined && (typeof d.requestId!=='string' || !/^[A-Za-z0-9_.:-]{1,128}$/u.test(d.requestId))) throw stale();
+        decision={engine:d.engine,model:d.model,observationId:d.observationId,action:d.action,targetId:d.targetId,selected:d.selected,
+          goalProbability:d.goalProbability,progressProbability:d.progressProbability,...(d.requestId ? {requestId:d.requestId} : {})};
+      }
+      return {action,target,result,...(row.key ? {key:row.key} : {}),...(row.value ? {value:row.value} : {}),...(decision ? {decision} : {})};
     });
     const userAnswers = msg.userAnswers===undefined ? [] : YogiAgentModel.checkedAnswers(msg.userAnswers);
     const attachments = msg.attachments === undefined ? [] : YogiAgentModel.checkedAttachments(msg.attachments);
@@ -549,9 +561,14 @@ globalThis.YogiAgentSession = (() => {
     const hostname = new URL(frame.result).hostname;
     const detoured = frame.documentId===record.detourDocument;
     // The planner reads this on the page that opened and decides whether it is the right one.
-    const history = [...record.history,{action:'open',target:hostname,result:detoured
+    const arrivalEvidence=detoured
       ? uiText`예상한 주소와 다른 페이지가 열렸어요. 이 화면이 작업에 맞으면 그대로 이어가고, 아니면 맞는 페이지를 찾아 이동하세요. 같은 이동을 반복하지 마세요.`
-      : uiText`목적지 주소와 문서를 확인했어요.`}].slice(-32);
+      : uiText`목적지 주소와 문서를 확인했어요.`;
+    const history=record.history.slice();
+    const source=history.at(-1);
+    if (source?.decision) history[history.length-1]={...source,result:[source.result,hostname,arrivalEvidence].join(' · ').slice(-360)};
+    history.push({action:'open',target:hostname,result:arrivalEvidence});
+    if (history.length>32) history.shift();
     // Keep a single way back to the original document. A verified navigation
     // inside the reference tab transfers the ticket to its replacement document.
     const original=record.original || (tab.id!==record.sourceTab
@@ -618,7 +635,7 @@ globalThis.YogiAgentSession = (() => {
       await settle(record,'page-error',{code:error.code,source:error.source});
       return true;
     }
-    await report(record,reply?.ok===true ? 'received' : 'failed');
+    await report(record,reply?.ok===true ? (reply.waitingForUser===true ? 'manual-verification' : 'received') : 'failed');
     if (reply?.ok!==true) await settle(record,'failed');
     return reply?.ok === true;
   }
@@ -1035,7 +1052,7 @@ globalThis.YogiAgentSession = (() => {
     }
   }
   void storage.get(null).then(state=>Promise.allSettled(navigationRecords(state).map(recover))).catch(()=>{});
-  return {handle, resume, pendingAccess, cancelAccess, retryAccess, finished:(sender,runId)=>serial(async()=>{
+  return {handle, resume, checkpoint, pendingAccess, cancelAccess, retryAccess, finished:(sender,runId)=>serial(async()=>{
     const back=await returnTicket(sender,runId);
     if (back) await storage.remove(back.key);
   }),closed:sender => cancel(sender,undefined,true)};

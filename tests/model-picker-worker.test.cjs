@@ -31,6 +31,7 @@ function fixture({plan='pro',realHistory=false}={}) {
   local.data.provider='custom';
   local.data.profiles={custom:{model:'old-personal-model',baseUrl:'https://retired.example/v1'}};
   const chrome={action:{onClicked:event},storage:{local,session,onChanged:{addListener:cb=>changed.push(cb)}},
+    scripting:{executeScript:async({target})=>[{documentId:target.documentIds[0],result:state.publicURL}]},
     runtime:{id:'yogi',getURL:name=>'chrome-extension://yogi/'+name,onMessage:{addListener:cb=>{listener=cb;}}},
     tabs:{onRemoved:{addListener(fn){state.removeTab=fn;}},
       get:async id=>({id,windowId:4,url:state.tabURL || source.url,active:state.visible,...state.tab}),
@@ -48,7 +49,7 @@ function fixture({plan='pro',realHistory=false}={}) {
     },
     YogiAgentVision:{capture:(...args)=>state.capture(...args)},
     YogiAgentLayout:{render:(...args)=>state.render(...args)},
-    YogiAgentSession:{handle:async()=>({}),finished:async()=>{}},
+    YogiAgentSession:{handle:async()=>({}),finished:async()=>{},checkpoint:({step,history,userAnswers})=>({step,history,userAnswers})},
     YogiHistory:{handle:async()=>{if (state.historyError) throw state.historyError; return {items:[]};}}});
   const run = name=>vm.runInContext(fs.readFileSync(path.join(__dirname,'../extension',name),'utf8'),ctx,{filename:name});
   run('destinations.js');
@@ -641,4 +642,36 @@ test('recovery cannot outlive sign-out, policy changes, stopping or replacing it
     if (failure==='document') f.session.data['running-task:31'].documentId='replacement';
     assert.equal(await f.grants.consumeNavigationRecovery(grant,known,5),null,failure);
   }
+});
+
+test('a paused manual task survives document replacement and worker restart, and can be reclaimed only on its original site',async()=>{
+  const f=fixture();
+  const {modelRevision}=await f.rpc({type:'preferences'});
+  const step=agentMessage(modelRevision);
+  await f.rpc(begin(step));
+  const history=[{action:'click',target:'Public guide',result:'Read start page'}];
+  await f.rpc({type:'manualWait',runId:step.taskId,goal:step.payload.goal,step:3,history,publicReturn:true,
+    userAnswers:[{question:'Which?',answer:'First'}],observedURL:f.source.url});
+  const g=fixture();
+  Object.assign(g.local.data,structuredClone(f.local.data));Object.assign(g.session.data,structuredClone(f.session.data));
+  const page={...g.source,documentId:'new-document'};
+  const claim={type:'resumeManual',runId:step.taskId};
+  const select=async url=>{
+    g.state.tabURL=g.state.probeURL=url;page.url=url;
+    return g.rpc({type:'preferences'},page);
+  };
+  const other='https://identity.test/callback';
+  assert.equal((await select(other)).pausedRunId,undefined);
+  await assert.rejects(g.rpc({...claim,observedURL:other},page),{code:'document_changed'});
+  const returned='https://page.test/after-login';
+  assert.equal((await select(returned)).pausedRunId,step.taskId);
+  g.state.publicURL='';
+  await assert.rejects(g.rpc({...claim,observedURL:returned},page),{code:'document_changed'});
+  g.state.publicURL=returned;
+  const resumed=await g.rpc({...claim,observedURL:returned},page);
+  assert.equal(resumed.runId,step.taskId);assert.equal(resumed.goal,step.payload.goal);assert.equal(resumed.step,3);
+  assert.deepEqual(resumed.history,history);assert.deepEqual(resumed.userAnswers,[{question:'Which?',answer:'First'}]);
+  assert.ok(await g.grants.forSource(page,step.taskId,step.payload.goal));
+  await assert.rejects(g.rpc({...claim,observedURL:returned},page),{code:'document_changed'});
+  assert.equal(g.hosted.length,0);
 });

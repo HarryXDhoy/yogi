@@ -1,6 +1,6 @@
 # Yogi privacy policy
 
-Updated December 4, 2026. Applies to Yogi 0.31.2 for Chrome, the Yogi service and its public landing website. [한국어](PRIVACY.md)
+Updated December 4, 2026. Applies to Yogi 0.32.0 for Chrome, the Yogi service and its public landing website. [한국어](PRIVACY.md)
 
 ## Public website analytics
 
@@ -19,6 +19,8 @@ Google sign-in through Supabase Auth gives Yogi an account ID and account inform
 Usage records include task and observation IDs, timestamps, step counts, failed steps, a SHA-256 hash of the goal and the amounts reserved or charged against your plan. These support allowance calculation and prevent duplicate charging. Yogi separately saves the text of questions as part of signed-in conversations.
 
 ## What a request shares
+
+During automatic and approval-based browser tasks, Yogi briefly attaches the Chrome debugger to the task tab to read the accessibility roles and states of eligible elements. It checks the selected element again before acting. The Yogi service sends the permitted choices and task context to OpenAI Decisions to select the next action.
 
 Yogi’s server sends your goal, guidance language and information about the task page to OpenAI to determine the next step. Page information can include temporary element IDs, labels, roles, state, nearby headings and visible passages such as prices or table entries, including on signed-in pages. Yogi filters common sensitive patterns and skips existing form values, code editors and message composition regions when gathering page excerpts. If you switch to another tab, the running task can continue observing its own task document. When Yogi asks you to make a choice, your selection or typed reply is included in subsequent model requests. Chrome temporarily retains the question and answer across page changes. In regular windows they are also saved in your account conversation history.
 

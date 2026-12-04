@@ -202,7 +202,7 @@ test('old worker injection can probe and open update guidance, without accepting
   doc.context.window=new EventTarget();
   function element() {
     const handlers=new Map();
-    return {ownerDocument:doc.context.document,style:{},dataset:{},handlers,hidden:false,setAttribute(){},focus(){},remove(){this.removed=true;},
+    return {ownerDocument:doc.context.document,style:{setProperty(name,value){this[name]=value;}},dataset:{},handlers,hidden:false,setAttribute(){},focus(){},remove(){this.removed=true;},
       addEventListener(type,fn){handlers.set(type,fn);},
       attachShadow(){const nodes=new Map();return this.root=Object.assign(new EventTarget(),{querySelector(sel){
         if (!nodes.has(sel)) nodes.set(sel,element());return nodes.get(sel);
@@ -374,16 +374,26 @@ test('starter leaves the original goal in the composer when sign-in is needed', 
   assert.equal(panel.calls.some(msg => msg.type === 'agentBegin'), false);
 });
 
-test('a granted background destination requiring human verification tells the source before starting a task',()=>{
-  const panel=taskPanel('auto',async()=>assert.fail('Unexpected model or page action'));
+test('a granted destination pauses for human verification and resumes the same task after a trusted click',async()=>{
+  let gate=true,runs=0;
+  const panel=taskPanel('auto',async options=>{
+    runs++;assert.equal(options.runId,'verification-run');return {status:'done',message:'Done'};
+  });
   panel.context.document.hidden=true;
-  panel.context.YogiAgentRunner.documentError=canInspect=>canInspect?.() ? {source:'verification'} : null;
+  panel.context.YogiAgentRunner.documentError=canInspect=>gate && canInspect?.() ? {source:'verification'} : null;
   const reply=panel.send({type:'agentResume',goal:'문서 제목을 찾아줘',runId:'verification-run',step:2,
-    expectedURL:panel.context.location.href,backgroundAuthorized:true});
-  assert.equal(reply.ok,false);
-  assert.deepEqual({...reply.pageError},{source:'verification'});
+    expectedURL:panel.context.location.href,expectedModelRevision:6,approvalRevision:4,backgroundAuthorized:true});
+  assert.equal(reply.ok,true);assert.equal(reply.waitingForUser,true);
+  await turn();
+  assert.equal(runs,0);
   assert.match(panel.root().querySelector('.status').textContent,/사람 확인/);
+  assert.equal(panel.root().querySelector('.question').readOnly,true);
+  const button=panel.root().querySelector('.taskChoices').children[0];
+  button.dispatchEvent(new Event('click')); await turn(); assert.equal(runs,0);
+  panel.context.document.hidden=false; gate=false;
+  button.dispatchEvent(trustedEvent('click')); await turn(); assert.equal(runs,1);
   assert.equal(panel.calls.some(m=>m.type==='agentBegin'),false);
+  assert.deepEqual(panel.calls.filter(m=>m.type==='manualWait' || m.type==='manualFinished').map(m=>m.type),['manualWait','manualFinished']);
 });
 
 test('a failed HTTP destination cannot accept a starter goal', () => {

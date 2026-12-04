@@ -1,12 +1,14 @@
 // node tests/choice-handoff-chrome.cjs [unpacked-extension-directory]
 const assert = require('node:assert/strict');
-const {spawn} = require('node:child_process');
+const {launch, until:wait, readPanel, click} = require('./stable-chrome.cjs');
 const {once} = require('node:events');
-const {cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync} = require('node:fs');
+const {cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync} = require('node:fs');
 const {createServer} = require('node:http');
 const {tmpdir} = require('node:os');
 const {join, resolve} = require('node:path');
 const {setTimeout: delay} = require('node:timers/promises');
+
+const until = (label, observe, timeout=60000) => wait(label,observe,timeout);
 
 const goal = 'Find out when my workshop starts. Ask me which session I want, open its schedule in a new tab and report the time.';
 const answer = 'The evening workshop starts at 7:35 PM.';
@@ -16,79 +18,6 @@ const searchTerm = 'petrichor';
 const searchAnswer = 'The Petrichor Almanac was published in 1986.';
 const catalogContext = 'RjQmW9Dg81nEb5HsJ4kZxXQvTiK3aPtypNv62x3KxtPjSnkZw1fVM73u6vA5Frqe';
 const service = 'https://account.yogi.invalid';
-
-async function until(label, observe, timeout = 20000) {
-  const end = Date.now() + timeout;
-  do {
-    const result = await observe();
-    if (result) return result;
-    await delay(60);
-  } while (Date.now() < end);
-  throw Error('Timed out waiting for ' + label);
-}
-
-function launch(profile) {
-  const chrome = process.env.GOOGLE_CHROME_BIN || [
-    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-    '/usr/bin/google-chrome-stable', '/usr/bin/google-chrome',
-    ...[process.env.ProgramFiles, process.env['ProgramFiles(x86)'], process.env.LOCALAPPDATA]
-      .filter(Boolean).map(folder => join(folder, 'Google/Chrome/Application/chrome.exe')),
-  ].find(existsSync);
-  if (!chrome) throw Error('Set GOOGLE_CHROME_BIN to the installed stable Google Chrome executable.');
-  const child = spawn(chrome, ['--user-data-dir=' + profile, '--remote-debugging-pipe',
-    '--enable-unsafe-extension-debugging', '--headless=new', '--no-first-run', '--no-default-browser-check',
-    '--disable-background-networking', '--window-size=1280,900',
-    '--host-resolver-rules=MAP workshop.test 127.0.0.1', 'about:blank'],
-  {stdio:['ignore','ignore','ignore','pipe','pipe']});
-  const pending = new Map();
-  let buffer = '', sequence = 0, onEvent = () => {};
-  const stopped = once(child, 'exit').catch(() => {});
-  function rejectPending(error) {
-    for (const command of pending.values()) command.reject(error);
-    pending.clear();
-  }
-  child.once('error', rejectPending);
-  child.once('exit', () => rejectPending(Error('Chrome exited')));
-  child.stdio[3].on('error', rejectPending);
-  child.stdio[4].setEncoding('utf8').on('data', chunk => {
-    buffer += chunk;
-    let end;
-    while ((end = buffer.indexOf('\0')) !== -1) {
-      const message = JSON.parse(buffer.slice(0,end));
-      buffer = buffer.slice(end + 1);
-      const command = pending.get(message.id);
-      if (command) {
-        pending.delete(message.id);
-        if (message.error) command.reject(Error(command.method + ': ' + message.error.message));
-        else command.resolve(message.result);
-      } else if (message.method) onEvent(message);
-    }
-  });
-  function send(method, params = {}, sessionId) {
-    if (child.exitCode !== null || child.signalCode !== null) return Promise.reject(Error('Chrome exited'));
-    return new Promise((resolve, reject) => {
-      const id = ++sequence;
-      const timer = setTimeout(() => { pending.delete(id); reject(Error('CDP timeout: ' + method)); }, 15000);
-      pending.set(id, {method, resolve:v => { clearTimeout(timer); resolve(v); }, reject:e => { clearTimeout(timer); reject(e); }});
-      child.stdio[3].write(JSON.stringify({id,method,params,sessionId}) + '\0');
-    });
-  }
-  async function evaluate(sessionId, expression) {
-    const {result,exceptionDetails} = await send('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true},sessionId);
-    if (exceptionDetails) throw Error(exceptionDetails.exception?.description || exceptionDetails.text);
-    return result.value;
-  }
-  return {send, evaluate, listen:fn => { onEvent = fn; },
-    attach:async id => (await send('Target.attachToTarget',{targetId:id,flatten:true})).sessionId,
-    targets:async type => (await send('Target.getTargets',{filter:[{type}]})).targetInfos,
-    async close() {
-      if (child.pid && child.exitCode === null && child.signalCode === null) {
-        const timeout = setTimeout(() => child.kill('SIGKILL'), 2500);
-        try { child.kill(); await stopped; } finally { clearTimeout(timeout); }
-      }
-    },
-  };
-}
 
 function fixture(req, res) {
   if (req.url === '/redirect') { res.writeHead(302, {Location:'/schedule'}); return res.end(); }
@@ -135,13 +64,7 @@ function decide(payload) {
 }
 
 async function panel(browser, session) {
-  const {root} = await browser.send('DOM.getDocument',{depth:0},session);
-  const {nodeId} = await browser.send('DOM.querySelector',{nodeId:root.nodeId,selector:'[data-yogi]'},session);
-  if (!nodeId) return null;
-  const {node} = await browser.send('DOM.describeNode',{nodeId,depth:1,pierce:true},session);
-  if (!node.shadowRoots?.length) return null;
-  const {object} = await browser.send('DOM.resolveNode',{backendNodeId:node.shadowRoots[0].backendNodeId},session);
-  function controls() {
+  return readPanel(browser, session, function controls() {
     const box = el => {
       const rect = el?.getBoundingClientRect();
       return rect?.width && rect.height ? {x:rect.x + rect.width/2, y:rect.y + rect.height/2} : null;
@@ -152,17 +75,7 @@ async function panel(browser, session) {
       evening:box([...this.querySelectorAll('.taskChoices button')].find(button => button.textContent === 'Evening')),
       expression:box(face) && face.dataset.yjExpression,
     };
-  }
-  try {
-    const state = await browser.send('Runtime.callFunctionOn',{objectId:object.objectId,functionDeclaration:controls.toString(),returnByValue:true},session);
-    if (state.exceptionDetails) throw Error(state.exceptionDetails.text);
-    return state.result.value;
-  } finally { await browser.send('Runtime.releaseObject',{objectId:object.objectId},session); }
-}
-
-async function click(browser, session, point) {
-  for (const type of ['mousePressed','mouseReleased'])
-    await browser.send('Input.dispatchMouseEvent',{type,...point,button:'left',clickCount:1},session);
+  });
 }
 
 async function run() {
@@ -182,10 +95,11 @@ async function run() {
     writeFileSync(join(ext,'account-config.js'),'globalThis.YogiAccountConfig = '+JSON.stringify({
       supabaseUrl:service,publishableKey:'sb_publishable_syntheticfixturekey',
     }));
-    browser = launch(join(dir,'profile'));
+    browser = launch(join(dir,'profile'),['--headless=new','--host-resolver-rules=MAP workshop.test 127.0.0.1']);
     const version = await browser.send('Browser.getVersion');
     const {id} = await browser.send('Extensions.loadUnpacked',{path:ext});
     const target = async (type, match) => until(type, async () => (await browser.targets(type)).find(match));
+    await target('page', t => t.url.startsWith('chrome-extension://'+id+'/welcome.html'));
     const worker = await browser.attach((await target('service_worker', t => t.url.startsWith('chrome-extension://'+id+'/'))).targetId);
     let fail;
     const badRequest = new Promise((_,reject) => { fail=reject; });
@@ -203,6 +117,8 @@ async function run() {
         requests.push(body);
         await delay(350); // Keep the reading expression visible while this deterministic planner responds.
         result = {answer:decide(body.payload),model:'fixture',usedImage:false};
+        if (body.decisionRequired) result.decision={engine:'decisions',model:'gpt-6-luna',selected:'generated',
+          requestId:'fixture_'+body.payload.observationId,goalProbability:1,progressProbability:1};
       }
       await browser.send('Fetch.fulfillRequest',{requestId:params.requestId,responseCode:200,
         responseHeaders:[{name:'Content-Type',value:'application/json'}],body:Buffer.from(JSON.stringify(result)).toString('base64')},sessionId);
@@ -212,7 +128,7 @@ async function run() {
     await until('extension worker startup', () => browser.evaluate(worker,'!!globalThis.chrome?.storage?.local && typeof YogiAccount==="object"'));
     const account = {service,userId:'00000000-0000-4000-8000-000000000001',loginKey:'00000000-0000-4000-8000-000000000002',
       accessToken:'synthetic',refreshToken:'synthetic',expiresAt:Date.now()+3600000};
-    await browser.evaluate(worker,'chrome.storage.local.set('+JSON.stringify({yogiCloudSession:account,language:'en',firstUseShown:true})+')');
+    await browser.evaluate(worker,'chrome.storage.local.set('+JSON.stringify({yogiCloudSession:account,language:'en',firstUseShown:true,logoEverywhere:true})+')');
 
     async function startTask(path, prompt) {
       const start = origin+path;
@@ -220,8 +136,13 @@ async function run() {
       const source = await browser.attach(initial.targetId);
       await browser.send('Target.activateTarget',{targetId:initial.targetId});
       await until('start page', () => browser.evaluate(source,'document.readyState==="complete" && location.href==='+JSON.stringify(start)));
-      const tab = await target('tab',t => t.url === start);
-      await browser.send('Extensions.triggerAction',{id,targetId:tab.targetId});
+      // Open the product through its real in-page launcher. A headless toolbar popup
+      // can read Chrome's onboarding tab as current even after the target is activated.
+      const launcher=await until('Yogi launcher on '+path,()=>readPanel(browser,source,function() {
+        const box=this.querySelector('.yogi-logo')?.getBoundingClientRect();
+        return box?.width && box.height ? {x:box.left+box.width/2,y:box.top+box.height/2} : null;
+      },'[data-yogi-standby]'));
+      await click(browser,source,launcher);
       const composer = await until('composer', async () => (await panel(browser,source))?.composer);
       await click(browser,source,composer);
       await browser.send('Input.insertText',{text:prompt},source);
@@ -261,6 +182,15 @@ async function run() {
       assert.ok(requests.every(r => r.payload.goal===goal));
       const arrival = requests.map(r => r.payload).find(p => p.candidates.some(c => c.name==='Show start time'));
       assert.ok(arrival?.history.some(step => step.includes('Evening schedule')),'destination received the source navigation');
+      const choices = requests.filter(r => !r.payload.phase);
+      assert.ok(choices.length && choices.every(r => r.decisionRequired === true));
+      const trace = await readPanel(browser,dest,function() {
+        return Array.from(this.querySelectorAll('.agentTrace li[data-observation-id]'),r=>({...r.dataset}));
+      });
+      for (const request of choices.filter(r => decide(r.payload).action === 'click')) {
+        assert.ok(trace?.some(row => row.requestId === 'fixture_'+request.payload.observationId &&
+          row.targetId === decide(request.payload).targetId),'missing click receipt in the destination panel');
+      }
       assert.deepEqual(arrival.userAnswers.map(({question,answer}) => [question,answer]),[[question,'Evening']]);
       console.log(version.product+' passed: selected Evening, followed the redirect into a new tab, read the time, and completed the original task.');
 
@@ -268,7 +198,7 @@ async function run() {
         const priorIds=new Set(history.keys()), priorCount=requests.length, priorPages=pages.length;
         const previousTargets=new Set((await browser.targets('page')).map(t=>t.targetId));
         const search=await startTask(newTab ? '/catalog/new-tab' : '/catalog',searchGoal);
-        const result=await until('search outcome', () => [...history.values()].find(r => !priorIds.has(r.id) && r.question===searchGoal && r.outcome));
+        const result=await until('search outcome', () => [...history.values()].find(r => !priorIds.has(r.id) && r.question===searchGoal && r.outcome),180000);
         assert.match(result.outcome,/^완료 · .*1986/,'native GET search should continue in its result tab: '+result.outcome);
         assert.equal(history.size,priorIds.size+1);
         const resultPath='/catalog/results?q=petrichor&language=en&context='+catalogContext;

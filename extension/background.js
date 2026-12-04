@@ -11,7 +11,7 @@ ensureUninstallSurvey();
 
 importScripts('task-limits.js', 'english.js', 'i18n.js', 'config.js', 'account-config.js', 'account.js', 'membership.js', 'agent-model.js', 'agent-vision.js', 'agent-layout.js', 'destinations.js', 'tab-routing.js', 'navigation-ownership.js', 'agent-session.js', 'presence.js');
 importScripts('conversation-history.js','routines.js','scheduled-work.js');
-importScripts('browser-driver.js','computer-worker.js');
+importScripts('browser-driver.js','computer-worker.js','decision-elements.js');
 importScripts('handoff-permission.js');
 importScripts('voice-bridge.js','voice-capture.js');
 
@@ -135,7 +135,7 @@ globalThis.YogiRunGrants = (() => {
       if (!tab || tab.discarded || tab.frozen) continue;
       const frame = await chrome.webNavigation?.getFrame?.({tabId:record.tabId,frameId:0}).catch(()=>null);
       const handoffs = Object.values(state['agent-navigation-runs:'+record.windowId] || {});
-      if (!frame || frame.documentId===record.documentId || handoffs.some(p=>p.runId===record.runId && p.expires>Date.now()))
+      if (!frame || frame.documentId===record.documentId || record.manual?.expires>Date.now() || handoffs.some(p=>p.runId===record.runId && p.expires>Date.now()))
         return record;
     }
     return null;
@@ -218,6 +218,58 @@ globalThis.YogiRunGrants = (() => {
       return record;
     });
   }
+  function manualWait(msg,sender) {
+    return change(async()=>{
+      const record=await read(sender.tab.id);
+      if (!record || record.runId!==msg.runId || record.goal!==msg.goal || record.documentId!==sender.documentId ||
+          record.windowId!==sender.tab.windowId || !await matches(record)) throw modelFailure('document_changed');
+      if (msg.type==='manualWait') {
+        const owner=await modelDocument(sender,msg.observedURL,true);
+        const {step,history,userAnswers,priorKeys,attachments}=YogiAgentSession.checkpoint({...msg,expectedURL:owner.url},owner);
+        const address=new URL(owner.url);
+        record.manual={origin:address.origin,expires:Date.now()+15*60*1000,
+          ...(msg.publicReturn && !address.search && !address.hash ? {returnPath:address.pathname} : {}),
+          step,history,userAnswers,priorKeys,attachments};
+      } else delete record.manual;
+      await storage.set({[key(record.tabId)]:record});
+      return {};
+    });
+  }
+  async function manualOffer(sender) {
+    const record=await read(sender.tab.id);
+    if (!record?.manual || record.manual.expires<=Date.now() || record.windowId!==sender.tab.windowId ||
+        record.manual.origin!==new URL(sender.url).origin || !await matches(record)) return null;
+    return record;
+  }
+  function resumeManual(msg,sender) {
+    return change(async()=>{
+      const page=await modelDocument(sender,msg.observedURL);
+      const record=await manualOffer(page);
+      if (!record || record.runId!==msg.runId) throw modelFailure('document_changed');
+      const [scope]=await chrome.scripting.executeScript({target:{tabId:record.tabId,documentIds:[page.documentId]},
+        func:()=>globalThis.YogiPageAgent.publicNavigationURL(location.href)});
+      if (scope?.documentId!==page.documentId || scope.result!==page.url) throw modelFailure('document_changed');
+      await modelDocument(page,page.url);
+      const {step,history,userAnswers,priorKeys,attachments}=record.manual;
+      delete record.manual;
+      record.documentId=page.documentId;
+      await storage.set({[key(record.tabId)]:record});
+      return {runId:record.runId,goal:record.goal,expectedURL:page.url,expectedModelRevision:record.modelRevision,
+        approvalRevision:record.approvalRevision,backgroundAuthorized:true,step,history,userAnswers,priorKeys,attachments};
+    });
+  }
+  async function offerManualOnReturn(tabId) {
+    const record=await read(tabId);
+    if (!record?.manual?.returnPath || record.manual.expires<=Date.now()) return;
+    const tab=await chrome.tabs.get(tabId);
+    if (!tab.active || tab.discarded || tab.frozen || tab.pendingUrl || tab.status!=='complete' || tab.windowId!==record.windowId) return;
+    const frame=await chrome.webNavigation.getFrame({tabId,frameId:0});
+    if (!frame?.documentId || frame.documentId===record.documentId ||
+        frame.url!==record.manual.origin+record.manual.returnPath || !await matches(record)) return;
+    const target={tabId,documentIds:[frame.documentId]};
+    await chrome.scripting.executeScript({target,files});
+    await chrome.tabs.sendMessage(tabId,{type:'offerManualReturn',expectedURL:frame.url},{documentId:frame.documentId});
+  }
   function forget(id) {
     for (const request of inflight.values()) {
       if (request.tabId===id) request.controller.abort(modelFailure('document_changed'));
@@ -227,8 +279,12 @@ globalThis.YogiRunGrants = (() => {
   chrome.tabs?.onRemoved?.addListener(forget);
   chrome.tabs?.onReplaced?.addListener((_added,removed)=>forget(removed));
   chrome.tabs?.onDetached?.addListener(forget);
-  chrome.tabs?.onUpdated?.addListener((id,delta)=>{if (delta.frozen || delta.discarded) forget(id);});
-  return {begin,end,forSource,rememberIntent,transfer,consumeNavigationRecovery,busy,find};
+  chrome.tabs?.onUpdated?.addListener((id,delta)=>{
+    if (delta.frozen || delta.discarded) forget(id);
+    else if (delta.status==='complete') void offerManualOnReturn(id).catch(()=>{});
+  });
+  chrome.tabs?.onActivated?.addListener(({tabId})=>{void offerManualOnReturn(tabId).catch(()=>{});});
+  return {begin,end,forSource,rememberIntent,transfer,consumeNavigationRecovery,busy,find,manualWait,manualOffer,resumeManual};
 })();
 async function openSettingsTab(windowId) {
   // First install has no window to target; otherwise stay in the window that asked.
@@ -385,6 +441,17 @@ async function handle(msg, sender) {
   if (trusted && sender.frameId===0 && msg.type==='planSettings') return YogiPlans.settings(msg,sender);
   if (content && msg.type === 'firstUse') return offerFirstUse(sender);
   if(content && ['computerPrepare','computerStep','computerInput','computerClose'].includes(msg.type)) return YogiComputerWorker.handle(msg,sender);
+  if (content && msg.type === 'decisionElements') {
+    const verify = async () => {
+      const grant = await YogiRunGrants.forSource(sender,msg.runId,msg.goal);
+      if (msg.backgroundAuthorized && !grant) throw modelFailure('document_changed');
+      await modelState(msg.expectedModelRevision);
+      return modelDocument(sender,msg.observedURL,!!grant);
+    };
+    return YogiDecisionElements.read({...sender,url:msg.observedURL},msg.observationId,msg.ids,verify);
+  }
+  if (content && ['manualWait','manualFinished'].includes(msg.type)) return YogiRunGrants.manualWait(msg,sender);
+  if (content && msg.type==='resumeManual') return YogiRunGrants.resumeManual(msg,sender);
   if (content && msg.type === 'agentBegin') return YogiRunGrants.begin(msg,sender);
   if (content && msg.type === 'agentRequestAccess') {
     const source = await modelDocument(sender,msg.sourceURL);
@@ -494,7 +561,8 @@ async function handle(msg, sender) {
     }
     const access = await YogiMembership.read();
     const state = await configStore.read();
-    return { searchHome:YogiDestinations.searchHomepage(state.searchHome), language:state.language, color: state.color, theme:state.theme, logoCorner:state.logoCorner, guideTextSize:state.guideTextSize, speechRate:state.speechRate, narrationVoice:state.narrationVoice, readAloud:state.readAloud, showSuggestions:state.showSuggestions, computerControl:state.computerControl, ...publicSelection(state,access), ...configStore.approval(state) };
+    const paused=content && await YogiRunGrants.manualOffer(sender);
+    return { ...(paused ? {pausedRunId:paused.runId} : {}), searchHome:YogiDestinations.searchHomepage(state.searchHome), language:state.language, color: state.color, theme:state.theme, logoCorner:state.logoCorner, guideTextSize:state.guideTextSize, speechRate:state.speechRate, narrationVoice:state.narrationVoice, readAloud:state.readAloud, showSuggestions:state.showSuggestions, computerControl:state.computerControl, ...publicSelection(state,access), ...configStore.approval(state) };
   }
   if (msg.type === 'setApprovalMode') return saveApproval(msg.approvalMode);
   if (msg.type === 'setLogoCorner' && configStore.logoCorners.includes(msg.corner)) {
@@ -528,7 +596,8 @@ async function handle(msg, sender) {
     inflight.set(documentKey,current);
     let modelRequested=false, stopped=false, answerReady=false;
     try {
-      const options={signal:current.controller.signal,taskId:msg.taskId,taskGoal:payload.goal};
+      const options={signal:current.controller.signal,taskId:msg.taskId,taskGoal:payload.goal,
+        requireDecisions:agent && !payload.phase && payload.actor!=='user'};
       if (agent && (msg.viewportMap || msg.layoutMap)) {
         if (msg.viewportMap && activeWhenSent && sender.tab.active) options.image = await YogiAgentVision.capture(sender,{observationId:payload.observationId,
           candidates:payload.candidates,viewportMap:msg.viewportMap},options.signal);

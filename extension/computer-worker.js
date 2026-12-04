@@ -79,7 +79,7 @@ globalThis.YogiComputerWorker=(()=>{
       if(m.type==='computerInput') {
         const issued=run.pending.shift();
         if(m.step!==run.step || !issued || m.kind!==issued.kind || !uuid.test(m.actionId) || m.target?.ticket!==m.actionId ||
-          m.target.x!==issued.path[0].x || m.target.y!==issued.path[0].y ||
+          m.targetId!==issued.targetId || m.target.x!==issued.path[0].x || m.target.y!==issued.path[0].y ||
           (m.kind==='drag' && (!Array.isArray(m.path) || m.path.length!==issued.path.length ||
             m.path.some((p,i)=>p.x!==issued.path[i].x || p.y!==issued.path[i].y))))throw error();
         const result=await run.driver.execute({id:m.actionId,kind:m.kind,target:{ticket:m.actionId,...issued.path[0]},...(m.kind==='drag'?{path:issued.path}:{})});
@@ -92,12 +92,12 @@ globalThis.YogiComputerWorker=(()=>{
       const probe=await chrome.tabs.sendMessage(sender.tab.id,{type:'computerProbe',runId:run.id,step:run.step,kind:'capture',phase:'after'},{documentId}).catch(()=>null);
       if(!probe?.ok || !(await allowed()) || run.stop.signal.aborted)throw error();
       const payload=YogiAgentModel.checked({observationId:m.step,goal:m.goal,userAnswers:m.userAnswers,language:m.language,observation:m.notes.slice(0,20),history:m.history,candidates:[]});
-      const reply=await YogiAccount.computer(payload,{image,ticket:run.ticket,verifyOnly:m.verifyOnly===true,taskId:run.id,signal:run.stop.signal});
+      const reply=await YogiAccount.computer(payload,{image,surfaces:m.surfaces,ticket:run.ticket,verifyOnly:m.verifyOnly===true,taskId:run.id,signal:run.stop.signal});
       if(!(await allowed()) || run.stop.signal.aborted)throw error();
       if(m.verifyOnly && reply.status==='actions')throw error();
       if(reply.status==='actions') {
         run.ticket=reply.ticket;
-        run.pending=reply.actions.filter(a=>['click','drag','move'].includes(a.type)).map(a=>({kind:a.type,
+        run.pending=reply.actions.filter(a=>['click','drag','move'].includes(a.type)).map(a=>({kind:a.type,targetId:reply.targetId,
           path:(a.type==='drag'?a.path:[a]).map(p=>({x:Math.round(p.x/sx),y:Math.round(p.y/sy)}))}));
       }
       return reply;

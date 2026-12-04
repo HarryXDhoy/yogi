@@ -52,10 +52,18 @@ function pointerPage({reply,language='ko',decide,prepare=()=>({ok:true}),input=(
     parentElement:null, contains:()=>false, closest:()=>null, getRootNode:()=>document, checkVisibility:()=>true,
     getAttribute:key=>key==='aria-label' ? label : null,
     getBoundingClientRect:()=>({x:10+i*220,y:80,width:200,height:100})}));
-  const paint=new Proxy({},{get:(_target,key)=>key==='drawImage' ? el=>copied.push(el.id) : ()=>{},set:()=>true});
+  function picture() {
+    let layers=[];
+    const paint=new Proxy({}, {get:(_target,key)=>{
+      if (key==='drawImage') return el=>{copied.push(el.id);layers.push(el.id);};
+      if (key==='fillRect') return (x,y,w,h)=>{if (x===0 && y===0 && w===800 && h===600) layers=[];};
+      return ()=>{};
+    },set:()=>true});
+    return {getContext:()=>paint,toDataURL:()=>canvasImage(layers)};
+  }
   const document={title:'Player',querySelector:selector=>selector==='canvas'?layers[0]:slider,
     getElementById:id=>layers.find(layer=>layer.id===id),querySelectorAll:selector=>selector==='canvas'?layers:[],
-    elementFromPoint:(x,y)=>y>=80 ? layers.find(layer=>x>=layer.getBoundingClientRect().x && x<layer.getBoundingClientRect().x+200) : slider,createElement:()=>({getContext:()=>paint,toDataURL:canvasImage})};
+    elementFromPoint:(x,y)=>y>=80 ? layers.find(layer=>x>=layer.getBoundingClientRect().x && x<layer.getBoundingClientRect().x+200) : slider,createElement:picture};
   const ctx=vm.createContext({document,location:new URL('https://player.test/'),innerWidth:800,innerHeight:600,
     visualViewport:{scale:1,offsetLeft:0,offsetTop:0},crypto:require('node:crypto').webcrypto,URL,TextEncoder,AbortController,
     setTimeout:fn=>setTimeout(fn,0),clearTimeout,YogiElements:{label:()=>'Volume'},YogiPageAgent:{visualControlAllowed:()=>true}});
@@ -66,7 +74,16 @@ function pointerPage({reply,language='ko',decide,prepare=()=>({ok:true}),input=(
   const signal=new AbortController().signal, sent=[], payloads=[];
   const computer=details=>ctx.YogiComputerPage.run({...details,page,goal:'목표',id:'run',current:()=>true,signal,language,
     control:(_kind,go)=>go(),report(){},
-    send:async(type,data)=>{sent.push(type);return ({computerPrepare:prepare,computerStep:reply,computerInput:input})[type]?.(data) ?? {};}});
+    send:async(type,data)=>{
+      sent.push(type);
+      const response=await ({computerPrepare:prepare,computerStep:reply,computerInput:input})[type]?.(data) ?? {};
+      if (response.status==='actions' && !Object.hasOwn(response,'targetId')) {
+        const action=response.actions[0], point=action.path?.[0] ?? action;
+        const surface=data.surfaces.find(({box:[l,t,r,b]})=>point.x>=l && point.x<r && point.y>=t && point.y<b);
+        return {...response,targetId:surface?.id};
+      }
+      return response;
+    }});
   const task=extra=>ctx.YogiAgentRunner.run({goal:'목표',runId:'run',page,signal,current:()=>true,computer,control:(_kind,go)=>go(),
     point:async()=>{},authorize:async()=>true,arm:async()=>{},disarm:async()=>{},update(){},
     decide:async payload=>{payloads.push(payload);return {observationId:payload.observationId,targetId:'',value:'',guide:'안내',reason:'이유',...decide(payload,payloads.length)};},...extra});
@@ -119,6 +136,44 @@ test('a drawing passes only when the independent final image check succeeds and 
     assert.equal(checks,1);
     assert.equal(result.status,scenario==='verified'?'done':'blocked');
     if(scenario==='verified')assert.equal(result.message,'final verdict');
+  }
+});
+
+test('a changed or unavailable visual control cannot execute an old gesture',async()=>{
+  for (const change of [el=>{el.value='80';},el=>{el.disabled=true;},el=>{el.readOnly=true;}]) {
+    let steps=0,inputs=0;
+    const f=pointerPage({input:()=>{inputs++;return {ok:true};},reply:()=>{
+      if (steps++) return {status:'handoff'};
+      change(f.slider);
+      return {status:'actions',targetId:'c1',ticket:'test',actions:[{type:'click',x:20,y:20}]};
+    }});
+    await f.computer({history:[],remaining:3,visitedSurfaces:new Set(),record(){}});
+    assert.equal(inputs,0);
+  }
+});
+
+test('a second drawing cannot validate a no-op or appear in the selected board verifier',async()=>{
+  for (const changed of ['left','right']) {
+    let inputs=0,checks=0;
+    const drawings={left:'blank',right:'blank'};
+    const f=pointerPage({canvases:[{id:'left',label:'Drawing canvas'},{id:'right',label:'Drawing canvas'}],
+      canvasImage:layers=>layers.map(id=>id+'='+drawings[id]).join(','),
+      input:()=>{inputs++;drawings[changed]='painted';return {ok:true};},
+      reply:request=>{
+        if (!inputs) return {status:'actions',ticket:'ticket',actions:[{type:'drag',path:[{x:20,y:90},{x:80,y:120}]}]};
+        if (request.verifyOnly) {
+          checks++;
+          assert.equal(request.base,'left=painted');
+          assert.equal(request.clips.length,0);
+        }
+        return {status:'done',message:'Finished'};
+      }});
+    const receipts=[];
+    const result=await f.computer({history:[],remaining:6,visitedSurfaces:new Set(),record:(...row)=>receipts.push(row),contract:{action:'visual_task'}});
+    assert.equal(inputs,1);
+    assert.equal(checks,changed==='left'?1:0);
+    assert.equal(result.status,changed==='left'?'done':'blocked');
+    if (changed==='right') assert.match(receipts[0][2],/확인할 수 없/);
   }
 });
 
@@ -249,4 +304,18 @@ test('final drawing verification has no input tools, old screenshot or previous 
   assert.doesNotMatch(JSON.stringify(check.request),/false earlier claim|call_123/);
   assert.equal(check.request.input[0].content[1].image_url,'fresh final image');
   await assert.rejects(computerResult({status:'completed',output:[call]},{...ctx,verifyOnly:true}));
+});
+
+test('a Decisions visual continuation uses fresh screen evidence without replaying a proposed tool batch',async()=>{
+  const {computerInput,computerResult}=await load();
+  const part={surfaces:[{id:'draw',name:'Board',kind:'canvas',box:[10,10,100,100]}]};
+  const result=await computerResult({status:'completed',output:[call]},{...ctx,requireDecisions:true});
+  const state=JSON.parse(Buffer.from(result.ticket.split('.')[0],'base64url'));
+  assert.equal(state.decisions,true);assert.equal(state.items,undefined);
+  const next=await computerInput({...ctx,payload:{...payload,history:['Observed just one drag']},part:{...part,ticket:result.ticket},image:'fresh',requireDecisions:true});
+  assert.equal(next.request.input.length,1);
+  assert.match(JSON.stringify(next.request.input),/Observed just one drag/);
+  assert.doesNotMatch(JSON.stringify(next.request.input),/computer_call|call_123/);
+  assert.equal(next.request.input[0].content[1].image_url,'fresh');
+  await assert.rejects(computerInput({...ctx,payload,part:{ticket:result.ticket},image:'fresh'}));
 });

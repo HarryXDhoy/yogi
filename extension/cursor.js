@@ -64,11 +64,6 @@
       'all:initial;position:fixed;inset:0;z-index:2147483647;pointer-events:none;overflow:visible;visibility:hidden;direction:ltr;',
     );
     layer.dataset.yjCursor = '';
-    const colors = el('style', layer);
-    colors.textContent = `
-      :host([data-theme-resolved="dark"]) [data-yj-cursor], :root[data-theme-resolved="dark"] [data-yj-cursor] {
-        --yj-bubble-bg:#2c2c29; --yj-bubble-ink:#f8f7f4; --yj-bubble-muted:#c8c7bf; --yj-bubble-line:#56564f;
-      }`;
     const halo = svgEl('svg', layer, {
       viewBox: '0 0 100 100', preserveAspectRatio: 'none', 'aria-hidden': 'true', focusable: 'false',
     });
@@ -109,12 +104,12 @@
     const bubble = el(
       'div',
       layer,
-      "display:none;position:absolute;left:0;top:0;box-sizing:border-box;padding:10px 13px;background:var(--yj-bubble-bg,#fff);color:var(--yj-bubble-ink,#292824);border:1px solid var(--yj-bubble-line,#cecdc6);border-radius:12px;box-shadow:0 4px 14px rgba(24,21,35,.18);pointer-events:none;font:600 var(--yj-guide-size,18px)/1.45 system-ui,-apple-system,BlinkMacSystemFont,'Apple SD Gothic Neo','Malgun Gothic',sans-serif;letter-spacing:-.025em;text-align:left;white-space:normal;overflow-wrap:anywhere;word-break:keep-all;",
+      "display:none;position:absolute;left:0;top:0;box-sizing:border-box;padding:10px 14px;background:var(--yj-paper,#fff);color:var(--yj-ink,#1b1b1c);border:1px solid var(--yj-line,#e1e1e3);border-radius:12px;box-shadow:var(--yj-shadow);pointer-events:none;font:550 var(--yj-guide-size,18px)/1.45 system-ui,-apple-system,BlinkMacSystemFont,'Apple SD Gothic Neo','Malgun Gothic',sans-serif;letter-spacing:-.025em;text-align:left;white-space:normal;overflow-wrap:anywhere;word-break:keep-all;",
     );
     bubble.dataset.yjBubble = '';
     bubble.setAttribute('role', 'status');
     const instruction = el('div', bubble);
-    const reason = el('div', bubble, 'font-weight:400;font-size:calc(var(--yj-guide-size,18px) - 2px);color:var(--yj-bubble-muted,#64635d);');
+    const reason = el('div', bubble, 'font-weight:400;font-size:calc(var(--yj-guide-size,18px) - 2px);color:var(--yj-muted,#606165);');
 
     let mode = 'hidden';
     let target, options, start, current, flight;

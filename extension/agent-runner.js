@@ -223,16 +223,25 @@
     return webTarget.test(request) && operation.test(request);
   }
   class VerificationRequired extends Error {
-    constructor(history) { super(errorMessage({source:'verification'})); this.history=history; }
+    constructor(checkpoint) { super(errorMessage({source:'verification'})); this.checkpoint=checkpoint; }
   }
   async function run(options) {
-    try { return await runSteps(options); }
-    catch (error) {
-      if (error instanceof VerificationRequired) return {status:'blocked',message:error.message,history:error.history};
-      throw error;
+    let attempt=options;
+    while (true) {
+      try { return await runSteps(attempt); }
+      catch (error) {
+        if (!(error instanceof VerificationRequired)) throw error;
+        if (!options.waitForManual) return {status:'blocked',message:error.message,history:error.checkpoint.history};
+        do {
+          await options.waitForManual(uiText`사이트에서 사람 확인을 요청했어요. 사이트에서 확인을 마친 뒤 계속해 주세요.`,error.checkpoint);
+          options.signal.throwIfAborted();
+          if (!options.current()) return {status:'blocked',message:error.message,history:error.checkpoint.history};
+        } while (verificationScreen(globalThis.document));
+        attempt={...options,...error.checkpoint};
+      }
     }
   }
-  async function runSteps({goal, runId, page, signal, history = [], conversation = [], attachments = [], step = 0, plan, verifiedArrival=false, priorKeys=[], userAnswers=[], askUser, decide, assess, authorize, point,
+  async function runSteps({goal, runId, page, signal, history = [], conversation = [], attachments = [], step = 0, plan, verifiedArrival=false, priorKeys=[], userAnswers=[], askUser, waitForManual, decide, assess, readElements, authorize, point,
     arm, follow, openDestination, returnDestination, returnTab, reference, tabDestinations = [], allowNewTabs = true, disarm, waitForNavigation, expectRoute, update, control, current, computer, guideOnly = false, mode = 'auto', subjectMode}) {
     if (guideOnly) mode = 'guide';
     if (!['auto','browser','ask','guide'].includes(mode)) throw Error(uiText`승인 방식을 다시 확인해 주세요.`);
@@ -250,7 +259,7 @@
     const check = () => {
       signal.throwIfAborted();
       if (!current()) throw Error(uiText`활성 화면이 바뀌어 작업을 멈췄어요.`);
-      if (verificationScreen(globalThis.document)) throw new VerificationRequired(log);
+      if (verificationScreen(globalThis.document)) throw new VerificationRequired({history:log,step:Math.min(step,stepLimit),userAnswers:answers,priorKeys:[...seenKeys]});
     };
     if (subjectMode==='explain') {
       check();
@@ -285,6 +294,7 @@
       return {status:'blocked',message:uiText`이 파일에서 답을 확인하지 못했어요. 궁금한 내용을 조금 더 구체적으로 적어 주세요.`,history:log};
     }
     const error=documentError(current);
+    if (error?.source==='verification') check();
     if (error) return {status:'blocked',message:errorMessage(error),history:log};
     async function clarify(question, options, kind) {
       if (!askUser || answers.length>=12 || answers.some(entry=>entry.question===question)) return '';
@@ -319,10 +329,11 @@
     if (pointOnly) mode = 'guide';
     guideOnly = mode === 'guide';
     const keepScrollPosition=keepPosition(goal);
-    const record = (action, target, result, key = '', value = '') => {
+    let selection;
+    const record = (action, target, result, key = '', value = '', decision = selection) => {
       if (key) seenKeys.add(key);
       if (log.length===historySize) log.shift();
-      log.push({action, target:clip(target, 110), result:clip(result), key, ...(value ? {value} : {})});
+      log.push({action, target:clip(target, 110), result:clip(result), key, ...(value ? {value} : {}), ...(decision ? {decision} : {})});
       update({history:log.slice(), step});
     };
     const destinations = allowNewTabs && !guideOnly && openDestination ? await Promise.all(tabDestinations.map(async site =>
@@ -363,6 +374,7 @@
       // Even the last permitted action deserves a fresh, read-only result check.
       const finalCheck=step===stepLimit;
       step++;
+      selection=undefined;
       let frame = page.observe(goal);
       if (step===arrivalStep+1 && arrivalStep>0) {
         // Frameworks may mount the new view after Chrome's load event.
@@ -397,7 +409,7 @@
       const freshLook=automatic && stalls>=3 && view!==previousView && blockedReplans<2;
       previousView=view;
       const clickState=row=>JSON.stringify([observedURL,row.state,lastNonScrollStep]);
-      const candidates = finalCheck ? [] : frame.candidates.filter(c=>!keepScrollPosition || c.role!=='scrollbar').map(c => {
+      let candidates = finalCheck ? [] : frame.candidates.filter(c=>!keepScrollPosition || c.role!=='scrollbar').map(c => {
         const choice=candidateFor(c,page,mode,goal,allowNewTabs,pointOnly);
         if (subjectMode==='act') choice.actions=choice.actions.filter(action=>action==='click' || guideOnly && action==='focus');
         if (failedClicks.size && failedClicks.get(page.key(c.id))===clickState(c)) {
@@ -410,6 +422,20 @@
         return choice;
       }).filter(c => c.actions.length);
       const frameId = observationId();
+      let inspected;
+      if (readElements && !guideOnly) {
+        page.bindDecisionTargets(frameId,candidates);
+        const elements = await readElements(frameId,candidates.map(row=>row.id));
+        check();
+        inspected = new Map(elements.map(element=>[element.id,element]));
+        candidates = candidates.flatMap(row => {
+          const element = inspected.get(row.id);
+          if (!element || element.states.disabled === 'true') return [];
+          const state = Object.entries(element.states).map(([name,value])=>name+'='+value);
+          if (element.role && element.role !== row.role) state.push('AX '+element.role);
+          return [{...row,state:[row.state,...state].filter(Boolean).join(', ').slice(0,200)}];
+        });
+      }
       const routes = new Map();
       if (!finalCheck) {
         for (const site of destinations) {
@@ -456,6 +482,7 @@
         record(uiText`재관찰`,'',uiText`이전 화면의 응답을 버렸어요. 현재 화면에서 대상을 다시 찾으세요.`);
         continue;
       }
+      if (answer.decision) selection={...answer.decision,observationId:answer.observationId,targetId:answer.targetId,action:answer.action};
       if (answer.action==='ask_user') {
         if (finalCheck || !askUser) return {status:'blocked',message:answer.guide,history:log};
         const question=answer.guide.trim();
@@ -500,6 +527,14 @@ ${quote}`,history:log};
         const reason = [answer.reason,answer.guide].join(' ');
         const reported=clip(answer.reason || answer.guide || uiText`요청한 결과를 화면에서 확인하지 못했어요.`,160);
         lastObstacle=lookup ? uiText`목록 확인을 마치지 못했어요. ${reported}` : reported;
+        if (!finalCheck && waitForManual && requiresUser(reason)) {
+          record(uiText`사용자 확인`, '', reported);
+          await waitForManual(uiText`사이트에서 필요한 단계를 직접 마친 뒤 계속해 주세요.`,{step,history:log,...handoffContext()});
+          check();
+          record(uiText`재관찰`, '', uiText`사용자가 직접 조작을 마쳤어요. 현재 화면에서 결과를 다시 확인하세요.`);
+          stalls=blockedReplans=0;
+          continue;
+        }
         if (memoryMiss.test(String(answer.reason).trim()) || requiresUser(reason))
           return {status:'blocked',message:lastObstacle,history:log};
         if (blockedReplans < 2) {
@@ -592,7 +627,7 @@ ${quote}`,history:log};
         const evidence = localEvidence.map(YogiDestinations.shareableObservation)
           .filter(Boolean).slice(0,2).map(line=>clip(line,100)).join(' / ');
         const result = evidence ? uiText`이동 전 화면 · ${evidence}` : uiText`도착 화면에서 다음 단계를 확인하세요.`;
-        return [...log,{action,target:clip(target,110),result,key}].slice(-32);
+        return [...log,{action,target:clip(target,110),result,key,...(selection ? {decision:selection} : {})}].slice(-32);
       }
       const site = routes.get(answer.targetId);
       if (site && answer.action===site.action && answer.value==='') {
@@ -732,7 +767,8 @@ ${quote}`,history:log};
         }
         continue;
       }
-      const move = {id:row.id,action:answer.action,value:answer.value,direction:answer.value};
+      const move = {id:row.id,action:answer.action,value:answer.value,direction:answer.value,
+        ...(answer.scrollPages!==undefined ? {pages:answer.scrollPages} : {})};
       // The action identity omits the random observation ID. Distinguish controls on
       // different screens and successive positions in a scrollable list.
       const controlKey=page.key(row.id);
@@ -787,6 +823,14 @@ ${quote}`,history:log};
         check();
         result = await control(move.action, async () => {
           check();
+          if (inspected) {
+            const before = inspected.get(row.id);
+            const [now] = await readElements(frameId,[row.id]);
+            check();
+            if (!before || now?.id !== row.id || before.nodeId !== now.nodeId || before.role !== now.role ||
+                Object.keys({...before.states,...now.states}).some(name=>before.states[name] !== now.states[name]) ||
+                !stillMatches()) return {ok:false,changed:false,reason:uiText`실행 직전에 Chrome에서 대상이나 상태가 바뀐 것을 확인했어요.`};
+          }
           if (move.action==='scroll' && (location.href!==observedURL || page.scrollPosition?.(row.id)?.top!==scrollOrigins.get(row.id)))
             return {ok:false,changed:false,reason:uiText`탐색할 영역이 이미 움직여 새 화면을 다시 확인해요.`};
           if (scripted) {

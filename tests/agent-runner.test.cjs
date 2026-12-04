@@ -1512,3 +1512,29 @@ test('a list lookup asks for the missing name once and uses the same literal aft
   const later=await h.run({goal,page,assess,step:4,userAnswers:answers,askUser:()=>assert.fail('should resume with the name')});
   assert.equal(later.status,'done');
 });
+
+test('an action trace binds the observed effect to the selected candidate and provider receipt',async()=>{
+  const decision={engine:'decisions',model:'gpt-6-luna',selected:'proposed_click',requestId:'req_run',goalProbability:0,progressProbability:0};
+  const h=harness((p,n)=>n===1 ? {action:'click',targetId:p.candidates[0].id,decision} : {action:'done',value:p.observation[0]});
+  const r=await h.run();
+  const row=r.history[0];
+  assert.equal(row.decision.observationId,h.callsSeen[0].observationId);
+  assert.equal(row.decision.targetId,h.callsSeen[0].candidates[0].id);
+  assert.equal(row.decision.requestId,'req_run');
+  assert.match(row.result,/Selection is active/);
+  assert.ok(!h.callsSeen[1].history.join(' ').includes('req_run'));
+});
+
+test('manual verification is never observed by the planner and resumes with the same history after confirmation',async()=>{
+  const h=harness((p,n)=>n===1 ? {action:'click',targetId:p.candidates[0].id} : {action:'done',value:p.observation[0]});
+  h.ctx.document=verificationDocument();
+  let prompts=0;
+  const history=[{action:'open',target:'Guide',result:'Original source',key:''}];
+  const result=await h.run({history,waitForManual:async(_prompt,checkpoint)=>{
+    prompts++;
+    assert.equal(h.callsSeen.length,0);assert.equal(checkpoint.history[0].result,'Original source');
+    if (prompts===2) h.ctx.document=null;
+  }});
+  assert.equal(prompts,2);assert.equal(result.status,'done');
+  assert.equal(h.ops(),1);assert.match(h.callsSeen[0].history[0],/Original source/);
+});

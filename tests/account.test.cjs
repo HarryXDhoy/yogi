@@ -471,3 +471,39 @@ test('annual checkout binds a verified twelve-month charge to a one-month KRW al
   assert.deepEqual(a.requests.at(-1).req,{action:'checkout',monthlyQuota:true,includedAI:true,intervalMonths:12,expectedPriceKrw:53900,expectedAllowance:budget});
   await assert.rejects(w.checkout(53900,budget,1),e=>e.code==='price_changed');
 });
+
+test('a requested Decisions action requires a valid receipt and exact scroll amount, including with an older server',async()=>{
+  const a=setup(),w=a.worker;await w.signIn();
+  const payload={observationId:randomUUID(),goal:'Read further',observation:['Page'],history:[],
+    candidates:[{id:'1',role:'scrollbar',name:'Page',actions:['scroll']}]};
+  const response={answer:{observationId:payload.observationId,action:'scroll',targetId:'1',value:'down',guide:'Scroll',reason:'Read further.'},
+    model:'work model',usedImage:false};
+  a.step=req=>{assert.equal(req.decisionRequired,true);return json(response);};
+  const ask=()=>w.model(payload,{taskId:randomUUID(),taskGoal:payload.goal,requireDecisions:true});
+  await assert.rejects(ask(),{code:'decision_unavailable'});
+  response.decision={engine:'decisions',model:'gpt-6-luna',selected:'scroll_candidate_1_2',requestId:'req_example',
+    goalProbability:0.01,progressProbability:0.7};
+  await assert.rejects(ask(),{code:'decision_invalid'});
+  response.decision.scrollPages=0.35;
+  const {reply}=await ask();
+  assert.equal(reply.scrollPages,0.35);assert.equal(reply.decision.requestId,'req_example');
+  response.decision.progressProbability=2;
+  await assert.rejects(ask(),{code:'decision_invalid'});
+});
+
+test('visual Decisions receipts bind the issued surface index, target ID, and entire pixel path',async()=>{
+  const a=setup(),w=a.worker;await w.signIn();
+  const surfaces=[{id:'left',kind:'canvas',name:'Left',box:[0,0,50,50]},
+    {id:'right',kind:'canvas',name:'Right',box:[50,0,100,50]}];
+  const payload={observationId:randomUUID(),goal:'Draw on the left',history:[],observation:[],candidates:[]};
+  const gesture={type:'drag',path:[{x:10,y:10},{x:49,y:20}]};
+  const decision={engine:'decisions',model:'gpt-6-luna',selected:'gesture_1_target_1',goalProbability:0.2,progressProbability:0.5};
+  const ask=(selected,targetId,action=gesture)=>{
+    a.step=()=>json({model:'work model',usedImage:true,decision:{...decision,selected},
+      computer:{status:'actions',ticket:'ticket',actions:[action],targetId}});
+    return w.computer(payload,{image:'pixels',surfaces,taskId:randomUUID()});
+  };
+  assert.equal((await ask('gesture_1_target_1','left')).targetId,'left');
+  await assert.rejects(ask('gesture_1_target_2','left'),{code:'decision_invalid'});
+  await assert.rejects(ask('gesture_1_target_1','left',{...gesture,path:[{x:10,y:10},{x:50,y:20}]}),{code:'decision_invalid'});
+});

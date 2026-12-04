@@ -8,7 +8,7 @@ const source = file => readFileSync(join(__dirname, '../extension', file), 'utf8
 function fixture(systemDark) {
   const media = new EventTarget();
   media.matches = systemDark;
-  const root = {dataset:{},ownerDocument:{defaultView:{matchMedia(query) {
+  const root = {dataset:{},style:{setProperty(name,value) {this[name]=value;}},ownerDocument:{defaultView:{matchMedia(query) {
     assert.equal(query, '(prefers-color-scheme: dark)');
     return media;
   }}}};
@@ -21,9 +21,12 @@ test('system theme follows OS changes, an explicit choice persists, and closing 
   const {root, ctx, scheme} = fixture(true);
   const theme = ctx.YogiTheme.bind(root);
   assert.deepEqual(root.dataset, {theme:'system',themeResolved:'dark'});
+  const darkPaper = root.style['--yj-paper'];
   theme.set('light'); scheme(false); scheme(true);
+  assert.notEqual(root.style['--yj-paper'], darkPaper);
   assert.equal(root.dataset.themeResolved,'light');
   theme.set('dark'); scheme(false);
+  assert.equal(root.style['--yj-paper'], darkPaper);
   assert.equal(root.dataset.themeResolved,'dark');
   theme.set('bad-saved-value');
   assert.deepEqual(root.dataset, {theme:'system',themeResolved:'light'});

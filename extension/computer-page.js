@@ -121,20 +121,29 @@
     pic.width=Math.max(1,Math.floor(scale*width));pic.height=Math.max(1,Math.floor(scale*height));
     const scaleX=pic.width/width,scaleY=pic.height/height;
     const g=pic.getContext('2d',{willReadFrequently:true});g.scale(scaleX,scaleY);
-    g.fillStyle='#e7e7e7';g.fillRect(0,0,width,height);
-    // Copy the drawing layers themselves. An overlapping prompt, chat or iframe
-    // is never copied into a drawing just because it occupies the same rectangle.
-    const painted=[];
-    for (const el of layers) {
-      const b=rect(el);
-      if (!painted.some(old=>sameRect(old,b))) {g.fillStyle='#fff';g.fillRect(b.x,b.y,b.w,b.h);painted.push(b);}
-      g.drawImage(el,b.x,b.y,b.w,b.h);
+    // Paint only the selected layers. The verifier receives the same size and
+    // coordinates as the planner, with every other surface masked out.
+    function drawingImage(layersToPaint, rootsToPaint) {
+      g.fillStyle='#e7e7e7';g.fillRect(0,0,width,height);
+      const painted=[];
+      for (const el of layersToPaint) {
+        const b=rect(el);
+        if (!painted.some(old=>sameRect(old,b))) {g.fillStyle='#fff';g.fillRect(b.x,b.y,b.w,b.h);painted.push(b);}
+        g.drawImage(el,b.x,b.y,b.w,b.h);
+      }
+      for (const root of rootsToPaint) if (!paintVectors(g,root)) return null;
+      try {
+        const image=pic.toDataURL('image/png');
+        return image.length<=262166 ? image : null;
+      } catch {return null;}
     }
-    for(const root of vectorRoots)if(!paintVectors(g,root))return null;
-    let canvasImage;
-    try {canvasImage=pic.toDataURL('image/png');} catch {return null;} // Cross-origin/tainted surface.
-    if (canvasImage.length>262166) return null;
-    const clips=[],notes=[];
+    const canvasImage=drawingImage(layers,vectorRoots);
+    if (!canvasImage) return null;
+    function pictureOf(entry) {
+      return entry.vector ? drawingImage(layers.filter(el=>entry.el.contains(el)),[entry.el]) :
+        drawingImage([entry.el],[]);
+    }
+    const clips=[],notes=[],surfaces=[];
     for (const e of entries) {
       const b=e.box, center={x:b.x+b.w/2,y:b.y+b.h/2};
       if (!hit(e,center) && e.kind!=='canvas') continue;
@@ -144,13 +153,27 @@
       if (e.kind==='canvas' && !hit(e,center)) continue;
       const xy=[b.x*scaleX,b.y*scaleY,b.w*scaleX,b.h*scaleY].map(Math.round);
       const val=e.kind==='slider' ? ' value='+String(e.el.value ?? e.el.getAttribute('aria-valuenow')).slice(0,30) : '';
+      const bounds=[Math.max(0,Math.ceil(b.x*scaleX)),Math.max(0,Math.ceil(b.y*scaleY)),
+        Math.min(pic.width,Math.ceil((b.x+b.w)*scaleX)),Math.min(pic.height,Math.ceil((b.y+b.h)*scaleY))];
+      if (bounds[0]<bounds[2] && bounds[1]<bounds[3] && surfaces.length<100 && !unavailableControl(e.el)) {
+        e.observed=e.kind==='canvas' ? (layers.length===1 && !vectorRoots.size ? canvasImage : pictureOf(e)) : stateOf(e);
+        if (e.observed!==null) surfaces.push({id:e.id,kind:e.kind,name:e.name,box:bounds});
+      }
       notes.push((e.name+' '+e.kind+' [x,y,width,height]='+xy.join(',')+' '+e.state+val).slice(0,225));
     }
     notes.sort((a,b)=>Number(b.startsWith('Drawing surface'))-Number(a.startsWith('Drawing surface')));
-    return {entries,width,height,scaleX,scaleY,canvasImage,clips,notes:notes.slice(0,60)};
+    return {entries,width,height,scaleX,scaleY,canvasImage,pictureOf,clips,surfaces,notes:notes.slice(0,60)};
+  }
+  function unavailableControl(el) {
+    const unavailable=node=>node && (node.disabled || node.readOnly || node.closest(':disabled,[aria-disabled="true"],[aria-readonly="true"]'));
+    return unavailable(el) || unavailable(el.control);
   }
   function stateOf(e) {
-    if (e.kind==='slider') return String(e.el.value ?? e.el.getAttribute('aria-valuenow'));
+    if (e.kind==='slider') {
+      const el=e.el;
+      return JSON.stringify([el.value ?? el.getAttribute('aria-valuenow'), el.min ?? el.getAttribute('aria-valuemin'),
+        el.max ?? el.getAttribute('aria-valuemax'), el.step, el.getAttribute('aria-orientation')]);
+    }
     return [e.el.checked,e.el.control?.checked,e.el.getAttribute('aria-pressed'),e.el.getAttribute('aria-selected'),e.el.getAttribute('aria-checked'),e.el.getAttribute('aria-expanded')].join('|');
   }
   function valid(s,a) {
@@ -158,20 +181,21 @@
         !visualViewport || visualViewport.scale!==1 || visualViewport.offsetLeft || visualViewport.offsetTop) return false;
     if (!a) return true;
     const {e,path}=a;
-    if (!usable(e.el) || !sameRect(rect(e.el),e.box) || !YogiPageAgent.visualControlAllowed(e.el) ||
+    if (!usable(e.el) || unavailableControl(e.el) || !sameRect(rect(e.el),e.box) || !YogiPageAgent.visualControlAllowed(e.el) ||
         (e.kind!=='canvas' && YogiElements.label(e.el)!==e.label)) return false;
+    if (!a.pressed && (e.kind==='canvas' ? s.scene.pictureOf(e) : stateOf(e))!==e.observed) return false;
     for (let i=0;i<path.length;i++) {
       const prev=path[Math.max(0,i-1)], end=path[i], n=Math.max(1,Math.ceil(Math.hypot(prev.x-end.x,prev.y-end.y)/18));
       for(let j=1;j<=n;j++) if(!hit(e,{x:prev.x+(end.x-prev.x)*j/n,y:prev.y+(end.y-prev.y)*j/n})) return false;
     }
     return true;
   }
-  function plan(s,action) {
+  function plan(s,action,targetId) {
     const points=action.type==='drag'?action.path:[action];
     const path=points.map(p=>({x:Math.round(p.x/s.scene.scaleX),y:Math.round(p.y/s.scene.scaleY)}));
-    const e=s.scene.entries.findLast(e=>hit(e,path[0]) && (action.type==='drag'?['canvas','slider'].includes(e.kind):true));
+    const e=s.scene.entries.find(e=>e.id===targetId && typeof e.observed==='string' && hit(e,path[0]) && (action.type==='drag'?['canvas','slider'].includes(e.kind):true));
     if (!e) return null;
-    const a={e,path,id:crypto.randomUUID(),before:stateOf(e),pressed:false};
+    const a={e,path,id:crypto.randomUUID(),before:e.observed,pressed:false};
     return valid(s,a)?a:null;
   }
   function probe(m){
@@ -205,7 +229,7 @@
     function readEffect(entry, fresh) {
       const live=fresh?.entries.find(candidate=>candidate.el===entry.el && candidate.kind===entry.kind &&
         candidate.name===entry.name && sameRect(candidate.box,entry.box));
-      return live ? (live.kind==='canvas' ? fresh.canvasImage : stateOf(live)) : null;
+      return live?.observed ?? null;
     }
     let turns=0;
     const blocked=message=>({status:'blocked',message,turns});
@@ -230,19 +254,19 @@
         s.scene=scene;s.step=crypto.randomUUID();
         if(previous) {
           const value=readEffect(previous.e,scene);
-          const changed=value!==null && value!==(previous.e.kind==='canvas' ? previous.picture : previous.before);
+          const changed=value!==null && value!==previous.before;
           lastResult=changed ? {entry:previous.e,value} : null;
           if(previous.action==='drag')unverifiedDrag=!changed;
           if(!changed)ineffective.set(previous.e.el,previous.signature);
           const receipt=changed ? say('조작 후 화면의 변화를 확인했어요.','Observed the change on the page.') :
             say('조작 결과를 화면에서 확인할 수 없었어요.','Could not verify a change on the page.');
-          record(previous.action,previous.e.name,receipt);
+          record(previous.action,previous.e.name,receipt,'','',previous.decision);
           history.push(previous.action+' '+previous.e.name+' — '+receipt);
           previous=null;
         }
         turns++;
         const answer=await send('computerStep',{step:s.step,base:scene.canvasImage,clips:scene.clips,width:scene.width,height:scene.height,
-          notes:scene.notes,history:history.slice(-8),...(ticket?{ticket}:{})});
+          surfaces:scene.surfaces,notes:scene.notes,history:history.slice(-8),...(ticket?{ticket}:{})});
         signal.throwIfAborted();
         if(answer.status==='handoff')return acted?fail():pass();
         if(answer.status==='blocked')return blocked(globalThis.YogiI18n?.text(answer.message) ?? answer.message);
@@ -262,8 +286,8 @@
           if(lastResult.entry.kind!=='canvas' || ['set_value','drag_value'].includes(contract?.action))return {status:'continue',turns};
           if(turn+1>=Math.min(16,remaining))return fail();
           s.step=crypto.randomUUID();s.scene=observed;
-          const check=await send('computerStep',{step:s.step,base:observed.canvasImage,clips:observed.clips,
-            width:observed.width,height:observed.height,notes:observed.notes,history:[],ticket,verifyOnly:true});
+          const check=await send('computerStep',{step:s.step,base:lastResult.value,clips:[],
+            width:observed.width,height:observed.height,notes:[],history:[],ticket,verifyOnly:true});
           signal.throwIfAborted();
           if(check.status==='done' && matches(makeScene(page,goal)))return {status:'done',message:check.message,turns:turns+1};
           return fail();
@@ -275,13 +299,13 @@
           if (['wait','screenshot'].includes(action.type)) continue;
           if (!['click','drag','move'].includes(action.type))return acted?fail():pass();
           if(action.type!=='move')lastResult=null;
-          const a=plan(s,action);
+          const a=plan(s,action,answer.targetId);
           if(!a){
             history.push('Target was covered or outside the allowed surface. Choose another visible point.');
             if(++missed>=2)return acted?fail():pass();
             break;
           }
-          a.signature=JSON.stringify([action.type,a.path,a.before,a.e.kind==='canvas' ? scene.canvasImage : null]);
+          a.signature=JSON.stringify([action.type,a.path,a.before]);
           if(ineffective.get(a.e.el)===a.signature) return {status:'continue',turns};
           missed=0;
           report(action.type,a.e.name);
@@ -289,14 +313,18 @@
             if(!current() || !valid(s,a))return {ok:false,changed:false};
             s.active=a;sent=true;
             try {
-              const r=await send('computerInput',{step:s.step,actionId:a.id,kind:action.type,target:{ticket:a.id,...a.path[0]},...(action.type==='drag'?{path:a.path}:{})});
+              const r=await send('computerInput',{step:s.step,actionId:a.id,kind:action.type,targetId:a.e.id,target:{ticket:a.id,...a.path[0]},...(action.type==='drag'?{path:a.path}:{})});
               return {ok:r.ok===true,changed:false};
             } finally {s.active=null;}
           });
           if(!result?.ok)return fail();
-          if(action.type==='move')continue;
+          const decision=answer.decision && {...answer.decision,observationId:s.step,action:action.type,targetId:a.e.id};
+          if(action.type==='move') {
+            record(action.type,a.e.name,say('선택한 위치에 커서를 옮겼어요.','Moved the pointer to the selected position.'),'','',decision);
+            continue;
+          }
           acted=true;
-          previous={...a,action:action.type,picture:scene.canvasImage};
+          previous={...a,action:action.type,decision};
           if(answer.actions.slice(index+1).some(next=>['click','drag','move'].includes(next.type)))
             history.push('Later pointer actions in the batch were not executed. Replan from the new screen.');
           break; // One change per observation, shared by pointer and DOM actions.

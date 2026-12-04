@@ -1,15 +1,15 @@
 :root {
-  --paper: #fff;
-  --ink: #292824;
-  --muted: #64635d;
-  --line: #deddd7;
-  --surface: #f7f7f4;
-  --hover: #eae9e3;
+  --paper: var(--yj-paper,#fff);
+  --ink: var(--yj-ink,#292824);
+  --muted: var(--yj-muted,#64635d);
+  --line: var(--yj-line,#deddd7);
+  --surface: var(--yj-surface,#f7f7f4);
+  --hover: var(--yj-hover,#eae9e3);
   --button-ink: #fff;
   --dots: #cecdc6;
   --error-bg: #fff0ea;
   --error: #8e3b28;
-  --focus: #286ca5;
+  --focus: var(--yj-focus,#286ca5);
   font:
     16px/1.55 system-ui, -apple-system,
     BlinkMacSystemFont,
@@ -23,17 +23,10 @@
 }
 :root[data-theme-resolved="dark"] {
   color-scheme: dark;
-  --paper: #20201f;
-  --surface: #2a2a28;
-  --hover: #363633;
-  --ink: #f3f2ee;
-  --muted: #b9b8af;
-  --line: #494943;
   --button-ink: #22221f;
   --dots: #55554f;
   --error-bg: #482c29;
   --error: #ffbbae;
-  --focus: #96c8ef;
 }
 * {
   box-sizing: border-box;
@@ -84,7 +77,7 @@ h1 {
 }
 .feedbackLink:focus-visible { outline:2px solid var(--focus); outline-offset:1px; }
 .sections { display:flex; flex-wrap:wrap; gap:3px; padding:0 0 18px; margin:0 0 22px; border-bottom:1px solid var(--line); }
-.sections a { display:inline-flex; align-items:center; min-height:40px; padding:5px 11px; border-radius:5px; color:var(--muted); background:var(--surface); text-decoration:none; font-size:14px; }
+.sections a { display:inline-flex; align-items:center; min-height:40px; padding:5px 12px; border:1px solid var(--line); border-radius:999px; color:var(--muted); background:var(--surface); text-decoration:none; font-size:14px; }
 .sections a:hover { background:var(--hover); color:var(--ink); }
 .sections a:focus-visible { outline:2px solid var(--focus); outline-offset:1px; }
 [id$="-title"] { scroll-margin-top:14px; }
@@ -126,15 +119,16 @@ label {
   font-size: 14px;
   font-weight: 650;
 }
-input:not([type='color']),
+input:not([type='color'], [type='checkbox'], [type='radio']),
 select {
   display: block;
   width: 100%;
   border: 1px solid var(--line);
-  border-radius: 7px;
-  padding: 6px 9px;
+  border-radius: 8px;
+  min-height: 40px;
+  padding: 7px 10px;
   background: var(--paper);
-  font-size: 13px;
+  font-size: 15px;
   font-weight: 400;
   margin: 3px 0;
 }
@@ -147,8 +141,11 @@ select {
   overflow-wrap: anywhere;
 }
 .appearance {
-  border-top: 1px solid var(--line);
-  padding: 20px 0;
+  margin: 12px 0;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: clamp(14px, 3vw, 20px);
+  background: var(--paper);
 }
 .colors,
 #presets {

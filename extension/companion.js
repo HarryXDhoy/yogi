@@ -47,18 +47,18 @@
       *{box-sizing:border-box}[hidden]{display:none!important}
       :host([data-theme-resolved="dark"]){color-scheme:dark!important}
       .panel{
-        color-scheme:light;--paper:#fff;--ink:#292824;--muted:#65635e;--line:#e6e4df;--edge:#d6d4ce;--header:#faf9f7;
-        --surface:#f6f5f2;--hover:#ebeae5;--focus:#356894;--danger:#943c37;--danger-hover:#faeeec;
-        --primary:#292824;--on-primary:#fff;--progress:#667b6f;--voice-on:#dfefe6;--voice-ink:#175d3a;--shadow:0 10px 38px #25252124,0 2px 5px #25252112;
+        color-scheme:light;--paper:var(--yj-paper);--ink:var(--yj-ink);--muted:var(--yj-muted);
+        --line:var(--yj-line);--edge:var(--yj-edge);--surface:var(--yj-surface);--hover:var(--yj-hover);--focus:var(--yj-focus);
+        --primary:var(--ink);--on-primary:var(--paper);--danger:#943c37;--danger-hover:#faeeec;
+        --progress:#587969;--voice-on:#dfefe6;--voice-ink:#175d3a;--shadow:var(--yj-shadow);
         position:fixed;right:18px;bottom:18px;width:min(406px,calc(100vw - 24px));max-height:calc(100dvh - 38px);
         display:flex;flex-direction:column;overflow:hidden;pointer-events:auto;background:var(--paper);color:var(--ink);
         border:1px solid var(--edge);border-radius:16px;box-shadow:var(--shadow);
         font:16px/1.55 system-ui,'Apple SD Gothic Neo','Malgun Gothic',sans-serif;text-align:left;letter-spacing:-.02em
       }
       :host([data-theme-resolved="dark"]) .panel{
-        color-scheme:dark;--paper:#232321;--ink:#f0efea;--muted:#b0aea7;--line:#3a3936;--edge:#4a4945;--header:#252523;
-        --surface:#2c2c29;--hover:#3b3b37;--focus:#9fc8ed;--danger:#ffb1a8;--danger-hover:#502f2c;
-        --primary:#efeee8;--on-primary:#262623;--progress:#a3b9a7;--voice-on:#274638;--voice-ink:#b8e7c5;--shadow:0 12px 42px #0006,0 2px 8px #0003
+        color-scheme:dark;--danger:#ffb1a8;--danger-hover:#502f2c;
+        --progress:#a3b9a7;--voice-on:#274638;--voice-ink:#b8e7c5
       }
       .panel :where(button,input,textarea,select){font:inherit;color:inherit}
       .panel button,.panel summary{cursor:pointer}
@@ -67,7 +67,7 @@
       .panel h2{margin:0 0 14px;font-size:21px;line-height:1.35;letter-spacing:-.045em}
       .panel header,.identity,.tools,.choices,.foot,.voiceBar,.chatArchiveTitle,.chatDeleteActions,.taskRow{display:flex;align-items:center;gap:7px}
       .panel header,.foot,.chatArchiveTitle{justify-content:space-between}
-      .panel header{flex:none;min-height:48px;padding:3px 8px 3px 12px;background:var(--header);border-bottom:1px solid var(--line)}
+      .panel header{flex:none;min-height:48px;padding:4px 10px 4px 14px;background:var(--paper);border-bottom:1px solid var(--line)}
       .panel .tools .icon span{display:none}
       .identity{gap:3px;min-width:0;flex:none}.identity b{font-size:20px;letter-spacing:-.07em}.anchor{width:36px;height:38px;flex:none}
       .tools{gap:1px;min-width:0}.tools .icon{display:inline-flex;align-items:center;justify-content:center;gap:4px;min-width:35px;min-height:40px;border:0;background:transparent;border-radius:6px;padding:0 7px;color:var(--muted);font-size:14px;font-weight:550;white-space:nowrap}
@@ -93,8 +93,8 @@
       .chatLog,.allChats{max-height:min(43dvh,360px);overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
       .chatLog{display:flex;flex-direction:column;gap:14px;padding:3px 2px;font-size:var(--yj-guide-size,18px);line-height:1.55}
       .chatUser,.chatAssistant{max-width:100%;margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
-      .chatTurn{display:grid;gap:8px;min-width:0}
-      .chatUser{align-self:stretch;max-width:100%;padding:6px 11px;border-left:3px solid var(--edge);background:var(--surface);border-radius:0 5px 5px 0}
+      .chatTurn{display:grid;gap:10px;min-width:0}
+      .chatUser{justify-self:end;max-width:92%;padding:8px 12px;background:var(--surface);border-radius:16px 16px 4px 16px}
       .chatAssistant{align-self:stretch}.chatAssistant p{margin:0 0 4px}
       .chatSteps,.agentTrace{color:var(--muted);font-size:14px}.chatSteps summary,.agentTrace summary{padding:5px 0}
       .chatSteps pre,.chatSteps p{white-space:pre-wrap;margin:5px 0}.agentTrace ol{margin:5px 0;padding-left:22px}
@@ -127,7 +127,7 @@
       .historyWarning,.voiceNote{color:var(--muted);font-size:14px;margin:4px 0 8px;overflow-wrap:anywhere}
       .chatWorkspace:has(.chatArchive:not([hidden])) .followups{display:none}
       .composerArea{flex:none;max-height:52dvh;overflow:auto;overscroll-behavior:contain;padding:6px 13px 13px;background:var(--paper)}
-      .composerArea form{display:grid;grid-template-columns:minmax(0,1fr);gap:4px;padding:8px;border:1px solid var(--edge);border-radius:17px;background:var(--surface)}
+      .composerArea form{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;padding:8px;border:1px solid var(--edge);border-radius:16px;background:var(--paper);box-shadow:var(--shadow)}
       .composerArea form:focus-within{border-color:var(--muted)}
       .composerArea .question{display:block;width:100%;min-width:0;height:auto;min-height:40px;max-height:min(22dvh,132px);resize:none;field-sizing:content;padding:6px 7px;border:0;border-radius:6px;background:transparent;font-size:16px;line-height:1.5}
       .panel .question:focus-visible{outline:none}.composerArea form:has(.question:focus-visible){outline:2px solid var(--focus);outline-offset:1px}
@@ -155,7 +155,18 @@
       .composerTools :is(.attachConnection,.attachFile,.subjectPick,.voiceMic):hover{background:var(--hover);color:var(--ink)}
       .composerTools .voiceMic[aria-pressed=true],.voiceBar button[aria-pressed=true]{background:var(--voice-on);color:var(--voice-ink)}
       .visuallyHidden{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-      .taskRow{justify-content:space-between;margin:0 0 8px;gap:10px}
+      .taskCard{margin:0 0 8px}
+      .taskCard:has(.taskRow .status[hidden]):has(.stopTask[hidden]):has(.motionApproval[hidden]):has(.taskChoices[hidden]){display:none}
+      .taskCard:has(:is(.motionApproval,.taskChoices):not([hidden])){
+        padding:12px 14px;border:1px solid var(--line);border-radius:16px;background:var(--surface);
+        animation:yj-card-in 180ms ease-out
+      }
+      .taskCard .choices:has(button:not([hidden])){margin:10px 0 0;gap:8px}
+      .taskCard .choices button{max-width:100%;overflow-wrap:anywhere;border-radius:8px}
+      .taskCard:has(:is(.motionApproval,.taskChoices):not([hidden])) .status::before{display:none}
+      .taskRow{justify-content:space-between;gap:10px}
+      @keyframes yj-card-in{from{opacity:.4;transform:translateY(2px)}}
+      @media(prefers-reduced-motion:reduce){.taskCard:has(:is(.motionApproval,.taskChoices):not([hidden])){animation:none}}
       .taskRow:has(.status[hidden]):has(.stopTask[hidden]),.taskRow:has(.stopTask[hidden]) .taskLabel,.taskRow:has(.status:not([hidden])) .taskLabel{display:none}
       .taskLabel{display:flex;align-items:center;font-size:15px;font-weight:600}
       .working .taskRow :is(.taskLabel,.status)::before{content:'';display:inline-block;width:5px;height:5px;margin:0 19px 2px 2px;flex:none;border-radius:50%;color:var(--progress);background:currentColor;box-shadow:6px 0 currentColor,12px 0 currentColor;animation:yogi-wait 1.2s ease-in-out infinite alternate}
@@ -164,9 +175,9 @@
       .panel .status{margin:0;max-height:min(22dvh,8em);overflow:auto;white-space:pre-line;overflow-wrap:anywhere;font-size:var(--yj-guide-size,18px)}
       .panel .stopTask{display:inline-flex;align-items:center;gap:6px;align-self:flex-start;flex:none;min-height:40px;padding:5px 10px;border:1px solid var(--edge);border-radius:6px;background:var(--paper);color:var(--danger);font-weight:600}.stopTask::before{content:'';width:9px;height:9px;border-radius:1px;background:currentColor}
       .historyOpen .panelBody>:not(.chatWorkspace),.historyOpen .composerArea,.tourOpen .chatNew,.tourOpen .chatHistory{display:none!important}
-      .firstUse{padding:14px 17px}.tourTop,.tourNav{display:flex;align-items:center;justify-content:space-between;gap:8px}
+      .firstUse{padding:16px}.tourTop,.tourNav{display:flex;align-items:center;justify-content:space-between;gap:8px}
       .tourCount{color:var(--muted);font-size:14px}.tourTitle:focus{outline:none}.tourBody{font-size:var(--yj-guide-size,18px);line-height:1.55;overflow-wrap:anywhere}
-      .firstUse :is(.tourSkip,.tourBack,.tourNext,.tourExample){min-height:44px;padding:6px 11px;border:0;border-radius:5px;background:var(--surface);font-weight:600}
+      .firstUse :is(.tourSkip,.tourBack,.tourNext,.tourExample){min-height:44px;padding:6px 12px;border:0;border-radius:8px;background:var(--surface);font-weight:600}
       .firstUse .tourNext{margin-left:auto;background:var(--primary);color:var(--on-primary)}.tourExample{width:100%;text-align:left}.tourNav{border-top:1px solid var(--line);margin-top:15px;padding-top:8px}
       @media(max-width:380px){.tools .icon{min-width:32px;padding:0 4px}.panel header{padding-inline:7px}.composerTools .foot .approvalToggle>svg:first-child{display:none}}
       @media(max-width:320px){.tools .chatHistory span,.tools .chatNew span{display:none}.composerTools :is(.attachConnection,.attachFile,.subjectPick,.send){height:36px;width:36px}.panelBody,.firstUse{padding-inline:11px}}
@@ -237,7 +248,6 @@
         </section>
         <p class="taskPlan" hidden></p>
         <details class="agentTrace" hidden><summary>작업 기록</summary><ol></ol></details>
-        <div class="choices motionApproval" hidden><button type="button" class="cta allowMove">이번만 허용</button><button type="button" class="secondary skipMove">취소</button></div>
         <div class="choices"><button class="secondary retry" hidden>다시 찾기</button></div>
         <div class="voiceBar">
           <button class="dictate" type="button" aria-pressed="false" title="선택한 웹페이지 입력칸에 말한 문장을 입력">받아쓰기</button>
@@ -249,12 +259,15 @@
         <div class="approvalMenu" id="yj-approval-menu" role="menu" aria-label="조작 방식" hidden></div>
       </div>
       <div class="composerArea">
-        <div class="taskRow">
-          <span class="taskLabel">작업 진행 중</span>
-          <p class="status" role="status" hidden></p>
-          <button class="stopTask" type="button" hidden>멈추기</button>
+        <div class="taskCard">
+          <div class="taskRow">
+            <span class="taskLabel">작업 진행 중</span>
+            <p class="status" role="status" id="yj-task-question" hidden></p>
+            <button class="stopTask" type="button" hidden>멈추기</button>
+          </div>
+          <div class="choices motionApproval" role="group" aria-labelledby="yj-task-question" hidden><button type="button" class="cta allowMove">이번만 허용</button><button type="button" class="secondary skipMove">취소</button></div>
+          <div class="choices taskChoices" role="group" aria-labelledby="yj-task-question" hidden></div>
         </div>
-        <div class="choices taskChoices" role="group" aria-label="질문에 답하기" hidden></div>
         <div class="choices"><button class="cta siteAccess" type="button" hidden>사이트 접근 허용</button></div>
         <p class="voiceNote" id="yj-mic-note" role="status" hidden></p>
         <div class="choices"><button class="secondary voicePageFallback" type="button" hidden>요기 음성 창에서 다시 말하기</button><button class="secondary dictationFallback" type="button" hidden>요기 음성 창에서 받아쓰기</button></div>
@@ -316,11 +329,8 @@
     const surfaceTheme=globalThis.YogiTheme?.bind(host);
     surfaceTheme?.set(lastTheme);
     root.innerHTML=`<style>
-      section{position:fixed;right:14px;bottom:14px;width:min(320px,calc(100vw - 28px));box-sizing:border-box;padding:16px;pointer-events:auto;background:#fffdff;color:#302837;border:1px solid #d7cfdf;border-radius:16px;box-shadow:0 4px 24px #30243724;font:14px/1.5 system-ui,sans-serif}
-      p{margin:7px 0 12px}button{font:inherit;color:inherit;background:#f4eff9;border:1px solid #d7cade;border-radius:7px;padding:5px 10px;cursor:pointer}button:focus-visible{outline:2px solid #6246ab}
-      :host([data-theme-resolved="dark"]) section{color-scheme:dark;background:#232321;color:#f0efea;border-color:#4a4945}
-      :host([data-theme-resolved="dark"]) button{background:#333330;color:#f0efea;border-color:#54534e}
-      :host([data-theme-resolved="dark"]) button:focus-visible{outline-color:#9fc8ed}
+      section{position:fixed;right:14px;bottom:14px;width:min(320px,calc(100vw - 28px));box-sizing:border-box;padding:16px;pointer-events:auto;background:var(--yj-paper,#fff);color:var(--yj-ink,#1b1b1c);border:1px solid var(--yj-line,#e1e1e3);border-radius:16px;box-shadow:var(--yj-shadow);font:14px/1.5 system-ui,sans-serif}
+      p{margin:8px 0 12px}button{font:inherit;color:inherit;background:var(--yj-surface,#f6f6f7);border:1px solid var(--yj-line,#e1e1e3);border-radius:8px;min-height:40px;padding:6px 12px;cursor:pointer}button:focus-visible{outline:2px solid var(--yj-focus,#405dba)}
       </style><section role="dialog" aria-labelledby="yj-update-title"><strong id="yj-update-title">요기를 새로고침해 주세요</strong>
       <p>Chrome 확장 프로그램 관리(chrome://extensions)에서 요기의 새로고침 ↻을 누르세요. 그다음 이 웹페이지를 새로고침하고 요기를 다시 열어 주세요.</p>
       <button type="button" class="retry">다시 확인</button> <button type="button" class="close">닫기</button>
@@ -965,6 +975,7 @@
       const items = log.map(h => {
         const li = document.createElement('li');
         li.textContent = [h.target,h.result].filter(Boolean).join(' · ');
+        if (h.decision) Object.assign(li.dataset,h.decision);
         return li;
       });
       box.querySelector('ol').replaceChildren(...items);
@@ -1027,14 +1038,15 @@
         }});
       });
     }
-    function askForChoice(run, prompt, options, limit) {
+    function askForChoice(run, prompt, options, limit, buttonsOnly=false) {
       const signal=run.controller.signal;
       signal.throwIfAborted();
-      const choices=$('.taskChoices'), placeholder=question.placeholder;
+      const choices=$('.taskChoices'), placeholder=question.placeholder, readOnly=question.readOnly;
       showAgentPhase(run,'choice');
       if (!document.hidden) unfold();
       status(prompt);
-      question.placeholder=uiText`답변을 입력해 주세요`;
+      question.readOnly=buttonsOnly;
+      question.placeholder=buttonsOnly ? '' : uiText`답변을 입력해 주세요`;
       return new Promise((resolve,reject)=>{
         const cleanup=()=>{
           signal.removeEventListener('abort',cancel);
@@ -1042,6 +1054,7 @@
           choices.replaceChildren();
           choices.hidden=true;
           question.placeholder=placeholder;
+          question.readOnly=readOnly;
           syncSend();
         };
         const cancel=()=>{ cleanup(); reject(signal.reason); };
@@ -1057,7 +1070,7 @@
           resolve(value);
           return true;
         };
-        pendingReply=answer;
+        pendingReply=buttonsOnly ? ()=>false : answer;
         syncSend();
         signal.addEventListener('abort',cancel,{once:true});
         choices.replaceChildren(...options.map(label=>{
@@ -1112,6 +1125,7 @@
           uiText`요기가 연 새 탭에서 Chrome 오른쪽 위 퍼즐 아이콘을 누르고 요기를 선택해 주세요.`,
         'verify-site':uiText`요청한 사이트는 이미 허용됐어요. 새 탭의 주소를 확인해 주세요. Chrome 주소 표시줄에 요기 접근 요청이 보이면 허용하거나, 그 탭에서 요기 아이콘을 누르면 이어서 확인해요.`,
         received:uiText`요기가 목적지 탭에서 같은 작업을 이어가고 있어요. 그 탭에서 진행 상황을 볼 수 있어요.`,
+        'manual-verification':uiText`목적지 탭에서 사람 확인을 마친 뒤 작업 계속하기를 눌러 주세요.`,
         stopped:uiText`사이트 접근을 기다리던 작업을 멈췄어요.`,
         interrupted:uiText`탭이나 작업 상태가 바뀌어 목적지로 작업을 전달하지 못했어요.`,
         redirected:uiText`요청한 주소와 다른 페이지가 열려 작업을 멈췄어요. 주소를 확인한 뒤 해당 탭에서 다시 요청해 주세요.`,
@@ -1152,6 +1166,26 @@
       const background = () => backgroundAllowed(run);
       const current = () => !closed && agent===run && !signal.aborted && run.revision===modelRevision &&
         (run.backgroundAuthorized ? background() : !document.hidden) && run.route.accepts(location.href);
+      async function waitForManual(prompt,progress={}) {
+        run.manualWaiting=true;
+        try {
+          if (run.backgroundAuthorized && !run.subject) {
+            await message('manualWait',{runId:run.id,goal:run.goal,observedURL:location.href,
+              publicReturn:YogiPageAgent.publicNavigationURL(location.href)===location.href,
+              step:progress.step ?? resume?.step ?? 0,history:progress.history ?? resume?.history ?? [],
+              priorKeys:progress.priorKeys ?? resume?.priorKeys,userAnswers:progress.userAnswers ?? resume?.userAnswers,
+              ...(run.attachments?.length ? {attachments:run.attachments} : {})});
+            signal.throwIfAborted();
+            run.manualPersisted=true;
+          }
+          const label=uiText`작업 계속하기`;
+          await askForChoice(run,prompt,[label],label.length,true);
+          if (run.manualPersisted) {
+            await message('manualFinished',{runId:run.id,goal:run.goal});
+            run.manualPersisted=false;
+          }
+        } finally { run.manualWaiting=false; }
+      }
       async function perform(action, execute, nav) {
         const kind = ({replace:'type',press:'key',open_tab:'tab'})[action] || action;
         const op = beginControl(kind, run);
@@ -1243,10 +1277,9 @@
       signal.throwIfAborted();
       const log = resume?.history || [];
       traceAgent(log);
-      const gate=YogiAgentRunner.documentError(current);
-      if (gate?.source==='verification') {
-        const outcome=YogiAgentRunner.errorMessage(gate);
-        status(outcome); await saveHistory(run,'historyOutcome',{outcome}); return;
+      while (YogiAgentRunner.documentError(current)?.source==='verification') {
+        await waitForManual(uiText`사이트에서 사람 확인을 요청했어요. 사이트에서 확인을 마친 뒤 계속해 주세요.`);
+        signal.throwIfAborted();
       }
       if (resume?.stopAfterNavigation && resume.expectedURL===location.href) {
         const outcome=uiText`선택한 항목을 눌러 ${location.hostname} 페이지로 이동했어요.`;
@@ -1273,8 +1306,11 @@
       const result = await YogiAgentRunner.run({goal:run.goal,runId:run.id,history:log,conversation,attachments:run.attachments,step:resume?.step || 0,plan:run.plan,
         verifiedArrival:!!resume && resume.expectedURL===location.href,priorKeys:resume?.priorKeys,subjectMode:run.subject?.mode,computer,
         page, signal,current,mode,guideOnly:mode === 'guide',
+        readElements:(observationId,ids)=>message('decisionElements',{runId:run.id,goal:run.goal,observationId,ids,
+          backgroundAuthorized:run.backgroundAuthorized,observedURL:location.href,expectedModelRevision:run.revision}),
         assess:payload=>decideAgent(run,payload),
         userAnswers:resume?.userAnswers,
+        waitForManual,
         async askUser(prompt,options,limit) {
           const reply=await askForChoice(run,prompt,options,limit);
           signal.throwIfAborted();
@@ -1460,7 +1496,7 @@
       quotaDialog?.destroy();
       dictation?.clear();
       const pagehide = event?.type === 'pagehide';
-      stopAgent(pagehide && (agent?.transferring || (delivery && !delivery.terminal)));
+      stopAgent(pagehide && (agent?.transferring || agent?.manualPersisted || (delivery && !delivery.terminal)));
       if (pagehide) clearDelivery();
       attachments.clear();
       voice.close();
@@ -1476,6 +1512,10 @@
       ui = null;
     }
     function route() {
+      if (agent?.manualPersisted && location.href!==currentURL) {
+        // A manual login may change an SPA route. A fresh panel must explicitly reclaim the saved task.
+        stopAgent(true); close(undefined,true); open(false,undefined,false); return;
+      }
       if (location.href!==currentURL) subjectPicker?.clear();
       if (location.href!==currentURL && (!document.hidden || backgroundAllowed(agent)) && agent?.route.accepts(location.href)) currentURL=location.href;
       if (location.href !== currentURL) {
@@ -1494,7 +1534,7 @@
     function pageInteraction(e) {
       if (!e.isTrusted || globalThis.YogiComputerPage?.expectedPointer(e)) return;
       if (agent) {
-        if (e.composedPath().includes(host)) return;
+        if (e.composedPath().includes(host) || agent.manualWaiting) return;
         if (approvalMode==='guide' && agent.subject?.mode!=='act') return;
         stopAgent();
         cursor.idle(anchor);
@@ -1513,7 +1553,7 @@
       const options = {capture:true, passive:true, signal:events.signal};
       const watched = new WeakSet();
       const takeOver = e => {
-        if (e.isTrusted && !document.hidden && agent === run && !run.controller.signal.aborted) stopRequested();
+        if (e.isTrusted && !document.hidden && agent === run && !run.manualWaiting && !run.controller.signal.aborted) stopRequested();
       };
       const watch = frame => {
         const doc = frame.contentDocument;
@@ -1551,7 +1591,7 @@
     }
     on(document, 'visibilitychange', () => {
       if (document.hidden) {
-        if (agent && !agent.backgroundRequested && !agent.transferring) {
+        if (agent && !agent.backgroundRequested && !agent.transferring && !agent.manualWaiting) {
           stopAgent(); cursor.idle(anchor); status(uiText`탭이 바뀌어 작업을 멈췄어요.`);
         }
         suspendControl();
@@ -1743,8 +1783,9 @@
         leaveFirstUse();
         unfold();
         const pageError=YogiAgentRunner.documentError(()=>msg.backgroundAuthorized===true);
-        if (pageError) { status(YogiAgentRunner.errorMessage(pageError));return {ok:false,pageError}; }
-        return {ok:submit(msg.goal,{arrivedId:msg.runId, resumed:msg})};
+        if (pageError && pageError.source!=='verification') { status(YogiAgentRunner.errorMessage(pageError));return {ok:false,pageError}; }
+        const started=submit(msg.goal,{arrivedId:msg.runId,resumed:msg});
+        return {ok:started,...(started && pageError?.source==='verification' ? {waitingForUser:true} : {})};
       },
       deliveryUpdate,
       // The worker's fixed explanation for a task that ended while this page was loading.
@@ -1824,6 +1865,22 @@
           setColor(value.color,true);
           YogiDock.place(root, value.logoCorner);
           accountControls.apply(value);
+          if (value.pausedRunId && !agent && !document.hidden && YogiPageAgent.publicNavigationURL(location.href)===location.href) {
+            const choices=$('.taskChoices'), button=document.createElement('button');
+            button.type='button'; button.className='secondary'; button.textContent=uiText`이전 작업 계속하기`;
+            button.addEventListener('click',async event=>{
+              if (!event.isTrusted || button.disabled || agent || document.hidden) return;
+              button.disabled=true;
+              try {
+                const checkpoint=await message('resumeManual',{runId:value.pausedRunId,observedURL:location.href});
+                if (!closed && !agent && location.href===checkpoint.expectedURL) {
+                  choices.replaceChildren(); choices.hidden=true;
+                  ui.resumeAgent(checkpoint);
+                }
+              } catch (error) { if (!closed) { button.disabled=false; status(error.message); } }
+            });
+            choices.replaceChildren(button); choices.hidden=false;
+          }
         }
       })
       .catch(() => {
@@ -1834,6 +1891,12 @@
   }
   const receivePanel = (msg, sender, respond) => {
     if (sender.id !== chrome.runtime.id) return;
+    if (msg.type==='offerManualReturn' && !sender.tab) {
+      if (!ui && !document.hidden && msg.expectedURL===location.href && YogiPageAgent.publicNavigationURL(location.href)===location.href)
+        open(false,undefined,false);
+      respond({ok:true});
+      return;
+    }
     if (msg.type==='computerProbe' && !sender.tab) { respond(globalThis.YogiComputerPage?.probe(msg) || {ok:false}); return; }
     if (msg.type === 'planResourcePicked' && !sender.tab) {
       respond({accepted:ui?.acceptResource(msg.file) === true});
@@ -1911,7 +1974,7 @@
         const ticket = incoming;
         incoming = null;
         const pageError = msg.starter && YogiAgentRunner.documentError();
-        if (pageError) { respond({ok:false,pageError}); return; }
+        if (pageError && pageError.source!=='verification') { respond({ok:false,pageError}); return; }
         if (!ui) open(false,undefined,false);
         ui.enter(msg);
         if (msg.starter) acceptedStart = ticket;
