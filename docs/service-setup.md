@@ -74,6 +74,8 @@ supabase functions deploy yogi-assess --use-api
 supabase functions deploy groble-webhook --use-api
 ```
 
+연간 구독이 이미 적용된 프로젝트에서 `202611290007`이 빠져 있다면 CLI 2.x의 `supabase db push --linked --include-all --dry-run`으로 적용 목록을 확인한 뒤 같은 명령에서 `--dry-run`을 빼고 실행하세요. 이 마이그레이션은 연간 구독이 호출하는 월간 집계 함수에 실패 처리 규칙을 적용합니다. 기존 연간 결제 기간과 예약된 사용량은 유지됩니다.
+
 그로블의 **내 스토어 → 연동**에 `https://PROJECT_REF.supabase.co/functions/v1/groble-webhook`을 등록하세요. 정기결제 완료·회차 환불·갱신 실패·해지 요청·해지 완료를 모두 선택하세요. 저장 직후 표시되는 서명 키를 `GROBLE_WEBHOOK_SECRET`에 입력하고 다음 명령으로 등록하세요. Supabase 서버 접속용 키는 플랫폼이 함수에 주입합니다. [그로블 웹훅 등록과 테스트](https://www.groble.im/help/guides/webhook) · [함수 환경 변수](https://supabase.com/docs/guides/functions/secrets)
 
 ```sh

@@ -12,7 +12,17 @@ alter table yogi_private.monthly_tasks add column failed_steps integer not null 
 alter table yogi_private.model_steps add column task_id uuid,
   add column failed boolean not null default false;
 
-create or replace function yogi_private.quota_window(p_user_id uuid, p_pro_limit integer,p_pro_budget_krw integer default 0)
+-- A database with annual billing already installed has the monthly logic under
+-- quota_window_before_annual. Update that function in place so its annual
+-- wrapper, including existing billing windows and reservations, stays live.
+do $install$
+declare
+  monthly_function name := 'quota_window';
+begin
+  if to_regprocedure('yogi_private.quota_window_before_annual(uuid,integer,integer)') is not null then
+    monthly_function := 'quota_window_before_annual';
+  end if;
+  execute format('create or replace function yogi_private.%I',monthly_function) || $definition$(p_user_id uuid, p_pro_limit integer,p_pro_budget_krw integer default 0)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
   paid_ref uuid;
@@ -83,6 +93,9 @@ begin
       'unit',case when budget is not null then 'krw' else 'tasks' end));
 end;
 $$;
+$definition$;
+end;
+$install$;
 
 create or replace function public.yogi_reserve_monthly_step(
   p_user_id uuid, p_task_id uuid, p_observation_id uuid, p_goal_hash text,

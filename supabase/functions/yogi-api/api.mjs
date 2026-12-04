@@ -1,4 +1,6 @@
 import '../_shared/agent-model.js';
+import {generateSpeech} from './speech.mjs';
+import {decisionConfig, checkDecisionInput, reserveDecision, selectDecision} from './decisions.mjs';
 import {planCatalog, publicSale} from './plan-catalog.mjs';
 import {finalText} from './responses.mjs';
 import {computerInput,computerResult} from './computer.mjs';
@@ -348,7 +350,7 @@ function catalog(env, premium, limits) {
   return offers;
 }
 
-export function createHandler(env, send = fetch, assessmentOnly = false) {
+export function createHandler(env, send = fetch, assessmentOnly = false, connectSpeech) {
   const db = createSupabase(env,send);
   const allowedOrigins = new Set([extensionOrigin]);
   const storeId = env('YOGI_WEBSTORE_EXTENSION_ID')?.trim();
@@ -373,6 +375,8 @@ export function createHandler(env, send = fetch, assessmentOnly = false) {
       if (large && !(body?.action==='step' && Array.isArray(body.payload?.attachments) && body.payload.attachments.length)) throw tooLarge();
       if (assessmentOnly && (body?.action!=='step' || !(body.payload?.phase || body.computer?.verifyOnly===true))) throw invalid();
       switch (body?.action) {
+        case 'speech':
+          return json(await generateSpeech({env,db,userId,body,signal:request.signal,connect:connectSpeech}));
         case 'status': {
           if (!matchesKeys(body,['action'])) throw invalid();
           const limits = offeredAllowance(env);
@@ -443,13 +447,16 @@ export function createHandler(env, send = fetch, assessmentOnly = false) {
           return json(intervalMonths===12 ? {url:url.href,intervalMonths} : {url:url.href});
         }
         case 'step': {
-          if (!matchesKeys(body,['action','payload','image','includedAI','monthlyQuota','taskId','taskGoal','computer'])) throw invalid();
+          if (!matchesKeys(body,['action','payload','image','includedAI','monthlyQuota','taskId','taskGoal','decisionRequired','computer'])) throw invalid();
           requireMonthlyClient(body);
           let payload;
           try { payload = protocol.checked(body.payload); } catch { throw invalid(); }
           if (typeof body.taskId!=='string' || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(body.taskId) ||
               body.taskGoal!==payload.goal) throw invalid();
           const image = checkedImage(body.image);
+          // Decisions selects the next page action. Intent, verification and computer
+          // calls use different reply contracts and must not reserve decision quota.
+          if (body.decisionRequired!==undefined && (payload.phase || body.computer!==undefined)) throw invalid();
           let computer;
           if (body.computer!==undefined) {
             if (env('YOGI_MODEL_VISION')==='false') throw invalid();
@@ -457,6 +464,10 @@ export function createHandler(env, send = fetch, assessmentOnly = false) {
             computer={...context,...await computerInput({...context,part:body.computer,image,payload})};
           }
 
+          // Required automatic loops fail before any generative charge when the
+          // operator has not enabled Decisions. Old clients keep the old path.
+          const decisions = decisionConfig(env,body.decisionRequired);
+          if (decisions) checkDecisionInput(payload);
           // Both plans share this operator setting. Reject before quota reservation.
           if (env('YOGI_MODEL_VISION') === 'false' && payload.attachments?.some(file=>file.kind==='image'))
             throw problem(400,'image_unsupported','현재 연결에서는 이미지를 읽을 수 없어요. 텍스트 파일로 첨부해 주세요.');
@@ -495,6 +506,16 @@ export function createHandler(env, send = fetch, assessmentOnly = false) {
             if (Number.isSafeInteger(charge) && charge >= 0 && charge <= hold)
               return report('yogi_settle_monthly_step', {p_actual_micro_krw:charge});
           };
+          if (decisions) {
+            try { await reserveDecision(db,userId,payload.observationId,request.signal); }
+            catch (error) {
+              // Neither generation nor token counting has started. Keep the
+              // separate Decisions attempt counted, but release the Sol hold.
+              if (paidByCost) await settle(0);
+              else await release();
+              throw error;
+            }
+          }
           let counted;
           if (paidByCost && useCounter) {
             const available=reservation.reservedMicroKrw;
@@ -523,6 +544,16 @@ export function createHandler(env, send = fetch, assessmentOnly = false) {
           catch (error) {
             if (stoppedEarly || !request.signal.aborted) await release();
             throw error;
+          }
+          // Generation usage has already been settled. A failed Decisions call
+          // must NOT undo a paid generation or fall back to its proposed action.
+          if (decisions) {
+            try { step=await selectDecision({config:decisions,send,payload,
+              image:config.vision ? image : null,step,signal:request.signal}); }
+            catch (error) {
+              if (!request.signal.aborted) await release();
+              throw error;
+            }
           }
           return json(step);
         }
