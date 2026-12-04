@@ -138,7 +138,8 @@ globalThis.YogiAgentSession = (() => {
   function matchesDestination(record,value) {
     if (value===record.expectedURL && !record.clickTargetId) return true;
     // Addresses confirmed for one pinned document: its HTTP redirect, or its own history rewrite.
-    if (value && (value===record.redirectURL || value===record.rewrittenURL || value===record.detourURL)) return true;
+    if (value && (value===record.redirectURL || value===record.rewrittenURL || value===record.detourURL ||
+        record.submittedSearch && value===record.navigationURL)) return true;
     if (record.targetTab===record.sourceTab && record.sameOriginClickRoute &&
         (record.loadingAfterClick || Date.now()<=record.clickStartUntil) && webURL(value) &&
         new URL(value).origin===new URL(record.sourceURL).origin) return true;
@@ -283,11 +284,18 @@ globalThis.YogiAgentSession = (() => {
           if (requireAnchor && !el.matches('a[href]')) continue;
           if (key ? !el.matches('input,textarea') : !el.matches('a[href],button,input[type=submit]')) continue;
           const nav = key ? globalThis.YogiAgentKeys?.navigationFor(el,key) : globalThis.YogiPageAgent.navigationFor(el);
-          if (nav?.url === href && (nav.newTab === opensNew || forceNew && requireAnchor)) return location.href;
+          if (nav?.url === href && (nav.newTab === opensNew || forceNew && requireAnchor)) {
+            if (el.form && (key || el.type==='submit')) {
+              const native=globalThis.YogiPageAgent.searchNavigation(el,true);
+              if (native && native.url!==href) return {sourceURL:location.href,formURL:native.url};
+            }
+            return location.href;
+          }
         }
         return null;
       }, args:[record.expectedURL, link, newTab, keyboardKey || '', anchorOnly, forceNewTab, record.clickTargetId || '',!!record.grant]});
-    if (frame?.documentId !== record.sourceDocument || frame.result !== record.sourceURL) throw stale();
+    if (frame?.documentId !== record.sourceDocument || (frame.result?.sourceURL ?? frame.result) !== record.sourceURL) throw stale();
+    return frame.result?.formURL;
   }
   async function originalTab(original,windowId) {
     const tab=await chrome.tabs.get(original.tabId).catch(()=>null);
@@ -361,7 +369,8 @@ globalThis.YogiAgentSession = (() => {
     if (arrival.state==='interrupted') { await clear(record,'interrupted'); return false; }
     if (arrival.state!=='committed') return retryRecord(record);
     if ((latest.url || deniedURL) && destination!==arrival.url) return retryRecord(record);
-    Object.assign(record,{navigationDocument:arrival.documentId,navigationURL:arrival.url});
+    Object.assign(record,{navigationDocument:arrival.documentId,navigationURL:arrival.url,
+      submittedSearch:arrival.formSubmission===true});
     if (record.arrivalDocument && record.arrivalDocument!==arrival.documentId && arrival.redirectedFrom!==record.arrivalDocument) {
       await clear(record,'interrupted'); return false;
     }
@@ -431,7 +440,8 @@ globalThis.YogiAgentSession = (() => {
     if (arrival.state==='interrupted') { await clear(record,'interrupted'); return false; }
     if (arrival.state!=='committed' || arrival.documentId!==frame.documentId) return retryRecord(record);
     if (arrival.url!==frame.result && !sameOrigin(arrival.url,frame.result)) { await clear(record,'interrupted'); return false; }
-    Object.assign(record,{navigationDocument:arrival.documentId,navigationURL:frame.result});
+    Object.assign(record,{navigationDocument:arrival.documentId,navigationURL:frame.result,
+      submittedSearch:arrival.formSubmission===true && arrival.url===frame.result});
     // Only an explicit browser-attributed client redirect may replace a committed destination.
     if (!record.deliveryDocument && arrival.redirectedFrom &&
         [record.landedDocument,record.arrivalDocument,record.detourDocument].includes(arrival.redirectedFrom)) {
@@ -493,8 +503,11 @@ globalThis.YogiAgentSession = (() => {
           (record.sameOriginClickRoute || new URL(frame.result).origin===new URL(record.expectedURL).origin)) {
         // A script-driven click or an HTTP redirect can reveal its URL only after commit.
         // Check the actual page before delivering the goal, history or reference data.
+        const submitted=arrival.formSubmission && arrival.url===frame.result;
         const [landing]=await chrome.scripting.executeScript({target,
-          func:()=>globalThis.YogiPageAgent.publicNavigationURL(location.href) ? location.href : null});
+          func:(submittedURL,searchURL)=>globalThis.YogiPageAgent.publicNavigationURL(location.href,
+            location.href===submittedURL ? searchURL : '') || null,
+          args:[submitted ? frame.result : '',submitted ? record.expectedURL : '']});
         if (landing?.documentId!==frame.documentId || !landing.result ||
             landing.result!==frame.result && !sameOrigin(landing.result,frame.result)) { await clear(record,'redirected'); return false; }
         // Same document, new public address on its own origin: the page rewrote it meanwhile.
@@ -758,7 +771,7 @@ globalThis.YogiAgentSession = (() => {
       record.clickTargetId=msg.clickTargetId;
     }
     const verifySource = () => inspectSource(record,!explicit && !returning,newTab,msg.keyboardKey,following,msg.openInNewTab === true);
-    await verifySource();
+    const formURL=await verifySource();
     for (const old of await records(record.windowId)) {
       if (old.runId===record.runId || old.sourceTab===record.sourceTab || !old.grant && !record.grant || old.expires<=Date.now())
         await clear(old,'interrupted',old.runId!==record.runId);
@@ -780,7 +793,7 @@ globalThis.YogiAgentSession = (() => {
         await chrome.alarms?.create?.(handoffAlarm(record),{when:record.expires+1000});
       }
       await persist(record);
-      await YogiNavigation.begin(record,{kind:'click'});
+      await YogiNavigation.begin(record,{kind:'click',formURL});
       return {armed:true};
     }
     if (!returning && !(explicit && msg.freshTab===true) && record.expectedURL === record.sourceURL)

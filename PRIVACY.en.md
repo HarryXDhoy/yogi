@@ -1,6 +1,6 @@
 # Yogi privacy policy
 
-Updated December 4, 2026. Applies to Yogi 0.31.0 for Chrome, the Yogi service and its public landing website. [한국어](PRIVACY.md)
+Updated December 4, 2026. Applies to Yogi 0.31.1 for Chrome, the Yogi service and its public landing website. [한국어](PRIVACY.md)
 
 ## Public website analytics
 

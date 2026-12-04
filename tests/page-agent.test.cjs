@@ -195,6 +195,19 @@ test('only a live, eligible, observed button gets a scripted navigation checkpoi
     assert.equal(api.publicNavigationURL(value),'');
 });
 
+test('a verified native search permits opaque hidden defaults only on its exact public result',()=>{
+  const {api}=environment(), search='https://reading.example/find?q=cloud';
+  const result=search+'&tracking='+'z'.repeat(64);
+  assert.equal(api.publicNavigationURL(result),'');
+  assert.equal(api.publicNavigationURL(result,search),result);
+  for (const url of [result.replace('/find','/login'),result.replace('q=cloud','q=rain'),
+    result.replace('reading.example','other.example'),result+'#account',result+'&q=cloud',
+    result+'&token=x',result+'&code=x',result+'&state=x',result+'&next=account',
+    result+'&value=https%3A%2F%2Fother.example',result+'&action=delete']) {
+    assert.equal(api.publicNavigationURL(url,search),'',url);
+  }
+});
+
 test('a non-submitting wizard button can continue its same-site route, while form submissions and private steps cannot',()=>{
   const {node,page}=environment();
   const form=node('form');
@@ -284,6 +297,19 @@ test('GET search target uses the sole local search field and excludes forms with
   assert.equal(new URL(api.navigationFor(submit).url).searchParams.get('q'),'빛 굴절');
   form.method='post';assert.equal(api.navigationFor(submit),null);form.method='get';
   form.elements.push(node('input','',{name:'csrf',type:'hidden'},form));assert.equal(api.navigationFor(submit),null);
+});
+
+test('native search serialization follows successful control order, charset and line endings',()=>{
+  const {node,api}=environment(), form=node('form','',{role:'search'});
+  const hidden=(name,value,parent=form)=>node('input','',{type:'hidden',name,value},parent);
+  const field=node('input','Search',{type:'search',name:'q',value:'clouds'},form);
+  const disabled=hidden('excluded','no'), matches=disabled.matches;
+  disabled.matches=selector=>selector===':disabled' || matches(selector);
+  field.form=form; form.method='get'; form.action='https://reading.example/search';
+  form.elements=[hidden('language','en'),disabled,field,hidden('_charset_','old'),
+    hidden('line','one\ntwo'),hidden('option','no',node('datalist','',{},form))];
+  assert.equal(api.searchNavigation(field).url,form.action+'?q=clouds');
+  assert.equal(api.searchNavigation(field,true).url,form.action+'?language=en&q=clouds&_charset_=UTF-8&line=one%0D%0Atwo');
 });
 
 test('semantic GET search issues Enter for an alternate query parameter and an unlabeled submit button',async()=>{

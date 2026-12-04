@@ -11,6 +11,10 @@ const {setTimeout: delay} = require('node:timers/promises');
 const goal = 'Find out when my workshop starts. Ask me which session I want, open its schedule in a new tab and report the time.';
 const answer = 'The evening workshop starts at 7:35 PM.';
 const question = 'Which workshop session should I check?';
+const searchGoal = 'Search the catalog for petrichor and tell me the publication year.';
+const searchTerm = 'petrichor';
+const searchAnswer = 'The Petrichor Almanac was published in 1986.';
+const catalogContext = 'RjQmW9Dg81nEb5HsJ4kZxXQvTiK3aPtypNv62x3KxtPjSnkZw1fVM73u6vA5Frqe';
 const service = 'https://account.yogi.invalid';
 
 async function until(label, observe, timeout = 20000) {
@@ -89,6 +93,14 @@ function launch(profile) {
 function fixture(req, res) {
   if (req.url === '/redirect') { res.writeHead(302, {Location:'/schedule'}); return res.end(); }
   res.setHeader('Content-Type','text/html;charset=utf-8');
+  if (req.url === '/catalog') return res.end('<title>Catalog</title><h1>Catalog</h1>' +
+    '<form role="search" action="/catalog/results" method="get"><input type="search" name="q" aria-label="Search the catalog">' +
+    '<input type="hidden" name="language" value="en"><input type="hidden" name="context" value="'+catalogContext+'">' +
+    '<button type="submit">Search</button></form>');
+  const {pathname, searchParams} = new URL(req.url,'http://workshop.test');
+  if (pathname === '/catalog/results' && searchParams.get('q') === searchTerm &&
+      searchParams.get('language') === 'en' && searchParams.get('context') === catalogContext)
+    return res.end('<title>Catalog results</title><h1>Catalog results</h1><p>' + searchAnswer + '</p>');
   if (req.url === '/start') return res.end('<title>Workshops</title><h1>Workshops</h1>' +
     '<a target="_blank" href="/morning">Morning schedule</a> <a target="_blank" href="/redirect">Evening schedule</a>');
   if (req.url === '/schedule') return res.end('<title>Evening schedule</title><h1>Evening workshop</h1>' +
@@ -100,6 +112,19 @@ function fixture(req, res) {
 
 function decide(payload) {
   const reply = {observationId:payload.observationId, action:'task', targetId:'', value:'', guide:'Check the schedule.', reason:'Read the selected session.'};
+  if (payload.goal === searchGoal) {
+    const search = {...reply,guide:'Read the catalog entry.',reason:'Find the publication year.'};
+    if (payload.phase === 'intent') return search;
+    const result = payload.observation.find(line => line.includes(searchAnswer));
+    if (result) return {...search,action:'done',value:result,guide:searchAnswer};
+    const field = payload.candidates.find(c => c.name === 'Search the catalog' && c.actions.includes('type'));
+    assert.ok(field,'expected a visible catalog search field');
+    if (payload.history.some(line => line.startsWith('type ·'))) {
+      assert.ok(field.keys?.includes('Enter'));
+      return {...search,action:'press',targetId:field.id,value:'Enter'};
+    }
+    return {...search,action:'type',targetId:field.id,value:searchTerm};
+  }
   if (payload.phase === 'intent') return reply;
   if (!payload.userAnswers?.length) return {...reply,action:'ask_user',guide:question,value:'Morning\nEvening'};
   const line = payload.observation.find(s => s.includes(answer));
@@ -189,20 +214,25 @@ async function run() {
       accessToken:'synthetic',refreshToken:'synthetic',expiresAt:Date.now()+3600000};
     await browser.evaluate(worker,'chrome.storage.local.set('+JSON.stringify({yogiCloudSession:account,language:'en',firstUseShown:true})+')');
 
-    async function exercise() {
-      const start = origin+'/start';
+    async function startTask(path, prompt) {
+      const start = origin+path;
       const initial = await browser.send('Target.createTarget',{url:start});
       const source = await browser.attach(initial.targetId);
       await browser.send('Target.activateTarget',{targetId:initial.targetId});
-      await until('start page', () => browser.evaluate(source,'document.readyState==="complete" && location.pathname==="/start"'));
+      await until('start page', () => browser.evaluate(source,'document.readyState==="complete" && location.href==='+JSON.stringify(start)));
       const tab = await target('tab',t => t.url === start);
       await browser.send('Extensions.triggerAction',{id,targetId:tab.targetId});
       const composer = await until('composer', async () => (await panel(browser,source))?.composer);
       await click(browser,source,composer);
-      await browser.send('Input.insertText',{text:goal},source);
+      await browser.send('Input.insertText',{text:prompt},source);
       for (const type of ['rawKeyDown','keyUp']) await browser.send('Input.dispatchKeyEvent',{
         type,key:'Enter',code:'Enter',windowsVirtualKeyCode:13,nativeVirtualKeyCode:36,
       },source);
+      return {initial,source,start};
+    }
+
+    async function exercise() {
+      const {initial,source,start} = await startTask('/start',goal);
       const choice = await until('visible choice', async () => {
         const state = await panel(browser,source);
         return state?.expression === 'waiting' && state.evening;
@@ -233,6 +263,20 @@ async function run() {
       assert.ok(arrival?.history.some(step => step.includes('Evening schedule')),'destination received the source navigation');
       assert.deepEqual(arrival.userAnswers.map(({question,answer}) => [question,answer]),[[question,'Evening']]);
       console.log(version.product+' passed: selected Evening, followed the redirect into a new tab, read the time, and completed the original task.');
+
+      const search = await startTask('/catalog',searchGoal);
+      const result = await until('search outcome', () => [...history.values()].find(r => r.question === searchGoal && r.outcome));
+      assert.match(result.outcome,/^완료 · .*1986/,'native GET search should continue in the same tab: '+result.outcome);
+      assert.equal(history.size,2);
+      const resultPath = '/catalog/results?q=petrichor&language=en&context='+catalogContext;
+      assert.deepEqual(pages.filter(url => url.startsWith('/catalog/results')),[resultPath]);
+      assert.ok((await browser.targets('page')).some(t => t.targetId === search.initial.targetId && t.url === origin+resultPath));
+      const steps = requests.filter(r => r.payload.goal === searchGoal);
+      assert.deepEqual([...new Set(steps.map(r => r.taskId))],[result.id]);
+      assert.ok(!JSON.stringify(steps).includes(catalogContext),'the hidden catalog context reached the planner');
+      assert.ok(steps.some(r => r.payload.phase === 'verify' && r.payload.observation.some(line => line.includes(searchAnswer))),
+        'original task verified the answer on the search results page');
+      console.log(version.product+' passed: submitted the native GET search, kept hidden values out of the planner, and verified the year in the same tab.');
     }
     await Promise.race([exercise(),badRequest]);
   } finally {

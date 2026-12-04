@@ -277,12 +277,27 @@
   }
   // A scripted button has no href to vet before clicking. Inspect the actual
   // route before any observations from a newly reached screen are relayed.
-  function publicNavigationURL(raw) {
+  function publicNavigationURL(raw, verifiedSearch='') {
     if (typeof raw!=='string' || !/^https?:\/\//iu.test(raw)) return '';
     const u = publicURL(raw);
     if (!u) return '';
     try {
-      const route=decodeURIComponent(u.pathname+u.search+u.hash);
+      let inspected=u;
+      if (verifiedSearch) {
+        // Chrome committed the verified native form with these exact hidden defaults.
+        // Inspect its route, search term and every parameter name. Opaque bookkeeping
+        // values can contain long numbers that would be private in a user-entered URL.
+        const expected=new URL(verifiedSearch), terms=[...expected.searchParams];
+        if (expected.origin!==u.origin || expected.pathname!==u.pathname || expected.hash!==u.hash || terms.length!==1) return '';
+        const [[field,value]]=terms;
+        if (u.searchParams.getAll(field).length!==1 || u.searchParams.get(field)!==value) return '';
+        inspected=new URL(u); inspected.search='';
+        for (const [name,entry] of u.searchParams) {
+          if (name!==field && (/url|uri|redirect|return|next|continue|destination/iu.test(name) || /(?:https?:|\/\/)/iu.test(entry))) return '';
+          inspected.searchParams.append(name,name===field ? value : '');
+        }
+      }
+      const route=decodeURIComponent(inspected.pathname+inspected.search+inspected.hash);
       if (secret(route) || sensitive.test(route) ||
           /(?:^|[/?#&;])(?:oauth2?|sso|auth|session|login|signin|reset-password)(?:$|[/?#&;=])/iu.test(route) ||
           /(?:^|[?#&;])(?:[^=&;]*(?:token|secret|signature|credential|password)|code|key|state|session|sid)=/iu.test(route) ||
@@ -333,7 +348,7 @@
     }
     return el.type==='submit' ? searchNavigation(el) : null;
   }
-  function searchNavigation(el) {
+  function searchNavigation(el, includeDefaults=false) {
     if (!el?.isConnected || !E.visible(el) || privateElement(el) || blocked(el,E.label(el))) return null;
     // Only a GET search with one named search field and no extra successful controls.
     const form = el.form;
@@ -350,7 +365,7 @@
         (['formaction','formmethod','formtarget','formenctype'].some(k=>b.hasAttribute(k)) || blocked(b,E.label(b),searchSubmitCaption))))) return null;
     const u = publicURL(el.getAttribute('formaction') || form.action || location.href), target = navTarget(el,form);
     if (!u || u.origin !== location.origin || target === null) return null;
-    const fields = [...form.elements].filter(field => field.name && !field.disabled &&
+    const fields = [...form.elements].filter(field => field.name && !field.disabled && !field.matches(':disabled') && !field.closest('datalist') &&
       !field.matches('button,input[type=submit],input[type=button],input[type=reset]'));
     const field = implicit ? el : fields[0];
     if (!fields.includes(field) || !implicit && (fields.length!==1 || el.name)) return null;
@@ -381,7 +396,16 @@
       u.search = new URLSearchParams(extras.map(f=>[f.name,f.value])).toString();
       if (!publicURL(u.href)) return null;
     }
-    u.search = new URLSearchParams([[field.name,field.value]]).toString();
+    // Only the worker reconstructs Chrome's native GET for navigation attribution.
+    // Observations and action checkpoints continue to use the single search term.
+    let entries=[[field.name,field.value]];
+    if (includeDefaults) {
+      const utf8=/^utf-?8$/iu.test(charset);
+      if (!utf8 && fields.some(f=>/[^\x00-\x7f]/u.test(f.name+f.value) || f.name==='_charset_')) return null;
+      const crlf=text=>text.replace(/\r\n|\r|\n/gu,'\r\n');
+      entries=fields.map(f=>[crlf(f.name),f.type==='hidden' && f.name==='_charset_' ? 'UTF-8' : crlf(f.value)]);
+    }
+    u.search = new URLSearchParams(entries).toString();
     return {url:u.href,newTab:target === '_blank'};
   }
   function controlled(el) {

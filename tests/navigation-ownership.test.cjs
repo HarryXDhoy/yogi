@@ -13,7 +13,7 @@ function fixture() {
     set:async values=>Object.assign(data,structuredClone(values)),remove:async key=>{delete data[key];}}},webNavigation:{}};
   for (const name of ['onBeforeNavigate','onCommitted','onCreatedNavigationTarget','onHistoryStateUpdated','onReferenceFragmentUpdated']) chrome.webNavigation[name]=event(name);
   function worker() {
-    const context=vm.createContext({chrome,URL,Date:{now:()=>now},Promise});
+    const context=vm.createContext({chrome,URL,Date:{now:()=>now},Promise,crypto:require('node:crypto').webcrypto,TextEncoder});
     vm.runInContext(source,context);
     return context.YogiNavigation;
   }
@@ -69,6 +69,45 @@ test('manual navigation is rejected before first arrival as well as after a comm
     await f.commit(r,{url:'https://manual.example/unrelated',documentId:'MANUAL',...cause});
     assert.equal((await f.read(r)).state,'interrupted',JSON.stringify({after,cause}));
   }
+});
+
+test('a native GET receipt requires the complete verified form and Chrome submission provenance',async()=>{
+  const canonical='https://source.example/find?q=early+rain', actual=canonical+'&language=en&extra=one&extra=two';
+  for (const [url,type,qual] of [
+    [actual,'form_submit',[]],[actual,'link',[]],[actual,'typed',['from_address_bar']],
+    [actual,'form_submit',['forward_back']],[canonical,'form_submit',[]],
+    [actual.replace('source.example','other.example'),'form_submit',[]],
+    [actual.replace('/find','/post'),'form_submit',[]],[actual+'#different','form_submit',[]],
+    [actual.replace('early+rain','cloud'),'form_submit',[]],[actual+'&q=other','form_submit',[]],
+    [actual.replace('two','one'),'form_submit',[]],[actual+'&next=checkout','form_submit',[]],
+  ]) {
+    const f=fixture(),r=f.record({expectedURL:canonical});
+    await f.api.begin(r,{kind:'click',formURL:actual});
+    f.restart(); await f.before(r,url);
+    assert.ok(!JSON.stringify(f.data).includes('language=en'));
+    await f.commit(r,{url,transitionType:type,transitionQualifiers:qual});
+    const matches=url===actual && type==='form_submit' && !qual.length;
+    assert.equal((await f.read(r)).state,matches?'committed':'interrupted',url+' '+type);
+    if (matches) {
+      await f.emit('onHistoryStateUpdated',{url,documentId:'DEST_exact',transitionType:'generated',transitionQualifiers:[]});
+      assert.equal((await f.read(r)).formSubmission,true);
+      await f.emit('onHistoryStateUpdated',{url:canonical,documentId:'DEST_exact',transitionType:'link',transitionQualifiers:[]});
+      assert.equal((await f.read(r)).formSubmission,undefined);
+    }
+  }
+});
+
+test('a native GET child is attributed on the source, initial URL and form commit',async()=>{
+  const f=fixture(),r=f.record({targetTab:null,beforeClick:[1],expectedURL:'https://source.example/find?q=snow'});
+  const actual=r.expectedURL+'&language=en';
+  await f.api.begin(r,{kind:'click',formURL:actual});
+  await f.emit('onCreatedNavigationTarget',{sourceTabId:1,sourceFrameId:0,tabId:12,url:r.expectedURL});
+  assert.equal(await f.api.child(r,12),false);
+  await f.emit('onCreatedNavigationTarget',{sourceTabId:1,sourceFrameId:0,tabId:11,url:actual});
+  assert.equal(await f.api.child(r,11),true);
+  await f.before({...r,targetTab:11},actual);
+  await f.commit({...r,targetTab:11},{url:actual,transitionType:'form_submit'});
+  assert.equal((await f.read(r,11)).formSubmission,true);
 });
 
 test('a fresh child first observed after redirect is bound only by the matching Chrome navigation target',async()=>{

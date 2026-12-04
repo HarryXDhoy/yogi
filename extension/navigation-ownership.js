@@ -72,6 +72,13 @@ globalThis.YogiNavigation = (() => {
   }
   const redirected = details => details.transitionQualifiers.includes('server_redirect') ||
     details.transitionQualifiers.includes('client_redirect');
+  async function fingerprint(value) {
+    const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value));
+    return Array.from(new Uint8Array(bytes),byte=>byte.toString(16).padStart(2,'0')).join('');
+  }
+  async function matchesForm(lease,url) {
+    return !!lease.formFingerprint && webURL(url) && await fingerprint(url)===lease.formFingerprint;
+  }
   function interrupt(lease) { lease.phase = 'interrupted'; delete lease.pending; }
   function pending(url, timeStamp, receivedAt) {
     return {initialURL:url, url, startedAt:timeStamp, lastAt:timeStamp, receivedAt};
@@ -86,7 +93,7 @@ globalThis.YogiNavigation = (() => {
       if (lease.pending && details.timeStamp < lease.pending.lastAt) continue;
       if (details.url === 'about:blank' && lease.nativeChild && !lease.receipt) continue;
       if (lease.pending) {
-        if (lease.pending.fromCreation && details.url===lease.pending.initialURL) {
+        if (lease.pending.fromCreation && (lease.pending.formSubmission ? await matchesForm(lease,details.url) : details.url===lease.pending.initialURL)) {
           delete lease.pending.fromCreation;
           lease.pending.lastAt=details.timeStamp;
         } else interrupt(lease);
@@ -95,10 +102,13 @@ globalThis.YogiNavigation = (() => {
         lease.phase = 'pending';
       } else {
         const until = lease.nativeChild ? lease.claimUntil : lease.kind === 'click' ? lease.armUntil : lease.expires;
-        if (receivedAt > until || !webURL(details.url) || !lease.scripted && details.url !== lease.expectedURL) {
+        const formSubmission=await matchesForm(lease,details.url);
+        const matchesInitial=lease.formFingerprint ? formSubmission : lease.scripted || details.url===lease.expectedURL;
+        if (receivedAt > until || !webURL(details.url) || !matchesInitial) {
           interrupt(lease);
         } else {
-          lease.pending = pending(details.url, details.timeStamp, receivedAt);
+          lease.pending = pending(formSubmission ? lease.expectedURL : details.url, details.timeStamp, receivedAt);
+          if (formSubmission) lease.pending.formSubmission=true;
           lease.phase = 'pending';
         }
       }
@@ -120,14 +130,17 @@ globalThis.YogiNavigation = (() => {
       if (details.url === 'about:blank' && lease.nativeChild && !prior) continue;
       const navigation = lease.pending;
       if (navigation && details.timeStamp < navigation.lastAt) continue;
+      const formArrival=navigation?.formSubmission && await matchesForm(lease,details.url);
       if (!navigation || !opaque(details.documentId) || !webURL(details.url) || !allowedCause(details) ||
+          navigation.formSubmission && details.transitionType!=='form_submit' ||
           prior && (details.documentId === prior.documentId || !details.transitionQualifiers.includes('client_redirect')) ||
-          details.url !== navigation.initialURL && !redirected(details) ||
+          (navigation.formSubmission ? !formArrival : details.url !== navigation.initialURL) && !redirected(details) ||
           details.transitionType === 'typed' && lease.kind !== 'open' && !redirected(details)) {
         interrupt(lease);
       } else {
         lease.receipt = {documentId:details.documentId, url:details.url, committedAt:details.timeStamp,
           transitionType:details.transitionType, transitionQualifiers:[...details.transitionQualifiers],
+          ...(formArrival ? {formSubmission:true} : {}),
           ...(prior ? {redirectedFrom:prior.documentId} : {})};
         lease.phase = 'committed';
         delete lease.pending;
@@ -145,15 +158,17 @@ globalThis.YogiNavigation = (() => {
     for (const lease of all) {
       if (lease.kind !== 'click' || !lease.canClaim || lease.nativeChild || lease.receipt || lease.phase === 'interrupted' ||
           lease.sourceTab !== details.sourceTabId || lease.sourceTab === details.tabId ||
-          receivedAt < lease.issuedAt || receivedAt > lease.claimUntil || lease.beforeClick.includes(details.tabId) ||
-          details.url !== lease.expectedURL && details.url !== 'about:blank') continue;
+          receivedAt < lease.issuedAt || receivedAt > lease.claimUntil || lease.beforeClick.includes(details.tabId)) continue;
+      const formSubmission=await matchesForm(lease,details.url);
+      if (details.url!=='about:blank' && (lease.formFingerprint ? !formSubmission : details.url!==lease.expectedURL)) continue;
       lease.targetTab = details.tabId;
       lease.nativeChild = {tabId:details.tabId, url:details.url, createdAt:details.timeStamp};
       delete lease.pending;
       lease.phase = 'armed';
       // Creation itself supplies the initial URL if the child's before event ran first.
-      if (details.url === lease.expectedURL) {
-        lease.pending = {...pending(details.url, details.timeStamp, receivedAt),fromCreation:true};
+      if (formSubmission || details.url === lease.expectedURL) {
+        lease.pending = {...pending(lease.expectedURL, details.timeStamp, receivedAt),fromCreation:true,
+          ...(formSubmission ? {formSubmission:true} : {})};
         lease.phase = 'pending';
       }
       await save(lease);
@@ -169,17 +184,22 @@ globalThis.YogiNavigation = (() => {
           lease.receipt?.documentId!==details.documentId || receivedAt<lease.issuedAt) continue;
       const prior=lease.receipt;
       if (details.timeStamp<prior.committedAt || details.timeStamp<(prior.rewrittenAt || 0)) continue;
+      if (details.url===prior.url) continue;
       if (!webURL(details.url) || new URL(details.url).origin!==new URL(prior.url).origin || !allowedCause(details)) interrupt(lease);
-      else { prior.url=details.url; prior.rewrittenAt=details.timeStamp; }
+      else {
+        if (prior.url!==details.url) delete prior.formSubmission;
+        prior.url=details.url; prior.rewrittenAt=details.timeStamp;
+      }
       await save(lease); changed.push(details.tabId);
     }
     return changed;
   }
-  async function begin(record, {kind,placeholderURL=''}) {
+  async function begin(record, {kind,placeholderURL='',formURL}) {
     if (!validRecord(record) || !['open','click'].includes(kind) || kind === 'open' && !tabId(record.targetTab) ||
         record.beforeClick !== undefined && (!Array.isArray(record.beforeClick) || record.beforeClick.length > 2048 ||
           !record.beforeClick.every(tabId)) || record.claimUntil !== undefined && !Number.isFinite(record.claimUntil) ||
-        record.clickStartUntil !== undefined && !Number.isFinite(record.clickStartUntil)) throw stale();
+        record.clickStartUntil !== undefined && !Number.isFinite(record.clickStartUntil) ||
+        formURL!==undefined && (kind!=='click' || !webURL(formURL))) throw stale();
     return serial(async () => {
       const now = Date.now();
       if (record.expires <= now) throw stale();
@@ -198,6 +218,7 @@ globalThis.YogiNavigation = (() => {
       const lease = {version:1, runId:record.runId, step:record.step, windowId:record.windowId,
         sourceTab:record.sourceTab, sourceDocument:record.sourceDocument, targetTab:record.targetTab,
         expectedURL:record.expectedURL, checkpointExpires:record.expires, issuedAt:now, expires, kind,placeholderURL,
+        ...(formURL ? {formFingerprint:await fingerprint(formURL)} : {}),
         armUntil, canClaim:kind === 'click' && Array.isArray(record.beforeClick),
         beforeClick:kind === 'click' ? [...(record.beforeClick || [])] : [],
         claimUntil:Math.min(expires, record.claimUntil ?? armUntil),
@@ -228,6 +249,7 @@ globalThis.YogiNavigation = (() => {
       if (lease.phase !== 'committed') return {state:'pending',started:!!lease.pending};
       const receipt = lease.receipt;
       return {state:'committed', documentId:receipt.documentId, url:receipt.url,
+        ...(receipt.formSubmission ? {formSubmission:true} : {}),
         ...(receipt.redirectedFrom ? {redirectedFrom:receipt.redirectedFrom} : {})};
     });
   }
