@@ -1695,10 +1695,12 @@
 
       function isBrightHex(hex) {
         const clean = String(hex || '#885cf5').replace('#', '');
-        const r = parseInt(clean.slice(0, 2), 16) || 0;
-        const g = parseInt(clean.slice(2, 4), 16) || 0;
-        const b = parseInt(clean.slice(4, 6), 16) || 0;
-        return (0.299 * r + 0.587 * g + 0.114 * b) / 255 >= 0.34;
+        const toLin = (c) => {
+          const s = (parseInt(c, 16) || 0) / 255;
+          return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+        };
+        const lum = 0.2126 * toLin(clean.slice(0, 2)) + 0.7152 * toLin(clean.slice(2, 4)) + 0.0722 * toLin(clean.slice(4, 6));
+        return lum >= 0.25;
       }
 
       function renderLandingChar() {

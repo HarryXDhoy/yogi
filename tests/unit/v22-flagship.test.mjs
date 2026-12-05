@@ -1168,3 +1168,165 @@ test('Regression: background toggle-voice triple-tap race must not close newer v
     globalThis.fetch = prevFetch;
   }
 });
+
+test('Regression: Executor rejects non-text <input type="checkbox"> label target and skips hidden honeypot inside wrapper <div>', async () => {
+  const { sandbox, doc } = createBrowserSandbox();
+  vm.runInNewContext(fs.readFileSync(path.join(rootDir, 'extension/content/observer.js'), 'utf8'), sandbox);
+  sandbox.YogiContent.Overlay = {
+    moveCursor() {},
+    highlightRect() {},
+    pulseClick() {},
+    showCaption() {},
+    showAnnotation() {},
+  };
+  vm.runInNewContext(fs.readFileSync(path.join(rootDir, 'extension/content/executor.js'), 'utf8'), sandbox);
+  const { YogiContent: { Observer, Executor } } = sandbox;
+
+  const cbLbl = doc.createElement('label');
+  cbLbl.setAttribute('for', 'agree-cb');
+  cbLbl.textContent = '약관 동의';
+  cbLbl._rect = { left: 20, top: 20, width: 120, height: 24 };
+  doc.body.appendChild(cbLbl);
+
+  const cb = doc.createElement('input');
+  cb.id = 'agree-cb';
+  cb.type = 'checkbox';
+  cb._rect = { left: 150, top: 20, width: 18, height: 18 };
+  doc.body.appendChild(cb);
+
+  const wrap = doc.createElement('div');
+  wrap.setAttribute('role', 'search');
+  wrap.tabIndex = 0;
+  wrap._rect = { left: 20, top: 80, width: 260, height: 42 };
+  wrap._computed = { display: 'flex', visibility: 'visible', opacity: '1', cursor: 'pointer' };
+
+  const honeypot = doc.createElement('input');
+  honeypot.type = 'text';
+  honeypot._computed = { display: 'none', visibility: 'visible', opacity: '1', cursor: 'auto' };
+  honeypot._rect = { left: 0, top: 0, width: 0, height: 0 };
+
+  const realInput = doc.createElement('input');
+  realInput.type = 'text';
+  realInput.setAttribute('placeholder', '검색');
+  realInput._rect = { left: 24, top: 84, width: 240, height: 32 };
+
+  wrap.appendChild(honeypot);
+  wrap.appendChild(realInput);
+  doc.body.appendChild(wrap);
+
+  const obs = Observer.observe();
+  const cbRef = obs.elements.find((e) => e.label === '약관 동의').ref;
+  const wrapRef = obs.elements.find((e) => e.tag === 'div' && e.rect[1] === 80)?.ref;
+
+  const rCb = await Executor.execute({ tool: 'type', args: { ref: cbRef, text: 'hello' } });
+  assert.notEqual(rCb.outcome, 'changed', 'Must NOT treat checkbox as text input');
+  assert.equal(cb.value, '');
+
+  if (wrapRef) {
+    const rWrap = await Executor.execute({ tool: 'type', args: { ref: wrapRef, text: '고래', submit: false } });
+    assert.equal(rWrap.outcome, 'changed');
+    assert.equal(honeypot.value, '');
+    assert.equal(realInput.value, '고래');
+  }
+
+  // Verify whitespace-collapsed match in verifyField
+  const ce = doc.createElement('div');
+  ce.setAttribute('contenteditable', 'true');
+  ce.textContent = '첫째 줄   둘째 줄';
+  ce._rect = { left: 20, top: 150, width: 240, height: 60 };
+  doc.body.appendChild(ce);
+  const obs2 = Observer.observe();
+  const ceRef = obs2.elements.find((e) => e.kind === 'contenteditable').ref;
+  assert.equal(Executor.verifyField({ ref: ceRef, text: '첫째 줄 둘째 줄', clearFirst: true }).verified, true);
+});
+
+test('Regression: late OFFSCREEN_VOICE_CONNECT completion after OFFSCREEN_VOICE_STATE error must not clobber error state with idle', async () => {
+  const prevChrome = globalThis.chrome;
+  const prevFetch = globalThis.fetch;
+  let messageListener = null;
+  let connectResolve = null;
+
+  globalThis.chrome = {
+    runtime: {
+      getURL: (p) => `chrome-extension://test/${p}`,
+      getContexts: async () => [],
+      sendMessage: async (msg) => {
+        if (msg?.target === 'offscreen' && msg?.type === 'OFFSCREEN_VOICE_CONNECT') {
+          return new Promise((r) => { connectResolve = r; });
+        }
+        return { ok: true };
+      },
+      onStartup: { addListener() {} },
+      onInstalled: { addListener() {} },
+      onMessage: { addListener(fn) { messageListener = fn; } },
+      openOptionsPage() {},
+    },
+    sidePanel: { setPanelBehavior: async () => {}, open: async () => {} },
+    scripting: { registerContentScripts: async () => {}, unregisterContentScripts: async () => {}, getRegisteredContentScripts: async () => [] },
+    permissions: { contains: async () => false, onAdded: { addListener() {} }, onRemoved: { addListener() {} } },
+    storage: {
+      local: {
+        get: async () => ({
+          yogiV2Session: {
+            origin: globalThis.YogiAccountConfig?.supabaseUrl || 'https://zozcmydtvlqinyvevigs.supabase.co',
+            userId: '11111111-1111-4111-8111-111111111111',
+            email: 'a@b.com',
+            accessToken: 'tok_123',
+            refreshToken: 'ref_123',
+            expiresAt: Date.now() + 3600_000,
+          },
+        }),
+        set: async () => {},
+        remove: async () => {},
+      },
+      sync: { get: async () => ({ locale: 'ko', voiceStyle: 'gentle' }), set: async () => {} },
+      session: { get: async () => ({}), set: async () => {} },
+    },
+    i18n: { getUILanguage: () => 'ko' },
+    commands: { onCommand: { addListener() {} } },
+    offscreen: { createDocument: async () => {}, closeDocument: async () => {} },
+    tabs: {
+      get: async (id) => ({ id, windowId: 1, url: 'https://example.com/', title: 'Example', active: true }),
+      query: async () => [{ id: 30, windowId: 1, url: 'https://example.com/', title: 'Example', active: true }],
+      sendMessage: async () => ({ ok: true }),
+      onCreated: { addListener() {} },
+      onUpdated: { addListener() {}, removeListener() {} },
+      onRemoved: { addListener() {} },
+    },
+    webNavigation: { onCompleted: { addListener() {} }, onHistoryStateUpdated: { addListener() {} } },
+  };
+  globalThis.fetch = async () => Response.json({
+    clientSecret: 'ek_123',
+    model: 'gpt-realtime-2.1-mini',
+    voice: 'marin',
+    webrtcUrl: 'https://api.openai.com/v1/realtime/calls',
+  });
+
+  const events = [];
+  const origSend = globalThis.chrome.runtime.sendMessage;
+  globalThis.chrome.runtime.sendMessage = async (msg) => {
+    if (msg?.type === 'YOGI_VOICE_EVENT') events.push(msg);
+    return origSend(msg);
+  };
+
+  try {
+    // Bust ESM module cache via query string so our fresh mock listeners register
+    await import(`../../extension/background/index.js?v=${Date.now()}`);
+    const tick = (ms = 20) => new Promise((r) => setTimeout(r, ms));
+    const callMsg = (msg) => new Promise((resolve) => messageListener(msg, {}, resolve));
+
+    const startPromise = callMsg({ type: 'YOGI_VOICE_START', tabId: 30 });
+    await tick();
+    await callMsg({ type: 'OFFSCREEN_VOICE_STATE', state: 'error', error: 'Mic blocked' });
+    connectResolve?.({ ok: true });
+    await startPromise;
+    await tick();
+
+    assert.equal(events.at(-1)?.state, 'error', 'Last voice event must remain error, never clobbered by idle');
+    const stateRes = await callMsg({ type: 'YOGI_GET_VOICE_STATE' });
+    assert.equal(stateRes.data.error, 'Mic blocked');
+  } finally {
+    globalThis.chrome = prevChrome;
+    globalThis.fetch = prevFetch;
+  }
+});

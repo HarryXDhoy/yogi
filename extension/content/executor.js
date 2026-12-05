@@ -33,14 +33,24 @@ globalThis.YogiContent.Executor = (() => {
     return cur || null;
   }
 
+  const NON_TEXT_INPUT_TYPES = new Set([
+    'hidden', 'checkbox', 'radio', 'file', 'button', 'submit', 'reset', 'image', 'range', 'color',
+  ]);
+
   function isUsableEditable(el) {
     if (!el) return false;
     if (el.disabled || el.readOnly) return false;
-    if (el.tagName === 'INPUT' && String(el.type || '').toLowerCase() === 'hidden') return false;
-    const win = el.ownerDocument?.defaultView || window;
-    const style = win.getComputedStyle?.(el);
-    if (style && (style.display === 'none' || style.visibility === 'hidden' || Number(style.opacity) === 0)) {
+    if (el.tagName === 'INPUT' && NON_TEXT_INPUT_TYPES.has(String(el.type || 'text').toLowerCase())) {
       return false;
+    }
+    const win = el.ownerDocument?.defaultView || window;
+    let cur = el;
+    for (let depth = 0; cur && depth < 8; depth++) {
+      const style = win.getComputedStyle?.(cur);
+      if (style && (style.display === 'none' || style.visibility === 'hidden' || (depth === 0 && Number(style.opacity) === 0))) {
+        return false;
+      }
+      cur = cur.parentElement;
     }
     const r = el.getBoundingClientRect?.();
     if (r && (r.width < 2 || r.height < 2)) return false;
@@ -67,10 +77,13 @@ globalThis.YogiContent.Executor = (() => {
       if (isDirectEditable(linked)) return linked;
     }
 
-    const inner = el.querySelector?.(
+    const candidates = el.querySelectorAll?.(
       'input:not([type="hidden"]):not([disabled]), textarea:not([disabled]), [contenteditable="true"], [contenteditable=""], [contenteditable="plaintext-only"], [role="textbox"], [role="searchbox"]'
-    );
-    return inner && isUsableEditable(inner) ? inner : null;
+    ) || [];
+    for (const candidate of candidates) {
+      if (isUsableEditable(candidate)) return candidate;
+    }
+    return null;
   }
 
   async function resolveEditableTarget(el, doc, { allowClick = true } = {}) {
@@ -618,7 +631,12 @@ globalThis.YogiContent.Executor = (() => {
           (o) => o.value.toLowerCase() === targetVal || o.text.trim().toLowerCase().includes(targetVal)
         );
         if (!match) return { outcome: 'no_change', detail: `option_not_found:${args.value}` };
-        el.value = match.value;
+        const win = el.ownerDocument?.defaultView || window;
+        const setter = win.HTMLSelectElement?.prototype
+          ? Object.getOwnPropertyDescriptor(win.HTMLSelectElement.prototype, 'value')?.set
+          : null;
+        if (setter) setter.call(el, match.value);
+        else el.value = match.value;
         el.dispatchEvent(new Event('input', { bubbles: true }));
         el.dispatchEvent(new Event('change', { bubbles: true }));
         return { outcome: 'changed', detail: `selected:${match.text}` };
@@ -661,9 +679,15 @@ globalThis.YogiContent.Executor = (() => {
       : String(target.innerText ?? target.textContent ?? '');
     const normVal = value.trim();
     const normText = String(text ?? '').trim();
+    const collapsedVal = normVal.replace(/\s+/g, ' ');
+    const collapsedText = normText.replace(/\s+/g, ' ');
     const verified = normText.length === 0
       ? (clearFirst ? normVal.length === 0 : true)
-      : (normVal.includes(normText) || (clearFirst && normText.length > 24 && normVal.includes(normText.slice(0, 24)) && normVal.length >= normText.length * 0.8));
+      : (
+          normVal.includes(normText) ||
+          collapsedVal.includes(collapsedText) ||
+          (clearFirst && normText.length > 24 && collapsedVal.includes(collapsedText.slice(0, 24)) && collapsedVal.length >= collapsedText.length * 0.8)
+        );
     return { verified, value };
   }
 

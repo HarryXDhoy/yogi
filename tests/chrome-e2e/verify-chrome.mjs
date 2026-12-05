@@ -743,6 +743,7 @@ async function main() {
       const paradeEyeGroups = (paradeSection || document).querySelectorAll('[data-track-eyes], [data-yogi-eyes]');
       const paradeEyesCount = paradeEyeGroups.length;
       const shapeBtns = document.querySelectorAll('[data-l-shape]').length;
+      const defaultEyeFill = document.querySelector('#landingCharPreview [data-track-eyes] rect')?.getAttribute('fill') || '';
       document.querySelector('[data-l-shape="orb"]')?.click();
       const orbSvg = document.getElementById('landingCharPreview')?.innerHTML || '';
       document.getElementById('parade')?.scrollIntoView({ behavior: 'instant', block: 'center' });
@@ -766,6 +767,7 @@ async function main() {
         tabSwitched: stageTabs.length >= 4 && (beforeTabText !== afterTabText || stageTabs[1].getAttribute('aria-selected') === 'true' || stageTabs[1].dataset.active === 'true'),
         paradeEyesCount,
         shapeBtns,
+        defaultEyeFill,
         hasLivingPreviewEyes: orbSvg.includes('data-yogi-eyes') || orbSvg.includes('data-track-eyes'),
         revealedCount,
         usdPrice,
@@ -783,6 +785,7 @@ async function main() {
     assert.equal(lpCheck.tabSwitched, true, 'Clicking baby-yogi-bot stage tabs must switch live stage preview');
     assert.ok(lpCheck.paradeEyesCount >= 8, `Expected 8-pet parade with >= 8 eye groups, got ${lpCheck.paradeEyesCount}`);
     assert.equal(lpCheck.shapeBtns, 6, 'Landing studio must support all 6 Grok-Bot shapes');
+    assert.equal(lpCheck.defaultEyeFill.toLowerCase(), '#ffffff', 'Default #885cf5 Yogi in landing studio MUST render white #ffffff eyes per WCAG contrast');
     assert.equal(lpCheck.hasLivingPreviewEyes, true);
     assert.ok(lpCheck.revealedCount >= 1, 'Scroll-reveal triggers must reveal sections on scroll');
     assert.match(lpCheck.usdPrice, /\$79\.90/);

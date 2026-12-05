@@ -34,10 +34,19 @@
     stopMicMeter();
     isMuted = false;
     processor?.reset();
-    try { dc?.close(); } catch {}
-    dc = null;
-    try { pc?.close(); } catch {}
-    pc = null;
+    if (dc) {
+      dc.onmessage = null;
+      dc.onopen = null;
+      dc.onclose = null;
+      try { dc.close(); } catch {}
+      dc = null;
+    }
+    if (pc) {
+      pc.ontrack = null;
+      pc.onconnectionstatechange = null;
+      try { pc.close(); } catch {}
+      pc = null;
+    }
     if (localStream) {
       localStream.getTracks().forEach((track) => {
         try { track.stop(); } catch {}
@@ -128,8 +137,10 @@
       throw new Error(locale === 'en' ? 'No active microphone track found.' : '사용 가능한 마이크를 찾지 못했어요.');
     }
 
-    pc = new RTCPeerConnection();
-    pc.ontrack = (event) => {
+    const currentPc = new RTCPeerConnection();
+    pc = currentPc;
+    currentPc.ontrack = (event) => {
+      if (pc !== currentPc) return;
       if (remoteAudio && event.streams[0]) {
         remoteAudio.muted = false;
         remoteAudio.volume = 1;
@@ -137,24 +148,30 @@
         remoteAudio.play().catch(() => {});
       }
     };
-    pc.onconnectionstatechange = () => {
-      if (['failed', 'disconnected', 'closed'].includes(pc?.connectionState)) {
+    currentPc.onconnectionstatechange = () => {
+      if (pc !== currentPc) return;
+      if (['failed', 'disconnected', 'closed'].includes(currentPc.connectionState)) {
         cleanup();
         notifyState('ended');
       }
     };
 
     for (const track of audioTracks) {
-      pc.addTrack(track, localStream);
+      currentPc.addTrack(track, localStream);
     }
 
-    dc = pc.createDataChannel('oai-events');
-    dc.onmessage = (event) => processor.handleEvent(event.data);
-    dc.onopen = () => {
+    const currentDc = currentPc.createDataChannel('oai-events');
+    dc = currentDc;
+    currentDc.onmessage = (event) => {
+      if (dc === currentDc) processor.handleEvent(event.data);
+    };
+    currentDc.onopen = () => {
+      if (dc !== currentDc) return;
       startMicMeter(localStream);
       notifyState('listening', { micLevel: 0 });
     };
-    dc.onclose = () => {
+    currentDc.onclose = () => {
+      if (dc !== currentDc) return;
       cleanup();
       notifyState('ended');
     };

@@ -209,7 +209,9 @@ async function startVoiceSessionForTab(tabId) {
     if (voiceSessionState === 'connecting') {
       voiceSessionState = 'listening';
     }
-    void notifyVoiceListeners({ state: voiceSessionState, muted: voiceMuted });
+    if (voiceSessionState !== 'idle') {
+      void notifyVoiceListeners({ state: voiceSessionState, muted: voiceMuted });
+    }
     return { ok: true };
   } catch (err) {
     if (seq !== voiceSessionSeq) {
@@ -260,12 +262,16 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       case 'YOGI_SIGN_IN': {
         await signInWithGoogle();
         invalidateAccountCapCache();
-        return { ok: true, data: await fetchAccountStatus() };
+        const status = await fetchAccountStatus();
+        const isPaid = status?.state === 'signed_in' && (status.plan === 'pro' || status.plan === 'max');
+        chrome.storage?.local?.set({ yogiPlanIsPaid: isPaid }).catch(() => {});
+        return { ok: true, data: status };
       }
 
       case 'YOGI_SIGN_OUT':
         await signOut();
         invalidateAccountCapCache();
+        chrome.storage?.local?.set({ yogiPlanIsPaid: false }).catch(() => {});
         await stopVoiceSession();
         return { ok: true };
 

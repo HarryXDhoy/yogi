@@ -471,7 +471,20 @@ async function executeActionOnTab(state, action, signal) {
         const textToType = result.text ?? args.text ?? '';
         const clearFirst = result.clearFirst !== false && args.clearFirst !== false;
         const submit = Boolean(result.submit || args.submit);
-        await cdpTypeText(tabId, result.point.x, result.point.y, textToType, { clearFirst, submit });
+        // Always verify inserted text BEFORE pressing Enter so SPA composers that clear on submit don't false-fail!
+        await cdpTypeText(tabId, result.point.x, result.point.y, textToType, { clearFirst, submit: false });
+        const verifyRes = await chrome.tabs.sendMessage(tabId, {
+          type: 'YOGI_VERIFY_FIELD',
+          ref: result.ref || args.ref || null,
+          text: textToType,
+          clearFirst,
+        }).catch(() => null);
+        if (!verifyRes?.verified) {
+          return { outcome: 'no_change', detail: 'cdp_type_not_persisted' };
+        }
+        if (submit) {
+          await cdpPressKey(tabId, 'Enter');
+        }
       } else if (cdpKind === 'key') {
         await cdpPressKey(tabId, result.combo || args.combo || 'Enter');
       }
@@ -481,17 +494,6 @@ async function executeActionOnTab(state, action, signal) {
         await waitForTabSettled(tabId, 5000);
         await ensureMounted(tabId, { hidePanel: state.hideOnPagePanel !== false }).catch(() => {});
         return { outcome: 'navigated', detail: `cdp_${cdpKind}_navigated` };
-      }
-      if (cdpKind === 'type') {
-        const verifyRes = await chrome.tabs.sendMessage(tabId, {
-          type: 'YOGI_VERIFY_FIELD',
-          ref: result.ref || args.ref || null,
-          text: result.text ?? args.text ?? '',
-          clearFirst: result.clearFirst !== false && args.clearFirst !== false,
-        }).catch(() => null);
-        if (!verifyRes?.verified) {
-          return { outcome: 'no_change', detail: 'cdp_type_not_persisted' };
-        }
       }
       if (Array.isArray(result.remainingSteps) && result.remainingSteps.length > 0) {
         const remRes = await executeActionOnTab(
@@ -592,13 +594,21 @@ async function runLoop(taskId) {
           elements: [],
         };
       } else {
-        await ensureMounted(state.activeTabId, { hidePanel: state.hideOnPagePanel !== false });
         snapshot = await chrome.tabs.sendMessage(state.activeTabId, {
           type: 'YOGI_OBSERVE_PAGE',
         }).catch(() => null);
 
         if (!snapshot) {
-          await new Promise((r) => setTimeout(r, 500));
+          const mounted = await ensureMounted(state.activeTabId, { hidePanel: state.hideOnPagePanel !== false });
+          if (mounted) {
+            snapshot = await chrome.tabs.sendMessage(state.activeTabId, {
+              type: 'YOGI_OBSERVE_PAGE',
+            }).catch(() => null);
+          }
+        }
+
+        if (!snapshot) {
+          await new Promise((r) => setTimeout(r, 400));
           continue;
         }
 

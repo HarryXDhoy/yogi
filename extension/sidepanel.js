@@ -940,6 +940,8 @@
       const resp = await chrome.runtime.sendMessage({ type: 'YOGI_SIGN_IN' });
       if (!resp?.ok) throw new Error(resp?.error || 'Google 로그인을 완료하지 못했어요.');
       accountStatus = resp.data;
+      const isProOrMax = accountStatus?.state === 'signed_in' && (accountStatus.plan === 'pro' || accountStatus.plan === 'max');
+      chrome.storage?.local?.set({ yogiPlanIsPaid: isProOrMax }).catch(() => {});
       render();
     } catch (err) {
       signInErr.textContent = err?.message || 'Google 로그인을 완료하지 못했어요.';
