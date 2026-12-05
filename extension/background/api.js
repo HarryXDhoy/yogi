@@ -142,3 +142,54 @@ export async function updateRemoteProfile(payload) {
     { timeout: 15_000 }
   );
 }
+
+export function requestCheckFeatureQuota({ feature, consume = true, signal } = {}) {
+  return authenticatedPost(
+    API_PATH,
+    {
+      action: 'check_feature_quota',
+      feature,
+      consume: Boolean(consume),
+    },
+    { signal, timeout: 15_000 }
+  );
+}
+
+export function requestGenerateImage({ taskId, observationId, prompt, size = '1024x1024', locale = 'ko', signal } = {}) {
+  return authenticatedPost(
+    API_PATH,
+    {
+      action: 'generate_image',
+      taskId,
+      observationId,
+      prompt,
+      ...(size ? { size } : {}),
+      locale,
+    },
+    { signal, timeout: 90_000 }
+  );
+}
+
+export function requestCodeInterpreter({
+  taskId,
+  observationId,
+  task,
+  outputFormat = 'xlsx',
+  dataSummary = '',
+  locale = 'ko',
+  signal,
+} = {}) {
+  return authenticatedPost(
+    API_PATH,
+    {
+      action: 'code_interpreter',
+      taskId,
+      observationId,
+      task,
+      ...(outputFormat ? { outputFormat } : {}),
+      ...(dataSummary ? { dataSummary } : {}),
+      locale,
+    },
+    { signal, timeout: 120_000 }
+  );
+}

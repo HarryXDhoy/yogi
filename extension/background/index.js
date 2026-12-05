@@ -1,8 +1,10 @@
-// Yogi v2.3 MV3 Service Worker Entrypoint
+// Yogi v2.4 MV3 Service Worker Entrypoint
 // - Chrome Side Panel opens/closes on toolbar click, Alt+Shift+Y, and Corner Pet toggle (port-tracked per window)
+// - Persistent Grok-Bot Teammate Registry (Free 1 / Pro 2 / Max 6) + Dynamic Chrome Toolbar Icon Sync
+// - HeyClicky-style Background Tasks, OS Desktop Notifications, Live Voice Subtitles across tab switches
+// - File Creation & OpenAI Media Tools (downloads, rich files, image generation)
 // - Dynamic persistent registration of Always-On Corner Launcher (with Dots / Custom Pet renderer)
-// - Free (1) / Pro (2) / Max (6) multi-Yogi concurrency, Tab Groups, Favicon Character Badges, Context Suggestions,
-//   Dual KRW/USD checkout, 7-day Pro trial, Synced Conversation History, Superwall Profile Updates, and OpenAI Realtime Voice.
+// - Chrome Tab Groups, Favicon Character Badges, Context Suggestions, Dual KRW/USD checkout, 7-day Pro trial, Synced History, OpenAI Realtime Voice.
 import { isRestrictedUrl } from './anti-loop.js';
 import {
   fetchAccountStatus,
@@ -17,11 +19,14 @@ import {
   listConversationThreads,
   renameConversationThread,
 } from './history.js';
+import { syncToolbarIcon } from './icon-sync.js';
 import {
   clearConversation,
+  clearNotificationTarget,
   ensureMounted,
   getActiveTaskState,
   getAllTasks,
+  getNotificationTarget,
   invalidateAccountCapCache,
   pauseTask,
   readCurrentPageSummary,
@@ -32,10 +37,20 @@ import {
   startTask,
   stopTask,
 } from './orchestrator.js';
+import {
+  createTeammate,
+  deleteTeammate,
+  getTeammateCapForPlan,
+  listTeammates,
+  syncPrimaryTeammateFromCharacter,
+  updateTeammate,
+} from './teammates.js';
 
 const OFFSCREEN_URL = 'offscreen/voice.html';
 const CORNER_SCRIPT_ID = 'yogi-corner-launcher';
 const sidePanelPortsByWindow = new Map(); // windowId -> Set<chrome.runtime.Port>
+const voiceMountedTabs = new Set(); // tabId -> already attempted subtitle mount this voice session
+let cachedStatusEntry = { status: null, fetchedAt: 0 };
 let voiceSessionState = 'idle'; // 'idle' | 'connecting' | 'listening' | 'speaking'
 let voiceActiveTabId = null;
 let voiceLastError = '';
@@ -43,6 +58,76 @@ let voiceMuted = false;
 let voiceSessionSeq = 0;
 
 registerNavigationListeners();
+
+function resolvePlanFromStatus(status) {
+  if (status?.state !== 'signed_in') return 'free';
+  if (status.plan === 'max') return 'max';
+  if (status.plan === 'pro') return 'pro';
+  return 'free';
+}
+
+function resolvePaidFromStatus(status) {
+  const plan = resolvePlanFromStatus(status);
+  return plan === 'pro' || plan === 'max';
+}
+
+async function persistPlanFlagAndSyncIcon(isPaid) {
+  const paid = Boolean(isPaid);
+  try {
+    await chrome.storage?.local?.set?.({ yogiPlanIsPaid: paid });
+  } catch {}
+  await syncToolbarIcon({ isProOrMax: paid }).catch(() => {});
+  return paid;
+}
+
+async function getCachedAccountStatus({ force = false } = {}) {
+  const now = Date.now();
+  if (!force && cachedStatusEntry.status && now - cachedStatusEntry.fetchedAt < 45_000) {
+    return cachedStatusEntry.status;
+  }
+  const status = await fetchAccountStatus();
+  cachedStatusEntry = { status, fetchedAt: Date.now() };
+  if (status?.state === 'signed_in') {
+    const isPaid = resolvePaidFromStatus(status);
+    try {
+      await chrome.storage?.local?.set?.({ yogiPlanIsPaid: isPaid });
+    } catch {}
+    await syncToolbarIcon({ isProOrMax: isPaid }).catch(() => {});
+  }
+  return status;
+}
+
+async function refreshPlanFlagAndIcon() {
+  try {
+    const status = await getCachedAccountStatus({ force: true });
+    if (status?.state === 'signed_in') {
+      const isPaid = resolvePaidFromStatus(status);
+      const sync = await chrome.storage?.sync?.get?.(['yogiCharacter', 'locale']).catch(() => ({}));
+      await syncPrimaryTeammateFromCharacter(sync?.yogiCharacter || null, {
+        isProOrMax: isPaid,
+        locale: sync?.locale,
+      }).catch(() => {});
+      return isPaid;
+    }
+  } catch {
+    // Offline or transient network error — still sync toolbar icon from stored preferences
+  }
+  await syncToolbarIcon().catch(() => {});
+  const local = await chrome.storage?.local?.get?.(['yogiPlanIsPaid']).catch(() => ({}));
+  return Boolean(local?.yogiPlanIsPaid);
+}
+
+function sanitizeDownloadFilename(rawName) {
+  let base = String(rawName || '')
+    .replace(/\\/g, '/')
+    .split('/')
+    .pop() || '';
+  base = base
+    .replace(/[\u0000-\u001F\u007F<>:"|?*]/g, '')
+    .replace(/^\.+/, '')
+    .trim();
+  return (base || `yogi-download-${Date.now()}`).slice(0, 120);
+}
 
 function getOpenSidePanelWindowIds() {
   const ids = [];
@@ -234,18 +319,65 @@ async function syncCornerLauncherRegistration() {
 
 configureSidePanelBehavior();
 syncCornerLauncherRegistration();
+void syncToolbarIcon().catch(() => {});
+void refreshPlanFlagAndIcon().catch(() => {});
 
 chrome.runtime.onStartup?.addListener(() => {
   configureSidePanelBehavior();
   syncCornerLauncherRegistration();
+  void refreshPlanFlagAndIcon().catch(() => {});
 });
 
 // Rule #1: Installing Yogi ALWAYS opens the interactive Welcome Tour (never Settings).
 chrome.runtime.onInstalled.addListener((details) => {
   configureSidePanelBehavior();
   syncCornerLauncherRegistration();
+  void refreshPlanFlagAndIcon().catch(() => {});
   if (details.reason === 'install') {
     chrome.tabs.create({ url: chrome.runtime.getURL('welcome.html') });
+  }
+});
+
+chrome.storage?.onChanged?.addListener((changes, area) => {
+  if (area === 'sync' && changes.yogiCharacter) {
+    void (async () => {
+      const [local, sync] = await Promise.all([
+        chrome.storage?.local?.get?.(['yogiPlanIsPaid']).catch(() => ({})),
+        chrome.storage?.sync?.get?.(['locale']).catch(() => ({})),
+      ]);
+      const isProOrMax = Boolean(local?.yogiPlanIsPaid);
+      const nextChar = changes.yogiCharacter.newValue || null;
+      await syncPrimaryTeammateFromCharacter(nextChar, { isProOrMax, locale: sync?.locale }).catch(() => {});
+      await syncToolbarIcon({ character: nextChar, isProOrMax }).catch(() => {});
+    })();
+  } else if (area === 'local' && changes.yogiPlanIsPaid) {
+    void (async () => {
+      const sync = await chrome.storage?.sync?.get?.(['yogiCharacter', 'locale']).catch(() => ({}));
+      const isProOrMax = Boolean(changes.yogiPlanIsPaid.newValue);
+      await syncPrimaryTeammateFromCharacter(sync?.yogiCharacter || null, { isProOrMax, locale: sync?.locale }).catch(() => {});
+      await syncToolbarIcon({ character: sync?.yogiCharacter || null, isProOrMax }).catch(() => {});
+    })();
+  }
+});
+
+chrome.notifications?.onClicked?.addListener(async (notifId) => {
+  try {
+    const target = await getNotificationTarget(notifId);
+    if (target) {
+      if (Number.isInteger(target.windowId)) {
+        await chrome.windows?.update?.(target.windowId, { focused: true }).catch(() => {});
+      }
+      if (Number.isInteger(target.tabId)) {
+        await chrome.tabs?.update?.(target.tabId, { active: true }).catch(() => {});
+      }
+      chrome.runtime?.sendMessage?.({
+        type: 'YOGI_NOTIFICATION_CLICKED',
+        ...target,
+      }).catch(() => {});
+    }
+  } finally {
+    await chrome.notifications?.clear?.(notifId).catch(() => {});
+    await clearNotificationTarget(notifId).catch(() => {});
   }
 });
 
@@ -281,16 +413,49 @@ async function ensureOffscreenVoiceDoc() {
 
 async function closeOffscreenVoiceDoc() {
   voiceActiveTabId = null;
+  voiceMountedTabs.clear();
   await chrome.offscreen.closeDocument().catch(() => {});
 }
 
 async function notifyVoiceListeners(payload, tabIdOverride = null) {
   chrome.runtime.sendMessage({ type: 'YOGI_VOICE_EVENT', ...payload }).catch(() => {});
-  const targetTabId = tabIdOverride ?? voiceActiveTabId;
-  if (!targetTabId) return;
-  const tab = await chrome.tabs.get(targetTabId).catch(() => null);
-  if (!tab || isRestrictedUrl(tab.url)) return;
-  await chrome.tabs.sendMessage(targetTabId, { type: 'YOGI_VOICE_EVENT', ...payload }).catch(() => {});
+
+  const targetTabIds = new Set();
+  const primaryTabId = tabIdOverride ?? voiceActiveTabId;
+  if (Number.isInteger(primaryTabId)) {
+    targetTabIds.add(primaryTabId);
+  }
+
+  // Also broadcast to the currently active non-restricted http(s) tab in the focused window
+  // so HeyClicky-style live voice subtitles follow the user across tab switches mid-call.
+  try {
+    const activeTabs = await chrome.tabs.query({ active: true, lastFocusedWindow: true }).catch(() => []);
+    const focusedActive = activeTabs?.[0];
+    if (focusedActive?.id && !isRestrictedUrl(focusedActive.url)) {
+      targetTabIds.add(focusedActive.id);
+    }
+  } catch {}
+
+  if (targetTabIds.size === 0) return;
+
+  const shouldMountForSubtitles = Boolean(payload?.transcript || payload?.state === 'speaking');
+  await Promise.all(
+    [...targetTabIds].map(async (tid) => {
+      const tab = await chrome.tabs.get(tid).catch(() => null);
+      if (!tab || isRestrictedUrl(tab.url)) return;
+      try {
+        await chrome.tabs.sendMessage(tid, { type: 'YOGI_VOICE_EVENT', ...payload });
+      } catch {
+        if (shouldMountForSubtitles && !voiceMountedTabs.has(tid)) {
+          voiceMountedTabs.add(tid);
+          const mounted = await ensureMounted(tid, { expand: false, hidePanel: true }).catch(() => false);
+          if (mounted) {
+            await chrome.tabs.sendMessage(tid, { type: 'YOGI_VOICE_EVENT', ...payload }).catch(() => {});
+          }
+        }
+      }
+    })
+  );
 }
 
 async function startVoiceSessionForTab(tabId) {
@@ -393,6 +558,7 @@ async function stopVoiceSession() {
 }
 
 chrome.tabs.onRemoved.addListener((tabId) => {
+  voiceMountedTabs.delete(tabId);
   if (tabId === voiceActiveTabId) {
     voiceActiveTabId = null;
   }
@@ -405,22 +571,42 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     const senderTabId = msg.tabId || sender?.tab?.id;
 
     switch (msg.type) {
-      case 'YOGI_GET_STATUS':
-        return { ok: true, data: await fetchAccountStatus() };
+      case 'YOGI_GET_STATUS': {
+        const status = await getCachedAccountStatus({ force: true });
+        return { ok: true, data: status };
+      }
+
+      case 'YOGI_GET_PLAN_FLAGS': {
+        const local = await chrome.storage?.local?.get?.(['yogiPlanIsPaid']).catch(() => ({}));
+        try {
+          const status = await getCachedAccountStatus({ force: Boolean(msg.refresh) });
+          if (status?.state === 'signed_in') {
+            const isProOrMax = resolvePaidFromStatus(status);
+            await persistPlanFlagAndSyncIcon(isProOrMax);
+            return { ok: true, isProOrMax, plan: resolvePlanFromStatus(status) };
+          }
+        } catch {}
+        const fallbackPaid = Boolean(local?.yogiPlanIsPaid);
+        if (local?.yogiPlanIsPaid === undefined) {
+          chrome.storage?.local?.set?.({ yogiPlanIsPaid: false }).catch(() => {});
+        }
+        return { ok: true, isProOrMax: fallbackPaid, plan: fallbackPaid ? 'pro' : 'free' };
+      }
 
       case 'YOGI_SIGN_IN': {
         await signInWithGoogle();
         invalidateAccountCapCache();
-        const status = await fetchAccountStatus();
-        const isPaid = status?.state === 'signed_in' && (status.plan === 'pro' || status.plan === 'max');
-        chrome.storage?.local?.set({ yogiPlanIsPaid: isPaid }).catch(() => {});
+        cachedStatusEntry.fetchedAt = 0;
+        const status = await getCachedAccountStatus({ force: true });
+        await persistPlanFlagAndSyncIcon(resolvePaidFromStatus(status));
         return { ok: true, data: status };
       }
 
       case 'YOGI_SIGN_OUT':
         await signOut();
         invalidateAccountCapCache();
-        chrome.storage?.local?.set({ yogiPlanIsPaid: false }).catch(() => {});
+        cachedStatusEntry = { status: { state: 'signed_out' }, fetchedAt: Date.now() };
+        await persistPlanFlagAndSyncIcon(false);
         await stopVoiceSession();
         return { ok: true };
 
@@ -445,7 +631,126 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           tasks: msg.tasks || 30,
         });
         invalidateAccountCapCache();
+        cachedStatusEntry.fetchedAt = 0;
+        await persistPlanFlagAndSyncIcon(true);
         return { ok: true, data: res };
+      }
+
+      // ==================== Persistent Grok-Bot Teammates ====================
+      case 'YOGI_TEAMMATES_LIST': {
+        const [sync, local] = await Promise.all([
+          chrome.storage?.sync?.get?.(['yogiCharacter', 'locale']).catch(() => ({})),
+          chrome.storage?.local?.get?.(['yogiPlanIsPaid']).catch(() => ({})),
+        ]);
+        let status = null;
+        try {
+          status = await getCachedAccountStatus();
+        } catch {}
+        const plan = status?.state === 'signed_in'
+          ? resolvePlanFromStatus(status)
+          : (local?.yogiPlanIsPaid ? 'pro' : 'free');
+        const isProOrMax = plan === 'pro' || plan === 'max';
+        await syncPrimaryTeammateFromCharacter(sync?.yogiCharacter || null, {
+          isProOrMax,
+          locale: sync?.locale,
+        });
+        const teammates = await listTeammates({
+          primaryCharacter: sync?.yogiCharacter || null,
+          isProOrMax,
+          locale: sync?.locale,
+        });
+        return {
+          ok: true,
+          data: {
+            teammates,
+            cap: getTeammateCapForPlan(plan),
+            plan,
+          },
+        };
+      }
+
+      case 'YOGI_TEAMMATES_CREATE': {
+        const [sync, local] = await Promise.all([
+          chrome.storage?.sync?.get?.(['locale']).catch(() => ({})),
+          chrome.storage?.local?.get?.(['yogiPlanIsPaid']).catch(() => ({})),
+        ]);
+        let status = null;
+        try {
+          status = await getCachedAccountStatus();
+        } catch {}
+        const plan = status?.state === 'signed_in'
+          ? resolvePlanFromStatus(status)
+          : (local?.yogiPlanIsPaid ? 'pro' : 'free');
+        const isProOrMax = plan === 'pro' || plan === 'max';
+        const input = msg.teammate || msg.input || {
+          name: msg.name,
+          role: msg.role,
+          instructions: msg.instructions,
+          persona: msg.persona,
+          shape: msg.shape,
+          color: msg.color,
+          eyes: msg.eyes,
+          accessory: msg.accessory,
+          tabGroupColor: msg.tabGroupColor,
+          pinned: msg.pinned,
+        };
+        const teammate = await createTeammate(input, {
+          plan,
+          isProOrMax,
+          locale: sync?.locale,
+        });
+        return { ok: true, data: teammate };
+      }
+
+      case 'YOGI_TEAMMATES_UPDATE': {
+        const [sync, local] = await Promise.all([
+          chrome.storage?.sync?.get?.(['locale']).catch(() => ({})),
+          chrome.storage?.local?.get?.(['yogiPlanIsPaid']).catch(() => ({})),
+        ]);
+        const patch = msg.patch || msg.updates || {};
+        const teammate = await updateTeammate(msg.id, patch, {
+          isProOrMax: Boolean(local?.yogiPlanIsPaid),
+          locale: sync?.locale,
+        });
+        return { ok: true, data: teammate };
+      }
+
+      case 'YOGI_TEAMMATES_DELETE': {
+        const deleted = await deleteTeammate(msg.id);
+        return { ok: true, data: { deleted } };
+      }
+
+      case 'YOGI_DOWNLOAD_DATA_URL': {
+        const rawUrl = typeof msg.dataUrl === 'string' ? msg.dataUrl.trim() : '';
+        if (!rawUrl || !/^(?:data:|https?:\/\/|blob:)/i.test(rawUrl)) {
+          throw new Error('다운로드할 파일 데이터가 올바르지 않아요.');
+        }
+        if (typeof chrome.downloads?.download !== 'function') {
+          throw new Error('다운로드 권한을 사용할 수 없어요.');
+        }
+        const filename = sanitizeDownloadFilename(msg.filename);
+        const downloadId = await chrome.downloads.download({
+          url: rawUrl,
+          filename,
+          saveAs: Boolean(msg.saveAs),
+        });
+        return { ok: true, downloadId };
+      }
+
+      case 'YOGI_FOCUS_TAB': {
+        const targetTabId = Number.isInteger(Number(msg.tabId)) ? Number(msg.tabId) : null;
+        let targetWindowId = Number.isInteger(Number(msg.windowId)) ? Number(msg.windowId) : null;
+        if (targetTabId !== null && targetWindowId === null) {
+          const tab = await chrome.tabs.get(targetTabId).catch(() => null);
+          if (Number.isInteger(tab?.windowId)) targetWindowId = tab.windowId;
+        }
+        if (targetWindowId !== null) {
+          await chrome.windows?.update?.(targetWindowId, { focused: true }).catch(() => {});
+        }
+        if (targetTabId !== null) {
+          await chrome.tabs?.update?.(targetTabId, { active: true }).catch(() => {});
+        }
+        return { ok: true, tabId: targetTabId, windowId: targetWindowId };
       }
 
       case 'YOGI_PROFILE_UPDATE': {
@@ -631,12 +936,20 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       }
 
       case 'YOGI_START_TASK': {
-        const targetTabId = senderTabId || (await chrome.tabs.query({ active: true, currentWindow: true }))[0]?.id;
-        if (!targetTabId) throw new Error('활성 탭을 찾지 못했어요.');
+        const targetTabId = senderTabId || (await chrome.tabs.query({ active: true, currentWindow: true }))[0]?.id || null;
+        const canSpawnWithoutTab = msg.executionMode === 'background' || (msg.teammateId && msg.teammateId !== 'tm_default');
+        if (!targetTabId && !canSpawnWithoutTab) throw new Error('활성 탭을 찾지 못했어요.');
         const fromContentPanel = Boolean(sender?.tab?.id && !msg.fromSidePanel);
         return {
           ok: true,
-          data: await startTask({ tabId: targetTabId, goal: msg.goal, hideOnPagePanel: !fromContentPanel }),
+          data: await startTask({
+            tabId: targetTabId,
+            goal: msg.goal,
+            hideOnPagePanel: !fromContentPanel,
+            teammateId: msg.teammateId || null,
+            activeTeammateId: msg.activeTeammateId || null,
+            executionMode: msg.executionMode || null,
+          }),
         };
       }
 
@@ -791,8 +1104,11 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       ok: false,
       code: err?.code || 'error',
       error: err?.message || '오류가 발생했어요.',
+      ...(err?.feature !== undefined ? { feature: err.feature } : {}),
       ...(err?.plan !== undefined ? { plan: err.plan } : {}),
       ...(err?.cap !== undefined ? { cap: err.cap } : {}),
+      ...(err?.used !== undefined ? { used: err.used } : {}),
+      ...(err?.limit !== undefined ? { limit: err.limit } : {}),
       ...(err?.requiresUpgrade !== undefined ? { requiresUpgrade: Boolean(err.requiresUpgrade) } : {}),
     }));
 

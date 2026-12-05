@@ -22,6 +22,12 @@ const PASSIVE_TOOLS = new Set([
   'web_search',
 ]);
 
+const CREATION_TOOLS = new Set([
+  'create_file',
+  'generate_rich_file',
+  'generate_image',
+]);
+
 export function isSensitiveElement(el) {
   if (!el || typeof el !== 'object') return false;
   if (String(el.inputType || '').toLowerCase() === 'password') return true;
@@ -55,6 +61,28 @@ export function evaluateActionSafety(action, observation, mode = 'auto', locale 
 
   // Read-only / passive tools always allowed
   if (PASSIVE_TOOLS.has(tool)) {
+    return { allowed: true };
+  }
+
+  // File & media creation tools do not mutate the webpage:
+  // safely allowed in 'auto' and 'guide' modes; pause for confirmation in 'ask' mode.
+  if (CREATION_TOOLS.has(tool)) {
+    if (mode === 'ask') {
+      const defaultSummary = tool === 'generate_image'
+        ? (isKo ? '이미지 생성' : 'Generate image')
+        : tool === 'generate_rich_file'
+          ? (isKo ? '문서·차트 파일 생성' : 'Generate rich file')
+          : (isKo
+            ? `파일 생성${args.filename ? ` (${args.filename})` : ''}`
+            : `Create file${args.filename ? ` (${args.filename})` : ''}`);
+      const summary = args.reason || defaultSummary;
+      return {
+        allowed: false,
+        kind: 'approval',
+        reasonCode: 'ask_mode',
+        question: isKo ? `${summary} — 진행할까요?` : `${summary} — proceed?`,
+      };
+    }
     return { allowed: true };
   }
 
