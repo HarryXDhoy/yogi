@@ -33,15 +33,14 @@ globalThis.YogiContent.Overlay = (() => {
   let isDriving = false;
   let subtitlesEnabled = true;
   let explicitAnnotationCaption = false;
+  let voiceSubtitleActive = false;
+  let voiceSubtitleTimer = null;
   let avatarCtrl = null;
   let lastCharacterKey = '';
   let lastStatus = 'idle';
   let pendingCharacterOpts = null;
   let onInterruptCb = null;
   let onStopCb = null;
-  let mouseAnchor = null;
-  let mouseTravel = 0;
-  let ignoreMouseUntil = 0;
 
   // 60fps Cubic-Bezier + Critically-Damped Spring Cursor Physics State
   let cursorHasPlaced = false;
@@ -251,7 +250,7 @@ globalThis.YogiContent.Overlay = (() => {
     pillEl.className = 'yogi-takeover-pill';
     pillEl.innerHTML = `
       <span class="gb-dots"><i></i><i></i><i></i></span>
-      <span class="yogi-takeover-text">요기가 작업 중 · Esc 또는 마우스로 바로 멈춤</span>
+      <span class="yogi-takeover-text">요기가 작업 중 · Esc 또는 중지 버튼으로 바로 멈춤</span>
       <button type="button" class="gb-btn gb-btn-sm gb-btn-secondary" data-action="takeover">내가 할게요</button>
       <button type="button" class="gb-btn gb-btn-sm gb-btn-danger" data-action="stop">중지</button>
     `;
@@ -280,6 +279,7 @@ globalThis.YogiContent.Overlay = (() => {
     `;
     captionTextEl = captionEl.querySelector('.yogi-caption-text');
     captionEl.querySelector('.yogi-caption-close').addEventListener('click', () => {
+      hideVoiceSubtitle();
       clearAnnotations();
     });
 
@@ -303,34 +303,16 @@ globalThis.YogiContent.Overlay = (() => {
       setCharacter(opts);
     }
 
-    // Esc key & deliberate mouse movement immediately pause execution cleanly
+    // Esc key immediately pauses execution cleanly (mouse movement never interrupts)
     window.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
         if (isDriving) onInterruptCb?.('escape');
-        else clearAnnotations();
+        else {
+          hideVoiceSubtitle();
+          clearAnnotations();
+        }
       }
     }, true);
-
-    window.addEventListener('mousemove', (e) => {
-      if (!isDriving || Date.now() < ignoreMouseUntil) {
-        mouseAnchor = null;
-        mouseTravel = 0;
-        return;
-      }
-      if (!e.isTrusted) return;
-      if (!mouseAnchor) {
-        mouseAnchor = { x: e.clientX, y: e.clientY };
-        mouseTravel = 0;
-        return;
-      }
-      mouseTravel += Math.hypot(e.clientX - mouseAnchor.x, e.clientY - mouseAnchor.y);
-      mouseAnchor = { x: e.clientX, y: e.clientY };
-      if (mouseTravel > 64) {
-        mouseAnchor = null;
-        mouseTravel = 0;
-        onInterruptCb?.('mouse_takeover');
-      }
-    }, { passive: true, capture: true });
   }
 
   function syncCursorSvgClass() {
@@ -382,7 +364,7 @@ globalThis.YogiContent.Overlay = (() => {
 
   function setSubtitlesEnabled(val) {
     subtitlesEnabled = val !== false;
-    if (!subtitlesEnabled && !explicitAnnotationCaption && captionEl) {
+    if (!subtitlesEnabled && !explicitAnnotationCaption && !voiceSubtitleActive && captionEl) {
       captionEl.dataset.visible = 'false';
     }
   }
@@ -404,16 +386,13 @@ globalThis.YogiContent.Overlay = (() => {
     syncCursorSvgClass();
 
     if (isDriving) {
-      ignoreMouseUntil = Date.now() + 700;
-      mouseAnchor = null;
-      mouseTravel = 0;
-      if (subtitlesEnabled && liveStatusText) {
+      if (subtitlesEnabled && liveStatusText && !voiceSubtitleActive) {
         showCaption(liveStatusText, { isExplicitAnnotation: false });
       }
     } else {
       hideCursor();
-      // Preserve explicit annotate() captions! Only clear automatic live-narration captions when idle
-      if (!explicitAnnotationCaption && captionEl) {
+      // Preserve explicit annotate() captions and live voice subtitles! Only clear automatic live-narration captions when idle
+      if (!explicitAnnotationCaption && !voiceSubtitleActive && captionEl) {
         captionEl.dataset.visible = 'false';
       }
     }
@@ -426,20 +405,36 @@ globalThis.YogiContent.Overlay = (() => {
     const destX = clamp(Math.round(x), 4, vw - 24);
     const destY = clamp(Math.round(y), 4, vh - 24);
 
-    cursorEl.dataset.flipX = String(destX > vw - 260);
-    cursorEl.dataset.flipY = String(destY > vh - 86);
     cursorEl.dataset.visible = 'true';
 
     const cleanLabel = String(label || '').trim();
+    let labelW = Math.min(360, Math.max(120, vw - 48));
+    let labelH = 96;
     if (cleanLabel) {
       cursorLabelEl.textContent = cleanLabel;
       cursorLabelEl.hidden = false;
-      if (subtitlesEnabled && isDriving && !explicitAnnotationCaption) {
+      const measured = typeof cursorLabelEl.getBoundingClientRect === 'function'
+        ? cursorLabelEl.getBoundingClientRect()
+        : null;
+      if (measured && measured.width > 0) {
+        labelW = Math.min(Math.max(measured.width, 60), Math.min(360, Math.max(120, vw - 48)));
+      }
+      if (measured && measured.height > 0) {
+        labelH = Math.max(measured.height, 34);
+      }
+      if (subtitlesEnabled && isDriving && !explicitAnnotationCaption && !voiceSubtitleActive) {
         showCaption(cleanLabel, { isExplicitAnnotation: false });
       }
     } else {
       cursorLabelEl.hidden = true;
     }
+
+    const flipX = String(destX + 30 + labelW > vw - 16);
+    const flipY = String(destY + 24 + labelH > vh - 16);
+    cursorEl.dataset.flipX = flipX;
+    cursorEl.dataset.flipY = flipY;
+    cursorEl.setAttribute?.('data-flip-x', flipX);
+    cursorEl.setAttribute?.('data-flip-y', flipY);
 
     if (!cursorHasPlaced) {
       cursorHasPlaced = true;
@@ -658,12 +653,66 @@ globalThis.YogiContent.Overlay = (() => {
     if (caption) showCaption(caption, { isExplicitAnnotation: true });
   }
 
+  function clearVoiceSubtitleTimer() {
+    if (voiceSubtitleTimer) {
+      clearTimeout(voiceSubtitleTimer);
+      voiceSubtitleTimer = null;
+    }
+  }
+
+  function showVoiceSubtitle(text, { speaking = true, done = false } = {}) {
+    if (!captionEl || !captionTextEl) return;
+    const clean = String(text || '').trim();
+    if (!clean) return;
+    clearVoiceSubtitleTimer();
+    voiceSubtitleActive = true;
+    const isSpeaking = String(Boolean(speaking && !done));
+    captionEl.dataset.mode = 'voice';
+    captionEl.dataset.speaking = isSpeaking;
+    captionEl.setAttribute?.('data-mode', 'voice');
+    captionEl.setAttribute?.('data-speaking', isSpeaking);
+    captionTextEl.textContent = clean;
+    captionEl.dataset.visible = 'true';
+    captionEl.setAttribute?.('data-visible', 'true');
+    if (done) {
+      voiceSubtitleTimer = setTimeout(() => {
+        voiceSubtitleTimer = null;
+        hideVoiceSubtitle();
+      }, 4500);
+      voiceSubtitleTimer?.unref?.();
+    }
+  }
+
+  function hideVoiceSubtitle() {
+    clearVoiceSubtitleTimer();
+    voiceSubtitleActive = false;
+    if (!captionEl) return;
+    delete captionEl.dataset.mode;
+    delete captionEl.dataset.speaking;
+    captionEl.removeAttribute?.('data-mode');
+    captionEl.removeAttribute?.('data-speaking');
+    if (!explicitAnnotationCaption) {
+      captionEl.dataset.visible = 'false';
+      captionEl.setAttribute?.('data-visible', 'false');
+    }
+  }
+
   function showCaption(caption, { isExplicitAnnotation = true } = {}) {
     if (!captionEl || !captionTextEl) return;
     const text = String(caption || '').trim();
     if (!text) {
       explicitAnnotationCaption = false;
-      captionEl.dataset.visible = 'false';
+      if (!voiceSubtitleActive) {
+        captionEl.dataset.visible = 'false';
+      }
+      return;
+    }
+    if (isExplicitAnnotation) {
+      clearVoiceSubtitleTimer();
+      voiceSubtitleActive = false;
+      delete captionEl.dataset.mode;
+      delete captionEl.dataset.speaking;
+    } else if (voiceSubtitleActive) {
       return;
     }
     explicitAnnotationCaption = Boolean(isExplicitAnnotation);
@@ -674,7 +723,13 @@ globalThis.YogiContent.Overlay = (() => {
   function clearAnnotations() {
     explicitAnnotationCaption = false;
     if (annotationSvg) annotationSvg.innerHTML = '';
-    if (captionEl) captionEl.dataset.visible = 'false';
+    if (captionEl && !voiceSubtitleActive) {
+      captionEl.dataset.visible = 'false';
+    }
+  }
+
+  function isMounted() {
+    return Boolean(root && captionEl && cursorEl);
   }
 
   function pulseClick() {
@@ -704,6 +759,7 @@ globalThis.YogiContent.Overlay = (() => {
 
   return Object.freeze({
     mount,
+    isMounted,
     setCharacter,
     setSubtitlesEnabled,
     updateLocale,
@@ -712,6 +768,8 @@ globalThis.YogiContent.Overlay = (() => {
     highlightRect,
     showAnnotation,
     showCaption,
+    showVoiceSubtitle,
+    hideVoiceSubtitle,
     clearAnnotations,
     pulseClick,
     hideCursor,

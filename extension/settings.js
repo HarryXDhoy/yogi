@@ -9,9 +9,11 @@
   let selectedMonths = 12;
   let toastTimer = null;
   let studioCtrl = null;
+  let legacyBannerDismissed = false;
 
   const savedToast = document.getElementById('savedToast');
   const trialBannerSlot = document.getElementById('settingsTrialBannerSlot');
+  const legacyProUpgradeBanner = document.getElementById('legacyProUpgradeBanner');
   const signedOutCard = document.getElementById('signedOutCard');
   const signedInCard = document.getElementById('signedInCard');
   const accountName = document.getElementById('accountName');
@@ -109,12 +111,13 @@
     subBtns.forEach((btn) => btn.setAttribute('aria-pressed', String(btn.dataset.subVal === val)));
   }
 
-  function openPaywall(initialStep = null) {
+  function openPaywall(initialStep = null, triggerFeature = null) {
     if (!globalThis.YogiPaywall) return;
     globalThis.YogiPaywall.openPaywallModal({
       locale,
       status: currentStatus,
       initialStep,
+      triggerFeature,
       i18n,
       onStartedTrial: () => {
         flashSaved();
@@ -135,6 +138,14 @@
         onUpgrade: () => openPaywall(3),
         onDismiss: () => {
           chrome.runtime.sendMessage({ type: 'YOGI_PROFILE_UPDATE', dismissTrialReminder: true }).catch(() => {});
+        },
+      });
+      globalThis.YogiPaywall.renderLegacyProUpgradeBanner(legacyProUpgradeBanner, data, locale, i18n, {
+        dismissed: legacyBannerDismissed,
+        onSeeNewPro: () => openPaywall(3),
+        onDismiss: () => {
+          legacyBannerDismissed = true;
+          chrome.storage?.local?.set({ yogiLegacyProBannerDismissed: true }).catch(() => {});
         },
       });
     }
@@ -330,7 +341,11 @@
     locale = await i18n.getLocale();
     selectedCurrency = locale === 'en' ? 'USD' : 'KRW';
     try {
-      const prefs = await chrome.storage.sync.get(['actionMode', 'voiceStyle', 'theme', 'cornerLauncherEnabled', 'subtitlesEnabled']);
+      const [prefs, local] = await Promise.all([
+        chrome.storage.sync.get(['actionMode', 'voiceStyle', 'theme', 'cornerLauncherEnabled', 'subtitlesEnabled']),
+        chrome.storage.local.get(['yogiLegacyProBannerDismissed']),
+      ]);
+      legacyBannerDismissed = Boolean(local?.yogiLegacyProBannerDismissed);
       const mode = ['auto', 'ask', 'guide'].includes(prefs?.actionMode) ? prefs.actionMode : 'auto';
       const checkedRadio = modeRadios.find((r) => r.value === mode);
       if (checkedRadio) checkedRadio.checked = true;

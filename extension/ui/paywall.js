@@ -110,10 +110,102 @@
     return true;
   }
 
+  const TRIGGER_FEATURE_KEYS = Object.freeze({
+    teammates: {
+      key: 'paywallTriggerTeammates',
+      ko: '멀티 요기 팀메이트는 Pro(최대 2명)와 Max(최대 6명)에서 바로 만들 수 있어요.',
+      en: 'Create persistent Yogi teammates on Pro (up to 2) and Max (up to 6).',
+    },
+    background_task: {
+      key: 'paywallTriggerBackground',
+      ko: '오늘 무료 백그라운드 작업(1일 1회)을 모두 썼어요. Pro·Max에서는 무제한으로 실행할 수 있어요.',
+      en: 'You’ve used today’s free background task (1/day). Upgrade to Pro or Max for unlimited background runs.',
+    },
+    light_file: {
+      key: 'paywallTriggerLightFile',
+      ko: '무료 파일 생성 체험(1회)을 완료했어요. Pro·Max에서 표와 문서를 제한 없이 만들어 보세요.',
+      en: 'You’ve used your free sample file export. Upgrade to Pro or Max for unlimited file creation.',
+    },
+    rich_file: {
+      key: 'paywallTriggerRichFile',
+      ko: '엑셀(XLSX)·워드(DOCX)·PDF·차트 파일 생성은 Pro·Max에서 사용할 수 있어요.',
+      en: 'Excel (XLSX), Word (DOCX), PDF, and chart creation are available on Pro and Max.',
+    },
+    image_generation: {
+      key: 'paywallTriggerImageGen',
+      ko: 'AI 이미지 생성은 Pro·Max에서 바로 사용할 수 있어요.',
+      en: 'AI image generation is included with Pro and Max.',
+    },
+  });
+
+  function resolveTriggerBannerText(triggerFeature, locale, i18n) {
+    if (!triggerFeature || !Object.hasOwn(TRIGGER_FEATURE_KEYS, triggerFeature)) return '';
+    const entry = TRIGGER_FEATURE_KEYS[triggerFeature];
+    if (i18n?.t) {
+      const translated = i18n.t(locale, entry.key);
+      if (translated && translated !== entry.key) return translated;
+    }
+    return locale === 'en' ? entry.en : entry.ko;
+  }
+
+  function shouldShowLegacyProUpgradeBanner(status) {
+    if (!status || status.state !== 'signed_in') return false;
+    if (status.plan !== 'pro' || status.trial) return false;
+    if (status.legacyProUpgradeAvailable === true) return true;
+    const limit = Number(status.usage?.limit);
+    if (status.usage?.unit === 'krw' && Number.isFinite(limit) && limit > 0 && limit < 8900) {
+      return true;
+    }
+    const monthlyBudget = Number(status.monthlyBudgetKrw);
+    if (Number.isFinite(monthlyBudget) && monthlyBudget > 0 && monthlyBudget < 8900) {
+      return true;
+    }
+    return false;
+  }
+
+  function renderLegacyProUpgradeBanner(containerEl, status, locale, i18n, { dismissed = false, onSeeNewPro, onDismiss } = {}) {
+    if (!containerEl) return false;
+    if (dismissed || !shouldShowLegacyProUpgradeBanner(status)) {
+      containerEl.hidden = true;
+      containerEl.innerHTML = '';
+      return false;
+    }
+    const noticeFallback = locale === 'en'
+      ? 'You’re on legacy Pro (₩4,500 AI budget). Upgrade next cycle to the new Pro (₩8,900 budget, 2 teammates, image & file creation).'
+      : '현재 구 Pro(월 4,500원 예산)를 이용 중이에요. 다음 결제 주기부터 더 넉넉한 새 Pro(월 8,900원 AI 예산 · 멀티 요기 2팀메이트 · 이미지/파일 생성)로 업그레이드할 수 있어요.';
+    const ctaFallback = locale === 'en' ? 'See new Pro' : '새 Pro 보기';
+    const trText = (key, fallback) => {
+      if (i18n?.t) {
+        const val = i18n.t(locale, key);
+        if (val && val !== key) return val;
+      }
+      return fallback;
+    };
+
+    containerEl.hidden = false;
+    containerEl.innerHTML = `
+      <div class="sw-legacy-banner gb-enter">
+        <span class="sw-legacy-dot" aria-hidden="true"></span>
+        <span class="sw-legacy-text"></span>
+        <button type="button" class="gb-btn gb-btn-sm gb-btn-primary" data-sw="seeNewPro"></button>
+        <button type="button" class="gb-icon-btn sw-trial-close" data-sw="dismiss" aria-label="Dismiss">×</button>
+      </div>
+    `;
+    containerEl.querySelector('.sw-legacy-text').textContent = trText('legacyProUpgradeNotice', noticeFallback);
+    containerEl.querySelector('[data-sw="seeNewPro"]').textContent = trText('legacyProUpgradeCta', ctaFallback);
+    containerEl.querySelector('[data-sw="seeNewPro"]').addEventListener('click', () => onSeeNewPro?.());
+    containerEl.querySelector('[data-sw="dismiss"]').addEventListener('click', () => {
+      containerEl.hidden = true;
+      onDismiss?.();
+    });
+    return true;
+  }
+
   function openPaywallModal({
     locale = 'ko',
     status = null,
     initialStep = null,
+    triggerFeature = null,
     i18n = global.YogiI18n,
     onStartedTrial = null,
     onGoalSaved = null,
@@ -124,7 +216,7 @@
     const t = (key, vars) => i18n.t(locale, key, vars);
     const savedGoal = status?.profile?.goalTag || null;
     let selectedGoal = savedGoal || 'automation';
-    let step = initialStep || (savedGoal ? 3 : 1);
+    let step = initialStep || (triggerFeature ? 3 : (savedGoal ? 3 : 1));
     let currency = locale === 'en' ? 'USD' : 'KRW';
     let interval = 12; // Default Annual to highlight best value
     let showingExitOffer = false;
@@ -349,6 +441,17 @@
       const body = document.createElement('div');
       body.className = 'sw-body gb-enter';
 
+      const triggerBannerText = resolveTriggerBannerText(triggerFeature, locale, i18n);
+      if (triggerBannerText) {
+        const featBanner = document.createElement('div');
+        featBanner.className = 'sw-feature-banner';
+        featBanner.dataset.triggerFeature = triggerFeature;
+        featBanner.setAttribute?.('data-trigger-feature', triggerFeature);
+        featBanner.innerHTML = `<span class="sw-feature-banner-dot" aria-hidden="true"></span><span></span>`;
+        featBanner.querySelector('span:last-child').textContent = triggerBannerText;
+        body.appendChild(featBanner);
+      }
+
       if (completedTasks > 0 || savedGoal) {
         const pers = document.createElement('p');
         pers.className = 'sw-personalized';
@@ -416,9 +519,11 @@
         },
       ];
 
+      const highlightMax = status?.plan === 'pro' && triggerFeature === 'teammates';
       for (const p of plans) {
+        const isFeatured = highlightMax ? p.tier === 'max' : p.tier === 'pro';
         const card = document.createElement('div');
-        card.className = `sw-plan-card ${p.tier === 'pro' ? 'sw-plan-featured' : ''}`;
+        card.className = `sw-plan-card ${isFeatured ? 'sw-plan-featured' : ''}`;
         card.innerHTML = `
           <div class="sw-plan-top">
             <span class="sw-plan-name">${p.name}</span>
@@ -426,7 +531,7 @@
           </div>
           <div class="sw-plan-price">${p.priceHtml}</div>
           <p class="sw-plan-desc">${p.desc}</p>
-          <button type="button" class="gb-btn ${p.tier === 'pro' ? 'gb-btn-primary' : 'gb-btn-secondary'} sw-plan-cta"></button>
+          <button type="button" class="gb-btn ${isFeatured ? 'gb-btn-primary' : 'gb-btn-secondary'} sw-plan-cta"></button>
         `;
         const cta = card.querySelector('.sw-plan-cta');
         cta.textContent = p.tier === 'max'
@@ -509,6 +614,8 @@
   global.YogiPaywall = Object.freeze({
     shouldShowTrialExpiryBanner,
     renderTrialExpiryBanner,
+    shouldShowLegacyProUpgradeBanner,
+    renderLegacyProUpgradeBanner,
     openPaywallModal,
     openRetentionModal,
     getGoalLabel,

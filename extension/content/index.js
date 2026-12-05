@@ -432,9 +432,7 @@
 
   // ==================== Shadow DOM Component Mount ====================
 
-  SomOverlay?.mount(shadow);
-
-  Overlay.mount(shadow, {
+  const overlayCallbacks = {
     onInterrupt: (reason) => {
       Overlay.setDriving(false);
       setTabFavicon({ active: false });
@@ -454,8 +452,19 @@
       }
       chrome.runtime.sendMessage({ type: 'YOGI_STOP_TASK' }).catch(() => {});
     },
-  });
+  };
 
+  function ensureOverlayMounted() {
+    if (!host.isConnected) {
+      (document.documentElement || document.body)?.appendChild(host);
+    }
+    if (!Overlay.isMounted?.()) {
+      Overlay.mount(shadow, overlayCallbacks);
+    }
+  }
+
+  SomOverlay?.mount(shadow);
+  ensureOverlayMounted();
   CompanionPanel.mount(shadow);
 
   function applyTheme(theme) {
@@ -464,16 +473,20 @@
 
   async function refreshCharacterFromStorage() {
     try {
-      const [sync, local] = await Promise.all([
+      const [sync, local, planFlags] = await Promise.all([
         chrome.storage.sync.get(['yogiCharacter', 'subtitlesEnabled']),
         chrome.storage.local.get(['yogiActiveCustomPet', 'yogiPlanIsPaid']),
+        Promise.resolve().then(() => chrome.runtime?.sendMessage?.({ type: 'YOGI_GET_PLAN_FLAGS' })).catch(() => null),
       ]);
+      const isProOrMax = (planFlags?.ok && planFlags.isProOrMax !== undefined)
+        ? Boolean(planFlags.isProOrMax)
+        : Boolean(local?.yogiPlanIsPaid);
       Overlay.setSubtitlesEnabled(sync?.subtitlesEnabled !== false);
       if (!teammateOverrideActive) {
         Overlay.setCharacter({
           character: sync?.yogiCharacter || null,
           customPet: local?.yogiActiveCustomPet || null,
-          isProOrMax: Boolean(local?.yogiPlanIsPaid),
+          isProOrMax,
         });
       }
     } catch {}
@@ -631,6 +644,22 @@
 
     if (msg.type === 'YOGI_VOICE_EVENT') {
       VoiceClient.handleBackgroundEvent(msg);
+      if (msg.state === 'ended' || msg.state === 'error') {
+        Overlay.hideVoiceSubtitle?.();
+      } else {
+        const transcript = (typeof msg.transcript === 'string' && msg.transcript.trim())
+          ? msg.transcript.trim()
+          : (typeof msg.assistantTranscriptDone === 'string' && msg.assistantTranscriptDone.trim()
+              ? msg.assistantTranscriptDone.trim()
+              : '');
+        if (transcript) {
+          ensureOverlayMounted();
+          Overlay.showVoiceSubtitle?.(transcript, {
+            speaking: msg.state === 'speaking',
+            done: Boolean(msg.assistantTranscriptDone),
+          });
+        }
+      }
       sendResponse({ ok: true });
       return false;
     }

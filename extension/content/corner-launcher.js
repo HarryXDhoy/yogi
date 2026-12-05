@@ -221,6 +221,7 @@
     let character = null;
     let customPet = null;
     let isProOrMax = false;
+    let planFlagsHydrated = false;
     let avatarCtrl = null;
     let dragStartY = null;
     let dragStartBottom = 20;
@@ -271,7 +272,7 @@
       syncVisibility();
     }
 
-    function renderCharacter() {
+    function renderCharacterAvatar() {
       syncTooltipLabel();
 
       if (globalThis.YogiPetRenderer) {
@@ -292,7 +293,7 @@
       if (prefs.locale !== undefined) locale = prefs.locale === 'en' ? 'en' : 'ko';
       if (prefs.cornerLauncherEnabled !== undefined) enabled = prefs.cornerLauncherEnabled !== false;
       if (prefs.yogiCharacter !== undefined) character = prefs.yogiCharacter;
-      renderCharacter();
+      renderCharacterAvatar();
       syncVisibility();
     }
 
@@ -366,7 +367,9 @@
       Promise.resolve().then(() => chrome.storage?.session?.get?.('yogiSidePanelOpenWindows')).catch(() => null),
     ]).then(([syncPrefs, localPrefs, bgPanelState, sessionPanelState]) => {
       customPet = localPrefs?.yogiActiveCustomPet || null;
-      isProOrMax = Boolean(localPrefs?.yogiPlanIsPaid);
+      if (!planFlagsHydrated) {
+        isProOrMax = Boolean(localPrefs?.yogiPlanIsPaid);
+      }
       const b = Number(localPrefs?.yogiCornerBottom);
       if (Number.isFinite(b) && b >= 16 && b <= window.innerHeight - 64) {
         host.style.bottom = `${Math.round(b)}px`;
@@ -380,6 +383,18 @@
       }
       applyPrefs(syncPrefs || {});
     });
+
+    // Hydrate live Pro/Max entitlement flag from background so Pro colors render immediately on every tab
+    Promise.resolve()
+      .then(() => chrome.runtime?.sendMessage?.({ type: 'YOGI_GET_PLAN_FLAGS' }))
+      .then((resp) => {
+        if (resp?.ok && resp.isProOrMax !== undefined) {
+          planFlagsHydrated = true;
+          isProOrMax = Boolean(resp.isProOrMax);
+          renderCharacterAvatar();
+        }
+      })
+      .catch(() => null);
 
     chrome.runtime?.onMessage?.addListener((msg) => {
       if (msg?.type === 'YOGI_SIDEPANEL_STATE' && typeof msg.open === 'boolean') {
@@ -397,8 +412,11 @@
         applyPrefs(next);
       } else if (area === 'local') {
         if (changes.yogiActiveCustomPet) customPet = changes.yogiActiveCustomPet.newValue || null;
-        if (changes.yogiPlanIsPaid) isProOrMax = Boolean(changes.yogiPlanIsPaid.newValue);
-        if (changes.yogiActiveCustomPet || changes.yogiPlanIsPaid) renderCharacter();
+        if (changes.yogiPlanIsPaid) {
+          planFlagsHydrated = true;
+          isProOrMax = Boolean(changes.yogiPlanIsPaid.newValue);
+        }
+        if (changes.yogiActiveCustomPet || changes.yogiPlanIsPaid) renderCharacterAvatar();
       } else if (area === 'session' && changes.yogiSidePanelOpenWindows) {
         const list = changes.yogiSidePanelOpenWindows.newValue;
         if (Array.isArray(list)) {

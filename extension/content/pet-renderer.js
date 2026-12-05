@@ -141,7 +141,7 @@
       `;
     }
 
-    return `<g data-yogi-eyes style="transform-origin: center; transition: transform 80ms ease-out;">${inner}</g>`;
+    return `<g data-yogi-eyes style="transform-origin: center; transition: transform 70ms ease-out;">${inner}</g>`;
   }
 
   function renderAccessoryMarkup(accessory, shape) {
@@ -241,8 +241,10 @@
     const eyeFill = hexLuminance(ch.color) >= 0.25 ? '#131211' : '#ffffff';
     const body = buildBodyMarkup(ch.shape, ch.color, gradId, sheenId);
     const eyesMarkup = renderEyesMarkup(ch.eyes, ch.shape, state, eyeFill);
-    const accMarkup = renderAccessoryMarkup(ch.accessory, ch.shape);
-    return `<svg width="${size}" height="${size}" viewBox="0 0 32 32" fill="none" aria-hidden="true">${body}${eyesMarkup}${accMarkup}</svg>`;
+    const glassesMarkup = ch.accessory === 'glasses' ? renderAccessoryMarkup('glasses', ch.shape) : '';
+    const accMarkup = ch.accessory === 'glasses' ? '' : renderAccessoryMarkup(ch.accessory, ch.shape);
+    const gazeLayer = `<g data-yogi-gaze style="transform-origin: center; transition: transform 80ms ease-out;">${eyesMarkup}${glassesMarkup}</g>`;
+    return `<svg width="${size}" height="${size}" viewBox="0 0 32 32" fill="none" aria-hidden="true">${body}${gazeLayer}${accMarkup}</svg>`;
   }
 
   // Universal Living Pet & Sprite-Sheet Controller
@@ -271,6 +273,7 @@
     let curDx = 0;
     let curDy = 0;
     let isBlinking = false;
+    let gazeGroup = null;
     let eyesGroup = null;
     let livingWrap = null;
     let activeCharacter = normalizeCharacter(character, { isProOrMax });
@@ -308,9 +311,17 @@
     }
 
     function applyEyeTransform() {
-      if (!eyesGroup || !eyesGroup.style) return;
       const scaleY = isBlinking ? 0.1 : 1;
-      eyesGroup.style.transform = `translate3d(${curDx.toFixed(2)}px, ${curDy.toFixed(2)}px, 0) scaleY(${scaleY})`;
+      const gazeTranslate = `translate3d(${curDx.toFixed(2)}px, ${curDy.toFixed(2)}px, 0)`;
+      if (gazeGroup && gazeGroup.style) {
+        gazeGroup.style.transform = gazeTranslate;
+        if (eyesGroup && eyesGroup.style) {
+          eyesGroup.style.transform = `scaleY(${scaleY})`;
+        }
+        return;
+      }
+      if (!eyesGroup || !eyesGroup.style) return;
+      eyesGroup.style.transform = `${gazeTranslate} scaleY(${scaleY})`;
     }
 
     function stepGaze() {
@@ -335,7 +346,7 @@
       const clamp = (v, min, max) => Math.max(min, Math.min(max, Number.isFinite(v) ? v : 0));
       targetDx = clamp(nx, -1, 1) * 2.4;
       targetDy = clamp(ny, -1, 1) * 2.0;
-      if (!eyesGroup) return;
+      if (!gazeGroup && !eyesGroup) return;
       if (typeof requestAnimationFrame === 'function') {
         if (gazeRaf === null) gazeRaf = requestAnimationFrame(stepGaze);
       } else {
@@ -407,6 +418,7 @@
       stopBlinkTimers();
       stopGazeRaf();
       isBlinking = false;
+      gazeGroup = null;
       eyesGroup = null;
       containerEl.innerHTML = '';
 
@@ -476,6 +488,7 @@
 
       livingWrap.innerHTML = buildCharacterSvg(activeCharacter, { size, state: currentState });
       containerEl.appendChild(livingWrap);
+      gazeGroup = livingWrap.querySelector?.('[data-yogi-gaze]') || null;
       eyesGroup = livingWrap.querySelector?.('[data-yogi-eyes]') || null;
       applyEyeTransform();
       scheduleBlink();

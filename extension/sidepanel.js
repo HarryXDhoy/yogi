@@ -1,10 +1,11 @@
-// Yogi v2.3 Grok-Bot Side Panel Controller
+// Yogi v2.4 Grok-Bot Side Panel Controller
 // Features:
-// - Grok-Bot Left Vertical Teammate Rail (58px) with living avatars, status rings, and Multi-Tab Picker (Pro 2-tab / Max 6-tab)
-// - Strict Free 2nd-tab paywall trigger (client-side + concurrency_limit) and visible Free PRO '+' trigger
-// - Context-Aware Dynamic Empty-State Suggestions via YOGI_GET_PAGE_CONTEXT (YouTube, Canvas, Shopping, Docs, Forms, Restricted)
-// - Persistent Corner Pet Close Toggle runtime port ('yogi-sidepanel' -> YOGI_SIDEPANEL_HELLO / YOGI_CLOSE_SIDEPANEL)
-// - Safe Markdown view, inline ask_user reply, History Drawer, Live Voice bar, and Superwall 4-stage paywall
+// - Persistent Grok-Bot Left Vertical Teammate Rail (58px) backed by YOGI_TEAMMATES_LIST/CREATE/UPDATE/DELETE
+// - Create/Edit Teammate Drawer (#spTeammateCreator) with 1-click quick templates, 6 shapes, Pro colors, eyes & accessories
+// - HeyClicky Background Mode Toggle (#spBgModeBtn), live Background Working chip + View Tab, Free 1/day paywall trigger
+// - Generated Image & File Artifact Cards (PNG preview + Save PNG, file badge + Download via YOGI_DOWNLOAD_DATA_URL)
+// - Legacy ₩4,900 Pro Next-Cycle Upgrade Banner (#spLegacyUpgradeSlot) & YOGI_PAYWALL_REQUIRED contextual paywall
+// - Context-Aware Dynamic Empty-State Suggestions, Safe Markdown, History Drawer, Live Voice bar, and Superwall paywall
 (() => {
   const i18n = globalThis.YogiI18n;
   let locale = 'ko';
@@ -14,14 +15,33 @@
   let pageContextSeq = 0;
   let tasksById = {};
   let selectedTaskId = null;
+  let teammates = [];
+  let teammatesCap = 1;
+  let selectedTeammateId = 'tm_default';
+  let bgModeExplicit = false;
+  let legacyUpgradeDismissed = false;
   let voiceState = { state: 'idle', transcript: '', userTranscript: '', error: '', muted: false, micLevel: 0 };
   let voiceTranscripts = [];
   let concurrencyNotice = null;
   let historyOpen = false;
   let historyItems = [];
   let historyQuery = '';
-  let tabPickerOpen = false;
-  let openTabsList = [];
+  let tmCreatorOpen = false;
+  let tmCreatorMode = 'create'; // 'create' | 'edit'
+  let tmEditingId = null;
+  let tmSelectedTpl = '';
+  let tmErrorText = '';
+  let tmSubmitting = false;
+  let tmDraft = {
+    name: '',
+    role: '',
+    instructions: '',
+    shape: 'clover',
+    color: '#4fbba8',
+    eyes: 'happy',
+    accessory: 'none',
+  };
+  let tmPreviewCtrl = null;
   let character = null;
   let customPet = null;
   let avatarCtrl = null;
@@ -32,22 +52,36 @@
   let spPort = null;
   let portReconnectTimer = null;
   let closingFromToggle = false;
-  const railAvatarCache = new Map(); // key -> { wrapEl, btnEl, avatarEl, dotEl, closeEl, avatarKey, ctrl }
+  const railAvatarCache = new Map(); // teammateId -> { wrapEl, btnEl, avatarEl, dotEl, editEl, avatarKey, ctrl, teammate }
 
   const teammateRail = document.getElementById('spTeammateRail');
   const railListEl = document.getElementById('spRailList');
   const multiTabBtn = document.getElementById('spMultiTabBtn');
   const multiTabBadge = document.getElementById('spMultiTabBadge');
-  const tabPickerEl = document.getElementById('spTabPicker');
-  const tabPickerCapEl = document.getElementById('spTabPickerCap');
-  const tabPickerCloseBtn = document.getElementById('spTabPickerCloseBtn');
-  const tabPickerUpsellEl = document.getElementById('spTabPickerUpsell');
-  const tabPickerListEl = document.getElementById('spTabPickerList');
-  const openNewTabBtn = document.getElementById('spOpenNewTabBtn');
+
+  const tmCreatorEl = document.getElementById('spTeammateCreator');
+  const tmCreatorTitle = document.getElementById('spTmCreatorTitle');
+  const tmCloseBtn = document.getElementById('spTmCloseBtn');
+  const tmPreviewOrb = document.getElementById('spTmPreviewOrb');
+  const tmPreviewName = document.getElementById('spTmPreviewName');
+  const tmPreviewRole = document.getElementById('spTmPreviewRole');
+  const tmTemplatesWrap = document.getElementById('spTmTemplatesWrap');
+  const tmTemplatesRow = document.getElementById('spTmTemplatesRow');
+  const tmNameInput = document.getElementById('spTmNameInput');
+  const tmRoleInput = document.getElementById('spTmRoleInput');
+  const tmInstructionsInput = document.getElementById('spTmInstructionsInput');
+  const tmShapeRow = document.getElementById('spTmShapeRow');
+  const tmColorRow = document.getElementById('spTmColorRow');
+  const tmEyesRow = document.getElementById('spTmEyesRow');
+  const tmAccRow = document.getElementById('spTmAccRow');
+  const tmErrorEl = document.getElementById('spTmError');
+  const tmDeleteBtn = document.getElementById('spTmDeleteBtn');
+  const tmSubmitBtn = document.getElementById('spTmSubmitBtn');
 
   const avatarBtn = document.getElementById('spAvatarBtn');
   const signInOrb = document.getElementById('spSignInOrb');
   const brandTitle = document.getElementById('spBrandTitle');
+  const roleChip = document.getElementById('spRoleChip');
   const statusChip = document.getElementById('spStatusChip');
   const statusText = document.getElementById('spStatusText');
   const planBtn = document.getElementById('spPlanBtn');
@@ -55,6 +89,7 @@
   const newTaskBtn = document.getElementById('spNewTaskBtn');
   const settingsBtn = document.getElementById('spSettingsBtn');
   const trialBannerSlot = document.getElementById('spTrialBannerSlot');
+  const legacyUpgradeSlot = document.getElementById('spLegacyUpgradeSlot');
   const taskStrip = document.getElementById('spTaskStrip');
   const contextDot = document.getElementById('spContextDot');
   const contextText = document.getElementById('spContextText');
@@ -72,6 +107,9 @@
   const muteVoiceBtn = document.getElementById('spMuteVoiceBtn');
   const stopVoiceBtn = document.getElementById('spStopVoiceBtn');
   const formEl = document.getElementById('spForm');
+  const bgModeBtn = document.getElementById('spBgModeBtn');
+  const bgModeLabel = document.getElementById('spBgModeLabel');
+  const bgQuotaHint = document.getElementById('spBgQuotaHint');
   const inputEl = document.getElementById('spInput');
   const voiceBtn = document.getElementById('spVoiceBtn');
   const sendBtn = document.getElementById('spSendBtn');
@@ -331,35 +369,245 @@
     } catch {}
   }
 
+  const TEAMMATE_SLOT_DEFAULTS = Object.freeze([
+    { shape: 'clover', color: '#4fbba8', eyes: 'happy', accessory: 'none', nameKo: '리서치 요기', nameEn: 'Research Yogi' },
+    { shape: 'squircle', color: '#4080ff', eyes: 'classic', accessory: 'none', nameKo: '정리 요기', nameEn: 'Docs Yogi' },
+    { shape: 'bean', color: '#f97316', eyes: 'wink', accessory: 'none', nameKo: '쇼핑 요기', nameEn: 'Shop Yogi' },
+    { shape: 'orb', color: '#ef4444', eyes: 'star', accessory: 'none', nameKo: '크리에이터 요기', nameEn: 'Creative Yogi' },
+    { shape: 'dome', color: '#f59e0b', eyes: 'classic', accessory: 'none', nameKo: '데이터 요기', nameEn: 'Data Yogi' },
+  ]);
+
+  const TEAMMATE_QUICK_TEMPLATES = Object.freeze([
+    {
+      id: 'research',
+      labelKey: 'teammateTplResearch',
+      labelKo: '리서치',
+      labelEn: 'Research',
+      nameKo: '리서치 요기',
+      nameEn: 'Research Yogi',
+      roleKo: '웹 조사 · 비교 표',
+      roleEn: 'Web research & tables',
+      instructionsKo: '여러 출처를 교차 확인하고 핵심 근거와 링크를 깔끔한 표로 정리해줘.',
+      instructionsEn: 'Cross-check multiple sources and summarize key findings with links in a clean table.',
+      shape: 'clover',
+      color: '#4fbba8',
+      eyes: 'happy',
+      accessory: 'glasses',
+    },
+    {
+      id: 'docs',
+      labelKey: 'teammateTplDocs',
+      labelKo: '자료 정리',
+      labelEn: 'Docs & Notes',
+      nameKo: '정리 요기',
+      nameEn: 'Docs Yogi',
+      roleKo: '문서 · 요약 · 초안',
+      roleEn: 'Notes & clean drafts',
+      instructionsKo: '긴 글과 웹 문서를 핵심 요약과 바로 쓸 수 있는 깔끔한 초안으로 정리해줘.',
+      instructionsEn: 'Distill long articles and docs into concise takeaways and ready-to-use drafts.',
+      shape: 'squircle',
+      color: '#4080ff',
+      eyes: 'classic',
+      accessory: 'none',
+    },
+    {
+      id: 'shopping',
+      labelKey: 'teammateTplShop',
+      labelKo: '쇼핑 비교',
+      labelEn: 'Shopping',
+      nameKo: '쇼핑 요기',
+      nameEn: 'Shop Yogi',
+      roleKo: '가격 · 리뷰 비교',
+      roleEn: 'Price & review compare',
+      instructionsKo: '가격·옵션·배송비·실사용 리뷰 장단점을 객관적으로 비교해줘.',
+      instructionsEn: 'Compare prices, options, shipping, and real buyer pros and cons objectively.',
+      shape: 'bean',
+      color: '#f97316',
+      eyes: 'wink',
+      accessory: 'sparkles',
+    },
+    {
+      id: 'media',
+      labelKey: 'teammateTplMedia',
+      labelKo: '이미지·문서',
+      labelEn: 'Images & Files',
+      nameKo: '크리에이터 요기',
+      nameEn: 'Creator Yogi',
+      roleKo: '이미지 · 엑셀 · PDF',
+      roleEn: 'Images, Excel & PDF',
+      instructionsKo: '요청에 맞는 이미지와 엑셀·PDF·마크다운 파일을 깔끔한 구조로 만들어 줘.',
+      instructionsEn: 'Create polished images, spreadsheets, PDFs, and structured downloadable files.',
+      shape: 'orb',
+      color: '#ef4444',
+      eyes: 'star',
+      accessory: 'halo',
+    },
+  ]);
+
   function isPaidMultiTabPlan() {
     return accountStatus?.plan === 'pro' || accountStatus?.plan === 'max';
   }
 
-  function getMaxConcurrentCap() {
-    if (Number.isInteger(accountStatus?.maxConcurrentTasks) && accountStatus.maxConcurrentTasks > 0) {
-      return accountStatus.maxConcurrentTasks;
-    }
+  function getTeammatesCap() {
     if (accountStatus?.plan === 'max') return 6;
     if (accountStatus?.plan === 'pro') return 2;
-    return 1;
+    if (accountStatus?.state === 'signed_in') return 1;
+    return teammatesCap > 1 ? teammatesCap : 1;
   }
 
-  function getRunningTasks() {
-    return Object.values(tasksById).filter((tk) => tk && tk.status === 'running');
+  function isFreeBgLimitReached() {
+    if (isPaidMultiTabPlan()) return false;
+    const q = accountStatus?.quotas;
+    if (!q) return false;
+    const limit = Number(q.backgroundDailyLimit);
+    const used = Number(q.backgroundUsedToday ?? q.backgroundTasksUsedToday ?? 0);
+    return Number.isFinite(limit) && limit > 0 && used >= limit;
+  }
+
+  function formatFileSize(bytes) {
+    const n = Number(bytes);
+    if (!Number.isFinite(n) || n <= 0) return '';
+    if (n < 1024) return `${n} B`;
+    if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+    return `${(n / (1024 * 1024)).toFixed(2)} MB`;
+  }
+
+  function focusTab(tabId, windowId = null) {
+    if (!Number.isInteger(tabId)) return Promise.resolve();
+    return chrome.runtime.sendMessage({
+      type: 'YOGI_FOCUS_TAB',
+      tabId,
+      windowId: Number.isInteger(windowId) ? windowId : undefined,
+    }).catch(() => chrome.tabs.update(tabId, { active: true }).catch(() => {}));
+  }
+
+  function getEffectiveTeammates() {
+    const primaryName = (typeof character?.name === 'string' && character.name.trim())
+      ? character.name.trim()
+      : t('brand');
+    if (Array.isArray(teammates) && teammates.length > 0) {
+      return teammates.map((tm) => {
+        if (!tm?.isDefault) return tm;
+        return {
+          ...tm,
+          name: (typeof character?.name === 'string' && character.name.trim())
+            ? character.name.trim()
+            : (tm.name || t('brand')),
+          shape: character?.shape || tm.shape || 'cursor',
+          color: character?.color || tm.color || '#885cf5',
+          eyes: character?.eyes || tm.eyes || 'classic',
+          accessory: character?.accessory !== undefined ? character.accessory : (tm.accessory || 'none'),
+        };
+      });
+    }
+    return [{
+      id: 'tm_default',
+      slot: 0,
+      name: primaryName,
+      role: '',
+      instructions: '',
+      shape: character?.shape || 'cursor',
+      color: character?.color || '#885cf5',
+      eyes: character?.eyes || 'classic',
+      accessory: character?.accessory || 'none',
+      isDefault: true,
+      lastTaskId: null,
+      lastTabId: null,
+    }];
+  }
+
+  function getSelectedTeammate() {
+    const list = getEffectiveTeammates();
+    const match = list.find((tm) => tm.id === selectedTeammateId);
+    if (match) return match;
+    const fallback = list.find((tm) => tm.isDefault) || list[0];
+    selectedTeammateId = fallback.id;
+    return fallback;
+  }
+
+  function buildTeammateRenderSpec(tm) {
+    const isProOrMax = isPaidMultiTabPlan();
+    if (!tm || tm.isDefault) {
+      return {
+        charObj: {
+          ...(character || {}),
+          shape: tm?.shape || character?.shape || 'cursor',
+          color: tm?.color || character?.color || '#885cf5',
+          eyes: tm?.eyes || character?.eyes || 'classic',
+          accessory: tm?.accessory !== undefined ? tm.accessory : (character?.accessory || 'none'),
+        },
+        petObj: customPet,
+        isProOrMax,
+      };
+    }
+    return {
+      charObj: {
+        name: tm.name || '',
+        shape: tm.shape || 'clover',
+        color: tm.color || '#4fbba8',
+        eyes: tm.eyes || 'happy',
+        accessory: tm.accessory || 'none',
+        useCustomPet: false,
+        customPetId: null,
+      },
+      petObj: null,
+      isProOrMax: true,
+    };
+  }
+
+  function taskBelongsToTeammate(task, tm) {
+    if (!task || !tm) return false;
+    if (task.teammateId && task.teammateId === tm.id) return true;
+    if (task.teammate?.id && task.teammate.id === tm.id) return true;
+    if (tm.isDefault) {
+      const hasSecondaryId = Boolean(task.teammateId && task.teammateId !== tm.id);
+      const hasSecondarySlot = Number.isInteger(task.teammate?.slot) && task.teammate.slot > 0;
+      if (!hasSecondaryId && !hasSecondarySlot) return true;
+    }
+    return false;
+  }
+
+  function getTaskForTeammate(tm) {
+    if (!tm) return null;
+    const matching = Object.values(tasksById).filter((tk) => taskBelongsToTeammate(tk, tm));
+    if (!matching.length) return null;
+
+    if (tm.id === selectedTeammateId && selectedTaskId) {
+      const explicit = matching.find((tk) => tk.taskId === selectedTaskId);
+      if (explicit) return explicit;
+    }
+    const active = matching.find((tk) => tk.status === 'running' || tk.status === 'awaiting_approval');
+    if (active) return active;
+    if (tm.lastTaskId) {
+      const byLast = matching.find((tk) => tk.taskId === tm.lastTaskId);
+      if (byLast) return byLast;
+    }
+    matching.sort((a, b) => (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0));
+    return matching[0] || null;
   }
 
   function renderHeaderCharacter(status = 'idle') {
-    const customName = typeof character?.name === 'string' && character.name.trim() ? character.name.trim() : '';
-    if (brandTitle) brandTitle.textContent = customName || t('brand');
-    const isProOrMax = isPaidMultiTabPlan();
+    const selectedTm = getSelectedTeammate();
+    const { charObj, petObj, isProOrMax } = buildTeammateRenderSpec(selectedTm);
+    if (brandTitle) brandTitle.textContent = selectedTm.name || t('brand');
+    if (roleChip) {
+      const roleText = String(selectedTm.role || '').trim();
+      roleChip.textContent = roleText;
+      roleChip.title = roleText;
+      roleChip.hidden = !roleText;
+    }
+    if (avatarBtn) {
+      avatarBtn.title = selectedTm.isDefault ? t('studioTitle') : t('teammateEditBtnTitle');
+      avatarBtn.setAttribute('aria-label', avatarBtn.title);
+    }
     if (globalThis.YogiPetRenderer && avatarBtn) {
-      const key = JSON.stringify({ character, customPet, isProOrMax });
+      const key = JSON.stringify({ id: selectedTm.id, charObj, petObj, isProOrMax });
       if (key !== lastHeaderAvatarKey || !avatarCtrl) {
         lastHeaderAvatarKey = key;
         avatarCtrl?.destroy?.();
         avatarCtrl = globalThis.YogiPetRenderer.mountAvatar(avatarBtn, {
-          character: character || {},
-          customPet,
+          character: charObj,
+          customPet: petObj,
           size: 22,
           state: status,
           isProOrMax,
@@ -368,15 +616,16 @@
       } else {
         avatarCtrl?.setState?.(status);
       }
-      if (signInOrb && (key !== lastSignInAvatarKey || !signInAvatarCtrl)) {
-        lastSignInAvatarKey = key;
+      const primaryKey = JSON.stringify({ character, customPet, paid: isPaidMultiTabPlan() });
+      if (signInOrb && (primaryKey !== lastSignInAvatarKey || !signInAvatarCtrl)) {
+        lastSignInAvatarKey = primaryKey;
         signInAvatarCtrl?.destroy?.();
         signInAvatarCtrl = globalThis.YogiPetRenderer.mountAvatar(signInOrb, {
           character: character || {},
           customPet,
           size: 52,
           state: 'idle',
-          isProOrMax,
+          isProOrMax: isPaidMultiTabPlan(),
           interactive: true,
         });
       }
@@ -385,26 +634,25 @@
 
   function applyStaticStrings() {
     document.documentElement.lang = locale;
-    document.title = character?.name || t('brand');
+    const selectedTm = getSelectedTeammate();
+    document.title = selectedTm?.name || character?.name || t('brand');
     for (const el of document.querySelectorAll('[data-i18n]')) {
-      if (el === brandTitle && character?.name) continue;
+      if (el === brandTitle) continue;
+      if (el === tmCreatorTitle || el === tmSubmitBtn) continue;
       el.textContent = t(el.dataset.i18n);
     }
     if (teammateRail) teammateRail.setAttribute('aria-label', t('railAriaLabel'));
-    if (tabPickerEl) tabPickerEl.setAttribute('aria-label', t('multiTabPickerTitle'));
+    if (tmCreatorEl) tmCreatorEl.setAttribute('aria-label', t('teammateCreatorTitle'));
     if (historyBtn) historyBtn.title = t('historyBtnTitle');
     if (historySearch) historySearch.placeholder = t('historySearchPh');
+    if (tmNameInput) tmNameInput.placeholder = t('teammateNamePh');
+    if (tmRoleInput) tmRoleInput.placeholder = t('teammateRolePh');
+    if (tmInstructionsInput) tmInstructionsInput.placeholder = t('teammateInstructionsPh');
   }
 
   function getSelectedTask() {
-    if (selectedTaskId && tasksById[selectedTaskId]) return tasksById[selectedTaskId];
-    if (activeTab?.id) {
-      const matching = Object.values(tasksById).find(
-        (task) => task.activeTabId === activeTab.id || task.childTabIds?.includes(activeTab.id)
-      );
-      if (matching) return matching;
-    }
-    return null;
+    const tm = getSelectedTeammate();
+    return getTaskForTeammate(tm);
   }
 
   function computeBadge(task) {
@@ -466,7 +714,7 @@
     }
   }
 
-  function openUpgradePaywall() {
+  function openUpgradePaywall({ initialStep = null, triggerFeature = null } = {}) {
     if (!globalThis.YogiPaywall) {
       chrome.runtime.openOptionsPage();
       return;
@@ -474,99 +722,71 @@
     globalThis.YogiPaywall.openPaywallModal({
       locale,
       status: accountStatus,
+      initialStep,
+      triggerFeature,
       i18n,
-      onStartedTrial: () => refreshStatus(),
+      onStartedTrial: () => {
+        refreshStatus();
+        refreshTeammates();
+      },
     });
   }
 
   function renderTrialBanner() {
     if (!globalThis.YogiPaywall) return;
     globalThis.YogiPaywall.renderTrialExpiryBanner(trialBannerSlot, accountStatus, locale, i18n, {
-      onUpgrade: openUpgradePaywall,
+      onUpgrade: () => openUpgradePaywall({ initialStep: 3 }),
       onDismiss: () => {
         chrome.runtime.sendMessage({ type: 'YOGI_PROFILE_UPDATE', dismissTrialReminder: true }).catch(() => {});
       },
     });
   }
 
-  // ==================== Grok-Bot Left Vertical Teammate Rail ====================
-  function buildTeammateCharacter(task) {
-    const tm = task?.teammate && typeof task.teammate === 'object' ? task.teammate : null;
-    if (!tm) {
-      return { charObj: character || {}, petObj: customPet };
-    }
-    const isSlotZero = tm.slot === 0 || tm.slot === undefined;
-    return {
-      charObj: {
-        ...(character || {}),
-        shape: tm.shape || character?.shape || 'cursor',
-        color: tm.color || character?.color || '#885cf5',
-        eyes: tm.eyes || character?.eyes || 'classic',
-        accessory: tm.accessory !== undefined ? tm.accessory : (isSlotZero ? (character?.accessory || 'none') : 'none'),
-        useCustomPet: isSlotZero ? Boolean(character?.useCustomPet) : false,
-        customPetId: isSlotZero ? (character?.customPetId || null) : null,
+  function renderLegacyUpgradeBanner() {
+    if (!globalThis.YogiPaywall || !legacyUpgradeSlot) return;
+    globalThis.YogiPaywall.renderLegacyProUpgradeBanner(legacyUpgradeSlot, accountStatus, locale, i18n, {
+      dismissed: legacyUpgradeDismissed,
+      onSeeNewPro: () => openUpgradePaywall({ initialStep: 3 }),
+      onDismiss: () => {
+        legacyUpgradeDismissed = true;
+        chrome.storage?.local?.set({ yogiLegacyProBannerDismissed: true }).catch(() => {});
       },
-      petObj: isSlotZero ? customPet : null,
-    };
+    });
   }
 
-  function renderTeammateRail(currentTask, petState = 'idle') {
+  function renderBgModeControls() {
+    if (bgModeBtn) {
+      bgModeBtn.setAttribute('aria-pressed', String(bgModeExplicit));
+      bgModeBtn.title = t('bgModeToggleTip');
+    }
+    if (bgModeLabel) {
+      bgModeLabel.textContent = t('bgModeToggle');
+    }
+    if (bgQuotaHint) {
+      const q = accountStatus?.quotas;
+      const limit = Number(q?.backgroundDailyLimit);
+      const used = Number(q?.backgroundUsedToday ?? q?.backgroundTasksUsedToday ?? 0);
+      if (!isPaidMultiTabPlan() && accountStatus?.state === 'signed_in' && Number.isFinite(limit) && limit > 0) {
+        bgQuotaHint.textContent = t('bgFreeQuotaHint', { used, limit });
+        bgQuotaHint.hidden = false;
+      } else {
+        bgQuotaHint.hidden = true;
+      }
+    }
+  }
+
+  // ==================== Grok-Bot Persistent Teammates Left Rail ====================
+  function renderTeammateRail(petState = 'idle') {
     if (!railListEl) return;
     if (taskStrip) {
       taskStrip.hidden = true;
       taskStrip.innerHTML = '';
     }
 
-    const allTasks = Object.values(tasksById)
-      .filter(Boolean)
-      .sort((a, b) => {
-        const slotA = Number.isInteger(a.teammate?.slot) ? a.teammate.slot : 99;
-        const slotB = Number.isInteger(b.teammate?.slot) ? b.teammate.slot : 99;
-        if (slotA !== slotB) return slotA - slotB;
-        const timeA = a.createdAt || a.updatedAt || 0;
-        const timeB = b.createdAt || b.updatedAt || 0;
-        if (timeA !== timeB) return timeA - timeB;
-        return String(a.taskId || '').localeCompare(String(b.taskId || ''));
-      });
+    const list = getEffectiveTeammates();
+    const selectedTm = getSelectedTeammate();
 
-    const desiredItems = allTasks.length > 0
-      ? allTasks.map((task) => {
-          const { charObj, petObj } = buildTeammateCharacter(task);
-          const host = extractHost(task.tabUrl);
-          const labelBase = host && task.tabTitle
-            ? `${host} · ${task.tabTitle}`
-            : (task.tabTitle || host || task.goal || t('brand'));
-          const status = task.status || 'idle';
-          return {
-            key: `task:${task.taskId}`,
-            task,
-            charObj,
-            petObj,
-            status,
-            selected: currentTask?.taskId === task.taskId,
-            tooltip: `${labelBase} (${formatStatusLabel(status)})`,
-            dismissible: true,
-          };
-        })
-      : [
-          {
-            key: '__primary__',
-            task: null,
-            charObj: character || {},
-            petObj: customPet,
-            status: petState === 'running' ? 'running' : 'idle',
-            selected: true,
-            tooltip: (() => {
-              const host = extractHost(activeTab?.url);
-              const title = activeTab?.title || '';
-              if (host && title) return `${host} · ${title}`;
-              return title || host || t('railPrimaryTip');
-            })(),
-            dismissible: false,
-          },
-        ];
-
-    const activeKeys = new Set(desiredItems.map((it) => it.key));
+    const activeKeys = new Set(list.map((tm) => tm.id));
     for (const [key, entry] of railAvatarCache.entries()) {
       if (!activeKeys.has(key)) {
         entry.ctrl?.destroy?.();
@@ -576,8 +796,16 @@
     }
 
     const orderedNodes = [];
-    for (const item of desiredItems) {
-      let entry = railAvatarCache.get(item.key);
+    for (const tm of list) {
+      const tmTask = getTaskForTeammate(tm);
+      const isSelected = tm.id === selectedTm.id;
+      const status = tmTask?.status || (isSelected && petState === 'running' ? 'running' : 'idle');
+      const isBgRunning = Boolean(tmTask?.status === 'running' && tmTask?.executionMode === 'background');
+      const { charObj, petObj, isProOrMax } = buildTeammateRenderSpec(tm);
+      const tooltipBase = tm.role ? `${tm.name} · ${tm.role}` : tm.name;
+      const tooltip = `${tooltipBase} (${formatStatusLabel(status)})`;
+
+      let entry = railAvatarCache.get(tm.id);
       if (!entry) {
         const wrapEl = document.createElement('div');
         wrapEl.className = 'sp-rail-item-wrap';
@@ -597,81 +825,86 @@
         btnEl.append(avatarEl, dotEl);
         wrapEl.append(btnEl);
 
-        let closeEl = null;
-        if (item.dismissible) {
-          closeEl = document.createElement('button');
-          closeEl.type = 'button';
-          closeEl.className = 'sp-rail-close';
-          closeEl.textContent = '×';
-          closeEl.addEventListener('click', (e) => {
+        let editEl = null;
+        if (!tm.isDefault) {
+          editEl = document.createElement('button');
+          editEl.type = 'button';
+          editEl.className = 'sp-rail-edit';
+          editEl.textContent = '⋯';
+          editEl.addEventListener('click', (e) => {
             e.stopPropagation();
-            const currentEntry = railAvatarCache.get(item.key);
-            const tk = currentEntry?.task;
-            if (!tk) return;
-            chrome.runtime.sendMessage({
-              type: 'YOGI_CLEAR_CHAT',
-              taskId: tk.taskId,
-              tabId: tk.activeTabId,
-            }).catch(() => {});
+            const cur = railAvatarCache.get(tm.id)?.teammate;
+            if (cur) openTeammateEditor(cur);
           });
-          wrapEl.append(closeEl);
+          wrapEl.append(editEl);
+
+          btnEl.addEventListener('contextmenu', (e) => {
+            e.preventDefault();
+            const cur = railAvatarCache.get(tm.id)?.teammate;
+            if (cur) openTeammateEditor(cur);
+          });
         }
 
         btnEl.addEventListener('click', async () => {
-          const currentEntry = railAvatarCache.get(item.key);
-          const tk = currentEntry?.task;
-          tabPickerOpen = false;
-          if (tk) {
-            selectedTaskId = tk.taskId;
-            if (tk.activeTabId) {
-              await chrome.tabs.update(tk.activeTabId, { active: true }).catch(() => {});
-            }
-            render();
-          } else {
-            renderTabPicker();
-            inputEl?.focus?.();
+          const curTm = railAvatarCache.get(tm.id)?.teammate || tm;
+          selectedTeammateId = curTm.id;
+          tmCreatorOpen = false;
+          historyOpen = false;
+          concurrencyNotice = null;
+          const curTask = getTaskForTeammate(curTm);
+          selectedTaskId = curTask?.taskId || null;
+          const tabToFocus = curTask?.activeTabId || (curTm.lastTabId && curTask ? curTm.lastTabId : null);
+          if (Number.isInteger(tabToFocus)) {
+            await focusTab(tabToFocus, curTask?.windowId);
           }
+          render();
+          inputEl?.focus?.();
         });
 
-        entry = { wrapEl, btnEl, avatarEl, dotEl, closeEl, avatarKey: '', ctrl: null, task: item.task };
-        railAvatarCache.set(item.key, entry);
+        entry = { wrapEl, btnEl, avatarEl, dotEl, editEl, avatarKey: '', ctrl: null, teammate: tm };
+        railAvatarCache.set(tm.id, entry);
       }
 
-      entry.task = item.task;
-      entry.btnEl.dataset.selected = String(item.selected);
-      entry.btnEl.dataset.status = item.status;
-      if (item.task?.taskId) entry.btnEl.dataset.taskId = item.task.taskId;
+      entry.teammate = tm;
+      entry.btnEl.dataset.selected = String(isSelected);
+      entry.btnEl.dataset.status = status;
+      entry.btnEl.dataset.bg = String(isBgRunning);
+      entry.btnEl.dataset.teammateId = tm.id;
+      entry.btnEl.setAttribute?.('data-selected', String(isSelected));
+      entry.btnEl.setAttribute?.('data-status', status);
+      entry.btnEl.setAttribute?.('data-bg', String(isBgRunning));
+      entry.btnEl.setAttribute?.('data-teammate-id', tm.id);
+      if (tmTask?.taskId) entry.btnEl.dataset.taskId = tmTask.taskId;
       else delete entry.btnEl.dataset.taskId;
-      if (!item.task) entry.btnEl.dataset.primaryEmpty = 'true';
-      else delete entry.btnEl.dataset.primaryEmpty;
 
-      const accent = typeof item.charObj?.color === 'string' && HEX_COLOR_RE.test(item.charObj.color)
-        ? item.charObj.color
+      const accent = typeof charObj?.color === 'string' && HEX_COLOR_RE.test(charObj.color)
+        ? charObj.color
         : '#885cf5';
       entry.btnEl.style.setProperty('--rail-accent', accent);
-      entry.btnEl.title = item.tooltip;
-      entry.btnEl.setAttribute('aria-label', item.tooltip);
-      entry.dotEl.dataset.status = item.status;
-      if (entry.closeEl) {
-        entry.closeEl.title = t('close');
-        entry.closeEl.setAttribute('aria-label', t('close'));
+      entry.btnEl.title = tooltip;
+      entry.btnEl.setAttribute('aria-label', tooltip);
+      entry.dotEl.dataset.status = isBgRunning ? 'bg' : status;
+
+      if (entry.editEl) {
+        entry.editEl.title = t('teammateEditBtnTitle');
+        entry.editEl.setAttribute('aria-label', t('teammateEditBtnTitle'));
       }
 
-      const nextAvatarKey = JSON.stringify({ charObj: item.charObj, petObj: item.petObj });
+      const nextAvatarKey = JSON.stringify({ charObj, petObj, isProOrMax });
       if (globalThis.YogiPetRenderer) {
         if (nextAvatarKey !== entry.avatarKey || !entry.ctrl) {
           entry.avatarKey = nextAvatarKey;
           entry.ctrl?.destroy?.();
           entry.ctrl = globalThis.YogiPetRenderer.mountAvatar(entry.avatarEl, {
-            character: item.charObj,
-            customPet: item.petObj,
+            character: charObj,
+            customPet: petObj,
             size: 30,
-            state: item.status,
-            isProOrMax: true,
+            state: status,
+            isProOrMax,
             interactive: true,
           });
         } else {
-          entry.ctrl?.setState?.(item.status);
+          entry.ctrl?.setState?.(status);
         }
       }
 
@@ -684,182 +917,298 @@
       }
     }
 
-    // Always render visible '+' Multi-Tab button for ALL users (Free, Pro, Max)
+    // Always render visible '+' Teammate button for ALL users (Free, Pro, Max)
     if (multiTabBtn && multiTabBadge) {
       const isPaid = isPaidMultiTabPlan();
-      const cap = getMaxConcurrentCap();
-      const runningCount = getRunningTasks().length;
+      const cap = getTeammatesCap();
+      const count = list.length;
       if (!isPaid) {
         multiTabBadge.textContent = t('multiTabFreeBadge');
         multiTabBadge.dataset.tier = 'free';
         delete multiTabBadge.dataset.atCap;
-        const tip = t('multiTabFreeTip');
+        const tip = t('teammateAddTipFree');
         multiTabBtn.title = tip;
         multiTabBtn.setAttribute('aria-label', tip);
         multiTabBtn.setAttribute('aria-expanded', 'false');
-        tabPickerOpen = false;
       } else {
-        multiTabBadge.textContent = `${runningCount}/${cap}`;
+        multiTabBadge.textContent = `${count}/${cap}`;
         multiTabBadge.dataset.tier = 'paid';
-        multiTabBadge.dataset.atCap = String(runningCount >= cap);
-        const tip = t('multiTabPaidTip', { active: runningCount, cap });
+        multiTabBadge.dataset.atCap = String(count >= cap);
+        const tip = t('teammateAddTipPaid', { count, cap });
         multiTabBtn.title = tip;
         multiTabBtn.setAttribute('aria-label', tip);
-        multiTabBtn.setAttribute('aria-expanded', String(tabPickerOpen));
+        multiTabBtn.setAttribute('aria-expanded', String(tmCreatorOpen && tmCreatorMode === 'create'));
       }
     }
-
-    renderTabPicker();
   }
 
-  function renderTabPicker() {
-    if (!tabPickerEl) return;
-    const isPaid = isPaidMultiTabPlan();
-    if (!tabPickerOpen || !isPaid) {
-      tabPickerEl.hidden = true;
-      if (multiTabBtn) multiTabBtn.setAttribute('aria-expanded', 'false');
-      return;
-    }
+  // ==================== Persistent Teammate Creator / Editor Drawer ====================
+  function pickNextUnusedPreset() {
+    const list = getEffectiveTeammates();
+    const usedColors = new Set(list.map((tm) => String(tm.color || '').toLowerCase()));
+    const usedShapes = new Set(list.map((tm) => String(tm.shape || '')));
+    const preset = TEAMMATE_SLOT_DEFAULTS.find((p) => !usedColors.has(p.color) && !usedShapes.has(p.shape))
+      || TEAMMATE_SLOT_DEFAULTS.find((p) => !usedColors.has(p.color))
+      || TEAMMATE_SLOT_DEFAULTS[(list.length - 1) % TEAMMATE_SLOT_DEFAULTS.length]
+      || TEAMMATE_SLOT_DEFAULTS[0];
+    return {
+      name: locale === 'en' ? preset.nameEn : preset.nameKo,
+      role: '',
+      instructions: '',
+      shape: preset.shape,
+      color: preset.color,
+      eyes: preset.eyes,
+      accessory: preset.accessory || 'none',
+    };
+  }
 
-    tabPickerEl.hidden = false;
-    if (multiTabBtn) multiTabBtn.setAttribute('aria-expanded', 'true');
-
-    const cap = getMaxConcurrentCap();
-    const runningCount = getRunningTasks().length;
-    const atCap = runningCount >= cap;
-
-    if (tabPickerCapEl) {
-      tabPickerCapEl.textContent = `${runningCount}/${cap}`;
-      tabPickerCapEl.dataset.atCap = String(atCap);
-    }
-
-    if (tabPickerUpsellEl) {
-      if (atCap && accountStatus?.plan === 'pro') {
-        tabPickerUpsellEl.hidden = false;
-        tabPickerUpsellEl.innerHTML = '';
-        const msg = document.createElement('div');
-        msg.textContent = t('multiTabCapProNotice');
-        const upBtn = document.createElement('button');
-        upBtn.type = 'button';
-        upBtn.className = 'gb-btn gb-btn-sm gb-btn-primary sp-full';
-        upBtn.textContent = t('multiTabUpgradeMaxCta');
-        upBtn.addEventListener('click', () => {
-          tabPickerOpen = false;
-          renderTabPicker();
-          openUpgradePaywall();
-        });
-        tabPickerUpsellEl.append(msg, upBtn);
-      } else if (atCap && accountStatus?.plan === 'max') {
-        tabPickerUpsellEl.hidden = false;
-        tabPickerUpsellEl.innerHTML = '';
-        const msg = document.createElement('div');
-        msg.textContent = t('multiTabCapMaxNotice');
-        tabPickerUpsellEl.append(msg);
-      } else {
-        tabPickerUpsellEl.hidden = true;
-        tabPickerUpsellEl.innerHTML = '';
-      }
-    }
-
-    if (!tabPickerListEl) return;
-    tabPickerListEl.innerHTML = '';
-
-    if (!openTabsList.length) {
-      const empty = document.createElement('div');
-      empty.className = 'sp-tab-picker-empty';
-      empty.textContent = t('multiTabNoOtherTabs');
-      tabPickerListEl.append(empty);
-      return;
-    }
-
-    for (const tab of openTabsList) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'sp-tab-picker-item';
-
-      const favWrap = document.createElement('span');
-      favWrap.className = 'sp-tab-picker-fav';
-      if (tab.favIconUrl && /^https?:\/\//i.test(tab.favIconUrl)) {
-        const img = document.createElement('img');
-        img.src = tab.favIconUrl;
-        img.alt = '';
-        img.addEventListener('error', () => {
-          favWrap.textContent = '•';
-        });
-        favWrap.append(img);
-      } else {
-        favWrap.textContent = '•';
-      }
-
-      const meta = document.createElement('span');
-      meta.className = 'sp-tab-picker-meta';
-      const nameEl = document.createElement('span');
-      nameEl.className = 'sp-tab-picker-name';
-      nameEl.textContent = tab.title || extractHost(tab.url) || t('brand');
-      const hostEl = document.createElement('span');
-      hostEl.className = 'sp-tab-picker-host';
-      hostEl.textContent = extractHost(tab.url) || tab.url || '';
-      meta.append(nameEl, hostEl);
-
-      const existingTask = Object.values(tasksById).find(
-        (tk) => tk && (tk.activeTabId === tab.tabId || tk.childTabIds?.includes(tab.tabId))
-      );
-      const pill = document.createElement('span');
-      pill.className = 'sp-tab-picker-pill';
-      if (existingTask?.status === 'running') {
-        pill.dataset.status = 'running';
-        pill.textContent = t('multiTabActiveBadge');
-      } else {
-        pill.textContent = t('multiTabReadyBadge');
-      }
-
-      btn.append(favWrap, meta, pill);
-      btn.addEventListener('click', async () => {
-        tabPickerOpen = false;
-        renderTabPicker();
-        await chrome.tabs.update(tab.tabId, { active: true }).catch(() => {});
-        activeTab = { id: tab.tabId, title: tab.title, url: tab.url };
-        selectedTaskId = existingTask?.taskId || null;
-        await refreshActiveTab({ refreshContext: true });
-        inputEl?.focus?.();
+  function renderTeammatePreview() {
+    if (tmPreviewName) tmPreviewName.textContent = tmDraft.name.trim() || t('brand');
+    if (tmPreviewRole) tmPreviewRole.textContent = tmDraft.role.trim();
+    if (globalThis.YogiPetRenderer && tmPreviewOrb) {
+      tmPreviewCtrl?.destroy?.();
+      tmPreviewCtrl = globalThis.YogiPetRenderer.mountAvatar(tmPreviewOrb, {
+        character: {
+          name: tmDraft.name,
+          shape: tmDraft.shape,
+          color: tmDraft.color,
+          eyes: tmDraft.eyes,
+          accessory: tmDraft.accessory,
+          useCustomPet: false,
+        },
+        size: 50,
+        state: 'idle',
+        isProOrMax: true,
+        interactive: true,
       });
-
-      tabPickerListEl.append(btn);
     }
   }
 
-  async function loadOpenTabsForPicker() {
-    let rawTabs = [];
+  function renderTeammateCreator() {
+    if (!tmCreatorEl) return;
+    tmCreatorEl.hidden = !tmCreatorOpen;
+    if (multiTabBtn) {
+      multiTabBtn.setAttribute('aria-expanded', String(tmCreatorOpen && tmCreatorMode === 'create'));
+    }
+    if (!tmCreatorOpen) {
+      tmPreviewCtrl?.destroy?.();
+      tmPreviewCtrl = null;
+      return;
+    }
+
+    const isEdit = tmCreatorMode === 'edit';
+    if (tmCreatorTitle) {
+      tmCreatorTitle.textContent = isEdit ? t('teammateEditorTitle') : t('teammateCreatorTitle');
+    }
+    if (tmSubmitBtn) {
+      tmSubmitBtn.textContent = isEdit ? t('teammateSaveCta') : t('teammateCreateCta');
+      tmSubmitBtn.disabled = tmSubmitting;
+    }
+    if (tmDeleteBtn) {
+      tmDeleteBtn.hidden = !isEdit;
+      tmDeleteBtn.disabled = tmSubmitting;
+    }
+    if (tmErrorEl) {
+      tmErrorEl.textContent = tmErrorText;
+      tmErrorEl.hidden = !tmErrorText;
+    }
+    if (tmNameInput && tmNameInput.value !== tmDraft.name) tmNameInput.value = tmDraft.name;
+    if (tmRoleInput && tmRoleInput.value !== tmDraft.role) tmRoleInput.value = tmDraft.role;
+    if (tmInstructionsInput && tmInstructionsInput.value !== tmDraft.instructions) {
+      tmInstructionsInput.value = tmDraft.instructions;
+    }
+
+    // 1-Click Quick Templates
+    if (tmTemplatesWrap) tmTemplatesWrap.hidden = isEdit;
+    if (tmTemplatesRow && !isEdit) {
+      tmTemplatesRow.innerHTML = '';
+      for (const tpl of TEAMMATE_QUICK_TEMPLATES) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'sp-tm-tpl-btn';
+        btn.dataset.templateId = tpl.id;
+        btn.dataset.selected = String(tmSelectedTpl === tpl.id);
+        btn.setAttribute?.('data-template-id', tpl.id);
+        btn.setAttribute?.('data-selected', String(tmSelectedTpl === tpl.id));
+        btn.textContent = tr(locale, tpl.labelKey, locale === 'en' ? tpl.labelEn : tpl.labelKo);
+        btn.addEventListener('click', () => {
+          tmSelectedTpl = tpl.id;
+          tmDraft = {
+            name: locale === 'en' ? tpl.nameEn : tpl.nameKo,
+            role: locale === 'en' ? tpl.roleEn : tpl.roleKo,
+            instructions: locale === 'en' ? tpl.instructionsEn : tpl.instructionsKo,
+            shape: tpl.shape,
+            color: tpl.color,
+            eyes: tpl.eyes,
+            accessory: tpl.accessory,
+          };
+          tmErrorText = '';
+          renderTeammateCreator();
+        });
+        tmTemplatesRow.append(btn);
+      }
+    }
+
+    // 6-Shape Picker
+    if (tmShapeRow) {
+      tmShapeRow.innerHTML = '';
+      const shapes = [
+        ['cursor', tr(locale, 'shapeCursor', '요기 커서')],
+        ['orb', tr(locale, 'shapeOrb', '오브')],
+        ['clover', tr(locale, 'shapeClover', '클로버')],
+        ['bean', tr(locale, 'shapeBean', '빈')],
+        ['squircle', tr(locale, 'shapeSquircle', '라운드 배지')],
+        ['dome', tr(locale, 'shapeDome', '돔')],
+      ];
+      for (const [id, label] of shapes) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'cs-opt-pill';
+        b.dataset.shape = id;
+        b.dataset.selected = String(tmDraft.shape === id);
+        b.textContent = label;
+        b.addEventListener('click', () => {
+          tmDraft.shape = id;
+          renderTeammateCreator();
+        });
+        tmShapeRow.append(b);
+      }
+    }
+
+    // Color Swatches (Free + Pro palette)
+    if (tmColorRow) {
+      tmColorRow.innerHTML = '';
+      const palette = globalThis.YogiPetRenderer
+        ? [...globalThis.YogiPetRenderer.FREE_COLORS, ...globalThis.YogiPetRenderer.PRO_COLORS]
+        : ['#885cf5', '#52c47c', '#4080ff', '#1b1a18', '#f97316', '#ef4444', '#4fbba8', '#f59e0b', '#d9468f'];
+      for (const hex of palette) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'cs-swatch';
+        b.style.background = hex;
+        b.dataset.color = hex;
+        b.dataset.selected = String(String(tmDraft.color || '').toLowerCase() === hex);
+        b.title = hex;
+        b.setAttribute('aria-label', hex);
+        b.addEventListener('click', () => {
+          tmDraft.color = hex;
+          renderTeammateCreator();
+        });
+        tmColorRow.append(b);
+      }
+    }
+
+    // Eyes Selector
+    if (tmEyesRow) {
+      tmEyesRow.innerHTML = '';
+      const eyesList = [
+        ['classic', t('eyesClassic')],
+        ['happy', t('eyesHappy')],
+        ['wink', t('eyesWink')],
+        ['star', t('eyesStar')],
+        ['dot', t('eyesDot')],
+      ];
+      for (const [id, label] of eyesList) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'cs-opt-pill';
+        b.dataset.eyes = id;
+        b.dataset.selected = String(tmDraft.eyes === id);
+        b.textContent = label;
+        b.addEventListener('click', () => {
+          tmDraft.eyes = id;
+          renderTeammateCreator();
+        });
+        tmEyesRow.append(b);
+      }
+    }
+
+    // Accessory Selector
+    if (tmAccRow) {
+      tmAccRow.innerHTML = '';
+      const accList = [
+        ['none', t('accNone')],
+        ['glasses', t('accGlasses')],
+        ['cap', t('accCap')],
+        ['sparkles', t('accSparkles')],
+        ['halo', t('accHalo')],
+      ];
+      for (const [id, label] of accList) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'cs-opt-pill';
+        b.dataset.accessory = id;
+        b.dataset.selected = String(tmDraft.accessory === id);
+        b.textContent = label;
+        b.addEventListener('click', () => {
+          tmDraft.accessory = id;
+          renderTeammateCreator();
+        });
+        tmAccRow.append(b);
+      }
+    }
+
+    renderTeammatePreview();
+  }
+
+  function openTeammateCreator() {
+    historyOpen = false;
+    renderHistoryDrawer();
+    tmCreatorMode = 'create';
+    tmEditingId = null;
+    tmSelectedTpl = '';
+    tmErrorText = '';
+    tmSubmitting = false;
+    tmDraft = pickNextUnusedPreset();
+    tmCreatorOpen = true;
+    renderTeammateCreator();
+    setTimeout(() => tmNameInput?.focus?.(), 40);
+  }
+
+  function openTeammateEditor(tm) {
+    if (!tm || tm.isDefault) return;
+    historyOpen = false;
+    renderHistoryDrawer();
+    tmCreatorMode = 'edit';
+    tmEditingId = tm.id;
+    tmSelectedTpl = '';
+    tmErrorText = '';
+    tmSubmitting = false;
+    tmDraft = {
+      name: tm.name || '',
+      role: tm.role || '',
+      instructions: tm.instructions || '',
+      shape: tm.shape || 'clover',
+      color: tm.color || '#4fbba8',
+      eyes: tm.eyes || 'happy',
+      accessory: tm.accessory || 'none',
+    };
+    tmCreatorOpen = true;
+    renderTeammateCreator();
+    setTimeout(() => tmNameInput?.focus?.(), 40);
+  }
+
+  function closeTeammateCreator() {
+    tmCreatorOpen = false;
+    tmErrorText = '';
+    tmSubmitting = false;
+    renderTeammateCreator();
+  }
+
+  async function refreshTeammates() {
     try {
-      const resp = await chrome.runtime.sendMessage({ type: 'YOGI_LIST_OPEN_TABS' });
-      if (resp?.ok && Array.isArray(resp.data)) {
-        rawTabs = resp.data;
-      } else if (Array.isArray(resp)) {
-        rawTabs = resp;
+      const resp = await chrome.runtime.sendMessage({ type: 'YOGI_TEAMMATES_LIST' });
+      if (resp?.ok && resp.data && Array.isArray(resp.data.teammates)) {
+        teammates = resp.data.teammates;
+        if (Number.isInteger(resp.data.cap) && resp.data.cap > 0) {
+          teammatesCap = resp.data.cap;
+        }
+        if (!teammates.some((tm) => tm.id === selectedTeammateId)) {
+          selectedTeammateId = teammates.find((tm) => tm.isDefault)?.id || teammates[0]?.id || 'tm_default';
+        }
       }
     } catch {}
-    if (!rawTabs.length) {
-      try {
-        const queried = await chrome.tabs.query({ currentWindow: true });
-        rawTabs = (queried || []).map((tb) => ({
-          tabId: tb.id,
-          title: tb.title || '',
-          url: tb.url || '',
-          favIconUrl: tb.favIconUrl || '',
-          active: Boolean(tb.active),
-        }));
-      } catch {}
-    }
-    openTabsList = rawTabs
-      .map((tb) => ({
-        tabId: tb.tabId ?? tb.id,
-        title: String(tb.title || '').trim(),
-        url: String(tb.url || '').trim(),
-        favIconUrl: tb.favIconUrl || '',
-        active: Boolean(tb.active || (activeTab?.id && (tb.tabId ?? tb.id) === activeTab.id)),
-      }))
-      .filter((tb) => Number.isInteger(tb.tabId) && tb.tabId !== activeTab?.id);
-    renderTabPicker();
+    render();
   }
 
   function renderContextBar(task) {
@@ -1056,7 +1405,119 @@
     }
   }
 
+  function renderArtifacts(artifacts) {
+    if (!Array.isArray(artifacts) || !artifacts.length) return null;
+    const wrap = document.createElement('div');
+    wrap.className = 'sp-artifacts gb-enter';
+
+    for (const art of artifacts) {
+      if (!art || typeof art !== 'object') continue;
+      if (art.kind === 'image') {
+        const src = String(art.imageDataUrl || '').trim();
+        const isSafeImg = /^data:image\/[a-z0-9.+-]+;base64,/i.test(src) || globalThis.YogiMarkdown?.isSafeUrl?.(src);
+        if (!isSafeImg) continue;
+
+        const card = document.createElement('div');
+        card.className = 'sp-artifact-card sp-artifact-image-card';
+
+        const img = document.createElement('img');
+        img.className = 'sp-artifact-img';
+        img.src = src;
+        img.alt = art.revisedPrompt || art.filename || 'Generated image';
+        img.loading = 'lazy';
+
+        const meta = document.createElement('div');
+        meta.className = 'sp-artifact-meta';
+
+        const fname = document.createElement('span');
+        fname.className = 'sp-artifact-filename';
+        fname.textContent = art.filename || 'yogi-image.png';
+        fname.title = art.revisedPrompt || fname.textContent;
+
+        const dlBtn = document.createElement('button');
+        dlBtn.type = 'button';
+        dlBtn.className = 'gb-btn gb-btn-sm gb-btn-secondary sp-artifact-dl-btn';
+        dlBtn.textContent = t('artifactSaveImageBtn');
+        dlBtn.addEventListener('click', async () => {
+          dlBtn.disabled = true;
+          await chrome.runtime.sendMessage({
+            type: 'YOGI_DOWNLOAD_DATA_URL',
+            dataUrl: src,
+            filename: art.filename || 'yogi-image.png',
+            saveAs: false,
+          }).catch(() => {});
+          dlBtn.textContent = t('artifactSavedBtn');
+          setTimeout(() => {
+            dlBtn.disabled = false;
+            dlBtn.textContent = t('artifactSaveImageBtn');
+          }, 1500);
+        });
+
+        meta.append(fname, dlBtn);
+        card.append(img, meta);
+        wrap.append(card);
+      } else if (art.kind === 'file') {
+        const dataUrl = String(art.dataUrl || '').trim();
+        const card = document.createElement('div');
+        card.className = 'sp-artifact-card sp-artifact-file-card';
+
+        const extFromName = (typeof art.filename === 'string' && art.filename.includes('.'))
+          ? art.filename.split('.').pop()
+          : '';
+        const badgeText = String(art.format || extFromName || 'FILE').trim().toUpperCase().slice(0, 6);
+
+        const badge = document.createElement('span');
+        badge.className = 'sp-artifact-badge';
+        badge.textContent = badgeText;
+
+        const info = document.createElement('div');
+        info.className = 'sp-artifact-file-info';
+
+        const fname = document.createElement('span');
+        fname.className = 'sp-artifact-filename';
+        fname.textContent = art.filename || 'yogi-file';
+        fname.title = fname.textContent;
+
+        const sizeText = formatFileSize(art.sizeBytes);
+        info.append(fname);
+        if (sizeText) {
+          const sizeEl = document.createElement('span');
+          sizeEl.className = 'sp-artifact-size';
+          sizeEl.textContent = sizeText;
+          info.append(sizeEl);
+        }
+
+        const dlBtn = document.createElement('button');
+        dlBtn.type = 'button';
+        dlBtn.className = 'gb-btn gb-btn-sm gb-btn-secondary sp-artifact-dl-btn';
+        dlBtn.textContent = t('artifactDownloadFileBtn');
+        dlBtn.disabled = !dataUrl;
+        dlBtn.addEventListener('click', async () => {
+          if (!dataUrl) return;
+          dlBtn.disabled = true;
+          await chrome.runtime.sendMessage({
+            type: 'YOGI_DOWNLOAD_DATA_URL',
+            dataUrl,
+            filename: art.filename || 'yogi-file',
+            saveAs: false,
+          }).catch(() => {});
+          dlBtn.textContent = t('artifactSavedBtn');
+          setTimeout(() => {
+            dlBtn.disabled = false;
+            dlBtn.textContent = t('artifactDownloadFileBtn');
+          }, 1500);
+        });
+
+        card.append(badge, info, dlBtn);
+        wrap.append(card);
+      }
+    }
+
+    return wrap.children.length > 0 ? wrap : null;
+  }
+
   function render() {
+    const selectedTm = getSelectedTeammate();
     const task = getSelectedTask();
     const voiceActive = ['connecting', 'listening', 'speaking'].includes(voiceState.state);
     const petState = task?.status || (voiceActive ? 'running' : 'idle');
@@ -1064,9 +1525,12 @@
     renderHeaderCharacter(petState);
     renderPlanPill();
     renderTrialBanner();
+    renderLegacyUpgradeBanner();
+    renderBgModeControls();
     renderContextBar(task);
     renderHistoryDrawer();
-    renderTeammateRail(task, petState);
+    renderTeammateRail(petState);
+    if (tmCreatorOpen) renderTeammateCreator();
 
     const isSignedIn = accountStatus?.state === 'signed_in';
     const showVoiceWhileLoading = accountStatus === null && voiceActive;
@@ -1116,14 +1580,22 @@
 
     if (!timelineEl) return;
 
-    const messages = [...(task?.messages || []), ...voiceTranscripts];
+    const messages = [...(task?.messages || []), ...(selectedTm.isDefault ? voiceTranscripts : [])];
     const restricted = isRestrictedUrl(activeTab?.url);
-    const isProOrMax = isPaidMultiTabPlan();
+    const { charObj: emptyCharObj, petObj: emptyPetObj, isProOrMax: emptyIsPaid } = buildTeammateRenderSpec(selectedTm);
     const isEmpty = !messages.length && !task?.error && !concurrencyNotice && !voiceState.error;
 
     if (isEmpty) {
       const suggs = buildContextSuggestions(pageContext, activeTab, locale);
-      const emptyShellKey = JSON.stringify({ restricted, locale, character, customPet, isProOrMax });
+      const emptyShellKey = JSON.stringify({
+        restricted,
+        locale,
+        tmId: selectedTm.id,
+        tmRole: selectedTm.role || '',
+        emptyCharObj,
+        emptyPetObj,
+        emptyIsPaid,
+      });
       const emptySuggKey = JSON.stringify(suggs);
       if (timelineEl.firstElementChild?.classList?.contains('yogi-empty') && timelineEl.dataset.emptyShellKey === emptyShellKey) {
         while (timelineEl.children.length > 1) timelineEl.lastElementChild.remove();
@@ -1141,20 +1613,30 @@
         timelineEl.dataset.emptySuggKey = emptySuggKey;
         const empty = document.createElement('div');
         empty.className = 'yogi-empty gb-enter';
+        const emptyTitleText = !selectedTm.isDefault && selectedTm.name
+          ? selectedTm.name
+          : (restricted ? t('restrictedTitle') : t('panelEmptyTitle'));
+        const emptySubText = !selectedTm.isDefault && selectedTm.role
+          ? selectedTm.role
+          : (restricted ? t('restrictedSub') : t('panelEmptySub'));
         empty.innerHTML = `
           <div class="sp-empty-pet" id="spEmptyPet"></div>
-          <div class="yogi-empty-title">${restricted ? t('restrictedTitle') : t('panelEmptyTitle')}</div>
-          <div class="yogi-empty-sub">${restricted ? t('restrictedSub') : t('panelEmptySub')}</div>
+          <div class="yogi-empty-title"></div>
+          <div class="yogi-empty-sub"></div>
           <div class="yogi-suggestions"></div>
         `;
+        const emptyTitleEl = empty.querySelector('.yogi-empty-title');
+        if (emptyTitleEl) emptyTitleEl.textContent = emptyTitleText;
+        const emptySubEl = empty.querySelector('.yogi-empty-sub');
+        if (emptySubEl) emptySubEl.textContent = emptySubText;
         const emptyPetEl = empty.querySelector('#spEmptyPet');
         if (globalThis.YogiPetRenderer && emptyPetEl) {
           emptyAvatarCtrl = globalThis.YogiPetRenderer.mountAvatar(emptyPetEl, {
-            character: character || {},
-            customPet,
+            character: emptyCharObj,
+            customPet: emptyPetObj,
             size: 52,
             state: petState,
-            isProOrMax,
+            isProOrMax: emptyIsPaid,
             interactive: true,
           });
         }
@@ -1169,20 +1651,28 @@
       timelineEl.innerHTML = '';
       const lastUserGoal = [...messages].reverse().find((m) => m.role === 'user')?.text || '';
       messages.forEach((msg, idx) => {
-        const b = document.createElement('div');
-        b.className = `yogi-bubble gb-enter ${msg.role === 'user' ? 'yogi-bubble-user' : 'yogi-bubble-agent'}`;
+        const hasText = typeof msg.text === 'string' && msg.text.trim().length > 0;
+        if (hasText || msg.role === 'user') {
+          const b = document.createElement('div');
+          b.className = `yogi-bubble gb-enter ${msg.role === 'user' ? 'yogi-bubble-user' : 'yogi-bubble-agent'}`;
 
-        if (msg.role === 'agent' && globalThis.YogiMarkdown) {
-          b.appendChild(globalThis.YogiMarkdown.render(msg.text, {
-            copyLabel: t('copyBtn'),
-            copiedLabel: t('copiedBtn'),
-          }));
-        } else {
-          b.textContent = msg.text;
+          if (msg.role === 'agent' && globalThis.YogiMarkdown) {
+            b.appendChild(globalThis.YogiMarkdown.render(msg.text || '', {
+              copyLabel: t('copyBtn'),
+              copiedLabel: t('copiedBtn'),
+            }));
+          } else {
+            b.textContent = msg.text || '';
+          }
+          timelineEl.append(b);
         }
-        timelineEl.append(b);
 
-        if (msg.role === 'agent') {
+        if (Array.isArray(msg.artifacts) && msg.artifacts.length) {
+          const artEl = renderArtifacts(msg.artifacts);
+          if (artEl) timelineEl.append(artEl);
+        }
+
+        if (msg.role === 'agent' && hasText) {
           const actRow = document.createElement('div');
           actRow.className = 'yogi-bubble-actions';
 
@@ -1232,8 +1722,42 @@
     const planCard = renderPlanCard(task?.plan);
     if (planCard) timelineEl.append(planCard);
 
-    // Live activity shimmer
-    if (isRunning) {
+    // HeyClicky Background Execution Status Chip + 1-Click View Tab
+    if (task?.executionMode === 'background' && (isRunning || (task.status === 'done' && Number.isInteger(task.activeTabId)))) {
+      const bgCard = document.createElement('div');
+      bgCard.className = 'sp-bg-live-card gb-enter';
+      bgCard.dataset.done = String(!isRunning);
+      bgCard.innerHTML = `
+        <div class="sp-bg-live-left">
+          <span class="sp-bg-live-dot" aria-hidden="true"></span>
+          <div class="sp-bg-live-text">
+            <span class="sp-bg-live-title"></span>
+            <span class="sp-bg-live-sub"></span>
+          </div>
+        </div>
+      `;
+      const bgTitle = bgCard.querySelector('.sp-bg-live-title');
+      if (bgTitle) bgTitle.textContent = isRunning ? t('bgModeRunningChip') : t('bgModeDoneChip');
+      const bgSub = bgCard.querySelector('.sp-bg-live-sub');
+      const subText = isRunning
+        ? (task.liveStatus || t('statusThinking'))
+        : (task.tabTitle || extractHost(task.tabUrl) || '');
+      if (bgSub) {
+        bgSub.textContent = subText;
+        bgSub.hidden = !subText;
+      }
+
+      if (Number.isInteger(task.activeTabId)) {
+        const viewBtn = document.createElement('button');
+        viewBtn.type = 'button';
+        viewBtn.className = 'gb-btn gb-btn-sm gb-btn-secondary';
+        viewBtn.textContent = t('bgViewTabBtn');
+        viewBtn.addEventListener('click', () => focusTab(task.activeTabId, task.windowId));
+        bgCard.append(viewBtn);
+      }
+      timelineEl.append(bgCard);
+    } else if (isRunning) {
+      // Live activity shimmer for foreground execution
       const live = document.createElement('div');
       live.className = 'yogi-step-live gb-enter';
       live.innerHTML = `<span class="gb-dots"><i></i><i></i><i></i></span><span class="gb-shimmer-text"></span>`;
@@ -1384,7 +1908,7 @@
         proBtn.type = 'button';
         proBtn.className = 'gb-btn gb-btn-sm gb-btn-primary';
         proBtn.textContent = t('upgradeProCta');
-        proBtn.addEventListener('click', openUpgradePaywall);
+        proBtn.addEventListener('click', () => openUpgradePaywall({ initialStep: 3, triggerFeature: 'teammates' }));
         box.append(proBtn);
       }
       timelineEl.append(up);
@@ -1438,12 +1962,15 @@
       const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
       activeTab = tab || null;
       if (activeTab?.id) {
-        const matching = Object.values(tasksById).find(
-          (tk) => tk.activeTabId === activeTab.id || tk.childTabIds?.includes(activeTab.id)
+        const matchingRunning = Object.values(tasksById).find(
+          (tk) => tk && tk.status === 'running' && (tk.activeTabId === activeTab.id || tk.childTabIds?.includes(activeTab.id))
         );
-        if (matching) selectedTaskId = matching.taskId;
-        else if (selectedTaskId && tasksById[selectedTaskId]?.activeTabId !== activeTab.id) {
-          selectedTaskId = null;
+        if (matchingRunning) {
+          selectedTaskId = matchingRunning.taskId;
+          const tmId = matchingRunning.teammateId || matchingRunning.teammate?.id;
+          if (tmId && getEffectiveTeammates().some((tm) => tm.id === tmId)) {
+            selectedTeammateId = tmId;
+          }
         }
       }
     } catch {}
@@ -1508,14 +2035,20 @@
   async function submitGoal(goal) {
     concurrencyNotice = null;
     voiceTranscripts = [];
-    tabPickerOpen = false;
+    tmCreatorOpen = false;
     if (!activeTab?.id) await refreshActiveTab();
-    if (!activeTab?.id) return;
+    if (!activeTab?.id && !bgModeExplicit) return;
+
+    // Free daily background task pre-check (1/day -> immediate Superwall pricing paywall)
+    if (bgModeExplicit && isFreeBgLimitReached()) {
+      openUpgradePaywall({ initialStep: 3, triggerFeature: 'background_task' });
+      return;
+    }
 
     // Strict Free 2nd-Tab Paywall Trigger (client-side guard before dispatch)
     const isFreePlan = !isPaidMultiTabPlan();
     const runningOtherTab = Object.values(tasksById).find(
-      (tk) => tk && tk.status === 'running' && tk.activeTabId && tk.activeTabId !== activeTab.id
+      (tk) => tk && tk.status === 'running' && tk.activeTabId && activeTab?.id && tk.activeTabId !== activeTab.id
     );
     if (isFreePlan && runningOtherTab) {
       concurrencyNotice = {
@@ -1523,18 +2056,26 @@
         runningTaskId: runningOtherTab.taskId,
       };
       render();
-      openUpgradePaywall();
+      openUpgradePaywall({ initialStep: 3, triggerFeature: 'teammates' });
       return;
     }
 
+    const executionMode = bgModeExplicit ? 'background' : 'auto';
     const resp = await chrome.runtime.sendMessage({
       type: 'YOGI_START_TASK',
-      tabId: activeTab.id,
+      tabId: activeTab?.id || null,
       goal,
       fromSidePanel: true,
+      teammateId: selectedTeammateId,
+      executionMode,
     }).catch((err) => ({ ok: false, error: err?.message }));
 
     if (!resp?.ok) {
+      if (resp?.code === 'paywall_required' || resp?.code === 'background_daily_limit' || resp?.requiresUpgrade) {
+        const feature = resp.feature || (resp.code === 'background_daily_limit' ? 'background_task' : 'teammates');
+        openUpgradePaywall({ initialStep: 3, triggerFeature: feature });
+        return;
+      }
       if (resp?.code === 'concurrency_limit') {
         const running = Object.values(tasksById).find((tk) => tk.status === 'running');
         const freeUser = !isPaidMultiTabPlan();
@@ -1544,7 +2085,7 @@
         };
         render();
         if (freeUser || resp.plan === 'free') {
-          openUpgradePaywall();
+          openUpgradePaywall({ initialStep: 3, triggerFeature: 'teammates' });
         }
         return;
       }
@@ -1553,11 +2094,12 @@
         render();
         return;
       }
-      const fallbackId = selectedTaskId || 'err-local';
+      const fallbackId = selectedTaskId || `err-${selectedTeammateId || 'local'}`;
       tasksById[fallbackId] = {
         ...(tasksById[fallbackId] || {}),
         taskId: fallbackId,
-        activeTabId: activeTab.id,
+        teammateId: selectedTeammateId,
+        activeTabId: activeTab?.id || null,
         status: 'error',
         messages: [...(tasksById[fallbackId]?.messages || []), { role: 'user', text: goal }],
         error: resp?.error || '요청을 시작하지 못했어요.',
@@ -1570,61 +2112,179 @@
     if (resp.data?.taskId) {
       tasksById[resp.data.taskId] = resp.data;
       selectedTaskId = resp.data.taskId;
+      if (resp.data.teammateId) selectedTeammateId = resp.data.teammateId;
     }
     render();
   }
 
   // ==================== Event Bindings ====================
-  multiTabBtn?.addEventListener('click', async () => {
+  multiTabBtn?.addEventListener('click', () => {
     if (!isPaidMultiTabPlan()) {
-      tabPickerOpen = false;
-      renderTabPicker();
-      openUpgradePaywall();
+      closeTeammateCreator();
+      openUpgradePaywall({ initialStep: 3, triggerFeature: 'teammates' });
       return;
     }
-    tabPickerOpen = !tabPickerOpen;
-    if (tabPickerOpen) {
-      historyOpen = false;
-      renderHistoryDrawer();
-      renderTabPicker();
-      await loadOpenTabsForPicker();
+    const list = getEffectiveTeammates();
+    const cap = getTeammatesCap();
+    if (list.length >= cap) {
+      if (accountStatus?.plan === 'pro') {
+        closeTeammateCreator();
+        openUpgradePaywall({ initialStep: 3, triggerFeature: 'teammates' });
+      } else {
+        concurrencyNotice = { message: t('teammateMaxCapNotice'), runningTaskId: null };
+        render();
+      }
+      return;
+    }
+    if (tmCreatorOpen && tmCreatorMode === 'create') {
+      closeTeammateCreator();
     } else {
-      renderTabPicker();
+      openTeammateCreator();
     }
   });
 
-  tabPickerCloseBtn?.addEventListener('click', () => {
-    tabPickerOpen = false;
-    renderTabPicker();
+  tmCloseBtn?.addEventListener('click', closeTeammateCreator);
+
+  tmNameInput?.addEventListener('input', () => {
+    tmDraft.name = tmNameInput.value;
+    tmErrorText = '';
+    if (tmErrorEl) tmErrorEl.hidden = true;
+    renderTeammatePreview();
   });
 
-  openNewTabBtn?.addEventListener('click', async () => {
-    tabPickerOpen = false;
-    renderTabPicker();
-    const created = await chrome.tabs.create({ active: true }).catch(() => null);
-    selectedTaskId = null;
-    if (created?.id) {
-      activeTab = created;
+  tmRoleInput?.addEventListener('input', () => {
+    tmDraft.role = tmRoleInput.value;
+    renderTeammatePreview();
+  });
+
+  tmInstructionsInput?.addEventListener('input', () => {
+    tmDraft.instructions = tmInstructionsInput.value;
+  });
+
+  tmSubmitBtn?.addEventListener('click', async () => {
+    if (tmSubmitting) return;
+    const cleanName = String(tmDraft.name || '').trim();
+    if (!cleanName) {
+      tmErrorText = t('teammateNameRequired');
+      renderTeammateCreator();
+      tmNameInput?.focus?.();
+      return;
     }
-    await refreshActiveTab({ refreshContext: true });
-    inputEl?.focus?.();
+    tmSubmitting = true;
+    tmErrorText = '';
+    renderTeammateCreator();
+    try {
+      if (tmCreatorMode === 'edit' && tmEditingId) {
+        const resp = await chrome.runtime.sendMessage({
+          type: 'YOGI_TEAMMATES_UPDATE',
+          id: tmEditingId,
+          patch: {
+            name: cleanName,
+            role: String(tmDraft.role || '').trim(),
+            instructions: String(tmDraft.instructions || '').trim(),
+            shape: tmDraft.shape,
+            color: tmDraft.color,
+            eyes: tmDraft.eyes,
+            accessory: tmDraft.accessory,
+          },
+        }).catch((err) => ({ ok: false, error: err?.message }));
+        if (!resp?.ok) {
+          tmErrorText = resp?.error || '팀메이트를 저장하지 못했어요.';
+          tmSubmitting = false;
+          renderTeammateCreator();
+          return;
+        }
+        closeTeammateCreator();
+        await refreshTeammates();
+      } else {
+        const resp = await chrome.runtime.sendMessage({
+          type: 'YOGI_TEAMMATES_CREATE',
+          name: cleanName,
+          role: String(tmDraft.role || '').trim(),
+          instructions: String(tmDraft.instructions || '').trim(),
+          shape: tmDraft.shape,
+          color: tmDraft.color,
+          eyes: tmDraft.eyes,
+          accessory: tmDraft.accessory,
+        }).catch((err) => ({ ok: false, error: err?.message }));
+
+        if (!resp?.ok) {
+          if (resp?.code === 'paywall_required' || resp?.requiresUpgrade) {
+            closeTeammateCreator();
+            openUpgradePaywall({ initialStep: 3, triggerFeature: resp.feature || 'teammates' });
+            return;
+          }
+          tmErrorText = resp?.error || '팀메이트를 만들지 못했어요.';
+          tmSubmitting = false;
+          renderTeammateCreator();
+          return;
+        }
+        closeTeammateCreator();
+        if (resp.data?.id) {
+          selectedTeammateId = resp.data.id;
+          selectedTaskId = null;
+        }
+        await refreshTeammates();
+        inputEl?.focus?.();
+      }
+    } finally {
+      tmSubmitting = false;
+    }
+  });
+
+  tmDeleteBtn?.addEventListener('click', async () => {
+    if (tmSubmitting || !tmEditingId) return;
+    tmSubmitting = true;
+    renderTeammateCreator();
+    try {
+      const resp = await chrome.runtime.sendMessage({
+        type: 'YOGI_TEAMMATES_DELETE',
+        id: tmEditingId,
+      }).catch((err) => ({ ok: false, error: err?.message }));
+      if (!resp?.ok) {
+        tmErrorText = resp?.error || '팀메이트를 삭제하지 못했어요.';
+        tmSubmitting = false;
+        renderTeammateCreator();
+        return;
+      }
+      if (selectedTeammateId === tmEditingId) {
+        selectedTeammateId = 'tm_default';
+        selectedTaskId = null;
+      }
+      closeTeammateCreator();
+      await refreshTeammates();
+    } finally {
+      tmSubmitting = false;
+    }
+  });
+
+  bgModeBtn?.addEventListener('click', () => {
+    if (!bgModeExplicit && isFreeBgLimitReached()) {
+      openUpgradePaywall({ initialStep: 3, triggerFeature: 'background_task' });
+      return;
+    }
+    bgModeExplicit = !bgModeExplicit;
+    renderBgModeControls();
   });
 
   document.addEventListener('click', (e) => {
-    if (!tabPickerOpen) return;
-    if (tabPickerEl?.contains(e.target) || multiTabBtn?.contains(e.target)) return;
-    tabPickerOpen = false;
-    renderTabPicker();
+    if (!tmCreatorOpen) return;
+    if (tmCreatorEl?.contains(e.target) || multiTabBtn?.contains(e.target) || e.target?.closest?.('.sp-rail-edit')) return;
+    closeTeammateCreator();
   });
 
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && tabPickerOpen) {
-      tabPickerOpen = false;
-      renderTabPicker();
+    if (e.key === 'Escape' && tmCreatorOpen) {
+      closeTeammateCreator();
     }
   });
 
   avatarBtn?.addEventListener('click', () => {
+    const selectedTm = getSelectedTeammate();
+    if (selectedTm && !selectedTm.isDefault) {
+      openTeammateEditor(selectedTm);
+      return;
+    }
     chrome.runtime.sendMessage({ type: 'YOGI_OPEN_SETTINGS', section: 'character-studio' }).catch(() => {
       chrome.runtime.openOptionsPage();
     });
@@ -1641,8 +2301,7 @@
   settingsBtn?.addEventListener('click', () => chrome.runtime.openOptionsPage());
 
   historyBtn?.addEventListener('click', () => {
-    tabPickerOpen = false;
-    renderTabPicker();
+    closeTeammateCreator();
     historyOpen = !historyOpen;
     renderHistoryDrawer();
     if (historyOpen) {
@@ -1665,7 +2324,7 @@
     concurrencyNotice = null;
     voiceTranscripts = [];
     historyOpen = false;
-    tabPickerOpen = false;
+    closeTeammateCreator();
     const current = getSelectedTask();
     if (current) {
       await chrome.runtime.sendMessage({
@@ -1688,6 +2347,7 @@
       accountStatus = resp.data;
       const isProOrMax = accountStatus?.state === 'signed_in' && (accountStatus.plan === 'pro' || accountStatus.plan === 'max');
       chrome.storage?.local?.set({ yogiPlanIsPaid: isProOrMax }).catch(() => {});
+      await refreshTeammates();
       render();
     } catch (err) {
       if (signInErr) {
@@ -1761,19 +2421,40 @@
     chrome.runtime.sendMessage({ type: 'YOGI_VOICE_STOP' }).catch(() => {});
   });
 
-  // Live broadcasts from background orchestrator & voice
+  // Live broadcasts from background orchestrator, teammates, paywall & voice
   chrome?.runtime?.onMessage?.addListener((msg) => {
     if (!msg || typeof msg.type !== 'string') return;
+    if (msg.type === 'YOGI_PAYWALL_REQUIRED') {
+      openUpgradePaywall({
+        initialStep: 3,
+        triggerFeature: msg.feature || null,
+      });
+      return;
+    }
+    if (msg.type === 'YOGI_TEAMMATES_UPDATED' && Array.isArray(msg.teammates)) {
+      teammates = msg.teammates;
+      if (Number.isInteger(msg.cap) && msg.cap > 0) teammatesCap = msg.cap;
+      if (!teammates.some((tm) => tm.id === selectedTeammateId)) {
+        selectedTeammateId = teammates.find((tm) => tm.isDefault)?.id || teammates[0]?.id || 'tm_default';
+      }
+      render();
+      return;
+    }
     if (msg.type === 'YOGI_TASKS_UPDATED') {
       tasksById = msg.tasksById || {};
       if (msg.focusTaskId && tasksById[msg.focusTaskId]) {
         selectedTaskId = msg.focusTaskId;
+        const focusTmId = tasksById[msg.focusTaskId].teammateId || tasksById[msg.focusTaskId].teammate?.id;
+        if (focusTmId && getEffectiveTeammates().some((tm) => tm.id === focusTmId)) {
+          selectedTeammateId = focusTmId;
+        }
       } else if (selectedTaskId && !tasksById[selectedTaskId]) {
         selectedTaskId = null;
       }
       render();
       if (msg.focusTaskId && tasksById[msg.focusTaskId]?.status === 'done') {
         refreshStatus();
+        refreshTeammates();
       }
     }
     if (msg.type === 'YOGI_VOICE_EVENT') {
@@ -1803,7 +2484,6 @@
 
   chrome?.tabs?.onActivated?.addListener(() => {
     refreshActiveTab({ refreshContext: true });
-    if (tabPickerOpen) loadOpenTabsForPicker();
   });
 
   chrome?.tabs?.onUpdated?.addListener((tabId, info) => {
@@ -1822,10 +2502,17 @@
       if (changes.yogiCharacter) {
         character = changes.yogiCharacter.newValue || null;
         render();
+        refreshTeammates();
       }
-    } else if (area === 'local' && changes.yogiActiveCustomPet) {
-      customPet = changes.yogiActiveCustomPet.newValue || null;
-      render();
+    } else if (area === 'local') {
+      if (changes.yogiActiveCustomPet) {
+        customPet = changes.yogiActiveCustomPet.newValue || null;
+        render();
+      }
+      if (changes.yogiLegacyProBannerDismissed) {
+        legacyUpgradeDismissed = Boolean(changes.yogiLegacyProBannerDismissed.newValue);
+        render();
+      }
     }
   });
 
@@ -1845,16 +2532,18 @@
     try {
       const [sync, local] = await Promise.all([
         chrome.storage.sync.get(['theme', 'yogiCharacter']),
-        chrome.storage.local.get(['yogiActiveCustomPet']),
+        chrome.storage.local.get(['yogiActiveCustomPet', 'yogiLegacyProBannerDismissed']),
       ]);
       document.documentElement.dataset.theme = sync?.theme || 'system';
       character = sync?.yogiCharacter || null;
       customPet = local?.yogiActiveCustomPet || null;
+      legacyUpgradeDismissed = Boolean(local?.yogiLegacyProBannerDismissed);
     } catch {}
     renderHeaderCharacter('idle');
     await Promise.all([
       refreshActiveTab({ refreshContext: true }),
       refreshStatus(),
+      refreshTeammates(),
       refreshTasks(),
       refreshVoiceState(),
     ]);

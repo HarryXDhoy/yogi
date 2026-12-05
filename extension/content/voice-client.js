@@ -53,10 +53,16 @@ globalThis.YogiContent.VoiceClient = (() => {
   function handleBackgroundEvent(msg) {
     if (msg.state === 'ended') {
       startedLocally = false;
-      emit({ state: 'idle' });
+      emit({ state: 'idle', ended: true });
     } else {
       if (msg.state === 'error') startedLocally = false;
-      emit({ state: msg.state || state, transcript: msg.transcript, error: msg.error });
+      emit({
+        state: msg.state || state,
+        transcript: msg.transcript,
+        assistantTranscriptDone: msg.assistantTranscriptDone,
+        userTranscript: msg.userTranscript,
+        error: msg.error,
+      });
     }
   }
 

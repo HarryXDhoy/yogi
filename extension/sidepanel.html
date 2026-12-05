@@ -24,23 +24,66 @@
       </div>
     </aside>
 
-    <!-- Multi-Tab Picker Popover (Pro 2-tab / Max 6-tab) -->
-    <section class="sp-tab-picker gb-enter" id="spTabPicker" role="dialog" aria-label="Multi-tab Yogi" hidden>
-      <div class="sp-tab-picker-head">
-        <div class="sp-tab-picker-title-wrap">
-          <strong class="sp-tab-picker-title" data-i18n="multiTabPickerTitle">멀티탭 요기 실행</strong>
-          <span class="sp-tab-picker-cap" id="spTabPickerCap">0/2</span>
-        </div>
-        <button type="button" class="gb-icon-btn sp-tab-picker-close" id="spTabPickerCloseBtn" aria-label="Close">×</button>
+    <!-- Grok-Bot Persistent Teammate Creator / Editor Drawer -->
+    <section class="sp-tm-creator gb-enter" id="spTeammateCreator" role="dialog" aria-modal="true" aria-label="New Yogi teammate" hidden>
+      <div class="sp-tm-creator-head">
+        <strong class="sp-tm-creator-title" id="spTmCreatorTitle" data-i18n="teammateCreatorTitle">새 요기 팀메이트</strong>
+        <button type="button" class="gb-icon-btn sp-tab-picker-close" id="spTmCloseBtn" aria-label="Close">×</button>
       </div>
-      <p class="sp-tab-picker-sub" data-i18n="multiTabPickerSub">다른 탭을 고르거나 새 탭을 열어 요기를 동시에 실행해요.</p>
-      <div class="sp-tab-picker-upsell" id="spTabPickerUpsell" hidden></div>
-      <div class="sp-tab-picker-list" id="spTabPickerList"></div>
-      <div class="sp-tab-picker-foot">
-        <button type="button" class="gb-btn gb-btn-sm gb-btn-primary sp-full" id="spOpenNewTabBtn">
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
-          <span data-i18n="multiTabOpenNewTab">새 탭 열기</span>
-        </button>
+      <div class="sp-tm-creator-body">
+        <div class="sp-tm-preview-row">
+          <div class="sp-tm-preview-orb" id="spTmPreviewOrb"></div>
+          <div class="sp-tm-preview-meta">
+            <div class="sp-tm-preview-name" id="spTmPreviewName">요기</div>
+            <div class="sp-tm-preview-role" id="spTmPreviewRole"></div>
+          </div>
+        </div>
+
+        <div class="sp-tm-field" id="spTmTemplatesWrap">
+          <span class="sp-tm-label" data-i18n="teammateTemplatesLabel">빠른 템플릿</span>
+          <div class="sp-tm-tpl-row" id="spTmTemplatesRow"></div>
+        </div>
+
+        <label class="sp-tm-field">
+          <span class="sp-tm-label" data-i18n="teammateNameLabel">이름</span>
+          <input type="text" class="cs-input sp-tm-input" id="spTmNameInput" maxlength="20" autocomplete="off">
+        </label>
+
+        <label class="sp-tm-field">
+          <span class="sp-tm-label" data-i18n="teammateRoleLabel">역할 (선택)</span>
+          <input type="text" class="cs-input sp-tm-input" id="spTmRoleInput" maxlength="40" autocomplete="off">
+        </label>
+
+        <label class="sp-tm-field">
+          <span class="sp-tm-label" data-i18n="teammateInstructionsLabel">항상 기억할 규칙 (선택)</span>
+          <textarea class="cs-input sp-tm-textarea" id="spTmInstructionsInput" rows="2" maxlength="300"></textarea>
+        </label>
+
+        <div class="sp-tm-field">
+          <span class="sp-tm-label" data-i18n="studioShapeLabel">캐릭터 형태</span>
+          <div class="cs-pill-row" id="spTmShapeRow"></div>
+        </div>
+
+        <div class="sp-tm-field">
+          <span class="sp-tm-label" data-i18n="studioColorLabel">색상 팔레트</span>
+          <div class="cs-swatch-row" id="spTmColorRow"></div>
+        </div>
+
+        <div class="sp-tm-field">
+          <span class="sp-tm-label" data-i18n="studioEyesLabel">눈 표정</span>
+          <div class="cs-pill-row" id="spTmEyesRow"></div>
+        </div>
+
+        <div class="sp-tm-field">
+          <span class="sp-tm-label" data-i18n="studioAccLabel">액세서리</span>
+          <div class="cs-pill-row" id="spTmAccRow"></div>
+        </div>
+
+        <p class="yogi-bubble-error sp-tm-error" id="spTmError" hidden></p>
+      </div>
+      <div class="sp-tm-creator-foot">
+        <button type="button" class="gb-btn gb-btn-sm gb-btn-danger" id="spTmDeleteBtn" hidden data-i18n="teammateDeleteCta">삭제</button>
+        <button type="button" class="gb-btn gb-btn-sm gb-btn-primary sp-tm-submit" id="spTmSubmitBtn" data-i18n="teammateCreateCta">팀메이트 만들기</button>
       </div>
     </section>
 
@@ -49,7 +92,10 @@
       <header class="sp-header">
         <div class="sp-brand">
           <button type="button" class="sp-avatar-btn" id="spAvatarBtn" title="Character Studio" aria-label="Character Studio"></button>
-          <span class="sp-title" id="spBrandTitle" data-i18n="brand">요기</span>
+          <span class="sp-title-wrap">
+            <span class="sp-title" id="spBrandTitle" data-i18n="brand">요기</span>
+            <span class="sp-role-chip" id="spRoleChip" hidden></span>
+          </span>
           <span class="gb-chip" id="spStatusChip" data-state="idle">
             <span class="gb-chip-dot"></span>
             <span id="spStatusText" data-i18n="statusIdle">대기 중</span>
@@ -71,6 +117,9 @@
 
       <!-- Superwall Stage 1: Real 48h Trial Pre-Expiry Banner -->
       <div id="spTrialBannerSlot" hidden></div>
+
+      <!-- Legacy ₩4,900 Pro Next-Cycle Upgrade Banner -->
+      <div id="spLegacyUpgradeSlot" hidden></div>
 
       <!-- Legacy Multi-Task Strip preserved hidden (superseded by Left Teammate Rail) -->
       <nav class="sp-task-strip" id="spTaskStrip" aria-label="Active tasks" hidden></nav>
@@ -121,6 +170,13 @@
 
       <!-- Pinned Composer -->
       <form class="yogi-composer-wrap sp-composer-wrap" id="spForm">
+        <div class="sp-composer-toolbar">
+          <button type="button" class="sp-bg-toggle" id="spBgModeBtn" aria-pressed="false">
+            <span class="sp-bg-toggle-dot" aria-hidden="true"></span>
+            <span id="spBgModeLabel" data-i18n="bgModeToggle">백그라운드</span>
+          </button>
+          <span class="sp-bg-quota-hint" id="spBgQuotaHint" hidden></span>
+        </div>
         <div class="yogi-composer">
           <input type="text" id="spInput" autocomplete="off">
           <button type="button" class="yogi-pill-mic" id="spVoiceBtn" aria-label="Voice">
