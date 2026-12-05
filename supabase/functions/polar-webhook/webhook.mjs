@@ -10,6 +10,7 @@ const EVENT_KINDS = new Map([
   ['order.refunded', 'refund'],
   ['subscription.active', 'paid'],
   ['subscription.updated', 'updated'],
+  ['subscription.uncanceled', 'updated'],
   ['subscription.canceled', 'cancel'],
   ['subscription.revoked', 'terminated'],
 ]);
@@ -122,9 +123,13 @@ function parsePolarEvent(event, kind, webhookId, env) {
   const data = event?.data;
   if (!data || typeof data !== 'object') throw new Error('invalid_event');
 
-  const meta = (data.metadata && typeof data.metadata === 'object' ? data.metadata : {}) || {};
   const sub = data.subscription && typeof data.subscription === 'object' ? data.subscription : data;
-  const productId = String(data.product_id || data.product?.id || sub.product_id || '').trim();
+  const subMeta = sub.metadata && typeof sub.metadata === 'object' ? sub.metadata : {};
+  const dataMeta = data.metadata && typeof data.metadata === 'object' ? data.metadata : {};
+  const meta = { ...subMeta, ...dataMeta };
+  const productId = String(
+    data.product_id || data.product?.id || sub.product_id || data.items?.[0]?.product_id || ''
+  ).trim();
   if (!productId) throw new Error('missing_product_id');
 
   const catalog = resolvePolarProductCatalog(env);
@@ -138,11 +143,14 @@ function parsePolarEvent(event, kind, webhookId, env) {
   const monthlyBudgetKrw = spec?.monthlyBudgetKrw || (tier === 'max' ? 18900 : 8900);
 
   const rawRef = typeof meta.yogi_order_ref === 'string' && UUID_RE.test(meta.yogi_order_ref) ? meta.yogi_order_ref : null;
-  const rawUserId = typeof meta.yogi_user_id === 'string' && UUID_RE.test(meta.yogi_user_id)
-    ? meta.yogi_user_id
-    : (typeof data.customer?.external_id === 'string' && UUID_RE.test(data.customer.external_id) ? data.customer.external_id : null);
+  const candidateUserId = meta.yogi_user_id
+    || data.customer?.external_id
+    || data.external_customer_id
+    || sub.customer?.external_id
+    || null;
+  const rawUserId = typeof candidateUserId === 'string' && UUID_RE.test(candidateUserId) ? candidateUserId : null;
 
-  const rawEmail = data.customer?.email || data.user?.email || null;
+  const rawEmail = data.customer?.email || sub.customer?.email || data.user?.email || null;
   const buyerEmail = typeof rawEmail === 'string' && rawEmail.includes('@') && rawEmail.length <= 254
     ? rawEmail.trim().toLowerCase()
     : null;
@@ -156,16 +164,16 @@ function parsePolarEvent(event, kind, webhookId, env) {
 
   const fallbackPriceMinor = spec?.priceMinor ?? (months === 12 ? (tier === 'max' ? 15990 : 7990) : (tier === 'max' ? 1599 : 799));
   const rawAmountMinor = kind === 'refund'
-    ? Number(data.refunded_amount ?? data.total_amount ?? data.amount ?? fallbackPriceMinor)
-    : Number(data.total_amount ?? data.amount ?? fallbackPriceMinor);
+    ? Number(data.refunded_amount ?? data.total_amount ?? data.net_amount ?? data.amount ?? fallbackPriceMinor)
+    : Number(data.total_amount ?? data.net_amount ?? data.amount ?? fallbackPriceMinor);
   const priceMinor = Number.isFinite(rawAmountMinor) && rawAmountMinor > 0 ? Math.round(rawAmountMinor) : fallbackPriceMinor;
   const priceKrw = Math.max(Math.round((priceMinor / 100) * KRW_PER_USD), kind === 'refund' ? 1 : monthlyBudgetKrw);
 
   const externalSubId = String(data.subscription_id || (event.type.startsWith('subscription.') ? data.id : '') || sub.id || '').trim() || null;
   const periodMarker = activatedAt.slice(0, 10);
-  const merchantUid = event.type.startsWith('order.')
-    ? `polar_ord_${String(data.id || webhookId)}`
-    : `polar_sub_${externalSubId || String(data.id || webhookId)}_${periodMarker}`;
+  const merchantUid = externalSubId
+    ? `polar_sub_${externalSubId}_${periodMarker}`
+    : `polar_ord_${String(data.id || webhookId)}`;
 
   return {
     p_event_id: `polar_${webhookId}`,

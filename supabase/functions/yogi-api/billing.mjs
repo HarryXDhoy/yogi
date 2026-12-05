@@ -71,6 +71,13 @@ export const V22_PRICING = Object.freeze({
 
 const SCALE = 1_000_000n;
 const PAID_TIERS = new Set(['pro', 'max']);
+export const V24_MEDIA_PRICING = Object.freeze({
+  DEFAULT_IMAGE_MODEL: 'gpt-image-1',
+  IMAGE_GEN_KRW: 60,
+  IMAGE_GEN_MICRO_KRW: 60_000_000,
+  CODE_INTERPRETER_SESSION_KRW: 45,
+  CODE_INTERPRETER_SESSION_MICRO_KRW: 45_000_000,
+});
 
 function parseRateMicro(raw, allowZero = false) {
   const m = /^(\d{1,9})(?:\.(\d{1,6}))?$/.exec((raw ?? '').trim());
@@ -108,12 +115,35 @@ export function resolveOpenAIConfig(env, plan = 'free') {
   if (!planModel || planModel.length > 180 || /[\x00-\x1f\x7f]/.test(planModel)) return null;
 
   const vision = (env('YOGI_MODEL_VISION') ?? 'true').trim() !== 'false';
+  const rawImageModel = env('YOGI_IMAGE_MODEL')?.trim() || V24_MEDIA_PRICING.DEFAULT_IMAGE_MODEL;
+  const imageModel = (rawImageModel && rawImageModel.length <= 180 && !/[\x00-\x1f\x7f]/.test(rawImageModel))
+    ? rawImageModel
+    : V24_MEDIA_PRICING.DEFAULT_IMAGE_MODEL;
   return {
     apiKey,
     model: planModel,
+    imageModel,
     baseUrl: 'https://api.openai.com/v1',
     vision,
   };
+}
+
+export function resolveImageGenCostMicro(env) {
+  const raw = typeof env === 'function' ? env('YOGI_IMAGE_GEN_KRW') : '';
+  const parsed = typeof raw === 'string' && raw.trim() ? parseRateMicro(raw, false) : null;
+  if (parsed !== null && parsed <= BigInt(Number.MAX_SAFE_INTEGER)) {
+    return Number(parsed);
+  }
+  return V24_MEDIA_PRICING.IMAGE_GEN_MICRO_KRW;
+}
+
+export function resolveCodeInterpreterSessionMicro(env) {
+  const raw = typeof env === 'function' ? env('YOGI_CODE_INTERPRETER_KRW') : '';
+  const parsed = typeof raw === 'string' && raw.trim() ? parseRateMicro(raw, false) : null;
+  if (parsed !== null && parsed <= BigInt(Number.MAX_SAFE_INTEGER)) {
+    return Number(parsed);
+  }
+  return V24_MEDIA_PRICING.CODE_INTERPRETER_SESSION_MICRO_KRW;
 }
 
 export function pricingSchedule(env, modelName) {

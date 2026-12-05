@@ -1,25 +1,38 @@
-// Yogi v2.3 Edge Function router:
-// status, agent_step, web_search, realtime_session, checkout (Korea Groble KRW + Global Polar.sh USD),
-// start_trial, history_list, history_save, history_delete, profile_update.
-// 100% OpenAI API + strict Google JWT + atomic KRW/task ledger + Free/Pro/Max tier limits. Zero scheduled-work routes.
+// Yogi v2.4 Edge Function router:
+// status, agent_step, web_search, realtime_session, check_feature_quota, generate_image, code_interpreter,
+// checkout (Korea Groble KRW + Global Polar.sh USD), start_trial, history_list, history_save, history_delete, profile_update.
+// 100% OpenAI API + strict Google JWT + atomic KRW/task/feature ledger + Free/Pro/Max tier limits. Zero scheduled-work routes.
 import { createSupabase, problem } from '../_shared/supabase.mjs';
 import {
   PRESERVED_PRICING,
   V22_PRICING,
+  actualCostMicro,
   buildOfferCatalog,
   createPolarCheckoutSession,
   pricingSchedule,
   publicOffer,
   reserveCostMicro,
+  resolveCodeInterpreterSessionMicro,
+  resolveImageGenCostMicro,
   resolveOpenAIConfig,
 } from './billing.mjs';
-import { countAndBoundStep, runAgentStep, runWebSearch } from './openai.mjs';
+import {
+  countAndBoundStep,
+  runAgentStep,
+  runCodeInterpreter,
+  runImageGeneration,
+  runWebSearch,
+} from './openai.mjs';
 import { mintRealtimeSession } from './realtime.mjs';
 
 const EXTENSION_ORIGIN = 'chrome-extension://pkdhonmhnimkehmfdklgkgjieaeiiolc';
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_REQUEST_BYTES = 1_536 * 1024;
 const MAX_SCREENSHOT_B64 = 1_200_000;
+const FEATURE_QUOTA_NAMES = new Set(['background_task', 'light_file', 'rich_file', 'image_generation']);
+const IMAGE_SIZES = new Set(['1024x1024', '1536x1024', '1024x1536']);
+const IMAGE_QUALITIES = new Set(['low', 'medium', 'high', 'auto']);
+const RICH_FILE_FORMATS = new Set(['xlsx', 'docx', 'pdf', 'png', 'csv']);
 
 async function readJsonBody(request) {
   if (Number(request.headers.get('content-length')) > MAX_REQUEST_BYTES) {
@@ -79,8 +92,16 @@ function sanitizeCharacter(raw) {
     ? raw.persona
     : 'warm_polite';
   const customBio = typeof raw.customBio === 'string' ? raw.customBio.trim().replace(/[\r\n]+/g, ' ').slice(0, 160) : '';
-  if (!name && persona === 'warm_polite' && !customBio) return null;
-  return { name, persona, customBio };
+  const role = typeof raw.role === 'string' ? raw.role.trim().replace(/[\r\n]+/g, ' ').slice(0, 80) : '';
+  const instructions = typeof raw.instructions === 'string' ? raw.instructions.trim().replace(/[\r\n]+/g, ' ').slice(0, 300) : '';
+  if (!name && persona === 'warm_polite' && !customBio && !role && !instructions) return null;
+  return {
+    name,
+    persona,
+    customBio,
+    ...(role ? { role } : {}),
+    ...(instructions ? { instructions } : {}),
+  };
 }
 
 function sanitizeBoundedNonNegativeInt(raw, max) {
@@ -228,6 +249,61 @@ function concurrencyErrorMessage(plan, maxConcurrentTasks = 1) {
   return `동시에 최대 ${maxConcurrentTasks}개의 작업까지 실행할 수 있어요. 다른 작업이 끝난 뒤 이어서 실행해 주세요.`;
 }
 
+function featurePaywallMessage(feature, locale = 'ko') {
+  const isEn = locale === 'en';
+  if (feature === 'background_task') {
+    return isEn
+      ? 'Free includes 1 background task per day. Upgrade to Pro or Max for unlimited background tasks.'
+      : '무료 이용권은 하루 1건의 백그라운드 작업을 사용할 수 있어요. Pro/Max로 업그레이드하면 무제한으로 실행할 수 있어요.';
+  }
+  if (feature === 'light_file') {
+    return isEn
+      ? 'You have used your 1 free file download. Upgrade to Pro or Max for unlimited file creation.'
+      : '무료 체험 파일 생성(1회)을 이미 사용했어요. Pro/Max로 업그레이드하면 파일을 무제한으로 만들 수 있어요.';
+  }
+  if (feature === 'rich_file') {
+    return isEn
+      ? 'Excel, Word, PDF, and chart generation requires Pro or Max. Start your 7-day free trial or upgrade to unlock it.'
+      : '엑셀·워드·PDF·차트 파일 생성은 Pro/Max 전용 기능이에요. 7일 무료 체험 또는 Pro 업그레이드로 바로 사용해 보세요.';
+  }
+  return isEn
+    ? 'AI image generation requires Pro or Max. Start your 7-day free trial or upgrade to unlock it.'
+    : 'AI 이미지 생성은 Pro/Max 전용 기능이에요. 7일 무료 체험 또는 Pro 업그레이드로 바로 사용해 보세요.';
+}
+
+function defaultFeatureDenyReason(feature) {
+  if (feature === 'background_task') return 'background_daily_limit';
+  if (feature === 'light_file') return 'free_light_file_limit';
+  return 'pro_feature_required';
+}
+
+function paywallRequiredResponse(json, feature, quotaRes, locale = 'ko') {
+  return json({
+    code: 'paywall_required',
+    feature,
+    plan: quotaRes?.plan || 'free',
+    requiresUpgrade: true,
+    reason: quotaRes?.reason || defaultFeatureDenyReason(feature),
+    used: quotaRes?.used ?? 0,
+    limit: quotaRes?.limit ?? 0,
+    message: featurePaywallMessage(feature, locale),
+  }, 402);
+}
+
+function throwReservationError(reservation, duplicateMessage = '이미 처리한 요청이에요.') {
+  if (reservation?.reason === 'duplicate') throw problem(409, 'duplicate', duplicateMessage);
+  if (reservation?.reason === 'task_mismatch') throw problem(409, 'task_mismatch', '새 요청은 새 작업으로 시작해 주세요.');
+  if (reservation?.reason === 'task_limit') throw problem(429, 'task_limit', '한 작업의 최대 단계 수에 도달했어요.');
+  if (reservation?.reason === 'concurrency_limit') {
+    throw problem(429, 'concurrency_limit', concurrencyErrorMessage(reservation.plan, reservation.maxConcurrentTasks));
+  }
+  if (reservation?.reason === 'monthly_limit') {
+    const info = quotaErrorMessage(reservation.plan, reservation.usage, reservation.usagePeriod);
+    throw problem(429, 'monthly_limit', info.message, { quotaState: info.quotaState });
+  }
+  throw problem(503, 'network', '이용 권한을 확인하지 못했어요.');
+}
+
 function sanitizeConversationMessages(raw) {
   if (!Array.isArray(raw)) return [];
   return raw
@@ -289,6 +365,38 @@ export function createHandler(env, send = fetch) {
           const maxConcurrentTasks = Number.isInteger(status.maxConcurrentTasks)
             ? status.maxConcurrentTasks
             : fallbackConcurrent;
+          const isPaidActive = Boolean(status.isPaid ?? (status.plan !== 'free' && !status.trial));
+          const isProOrMaxOrTrial = Boolean(status.plan === 'pro' || status.plan === 'max' || status.trial);
+          const monthlyBudgetKrw = Number.isInteger(status.monthlyBudgetKrw)
+            ? status.monthlyBudgetKrw
+            : (isPaidActive && status.usage?.unit === 'krw' && Number.isFinite(status.usage?.limit)
+                ? Number(status.usage.limit)
+                : 0);
+          const legacyProUpgradeAvailable = typeof status.legacyProUpgradeAvailable === 'boolean'
+            ? status.legacyProUpgradeAvailable
+            : Boolean(
+                status.plan === 'pro' &&
+                !status.trial &&
+                monthlyBudgetKrw > 0 &&
+                monthlyBudgetKrw < V22_PRICING.PRO.monthlyBudgetKrw
+              );
+          const rawQuotas = status.quotas && typeof status.quotas === 'object' ? status.quotas : null;
+          const quotas = {
+            backgroundUsedToday: Number.isInteger(rawQuotas?.backgroundUsedToday) ? rawQuotas.backgroundUsedToday : 0,
+            backgroundDailyLimit: rawQuotas && 'backgroundDailyLimit' in rawQuotas
+              ? rawQuotas.backgroundDailyLimit
+              : (isProOrMaxOrTrial ? null : 1),
+            lightFilesUsed: Number.isInteger(rawQuotas?.lightFilesUsed) ? rawQuotas.lightFilesUsed : 0,
+            lightFilesLimit: rawQuotas && 'lightFilesLimit' in rawQuotas
+              ? rawQuotas.lightFilesLimit
+              : (isProOrMaxOrTrial ? null : 1),
+            imageGenAllowed: typeof rawQuotas?.imageGenAllowed === 'boolean'
+              ? rawQuotas.imageGenAllowed
+              : isProOrMaxOrTrial,
+            codeInterpreterAllowed: typeof rawQuotas?.codeInterpreterAllowed === 'boolean'
+              ? rawQuotas.codeInterpreterAllowed
+              : isProOrMaxOrTrial,
+          };
           return json({
             account: {
               email: user.email,
@@ -305,6 +413,9 @@ export function createHandler(env, send = fetch) {
             proUntil: status.proUntil,
             cancelAtPeriodEnd: status.cancelAtPeriodEnd,
             customPetsEnabled: Boolean(status.customPetsEnabled ?? (status.plan === 'pro' || status.plan === 'max')),
+            monthlyBudgetKrw,
+            legacyProUpgradeAvailable,
+            quotas,
             usagePeriod: status.usagePeriod,
             maxSteps: status.maxSteps,
             maxModelCalls: status.maxModelCalls,
@@ -346,6 +457,234 @@ export function createHandler(env, send = fetch) {
             aiReady,
             voiceReady: Boolean(env('YOGI_MODEL_API_KEY')?.trim()),
           });
+        }
+
+        case 'check_feature_quota': {
+          const feature = typeof body.feature === 'string' ? body.feature.trim() : '';
+          if (!FEATURE_QUOTA_NAMES.has(feature)) {
+            throw problem(400, 'invalid', '지원하지 않는 기능이에요.');
+          }
+          const locale = body.locale === 'en' ? 'en' : 'ko';
+          const quota = await db.rpc('yogi_consume_feature_quota', {
+            p_user_id: user.userId,
+            p_feature: feature,
+            p_consume: body.consume !== false,
+          });
+          if (quota?.allowed !== true) {
+            return paywallRequiredResponse(json, feature, quota, locale);
+          }
+          return json({
+            allowed: true,
+            feature,
+            plan: quota.plan || 'free',
+            used: quota.used ?? 0,
+            limit: quota.limit ?? null,
+          });
+        }
+
+        case 'generate_image': {
+          const prompt = typeof body.prompt === 'string' ? body.prompt.trim() : '';
+          if (!prompt || prompt.length > 2000) {
+            throw problem(400, 'invalid', '이미지 생성 프롬프트를 확인해 주세요.');
+          }
+          const size = body.size === undefined ? '1024x1024' : String(body.size).trim();
+          if (!IMAGE_SIZES.has(size)) {
+            throw problem(400, 'invalid', '지원하지 않는 이미지 크기예요.');
+          }
+          const quality = body.quality === undefined ? 'medium' : String(body.quality).trim();
+          if (!IMAGE_QUALITIES.has(quality)) {
+            throw problem(400, 'invalid', '지원하지 않는 이미지 품질 설정이에요.');
+          }
+          const locale = body.locale === 'en' ? 'en' : 'ko';
+
+          const quota = await db.rpc('yogi_consume_feature_quota', {
+            p_user_id: user.userId,
+            p_feature: 'image_generation',
+            p_consume: true,
+          });
+          if (quota?.allowed !== true) {
+            return paywallRequiredResponse(json, 'image_generation', quota, locale);
+          }
+
+          const activeConfig = resolveOpenAIConfig(env, quota.plan || 'pro');
+          if (!activeConfig) {
+            throw problem(503, 'setup', '운영자가 OpenAI API 설정을 확인해야 해요.');
+          }
+
+          const imageCostMicro = resolveImageGenCostMicro(env);
+          const taskId = typeof body.taskId === 'string' && UUID_RE.test(body.taskId.trim())
+            ? body.taskId.trim()
+            : crypto.randomUUID();
+          const observationId = typeof body.observationId === 'string' && UUID_RE.test(body.observationId.trim())
+            ? body.observationId.trim()
+            : crypto.randomUUID();
+          const goal = typeof body.goal === 'string' && body.goal.trim()
+            ? body.goal.trim().slice(0, 2000)
+            : prompt;
+
+          const reservation = await db.rpc('yogi_reserve_step', {
+            p_user_id: user.userId,
+            p_task_id: taskId,
+            p_observation_id: observationId,
+            p_goal_hash: await sha256Hex(goal),
+            p_reserve_micro_krw: imageCostMicro,
+            p_min_micro_krw: imageCostMicro,
+          });
+          if (reservation?.allowed !== true) {
+            throwReservationError(reservation, '이미 처리한 이미지 생성 요청이에요.');
+          }
+
+          let settledOrRolledBack = false;
+          const rollback = async () => {
+            if (settledOrRolledBack) return;
+            settledOrRolledBack = true;
+            await db.rpc('yogi_rollback_step', { p_user_id: user.userId, p_observation_id: observationId }).catch(() => {});
+          };
+          const settle = async (_usage, actualMicro = imageCostMicro) => {
+            if (settledOrRolledBack) return;
+            settledOrRolledBack = true;
+            const rawCharge = Number.isSafeInteger(actualMicro) && actualMicro >= 0 ? actualMicro : imageCostMicro;
+            const capped = reservation.unit === 'krw'
+              ? Math.min(rawCharge, Number.isSafeInteger(reservation.reservedMicroKrw) ? reservation.reservedMicroKrw : rawCharge)
+              : 0;
+            await db.rpc('yogi_settle_step', {
+              p_user_id: user.userId,
+              p_observation_id: observationId,
+              p_actual_micro_krw: capped,
+            }).catch(() => {});
+          };
+
+          try {
+            const imgRes = await runImageGeneration({
+              config: activeConfig,
+              prompt,
+              size,
+              quality,
+              send,
+              signal: request.signal,
+              billing: { settle, rollback },
+            });
+            if (!settledOrRolledBack) {
+              await settle(imgRes.usage, imageCostMicro);
+            }
+            return json({
+              imageDataUrl: imgRes.imageDataUrl,
+              revisedPrompt: imgRes.revisedPrompt,
+              mimeType: imgRes.mimeType,
+              filename: imgRes.filename,
+              usage: imgRes.usage,
+              plan: reservation.plan,
+            });
+          } catch (err) {
+            if (!request.signal.aborted) {
+              await rollback();
+            }
+            throw err;
+          }
+        }
+
+        case 'code_interpreter': {
+          const task = typeof body.task === 'string' ? body.task.trim() : '';
+          if (!task || task.length > 4000) {
+            throw problem(400, 'invalid', '파일 생성 요청 내용을 확인해 주세요.');
+          }
+          const outputFormat = body.outputFormat === undefined ? 'xlsx' : String(body.outputFormat).trim().toLowerCase();
+          if (!RICH_FILE_FORMATS.has(outputFormat)) {
+            throw problem(400, 'invalid', '지원하지 않는 파일 형식이에요.');
+          }
+          const dataSummary = typeof body.dataSummary === 'string' ? body.dataSummary.trim().slice(0, 12_000) : '';
+          const locale = body.locale === 'en' ? 'en' : 'ko';
+
+          const quota = await db.rpc('yogi_consume_feature_quota', {
+            p_user_id: user.userId,
+            p_feature: 'rich_file',
+            p_consume: true,
+          });
+          if (quota?.allowed !== true) {
+            return paywallRequiredResponse(json, 'rich_file', quota, locale);
+          }
+
+          const activeConfig = resolveOpenAIConfig(env, quota.plan || 'pro');
+          if (!activeConfig) {
+            throw problem(503, 'setup', '운영자가 OpenAI API 설정을 확인해야 해요.');
+          }
+
+          const sessionFeeMicro = resolveCodeInterpreterSessionMicro(env);
+          const proPricingReady = Boolean(pricingSchedule(env, activeConfig.model));
+          const tokenUpperHold = proPricingReady ? reserveCostMicro(env, activeConfig.model, 12_000, 2400) : 0;
+          const tokenMinHold = proPricingReady ? reserveCostMicro(env, activeConfig.model, 1, PRESERVED_PRICING.MIN_OUTPUT_TOKENS) : 1;
+          const upperHold = tokenUpperHold + sessionFeeMicro;
+          const minHold = tokenMinHold + sessionFeeMicro;
+
+          const taskId = typeof body.taskId === 'string' && UUID_RE.test(body.taskId.trim())
+            ? body.taskId.trim()
+            : crypto.randomUUID();
+          const observationId = typeof body.observationId === 'string' && UUID_RE.test(body.observationId.trim())
+            ? body.observationId.trim()
+            : crypto.randomUUID();
+          const goal = typeof body.goal === 'string' && body.goal.trim()
+            ? body.goal.trim().slice(0, 2000)
+            : task;
+
+          const reservation = await db.rpc('yogi_reserve_step', {
+            p_user_id: user.userId,
+            p_task_id: taskId,
+            p_observation_id: observationId,
+            p_goal_hash: await sha256Hex(goal),
+            p_reserve_micro_krw: upperHold,
+            p_min_micro_krw: minHold,
+          });
+          if (reservation?.allowed !== true) {
+            throwReservationError(reservation, '이미 처리한 파일 생성 요청이에요.');
+          }
+
+          let settledOrRolledBack = false;
+          const rollback = async () => {
+            if (settledOrRolledBack) return;
+            settledOrRolledBack = true;
+            await db.rpc('yogi_rollback_step', { p_user_id: user.userId, p_observation_id: observationId }).catch(() => {});
+          };
+          const settle = async (usage) => {
+            if (settledOrRolledBack) return;
+            settledOrRolledBack = true;
+            const tokenMicro = usage ? (actualCostMicro(env, activeConfig.model, usage) ?? 0) : 0;
+            const rawCharge = tokenMicro + sessionFeeMicro;
+            const capped = reservation.unit === 'krw'
+              ? Math.min(rawCharge, Number.isSafeInteger(reservation.reservedMicroKrw) ? reservation.reservedMicroKrw : rawCharge)
+              : 0;
+            await db.rpc('yogi_settle_step', {
+              p_user_id: user.userId,
+              p_observation_id: observationId,
+              p_actual_micro_krw: capped,
+            }).catch(() => {});
+          };
+
+          try {
+            const ciRes = await runCodeInterpreter({
+              config: activeConfig,
+              task,
+              outputFormat,
+              dataSummary,
+              locale,
+              send,
+              signal: request.signal,
+              billing: { settle, rollback },
+            });
+            if (!settledOrRolledBack) {
+              await settle(ciRes.usage);
+            }
+            return json({
+              summary: ciRes.summary,
+              files: ciRes.files,
+              usage: ciRes.usage,
+              plan: reservation.plan,
+            });
+          } catch (err) {
+            if (!request.signal.aborted) {
+              await rollback();
+            }
+            throw err;
+          }
         }
 
         case 'checkout': {

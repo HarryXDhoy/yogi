@@ -8,17 +8,23 @@ import { fileURLToPath } from 'node:url';
 import {
   PRESERVED_PRICING,
   V22_PRICING,
+  V24_MEDIA_PRICING,
   actualCostMicro,
   buildOfferCatalog,
   pricingSchedule,
   reserveCostMicro,
+  resolveCodeInterpreterSessionMicro,
+  resolveImageGenCostMicro,
   resolveOpenAIConfig,
 } from '../functions/yogi-api/billing.mjs';
 import { createHandler } from '../functions/yogi-api/handler.mjs';
 import {
+  MAX_CONTAINER_FILE_BYTES,
   estimateInputTokensLocal,
   resolveReasoningEffort,
   resolveVisionDetail,
+  runCodeInterpreter,
+  runImageGeneration,
 } from '../functions/yogi-api/openai.mjs';
 import { AGENT_TOOLS, buildAgentInstructions } from '../functions/yogi-api/tools.mjs';
 import { createWebhook } from '../functions/groble-webhook/webhook.mjs';
@@ -1456,4 +1462,894 @@ test('v2.3 scroll tool schema includes optional ref and buildAgentInstructions t
     assert.match(prompt, /activeModal/);
     assert.match(prompt, /scroll\(\{\s*ref/);
   }
+});
+
+test('v2.4 status returns monthlyBudgetKrw, legacyProUpgradeAvailable, and quotas across Free, Trial, Legacy Pro, New Pro, and Max', async () => {
+  const cases = [
+    {
+      name: 'Legacy 4,500 Pro (fallback derivation when RPC omits v2.4 fields)',
+      rpcStatus: {
+        plan: 'pro',
+        isPaid: true,
+        trial: false,
+        trialEligible: false,
+        billingMonths: 1,
+        provider: 'groble',
+        currency: 'KRW',
+        proUntil: '2027-01-05T00:00:00Z',
+        cancelAtPeriodEnd: false,
+        usagePeriod: 'month',
+        maxSteps: 256,
+        maxModelCalls: 515,
+        maxConcurrentTasks: 2,
+        usage: { unit: 'krw', used: 1200, limit: 4500, resetsAt: '2027-01-05T00:00:00Z' },
+      },
+      expectedBudget: 4500,
+      expectedLegacy: true,
+      expectedQuotas: {
+        backgroundUsedToday: 0,
+        backgroundDailyLimit: null,
+        lightFilesUsed: 0,
+        lightFilesLimit: null,
+        imageGenAllowed: true,
+        codeInterpreterAllowed: true,
+      },
+    },
+    {
+      name: 'New v2.2 8,900 Pro',
+      rpcStatus: {
+        plan: 'pro',
+        isPaid: true,
+        trial: false,
+        trialEligible: false,
+        billingMonths: 1,
+        provider: 'polar',
+        currency: 'USD',
+        monthlyBudgetKrw: 8900,
+        legacyProUpgradeAvailable: false,
+        quotas: {
+          backgroundUsedToday: 0,
+          backgroundDailyLimit: null,
+          lightFilesUsed: 0,
+          lightFilesLimit: null,
+          imageGenAllowed: true,
+          codeInterpreterAllowed: true,
+        },
+        proUntil: '2027-01-05T00:00:00Z',
+        cancelAtPeriodEnd: false,
+        usagePeriod: 'month',
+        maxSteps: 256,
+        maxModelCalls: 515,
+        maxConcurrentTasks: 2,
+        usage: { unit: 'krw', used: 500, limit: 8900, resetsAt: '2027-01-05T00:00:00Z' },
+      },
+      expectedBudget: 8900,
+      expectedLegacy: false,
+      expectedQuotas: {
+        backgroundUsedToday: 0,
+        backgroundDailyLimit: null,
+        lightFilesUsed: 0,
+        lightFilesLimit: null,
+        imageGenAllowed: true,
+        codeInterpreterAllowed: true,
+      },
+    },
+    {
+      name: 'Active 7-Day Pro Trial',
+      rpcStatus: {
+        plan: 'pro',
+        isPaid: false,
+        trial: true,
+        trialEligible: false,
+        billingMonths: null,
+        proUntil: '2026-12-13T00:00:00Z',
+        cancelAtPeriodEnd: false,
+        usagePeriod: 'trial',
+        maxSteps: 256,
+        maxModelCalls: 515,
+        maxConcurrentTasks: 2,
+        usage: { unit: 'tasks', used: 4, limit: 30, resetsAt: '2026-12-13T00:00:00Z' },
+      },
+      expectedBudget: 0,
+      expectedLegacy: false,
+      expectedQuotas: {
+        backgroundUsedToday: 0,
+        backgroundDailyLimit: null,
+        lightFilesUsed: 0,
+        lightFilesLimit: null,
+        imageGenAllowed: true,
+        codeInterpreterAllowed: true,
+      },
+    },
+    {
+      name: 'Max 18,900',
+      rpcStatus: {
+        plan: 'max',
+        isPaid: true,
+        trial: false,
+        trialEligible: false,
+        billingMonths: 12,
+        monthlyBudgetKrw: 18900,
+        legacyProUpgradeAvailable: false,
+        proUntil: '2027-12-05T00:00:00Z',
+        cancelAtPeriodEnd: false,
+        usagePeriod: 'month',
+        maxSteps: 512,
+        maxModelCalls: 1024,
+        maxConcurrentTasks: 6,
+        usage: { unit: 'krw', used: 2000, limit: 18900, resetsAt: '2027-01-05T00:00:00Z' },
+      },
+      expectedBudget: 18900,
+      expectedLegacy: false,
+      expectedQuotas: {
+        backgroundUsedToday: 0,
+        backgroundDailyLimit: null,
+        lightFilesUsed: 0,
+        lightFilesLimit: null,
+        imageGenAllowed: true,
+        codeInterpreterAllowed: true,
+      },
+    },
+    {
+      name: 'Free with 1 background task used today',
+      rpcStatus: {
+        plan: 'free',
+        isPaid: false,
+        trial: false,
+        trialEligible: true,
+        billingMonths: null,
+        monthlyBudgetKrw: 0,
+        legacyProUpgradeAvailable: false,
+        quotas: {
+          backgroundUsedToday: 1,
+          backgroundDailyLimit: 1,
+          lightFilesUsed: 0,
+          lightFilesLimit: 1,
+          imageGenAllowed: false,
+          codeInterpreterAllowed: false,
+        },
+        proUntil: null,
+        cancelAtPeriodEnd: false,
+        usagePeriod: 'month',
+        maxSteps: 30,
+        maxModelCalls: 33,
+        maxConcurrentTasks: 1,
+        usage: { unit: 'tasks', used: 2, limit: 10, resetsAt: '2027-01-01T00:00:00Z' },
+      },
+      expectedBudget: 0,
+      expectedLegacy: false,
+      expectedQuotas: {
+        backgroundUsedToday: 1,
+        backgroundDailyLimit: 1,
+        lightFilesUsed: 0,
+        lightFilesLimit: 1,
+        imageGenAllowed: false,
+        codeInterpreterAllowed: false,
+      },
+    },
+  ];
+
+  for (const tc of cases) {
+    const fakeFetch = async (url) => {
+      const href = String(url);
+      if (href.endsWith('/auth/v1/user')) {
+        return Response.json({ id: USER_ID, email: 'status@example.com', identities: [{ provider: 'google' }] });
+      }
+      if (href.endsWith('/rest/v1/rpc/yogi_status')) {
+        return Response.json(tc.rpcStatus);
+      }
+      throw new Error('Unexpected fetch: ' + href);
+    };
+    const handler = createHandler(makeEnv(), fakeFetch);
+    const res = await handler(new Request('https://zozcmydtvlqinyvevigs.supabase.co/functions/v1/yogi-api', {
+      method: 'POST',
+      headers: { origin: EXT_ORIGIN, authorization: 'Bearer valid.jwt', 'content-type': 'application/json' },
+      body: JSON.stringify({ action: 'status' }),
+    }));
+    assert.equal(res.status, 200, tc.name);
+    const data = await res.json();
+    assert.equal(data.monthlyBudgetKrw, tc.expectedBudget, tc.name);
+    assert.equal(data.legacyProUpgradeAvailable, tc.expectedLegacy, tc.name);
+    assert.deepEqual(data.quotas, tc.expectedQuotas, tc.name);
+  }
+});
+
+test('v2.4 check_feature_quota enforces Free limits with 402 paywall_required and allows Pro/Max unlimited', async () => {
+  let currentPlan = 'free';
+  let bgUsed = 0;
+  let lightFilesUsed = 0;
+  const rpcCalls = [];
+
+  const fakeFetch = async (url, init) => {
+    const href = String(url);
+    if (href.endsWith('/auth/v1/user')) {
+      return Response.json({ id: USER_ID, email: 'quota@example.com', identities: [{ provider: 'google' }] });
+    }
+    if (href.endsWith('/rest/v1/rpc/yogi_consume_feature_quota')) {
+      const args = JSON.parse(init.body);
+      rpcCalls.push(args);
+      const { p_feature: feat, p_consume: consume } = args;
+      if (currentPlan === 'pro' || currentPlan === 'max') {
+        return Response.json({ allowed: true, plan: currentPlan, feature: feat, reason: null, used: 0, limit: null });
+      }
+      if (feat === 'background_task') {
+        if (bgUsed >= 1) {
+          return Response.json({ allowed: false, plan: 'free', feature: feat, reason: 'background_daily_limit', used: bgUsed, limit: 1 });
+        }
+        if (consume) bgUsed += 1;
+        return Response.json({ allowed: true, plan: 'free', feature: feat, reason: null, used: bgUsed, limit: 1 });
+      }
+      if (feat === 'light_file') {
+        if (lightFilesUsed >= 1) {
+          return Response.json({ allowed: false, plan: 'free', feature: feat, reason: 'free_light_file_limit', used: lightFilesUsed, limit: 1 });
+        }
+        if (consume) lightFilesUsed += 1;
+        return Response.json({ allowed: true, plan: 'free', feature: feat, reason: null, used: lightFilesUsed, limit: 1 });
+      }
+      return Response.json({ allowed: false, plan: 'free', feature: feat, reason: 'pro_feature_required', used: 0, limit: 0 });
+    }
+    throw new Error('Unexpected fetch: ' + href);
+  };
+
+  const handler = createHandler(makeEnv(), fakeFetch);
+  const callQuota = (body) => handler(new Request('https://zozcmydtvlqinyvevigs.supabase.co/functions/v1/yogi-api', {
+    method: 'POST',
+    headers: { origin: EXT_ORIGIN, authorization: 'Bearer valid.jwt', 'content-type': 'application/json' },
+    body: JSON.stringify({ action: 'check_feature_quota', ...body }),
+  }));
+
+  // Dry-run check does not consume
+  const dryRes = await callQuota({ feature: 'background_task', consume: false });
+  assert.equal(dryRes.status, 200);
+  assert.equal(rpcCalls.at(-1).p_consume, false);
+  assert.equal((await dryRes.json()).used, 0);
+
+  // Free 1st background_task allowed, 2nd -> 402 paywall_required
+  const bg1 = await callQuota({ feature: 'background_task' });
+  assert.equal(bg1.status, 200);
+  assert.deepEqual(await bg1.json(), { allowed: true, feature: 'background_task', plan: 'free', used: 1, limit: 1 });
+
+  const bg2 = await callQuota({ feature: 'background_task' });
+  assert.equal(bg2.status, 402);
+  const bg2Body = await bg2.json();
+  assert.equal(bg2Body.code, 'paywall_required');
+  assert.equal(bg2Body.feature, 'background_task');
+  assert.equal(bg2Body.plan, 'free');
+  assert.equal(bg2Body.requiresUpgrade, true);
+  assert.equal(bg2Body.reason, 'background_daily_limit');
+  assert.equal(bg2Body.used, 1);
+  assert.equal(bg2Body.limit, 1);
+
+  // Free 1st light_file allowed, 2nd -> 402 paywall_required
+  const lf1 = await callQuota({ feature: 'light_file' });
+  assert.equal(lf1.status, 200);
+  assert.equal((await lf1.json()).used, 1);
+
+  const lf2 = await callQuota({ feature: 'light_file' });
+  assert.equal(lf2.status, 402);
+  const lf2Body = await lf2.json();
+  assert.equal(lf2Body.code, 'paywall_required');
+  assert.equal(lf2Body.reason, 'free_light_file_limit');
+  assert.equal(lf2Body.requiresUpgrade, true);
+
+  // Free 1st rich_file & 1st image_generation -> immediate 402 paywall_required
+  for (const feat of ['rich_file', 'image_generation']) {
+    const blocked = await callQuota({ feature: feat });
+    assert.equal(blocked.status, 402);
+    const body = await blocked.json();
+    assert.equal(body.code, 'paywall_required');
+    assert.equal(body.feature, feat);
+    assert.equal(body.plan, 'free');
+    assert.equal(body.requiresUpgrade, true);
+    assert.equal(body.reason, 'pro_feature_required');
+    assert.equal(body.limit, 0);
+  }
+
+  // Invalid feature -> 400
+  const badFeat = await callQuota({ feature: 'scheduled_cron' });
+  assert.equal(badFeat.status, 400);
+
+  // Pro & Max allowed unlimited across all 4 features
+  for (const paidPlan of ['pro', 'max']) {
+    currentPlan = paidPlan;
+    for (const feat of ['background_task', 'light_file', 'rich_file', 'image_generation']) {
+      const ok = await callQuota({ feature: feat });
+      assert.equal(ok.status, 200);
+      const data = await ok.json();
+      assert.equal(data.allowed, true);
+      assert.equal(data.plan, paidPlan);
+      assert.equal(data.limit, null);
+    }
+  }
+});
+
+test('v2.4 generate_image blocks Free with 402, calls OpenAI /v1/images/generations for Pro, settles KRW, supports URL fallback, and rolls back on 5xx', async () => {
+  // Cost helpers + env override validation
+  assert.equal(resolveImageGenCostMicro(makeEnv()), 60_000_000);
+  assert.equal(resolveImageGenCostMicro(makeEnv({ YOGI_IMAGE_GEN_KRW: '75' })), 75_000_000);
+  assert.equal(resolveImageGenCostMicro(makeEnv({ YOGI_IMAGE_GEN_KRW: 'invalid' })), V24_MEDIA_PRICING.IMAGE_GEN_MICRO_KRW);
+  assert.equal(resolveOpenAIConfig(makeEnv(), 'pro').imageModel, 'gpt-image-1');
+  assert.equal(resolveOpenAIConfig(makeEnv({ YOGI_IMAGE_MODEL: 'gpt-image-1.5' }), 'pro').imageModel, 'gpt-image-1.5');
+
+  // 1. Free user blocked with 402 before OpenAI or reservation
+  let openAiCalled = false;
+  const freeHandler = createHandler(makeEnv(), async (url) => {
+    const href = String(url);
+    if (href.endsWith('/auth/v1/user')) {
+      return Response.json({ id: USER_ID, email: 'free@example.com', identities: [{ provider: 'google' }] });
+    }
+    if (href.endsWith('/rest/v1/rpc/yogi_consume_feature_quota')) {
+      return Response.json({ allowed: false, plan: 'free', feature: 'image_generation', reason: 'pro_feature_required', used: 0, limit: 0 });
+    }
+    openAiCalled = true;
+    throw new Error('Must not call ' + href);
+  });
+  const freeRes = await freeHandler(new Request('https://zozcmydtvlqinyvevigs.supabase.co/functions/v1/yogi-api', {
+    method: 'POST',
+    headers: { origin: EXT_ORIGIN, authorization: 'Bearer valid.jwt', 'content-type': 'application/json' },
+    body: JSON.stringify({ action: 'generate_image', prompt: '귀여운 보라색 요기 캐릭터' }),
+  }));
+  assert.equal(freeRes.status, 402);
+  const freeBody = await freeRes.json();
+  assert.equal(freeBody.code, 'paywall_required');
+  assert.equal(freeBody.feature, 'image_generation');
+  assert.equal(freeBody.requiresUpgrade, true);
+  assert.equal(openAiCalled, false);
+
+  // 2. Pro user generates image via OpenAI /v1/images/generations, reserves & settles exact KRW cost
+  const rpcCalls = [];
+  let capturedImagePayload = null;
+  const fakePngB64 = Buffer.from('fake-png-bytes-yogi-v24').toString('base64');
+  const proHandler = createHandler(makeEnv(), async (url, init) => {
+    const href = String(url);
+    if (href.endsWith('/auth/v1/user')) {
+      return Response.json({ id: USER_ID, email: 'pro@example.com', identities: [{ provider: 'google' }] });
+    }
+    if (href.includes('/rest/v1/rpc/')) {
+      const fn = href.split('/rest/v1/rpc/')[1];
+      const args = JSON.parse(init.body);
+      rpcCalls.push({ fn, args });
+      if (fn === 'yogi_consume_feature_quota') {
+        return Response.json({ allowed: true, plan: 'pro', feature: 'image_generation', reason: null, used: 0, limit: null });
+      }
+      if (fn === 'yogi_reserve_step') {
+        return Response.json({ allowed: true, plan: 'pro', unit: 'krw', reservedMicroKrw: args.p_reserve_micro_krw });
+      }
+      return Response.json(true);
+    }
+    if (href === 'https://api.openai.com/v1/images/generations') {
+      capturedImagePayload = JSON.parse(init.body);
+      return Response.json({
+        created: 1733443200,
+        data: [{ b64_json: fakePngB64, revised_prompt: 'A cute purple Yogi cursor mascot' }],
+        usage: { total_tokens: 1200, input_tokens: 40, output_tokens: 1160 },
+      });
+    }
+    throw new Error('Unexpected fetch: ' + href);
+  });
+
+  const proRes = await proHandler(new Request('https://zozcmydtvlqinyvevigs.supabase.co/functions/v1/yogi-api', {
+    method: 'POST',
+    headers: { origin: EXT_ORIGIN, authorization: 'Bearer valid.jwt', 'content-type': 'application/json' },
+    body: JSON.stringify({
+      action: 'generate_image',
+      taskId: TASK_ID,
+      observationId: OBS_ID,
+      prompt: '귀여운 보라색 요기 캐릭터',
+      size: '1536x1024',
+      quality: 'medium',
+    }),
+  }));
+  assert.equal(proRes.status, 200);
+  const proData = await proRes.json();
+  assert.equal(capturedImagePayload.model, 'gpt-image-1');
+  assert.equal(capturedImagePayload.size, '1536x1024');
+  assert.equal(capturedImagePayload.quality, 'medium');
+  assert.equal(capturedImagePayload.n, 1);
+  assert.equal(proData.imageDataUrl, `data:image/png;base64,${fakePngB64}`);
+  assert.equal(proData.revisedPrompt, 'A cute purple Yogi cursor mascot');
+  assert.equal(proData.mimeType, 'image/png');
+  assert.match(proData.filename, /^yogi-image-\d+\.png$/);
+  assert.deepEqual(rpcCalls.map((c) => c.fn), ['yogi_consume_feature_quota', 'yogi_reserve_step', 'yogi_settle_step']);
+  assert.equal(rpcCalls[1].args.p_reserve_micro_krw, 60_000_000);
+  assert.equal(rpcCalls[2].args.p_actual_micro_krw, 60_000_000);
+
+  // 3. Direct runImageGeneration supports OpenAI CDN URL fallback & rejects non-OpenAI hosts
+  const urlRes = await runImageGeneration({
+    config: { apiKey: 'sk-test', baseUrl: 'https://api.openai.com/v1', imageModel: 'gpt-image-1' },
+    prompt: 'minimalist icon',
+    send: async (url) => {
+      const href = String(url);
+      if (href === 'https://api.openai.com/v1/images/generations') {
+        return Response.json({ data: [{ url: 'https://oaidalleapiprodscus.blob.core.windows.net/private/img.png' }] });
+      }
+      if (href === 'https://oaidalleapiprodscus.blob.core.windows.net/private/img.png') {
+        return new Response(Uint8Array.from([137, 80, 78, 71]), { headers: { 'content-type': 'image/png' } });
+      }
+      throw new Error('Unexpected URL: ' + href);
+    },
+  });
+  assert.equal(urlRes.imageDataUrl, 'data:image/png;base64,iVBORw==');
+  assert.equal(urlRes.mimeType, 'image/png');
+
+  await assert.rejects(
+    () => runImageGeneration({
+      config: { apiKey: 'sk-test', baseUrl: 'https://api.openai.com/v1', imageModel: 'gpt-image-1' },
+      prompt: 'ssrf check',
+      send: async () => Response.json({ data: [{ url: 'https://evil.example/img.png' }] }),
+    }),
+    (err) => err.status === 502 && err.code === 'invalid'
+  );
+
+  await assert.rejects(
+    () => runImageGeneration({
+      config: { apiKey: 'sk-test', baseUrl: 'https://api.anthropic.com/v1', imageModel: 'gpt-image-1' },
+      prompt: 'test',
+      send: async () => { throw new Error('must not fetch'); },
+    }),
+    (err) => err.status === 503 && err.code === 'setup'
+  );
+
+  // 4. Verified OpenAI 5xx rolls back reservation exactly once
+  const failRpcs = [];
+  const errHandler = createHandler(makeEnv(), async (url, init) => {
+    const href = String(url);
+    if (href.endsWith('/auth/v1/user')) {
+      return Response.json({ id: USER_ID, email: 'pro@example.com', identities: [{ provider: 'google' }] });
+    }
+    if (href.includes('/rest/v1/rpc/')) {
+      const fn = href.split('/rest/v1/rpc/')[1];
+      failRpcs.push(fn);
+      if (fn === 'yogi_consume_feature_quota') return Response.json({ allowed: true, plan: 'pro', feature: 'image_generation', limit: null });
+      if (fn === 'yogi_reserve_step') return Response.json({ allowed: true, plan: 'pro', unit: 'krw', reservedMicroKrw: 60_000_000 });
+      return Response.json(true);
+    }
+    if (href === 'https://api.openai.com/v1/images/generations') {
+      return new Response(JSON.stringify({ error: { type: 'server_error', message: 'upstream 502' } }), {
+        status: 502,
+        headers: { 'content-type': 'application/json' },
+      });
+    }
+    throw new Error('Unexpected fetch: ' + href);
+  });
+  const errRes = await errHandler(new Request('https://zozcmydtvlqinyvevigs.supabase.co/functions/v1/yogi-api', {
+    method: 'POST',
+    headers: { origin: EXT_ORIGIN, authorization: 'Bearer valid.jwt', 'content-type': 'application/json' },
+    body: JSON.stringify({ action: 'generate_image', prompt: 'fail test' }),
+  }));
+  assert.equal(errRes.status, 502);
+  assert.deepEqual(failRpcs, ['yogi_consume_feature_quota', 'yogi_reserve_step', 'yogi_rollback_step']);
+});
+
+test('v2.4 code_interpreter blocks Free with 402, fetches container files with 8MB guard, and settles tokens + session fee with zero overage', async () => {
+  assert.equal(resolveCodeInterpreterSessionMicro(makeEnv()), 45_000_000);
+  assert.equal(resolveCodeInterpreterSessionMicro(makeEnv({ YOGI_CODE_INTERPRETER_KRW: '55' })), 55_000_000);
+  assert.equal(MAX_CONTAINER_FILE_BYTES, 8 * 1024 * 1024);
+
+  // 1. Free blocked with 402 paywall_required
+  const freeHandler = createHandler(makeEnv(), async (url) => {
+    const href = String(url);
+    if (href.endsWith('/auth/v1/user')) {
+      return Response.json({ id: USER_ID, email: 'free@example.com', identities: [{ provider: 'google' }] });
+    }
+    if (href.endsWith('/rest/v1/rpc/yogi_consume_feature_quota')) {
+      return Response.json({ allowed: false, plan: 'free', feature: 'rich_file', reason: 'pro_feature_required', used: 0, limit: 0 });
+    }
+    throw new Error('Unexpected fetch: ' + href);
+  });
+  const freeRes = await freeHandler(new Request('https://zozcmydtvlqinyvevigs.supabase.co/functions/v1/yogi-api', {
+    method: 'POST',
+    headers: { origin: EXT_ORIGIN, authorization: 'Bearer valid.jwt', 'content-type': 'application/json' },
+    body: JSON.stringify({ action: 'code_interpreter', task: '매출 엑셀 만들어줘', outputFormat: 'xlsx' }),
+  }));
+  assert.equal(freeRes.status, 402);
+  const freeErr = await freeRes.json();
+  assert.equal(freeErr.code, 'paywall_required');
+  assert.equal(freeErr.feature, 'rich_file');
+  assert.equal(freeErr.requiresUpgrade, true);
+
+  // 2. Pro executes Responses API code_interpreter, downloads container file, settles tokens + 45 KRW session fee
+  const rpcCalls = [];
+  let capturedBody = null;
+  let capturedContainerAuth = null;
+  const fakeXlsxBytes = Uint8Array.from([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00, 0x00, 0x00]);
+  const proHandler = createHandler(makeEnv(), async (url, init) => {
+    const href = String(url);
+    if (href.endsWith('/auth/v1/user')) {
+      return Response.json({ id: USER_ID, email: 'pro@example.com', identities: [{ provider: 'google' }] });
+    }
+    if (href.includes('/rest/v1/rpc/')) {
+      const fn = href.split('/rest/v1/rpc/')[1];
+      const args = JSON.parse(init.body);
+      rpcCalls.push({ fn, args });
+      if (fn === 'yogi_consume_feature_quota') return Response.json({ allowed: true, plan: 'pro', feature: 'rich_file', limit: null });
+      if (fn === 'yogi_reserve_step') return Response.json({ allowed: true, plan: 'pro', unit: 'krw', reservedMicroKrw: args.p_reserve_micro_krw });
+      return Response.json(true);
+    }
+    if (href === 'https://api.openai.com/v1/responses') {
+      capturedBody = JSON.parse(init.body);
+      return Response.json({
+        id: 'resp_ci_1',
+        status: 'completed',
+        model: 'gpt-6.2-sol',
+        usage: { input_tokens: 1000, input_tokens_details: { cached_tokens: 0 }, output_tokens: 500 },
+        output: [
+          { type: 'code_interpreter_call', id: 'ci_1', container_id: 'cntr_abc123', status: 'completed' },
+          {
+            type: 'message',
+            role: 'assistant',
+            content: [
+              {
+                type: 'output_text',
+                text: '월별 매출 비교 엑셀 파일(sales-report.xlsx)을 완성했어요.',
+                annotations: [
+                  {
+                    type: 'container_file_citation',
+                    container_id: 'cntr_abc123',
+                    file_id: 'cfile_xyz789',
+                    filename: 'sales-report.xlsx',
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      });
+    }
+    if (href === 'https://api.openai.com/v1/containers/cntr_abc123/files/cfile_xyz789/content') {
+      capturedContainerAuth = init.headers?.authorization;
+      return new Response(fakeXlsxBytes, {
+        status: 200,
+        headers: { 'content-type': 'application/octet-stream' },
+      });
+    }
+    throw new Error('Unexpected fetch: ' + href);
+  });
+
+  const proRes = await proHandler(new Request('https://zozcmydtvlqinyvevigs.supabase.co/functions/v1/yogi-api', {
+    method: 'POST',
+    headers: { origin: EXT_ORIGIN, authorization: 'Bearer valid.jwt', 'content-type': 'application/json' },
+    body: JSON.stringify({
+      action: 'code_interpreter',
+      task: '월별 매출 비교 엑셀 표 만들어줘',
+      outputFormat: 'xlsx',
+      dataSummary: '1월: 100만원, 2월: 150만원',
+      locale: 'ko',
+    }),
+  }));
+  assert.equal(proRes.status, 200);
+  const proData = await proRes.json();
+  assert.deepEqual(capturedBody.tools, [{ type: 'code_interpreter', container: { type: 'auto' } }]);
+  assert.equal(capturedContainerAuth, 'Bearer sk-test-openai-only-key');
+  assert.match(proData.summary, /sales-report\.xlsx/);
+  assert.equal(proData.files.length, 1);
+  assert.equal(proData.files[0].filename, 'sales-report.xlsx');
+  assert.equal(proData.files[0].mimeType, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  assert.equal(proData.files[0].sizeBytes, fakeXlsxBytes.byteLength);
+  assert.equal(proData.files[0].base64, Buffer.from(fakeXlsxBytes).toString('base64'));
+  // Token cost: 1000*2800 + 500*14000 = 2,800,000 + 7,000,000 = 9,800,000 + session 45,000,000 = 54,800,000
+  assert.equal(rpcCalls[2].fn, 'yogi_settle_step');
+  assert.equal(rpcCalls[2].args.p_actual_micro_krw, 54_800_000);
+
+  // 3. Zero-overage settlement cap when reservedMicroKrw is tighter than actual token + session cost
+  const tightRpcs = [];
+  const tightHandler = createHandler(makeEnv(), async (url, init) => {
+    const href = String(url);
+    if (href.endsWith('/auth/v1/user')) {
+      return Response.json({ id: USER_ID, email: 'tight@example.com', identities: [{ provider: 'google' }] });
+    }
+    if (href.includes('/rest/v1/rpc/')) {
+      const fn = href.split('/rest/v1/rpc/')[1];
+      const args = JSON.parse(init.body);
+      tightRpcs.push({ fn, args });
+      if (fn === 'yogi_consume_feature_quota') return Response.json({ allowed: true, plan: 'pro', feature: 'rich_file', limit: null });
+      if (fn === 'yogi_reserve_step') return Response.json({ allowed: true, plan: 'pro', unit: 'krw', reservedMicroKrw: 52_500_000 });
+      return Response.json(true);
+    }
+    if (href === 'https://api.openai.com/v1/responses') {
+      return Response.json({
+        id: 'resp_ci_tight',
+        status: 'completed',
+        usage: { input_tokens: 1000, input_tokens_details: { cached_tokens: 0 }, output_tokens: 500 },
+        output: [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Done' }] }],
+      });
+    }
+    throw new Error('Unexpected fetch: ' + href);
+  });
+  const tightRes = await tightHandler(new Request('https://zozcmydtvlqinyvevigs.supabase.co/functions/v1/yogi-api', {
+    method: 'POST',
+    headers: { origin: EXT_ORIGIN, authorization: 'Bearer valid.jwt', 'content-type': 'application/json' },
+    body: JSON.stringify({ action: 'code_interpreter', task: 'CSV 생성', outputFormat: 'csv' }),
+  }));
+  assert.equal(tightRes.status, 200);
+  const settledTight = tightRpcs.find((c) => c.fn === 'yogi_settle_step');
+  assert.equal(settledTight.args.p_actual_micro_krw, 52_500_000, 'Settlement must cap at reservedMicroKrw for zero overage');
+
+  // 4. Container file > 8MB triggers 413 size guard
+  await assert.rejects(
+    () => runCodeInterpreter({
+      config: { apiKey: 'sk-test', baseUrl: 'https://api.openai.com/v1', model: 'gpt-6.2-sol' },
+      task: 'huge chart',
+      outputFormat: 'png',
+      send: async (url) => {
+        const href = String(url);
+        if (href === 'https://api.openai.com/v1/responses') {
+          return Response.json({
+            id: 'resp_big',
+            status: 'completed',
+            output: [{
+              type: 'message',
+              role: 'assistant',
+              content: [{
+                type: 'output_text',
+                text: 'created',
+                annotations: [{ type: 'container_file_citation', container_id: 'cntr_big', file_id: 'cfile_big', filename: 'huge.png' }],
+              }],
+            }],
+          });
+        }
+        if (href === 'https://api.openai.com/v1/containers/cntr_big/files/cfile_big/content') {
+          return new Response(new Uint8Array(16), {
+            status: 200,
+            headers: { 'content-length': String(MAX_CONTAINER_FILE_BYTES + 1) },
+          });
+        }
+        throw new Error('Unexpected URL: ' + href);
+      },
+    }),
+    (err) => err.status === 413 && err.code === 'file_too_large'
+  );
+
+  // 5. Verified OpenAI 5xx on code_interpreter rolls back reservation cleanly
+  const ciFailRpcs = [];
+  const ciErrHandler = createHandler(makeEnv(), async (url) => {
+    const href = String(url);
+    if (href.endsWith('/auth/v1/user')) {
+      return Response.json({ id: USER_ID, email: 'pro@example.com', identities: [{ provider: 'google' }] });
+    }
+    if (href.includes('/rest/v1/rpc/')) {
+      const fn = href.split('/rest/v1/rpc/')[1];
+      ciFailRpcs.push(fn);
+      if (fn === 'yogi_consume_feature_quota') return Response.json({ allowed: true, plan: 'pro', feature: 'rich_file', limit: null });
+      if (fn === 'yogi_reserve_step') return Response.json({ allowed: true, plan: 'pro', unit: 'krw', reservedMicroKrw: 100_000_000 });
+      return Response.json(true);
+    }
+    if (href === 'https://api.openai.com/v1/responses') {
+      return new Response(JSON.stringify({ error: { type: 'server_error', message: 'code interpreter 503' } }), {
+        status: 503,
+        headers: { 'content-type': 'application/json' },
+      });
+    }
+    throw new Error('Unexpected fetch: ' + href);
+  });
+  const ciErrRes = await ciErrHandler(new Request('https://zozcmydtvlqinyvevigs.supabase.co/functions/v1/yogi-api', {
+    method: 'POST',
+    headers: { origin: EXT_ORIGIN, authorization: 'Bearer valid.jwt', 'content-type': 'application/json' },
+    body: JSON.stringify({ action: 'code_interpreter', task: 'PDF 생성', outputFormat: 'pdf' }),
+  }));
+  assert.equal(ciErrRes.status, 502);
+  assert.deepEqual(ciFailRpcs, ['yogi_consume_feature_quota', 'yogi_reserve_step', 'yogi_rollback_step']);
+});
+
+test('v2.4 tools.mjs defines create_file, generate_rich_file, generate_image schemas and forwards teammate role & instructions', async () => {
+  const createFileTool = AGENT_TOOLS.find((t) => t.name === 'create_file');
+  assert.ok(createFileTool);
+  assert.deepEqual(createFileTool.parameters.properties.format.enum, ['md', 'csv', 'txt', 'json', 'html', 'svg']);
+  assert.deepEqual(createFileTool.parameters.required, ['filename', 'format', 'content', 'reason']);
+
+  const richFileTool = AGENT_TOOLS.find((t) => t.name === 'generate_rich_file');
+  assert.ok(richFileTool);
+  assert.deepEqual(richFileTool.parameters.properties.outputFormat.enum, ['xlsx', 'docx', 'pdf', 'png', 'csv']);
+  assert.ok(richFileTool.parameters.properties.dataSummary);
+  assert.ok(richFileTool.parameters.required.includes('task'));
+  assert.ok(richFileTool.parameters.required.includes('outputFormat'));
+  assert.ok(richFileTool.parameters.required.includes('reason'));
+
+  const genImgTool = AGENT_TOOLS.find((t) => t.name === 'generate_image');
+  assert.ok(genImgTool);
+  assert.deepEqual(genImgTool.parameters.properties.size.enum, ['1024x1024', '1536x1024', '1024x1536']);
+  assert.ok(genImgTool.parameters.required.includes('prompt'));
+  assert.ok(genImgTool.parameters.required.includes('reason'));
+
+  for (const locale of ['ko', 'en']) {
+    const prompt = buildAgentInstructions(locale, 'auto', {
+      name: '리서치 요기',
+      persona: 'concise_pro',
+      role: '웹 조사 및 표 정리',
+      instructions: '항상 출처 링크와 비교 표를 포함하세요.',
+    });
+    assert.match(prompt, /create_file/);
+    assert.match(prompt, /generate_rich_file/);
+    assert.match(prompt, /generate_image/);
+    assert.match(prompt, /웹 조사 및 표 정리/);
+    assert.match(prompt, /항상 출처 링크와 비교 표를 포함하세요/);
+  }
+
+  // End-to-end handler sanitizeCharacter forwards trimmed role (<=80) & instructions (<=300) into OpenAI call
+  let capturedRequest = null;
+  const handler = createHandler(makeEnv(), async (url, init) => {
+    const href = String(url);
+    if (href.endsWith('/auth/v1/user')) {
+      return Response.json({ id: USER_ID, email: 'tm@example.com', identities: [{ provider: 'google' }] });
+    }
+    if (href.includes('/rest/v1/rpc/')) {
+      const fn = href.split('/rest/v1/rpc/')[1];
+      if (fn === 'yogi_reserve_step') return Response.json({ allowed: true, plan: 'pro', unit: 'krw', reservedMicroKrw: 4_500_000_000, maxSteps: 256, maxModelCalls: 515 });
+      if (fn === 'yogi_bound_step') return Response.json({ allowed: true, reservedMicroKrw: JSON.parse(init.body).p_bound_micro_krw });
+      return Response.json(true);
+    }
+    if (href === 'https://api.openai.com/v1/responses') {
+      capturedRequest = JSON.parse(init.body);
+      return Response.json({
+        id: 'resp_tm_1',
+        status: 'completed',
+        usage: { input_tokens: 900, input_tokens_details: { cached_tokens: 0 }, output_tokens: 60 },
+        output: [{ type: 'function_call', call_id: 'c_tm', name: 'create_file', arguments: JSON.stringify({ filename: 'notes.md', format: 'md', content: '# Hi', reason: '노트 저장' }) }],
+      });
+    }
+    throw new Error('Unexpected fetch: ' + href);
+  });
+
+  const res = await handler(new Request('https://zozcmydtvlqinyvevigs.supabase.co/functions/v1/yogi-api', {
+    method: 'POST',
+    headers: { origin: EXT_ORIGIN, authorization: 'Bearer valid.jwt', 'content-type': 'application/json' },
+    body: JSON.stringify({
+      action: 'agent_step',
+      taskId: TASK_ID,
+      observationId: OBS_ID,
+      observation: {
+        goal: '조사 결과 마크다운으로 저장해줘',
+        locale: 'ko',
+        mode: 'auto',
+        elements: [],
+        character: {
+          name: '리서치 요기',
+          persona: 'concise_pro',
+          role: '  웹 리서치 전문가 ' + 'R'.repeat(90),
+          instructions: '  핵심만 정리하고\n출처를 꼭 붙여 주세요. ' + 'I'.repeat(320),
+        },
+      },
+    }),
+  }));
+  assert.equal(res.status, 200);
+  const resData = await res.json();
+  assert.equal(resData.action.tool, 'create_file');
+  const forwardedObs = JSON.parse(capturedRequest.input[0].content[0].text);
+  assert.equal(forwardedObs.character.role.length, 80);
+  assert.equal(forwardedObs.character.instructions.length, 300);
+  assert.ok(!forwardedObs.character.instructions.includes('\n'));
+  assert.match(capturedRequest.instructions, /Teammate role: 웹 리서치 전문가/);
+  assert.match(capturedRequest.instructions, /Teammate instructions/);
+});
+
+test('v2.4 migration 0004 & Polar webhook edge cases (discounted renewal metadata, uncanceled, checkout success_url)', async () => {
+  const sql4 = fs.readFileSync(
+    path.join(__dirname, '../migrations/202612060004_yogi_v2_4_bg_media_quotas.sql'),
+    'utf8'
+  );
+  assert.match(sql4, /alter table yogi\.user_profiles/i);
+  assert.match(sql4, /add column if not exists bg_day_key text/i);
+  assert.match(sql4, /add column if not exists bg_day_count integer not null default 0/i);
+  assert.match(sql4, /add column if not exists free_files_created integer not null default 0/i);
+  assert.match(sql4, /yogi\.consume_feature_quota/i);
+  assert.match(sql4, /public\.yogi_consume_feature_quota/i);
+  assert.match(sql4, /to service_role/i);
+  assert.match(sql4, /'monthlyBudgetKrw'/);
+  assert.match(sql4, /'legacyProUpgradeAvailable'/);
+  assert.match(sql4, /'quotas'/);
+  assert.match(sql4, /'backgroundUsedToday'/);
+  assert.match(sql4, /'backgroundDailyLimit'/);
+  assert.match(sql4, /'lightFilesUsed'/);
+  assert.match(sql4, /'lightFilesLimit'/);
+  assert.match(sql4, /'imageGenAllowed'/);
+  assert.match(sql4, /'codeInterpreterAllowed'/);
+  assert.match(sql4, /'background_daily_limit'/);
+  assert.match(sql4, /'free_light_file_limit'/);
+  assert.match(sql4, /'pro_feature_required'/);
+  assert.doesNotMatch(sql4, /create table[^;]*(routine|schedule)/i);
+  assert.doesNotMatch(sql4, /\b(cron|alarms)\b/i);
+
+  // Polar webhook: discounted renewal order.paid inherits subscription.metadata & shares subscription merchantUid; subscription.uncanceled clears cancel flag
+  const secret = 'polar_whs_v24_test_secret';
+  const nowSec = Math.floor(Date.now() / 1000);
+  const applied = [];
+  const webhook = createPolarWebhook({
+    env: makeEnv({
+      POLAR_WEBHOOK_SECRET: secret,
+      POLAR_PRO_MONTHLY_PRODUCT_ID: 'prod_polar_pro_m',
+      POLAR_PRO_ANNUAL_PRODUCT_ID: 'prod_polar_pro_y',
+      POLAR_MAX_MONTHLY_PRODUCT_ID: 'prod_polar_max_m',
+      POLAR_MAX_ANNUAL_PRODUCT_ID: 'prod_polar_max_y',
+    }),
+    apply: async (args) => {
+      applied.push(args);
+      return 'applied';
+    },
+    now: () => nowSec * 1000,
+  });
+
+  const sign = (id, body) => 'v1,' + crypto.createHmac('sha256', secret).update(`${id}.${nowSec}.${body}`).digest('base64');
+
+  const renewalOrder = JSON.stringify({
+    type: 'order.paid',
+    timestamp: '2026-12-06T12:00:00Z',
+    data: {
+      id: 'ord_discounted_001',
+      subscription_id: 'sub_polar_777',
+      product_id: 'prod_polar_pro_m',
+      total_amount: 639, // 20% exit-intent discount off $7.99
+      metadata: {},
+      subscription: {
+        id: 'sub_polar_777',
+        current_period_start: '2026-12-06T12:00:00Z',
+        current_period_end: '2027-01-06T12:00:00Z',
+        metadata: { yogi_order_ref: ORDER_REF, yogi_user_id: USER_ID },
+        customer: { email: 'exitoffer@example.com', external_id: USER_ID },
+      },
+    },
+  });
+  const ordRes = await webhook(new Request('https://example.com/polar-webhook', {
+    method: 'POST',
+    headers: { 'webhook-id': 'msg_ord_1', 'webhook-timestamp': String(nowSec), 'webhook-signature': sign('msg_ord_1', renewalOrder) },
+    body: renewalOrder,
+  }));
+  assert.equal(ordRes.status, 204);
+  assert.equal(applied[0].p_ref, ORDER_REF);
+  assert.equal(applied[0].p_user_id, USER_ID);
+  assert.equal(applied[0].p_price_minor, 639);
+  assert.equal(applied[0].p_monthly_budget_krw, 8900);
+  assert.ok(applied[0].p_price_krw >= applied[0].p_monthly_budget_krw);
+  assert.equal(applied[0].p_merchant_uid, 'polar_sub_sub_polar_777_2026-12-06');
+
+  const uncancelPayload = JSON.stringify({
+    type: 'subscription.uncanceled',
+    timestamp: '2026-12-06T13:00:00Z',
+    data: {
+      id: 'sub_polar_777',
+      product_id: 'prod_polar_pro_m',
+      cancel_at_period_end: false,
+      current_period_start: '2026-12-06T12:00:00Z',
+      current_period_end: '2027-01-06T12:00:00Z',
+      customer: { email: 'exitoffer@example.com', external_id: USER_ID },
+    },
+  });
+  const uncRes = await webhook(new Request('https://example.com/polar-webhook', {
+    method: 'POST',
+    headers: { 'webhook-id': 'msg_unc_1', 'webhook-timestamp': String(nowSec), 'webhook-signature': sign('msg_unc_1', uncancelPayload) },
+    body: uncancelPayload,
+  }));
+  assert.equal(uncRes.status, 204);
+  assert.equal(applied[1].p_kind, 'updated');
+  assert.equal(applied[1].p_cancel_at_period_end, false);
+
+  // Verify Polar checkout success_url contract & exit discount_id
+  let capturedCheckoutPayload = null;
+  const polarEnv = makeEnv({
+    POLAR_ACCESS_TOKEN: 'polar_oat_v24',
+    POLAR_WEBHOOK_SECRET: secret,
+    POLAR_PRO_MONTHLY_PRODUCT_ID: 'prod_polar_pro_m',
+    POLAR_EXIT_DISCOUNT_ID: 'disc_exit_20pct',
+  });
+  const polarHandler = createHandler(polarEnv, async (url, init) => {
+    const href = String(url);
+    if (href.endsWith('/auth/v1/user')) {
+      return Response.json({ id: USER_ID, email: 'global@example.com', identities: [{ provider: 'google' }] });
+    }
+    if (href.endsWith('/rest/v1/rpc/yogi_create_checkout')) {
+      return Response.json({ ref: ORDER_REF });
+    }
+    if (href === 'https://api.polar.sh/v1/checkouts/') {
+      capturedCheckoutPayload = JSON.parse(init.body);
+      return Response.json({ id: 'chk_v24', url: 'https://buy.polar.sh/polar_cl_v24' });
+    }
+    throw new Error('Unexpected fetch: ' + href);
+  });
+  const chkRes = await polarHandler(new Request('https://zozcmydtvlqinyvevigs.supabase.co/functions/v1/yogi-api', {
+    method: 'POST',
+    headers: { origin: EXT_ORIGIN, authorization: 'Bearer valid.jwt', 'content-type': 'application/json' },
+    body: JSON.stringify({ action: 'checkout', tier: 'pro', months: 1, currency: 'USD', applyExitOffer: true }),
+  }));
+  assert.equal(chkRes.status, 200);
+  assert.equal(capturedCheckoutPayload.success_url, 'https://yogi-yogi.vercel.app/?checkout=success&checkout_id={CHECKOUT_ID}');
+  assert.equal(capturedCheckoutPayload.discount_id, 'disc_exit_20pct');
 });

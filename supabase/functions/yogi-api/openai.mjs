@@ -10,7 +10,29 @@ import {
 import { AGENT_TOOLS, TOOL_NAMES, buildAgentInstructions } from './tools.mjs';
 
 const MAX_RESPONSE_BYTES = 256 * 1024;
+const MAX_IMAGE_RESPONSE_BYTES = 12 * 1024 * 1024;
+export const MAX_CONTAINER_FILE_BYTES = 8 * 1024 * 1024;
 const REASONING_MODEL_RE = /^(?:gpt-[56]|o[134])/i;
+const ALLOWED_IMAGE_SIZES = new Set(['1024x1024', '1536x1024', '1024x1536']);
+const ALLOWED_IMAGE_QUALITIES = new Set(['low', 'medium', 'high', 'auto']);
+const ALLOWED_RICH_FORMATS = new Set(['xlsx', 'docx', 'pdf', 'png', 'csv']);
+const CONTAINER_ID_RE = /^[A-Za-z0-9_.-]{1,128}$/;
+const OPENAI_IMAGE_CDN_RE = /^(?:oaidalleapiprodscus\.blob\.core\.windows\.net|(?:[a-z0-9-]+\.)*openai\.com|(?:[a-z0-9-]+\.)*oaiusercontent\.com)$/i;
+const MIME_BY_EXT = Object.freeze({
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  pdf: 'application/pdf',
+  png: 'image/png',
+  webp: 'image/webp',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  csv: 'text/csv',
+  json: 'application/json',
+  txt: 'text/plain',
+  md: 'text/markdown',
+  html: 'text/html',
+  svg: 'image/svg+xml',
+});
 
 async function readLimitedText(res, limit) {
   if (Number(res.headers.get('content-length')) > limit) {
@@ -496,4 +518,337 @@ export async function runWebSearch({ env, send, config, query, locale = 'ko', ma
   }
 
   return extractWebSearchOutput(reply);
+}
+
+function assertOpenAIConfig(config) {
+  if (!config?.apiKey || typeof config?.baseUrl !== 'string') {
+    throw problem(503, 'setup', '운영자가 OpenAI API 설정을 확인해야 해요.');
+  }
+  let parsed;
+  try {
+    parsed = new URL(config.baseUrl);
+  } catch {
+    throw problem(503, 'setup', '운영자가 OpenAI API 주소를 확인해야 해요.');
+  }
+  if (parsed.origin !== 'https://api.openai.com') {
+    throw problem(503, 'setup', 'OpenAI 공식 API 주소만 사용할 수 있어요.');
+  }
+}
+
+async function readLimitedBytes(res, limit) {
+  const cl = Number(res.headers.get('content-length'));
+  if (Number.isFinite(cl) && cl > limit) {
+    throw problem(413, 'file_too_large', '생성된 파일 크기가 허용 범위(8MB)를 초과했어요.');
+  }
+  const reader = res.body?.getReader();
+  if (!reader) return new Uint8Array(0);
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > limit) {
+        await reader.cancel();
+        throw problem(413, 'file_too_large', '생성된 파일 크기가 허용 범위(8MB)를 초과했어요.');
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return out;
+}
+
+function bytesToBase64(bytes) {
+  let binary = '';
+  const chunkSize = 0x4000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
+}
+
+function sanitizeOutputFilename(raw, fallbackExt = 'bin') {
+  const base = typeof raw === 'string'
+    ? raw.replace(/\\/g, '/').split('/').pop().replace(/[\u0000-\u001f\u007f<>:"|?*]/g, '').trim()
+    : '';
+  if (base && base !== '.' && base !== '..') {
+    return base.slice(0, 120);
+  }
+  return `yogi-output.${fallbackExt}`;
+}
+
+function guessMimeType(filename, contentTypeHeader) {
+  const extMatch = /\.([a-z0-9]{1,8})$/i.exec(filename || '');
+  if (extMatch) {
+    const mapped = MIME_BY_EXT[extMatch[1].toLowerCase()];
+    if (mapped) return mapped;
+  }
+  const ct = typeof contentTypeHeader === 'string' ? contentTypeHeader.split(';')[0].trim().toLowerCase() : '';
+  return ct || 'application/octet-stream';
+}
+
+export async function runImageGeneration({
+  config,
+  prompt,
+  size = '1024x1024',
+  quality = 'medium',
+  send = fetch,
+  signal,
+  billing,
+}) {
+  assertOpenAIConfig(config);
+  const cleanPrompt = typeof prompt === 'string' ? prompt.trim() : '';
+  if (!cleanPrompt || cleanPrompt.length > 2000) {
+    throw problem(400, 'invalid', '이미지 생성 프롬프트를 확인해 주세요.');
+  }
+
+  const safeSize = ALLOWED_IMAGE_SIZES.has(size) ? size : '1024x1024';
+  const safeQuality = ALLOWED_IMAGE_QUALITIES.has(quality) ? quality : 'medium';
+  const effectiveSignal = signal
+    ? AbortSignal.any([signal, AbortSignal.timeout(90_000)])
+    : AbortSignal.timeout(90_000);
+
+  const res = await postOpenAI(
+    send,
+    config.baseUrl + '/images/generations',
+    config.apiKey,
+    {
+      model: config.imageModel || 'gpt-image-1',
+      prompt: cleanPrompt,
+      size: safeSize,
+      quality: safeQuality,
+      n: 1,
+    },
+    { signal: effectiveSignal, billing }
+  );
+
+  if ([401, 403, 404].includes(res.status)) {
+    throw problem(503, 'setup', '운영자가 OpenAI 이미지 모델 설정을 확인해야 해요.');
+  }
+  if (res.status === 400) {
+    throw problem(400, 'invalid', '요청한 이미지를 생성할 수 없어요. 표현을 바꿔 다시 시도해 주세요.');
+  }
+  if (!res.ok) {
+    throw problem(502, 'network', '이미지 생성 서버에 연결하지 못했어요.');
+  }
+
+  const raw = await readLimitedText(res, MAX_IMAGE_RESPONSE_BYTES);
+  let reply;
+  try {
+    reply = JSON.parse(raw);
+  } catch {
+    throw problem(502, 'invalid', '이미지 생성 응답을 해석하지 못했어요.');
+  }
+
+  const item = Array.isArray(reply?.data) ? reply.data[0] : null;
+  let mimeType = 'image/png';
+  let imageDataUrl = '';
+
+  if (typeof item?.b64_json === 'string' && item.b64_json.trim()) {
+    const cleanB64 = item.b64_json.replace(/\s+/g, '');
+    if (Math.floor((cleanB64.length * 3) / 4) > MAX_CONTAINER_FILE_BYTES) {
+      throw problem(413, 'file_too_large', '생성된 이미지 크기가 허용 범위를 초과했어요.');
+    }
+    imageDataUrl = `data:image/png;base64,${cleanB64}`;
+  } else if (typeof item?.url === 'string' && item.url.trim()) {
+    let imgUrl;
+    try {
+      imgUrl = new URL(item.url.trim());
+    } catch {
+      throw problem(502, 'invalid', '생성된 이미지 주소를 확인할 수 없어요.');
+    }
+    if (imgUrl.protocol !== 'https:' || !OPENAI_IMAGE_CDN_RE.test(imgUrl.hostname)) {
+      throw problem(502, 'invalid', '허용되지 않은 이미지 저장소 응답이에요.');
+    }
+    let imgRes;
+    try {
+      imgRes = await send(imgUrl.href, {
+        method: 'GET',
+        redirect: 'error',
+        cache: 'no-store',
+        signal: effectiveSignal,
+      });
+    } catch {
+      throw problem(502, 'network', '생성된 이미지를 불러오지 못했어요.');
+    }
+    if (!imgRes.ok) {
+      throw problem(502, 'network', '생성된 이미지를 불러오지 못했어요.');
+    }
+    const bytes = await readLimitedBytes(imgRes, MAX_CONTAINER_FILE_BYTES);
+    const ct = imgRes.headers.get('content-type')?.split(';')[0].trim().toLowerCase() || '';
+    mimeType = ['image/png', 'image/webp', 'image/jpeg'].includes(ct) ? ct : 'image/png';
+    imageDataUrl = `data:${mimeType};base64,${bytesToBase64(bytes)}`;
+  } else {
+    throw problem(502, 'invalid', '생성된 이미지 데이터를 확인하지 못했어요.');
+  }
+
+  const ext = mimeType === 'image/webp' ? 'webp' : (mimeType === 'image/jpeg' ? 'jpg' : 'png');
+  const filename = `yogi-image-${Date.now()}.${ext}`;
+  const revisedPrompt = typeof item?.revised_prompt === 'string' && item.revised_prompt.trim()
+    ? item.revised_prompt.trim()
+    : cleanPrompt;
+
+  return {
+    imageDataUrl,
+    revisedPrompt,
+    mimeType,
+    filename,
+    usage: reply?.usage || null,
+  };
+}
+
+function extractCodeInterpreterResult(reply) {
+  const texts = [];
+  const citations = [];
+  const seen = new Set();
+  let defaultContainerId = '';
+
+  for (const item of reply?.output || []) {
+    if (item?.type === 'code_interpreter_call' && typeof item.container_id === 'string' && item.container_id.trim()) {
+      defaultContainerId = item.container_id.trim();
+    }
+  }
+
+  for (const item of reply?.output || []) {
+    if (item?.type !== 'message' || !Array.isArray(item.content)) continue;
+    for (const part of item.content) {
+      if (part?.type !== 'output_text' || typeof part.text !== 'string') continue;
+      texts.push(part.text);
+      for (const ann of part.annotations || []) {
+        if (ann?.type !== 'container_file_citation') continue;
+        const containerId = String(ann.container_id || defaultContainerId || '').trim();
+        const fileId = String(ann.file_id || '').trim();
+        if (!containerId || !fileId) continue;
+        const key = `${containerId}:${fileId}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        citations.push({
+          containerId,
+          fileId,
+          filename: typeof ann.filename === 'string' ? ann.filename : '',
+        });
+      }
+    }
+  }
+
+  return {
+    summary: texts.join('\n').trim().slice(0, 4000),
+    citations: citations.slice(0, 5),
+  };
+}
+
+export async function runCodeInterpreter({
+  config,
+  task,
+  outputFormat = 'xlsx',
+  dataSummary = '',
+  locale = 'ko',
+  maxOutputTokens = 2400,
+  send = fetch,
+  signal,
+  billing,
+}) {
+  assertOpenAIConfig(config);
+  const cleanTask = typeof task === 'string' ? task.trim() : '';
+  if (!cleanTask || cleanTask.length > 4000) {
+    throw problem(400, 'invalid', '파일 생성 요청 내용을 확인해 주세요.');
+  }
+  const fmt = ALLOWED_RICH_FORMATS.has(outputFormat) ? outputFormat : 'xlsx';
+  const cleanData = typeof dataSummary === 'string' ? dataSummary.trim().slice(0, 12_000) : '';
+  const isKo = locale !== 'en';
+
+  const instructions = isKo
+    ? `Python Code Interpreter를 사용해 요청된 .${fmt} 파일을 깔끔하고 전문적인 형식으로 생성해 /mnt/data/ 경로에 저장하세요. 생성한 파일을 결과에 첨부하고, 완료 후 사용자에게 전문 용어 없이 핵심 내용을 간결한 한국어로 요약해 주세요.`
+    : `Use the Python Code Interpreter to generate a clean, polished .${fmt} artifact saved under /mnt/data/. Cite/attach the generated file in your response and summarize what was created concisely in plain English without developer jargon.`;
+
+  const input = [
+    `Requested output format: .${fmt}`,
+    `Task: ${cleanTask}`,
+    ...(cleanData ? [`Data / source material:\n${cleanData}`] : []),
+  ].join('\n\n');
+
+  const effectiveSignal = signal
+    ? AbortSignal.any([signal, AbortSignal.timeout(90_000)])
+    : AbortSignal.timeout(90_000);
+
+  const res = await postOpenAI(
+    send,
+    config.baseUrl + '/responses',
+    config.apiKey,
+    {
+      model: config.model,
+      instructions,
+      input,
+      tools: [{ type: 'code_interpreter', container: { type: 'auto' } }],
+      max_output_tokens: Math.min(maxOutputTokens, PRESERVED_PRICING.MAX_OUTPUT_TOKENS),
+      service_tier: 'default',
+      store: false,
+      stream: false,
+    },
+    { signal: effectiveSignal, billing }
+  );
+
+  if ([400, 401, 403, 404].includes(res.status)) {
+    throw problem(503, 'setup', '운영자가 OpenAI 코드 인터프리터 설정을 확인해야 해요.');
+  }
+  if (!res.ok) {
+    throw problem(502, 'network', '파일 생성 서버에 연결하지 못했어요.');
+  }
+
+  const raw = await readLimitedText(res, MAX_RESPONSE_BYTES);
+  let reply;
+  try {
+    reply = JSON.parse(raw);
+  } catch {
+    throw problem(502, 'invalid', '파일 생성 응답을 해석하지 못했어요.');
+  }
+
+  const { summary, citations } = extractCodeInterpreterResult(reply);
+  const files = [];
+
+  for (const cite of citations) {
+    if (!CONTAINER_ID_RE.test(cite.containerId) || !CONTAINER_ID_RE.test(cite.fileId)) {
+      continue;
+    }
+    const fileUrl = `${config.baseUrl}/containers/${encodeURIComponent(cite.containerId)}/files/${encodeURIComponent(cite.fileId)}/content`;
+    let fileRes;
+    try {
+      fileRes = await send(fileUrl, {
+        method: 'GET',
+        headers: { authorization: 'Bearer ' + config.apiKey },
+        redirect: 'error',
+        cache: 'no-store',
+        signal: effectiveSignal,
+      });
+    } catch {
+      throw problem(502, 'network', '생성된 파일을 다운로드하지 못했어요.');
+    }
+    if (!fileRes.ok) {
+      throw problem(502, 'network', '생성된 파일을 다운로드하지 못했어요.');
+    }
+    const bytes = await readLimitedBytes(fileRes, MAX_CONTAINER_FILE_BYTES);
+    const filename = sanitizeOutputFilename(cite.filename, fmt);
+    const mimeType = guessMimeType(filename, fileRes.headers.get('content-type'));
+    files.push({
+      filename,
+      mimeType,
+      base64: bytesToBase64(bytes),
+      sizeBytes: bytes.byteLength,
+    });
+  }
+
+  return {
+    summary,
+    files,
+    usage: reply?.usage || null,
+  };
 }

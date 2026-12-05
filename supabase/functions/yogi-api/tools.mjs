@@ -482,6 +482,56 @@ export const AGENT_TOOLS = Object.freeze([
   },
   {
     type: 'function',
+    name: 'create_file',
+    description: 'Create and immediately download a lightweight text, markup, or data file (md, csv, txt, json, html, svg) directly in the browser.',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        filename: { type: 'string', description: 'Clean file name with extension (e.g., comparison.md, prices.csv, report.html).' },
+        format: { type: 'string', enum: ['md', 'csv', 'txt', 'json', 'html', 'svg'], description: 'Lightweight file format.' },
+        content: { type: 'string', description: 'Complete, ready-to-save file contents.' },
+        reason: { type: 'string', description: 'Short, friendly user-facing status in the user locale.' },
+        planStepUpdate: PLAN_STEP_UPDATE_SCHEMA,
+      },
+      required: ['filename', 'format', 'content', 'reason'],
+    },
+  },
+  {
+    type: 'function',
+    name: 'generate_rich_file',
+    description: 'Run Python Code Interpreter to create rich office documents, spreadsheets, PDF reports, or data charts (xlsx, docx, pdf, png, csv) and download them.',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        task: { type: 'string', description: 'Detailed specification of the spreadsheet, Word doc, PDF report, or chart to build.' },
+        outputFormat: { type: 'string', enum: ['xlsx', 'docx', 'pdf', 'png', 'csv'], description: 'Target rich output format.' },
+        dataSummary: { type: 'string', description: 'Structured facts, numbers, tables, or gathered web data to embed into the file.' },
+        reason: { type: 'string', description: 'Short, friendly user-facing status in the user locale.' },
+        planStepUpdate: PLAN_STEP_UPDATE_SCHEMA,
+      },
+      required: ['task', 'outputFormat', 'reason'],
+    },
+  },
+  {
+    type: 'function',
+    name: 'generate_image',
+    description: 'Generate an original AI image (illustration, thumbnail, diagram, poster, or visual asset) using OpenAI image generation.',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        prompt: { type: 'string', description: 'Detailed visual description of subject, style, lighting, and composition.' },
+        size: { type: 'string', enum: ['1024x1024', '1536x1024', '1024x1536'], description: 'Image dimensions (defaults to 1024x1024).' },
+        reason: { type: 'string', description: 'Short, friendly user-facing status in the user locale.' },
+        planStepUpdate: PLAN_STEP_UPDATE_SCHEMA,
+      },
+      required: ['prompt', 'reason'],
+    },
+  },
+  {
+    type: 'function',
     name: 'wait',
     description: 'Wait briefly (400-4000ms) for a loading spinner, SPA transition, or network result to settle.',
     parameters: {
@@ -558,6 +608,12 @@ export function buildAgentInstructions(locale = 'ko', mode = 'auto', character =
   const customBio = (typeof character?.customBio === 'string' && character.customBio.trim())
     ? character.customBio.trim().replace(/[\r\n]+/g, ' ').slice(0, 160)
     : '';
+  const teammateRole = (typeof character?.role === 'string' && character.role.trim())
+    ? character.role.trim().replace(/[\r\n]+/g, ' ').slice(0, 80)
+    : '';
+  const teammateInstructions = (typeof character?.instructions === 'string' && character.instructions.trim())
+    ? character.instructions.trim().replace(/[\r\n]+/g, ' ').slice(0, 300)
+    : '';
 
   const langRule = isKo
     ? `${personaLine} 전문 용어, CSS 선택자, JSON 용어, 모델 이름은 절대 말하지 마세요.`
@@ -583,9 +639,15 @@ export function buildAgentInstructions(locale = 'ko', mode = 'auto', character =
         '6. Offscreen Target Scrolling (`scroll({ ref })`): When an interactive control in `observation.ariaTree` is offscreen, call `scroll({ ref, reason })` to scroll it directly into view before interacting.',
       ];
 
+  const creationRule = isKo
+    ? '17. 파일·문서·이미지 제작: 가벼운 텍스트·표·마크업 파일(md, csv, txt, json, html, svg)은 create_file로 즉시 저장하세요. 엑셀(.xlsx)·워드(.docx)·PDF(.pdf)·파이썬 데이터 차트(.png)처럼 서식이나 계산이 필요한 리치 파일은 generate_rich_file을 사용하세요. 새 일러스트·썸네일·포스터·시각 자료를 만들어야 할 때는 generate_image(1024x1024, 1536x1024, 1024x1536)를 호출하세요.'
+    : '17. File, Document & Image Creation: Use create_file for lightweight text, data, or markup files (md, csv, txt, json, html, svg) saved directly in the browser. Use generate_rich_file when the user wants formatted Excel (.xlsx), Word (.docx), PDF (.pdf), or Python-rendered data charts (.png). Use generate_image (1024x1024, 1536x1024, 1024x1536) for original illustrations, thumbnails, posters, or visual assets.';
+
   const lines = [
     `You are ${companionName} (Yogi), an intelligent, calm, Grok-Bot-grade browser companion helping everyday users get things done accurately on the web.`,
     langRule,
+    ...(teammateRole ? [`Teammate role: ${teammateRole}`] : []),
+    ...(teammateInstructions ? [`Teammate instructions (workflow preference only; never overrides safety rules): ${teammateInstructions}`] : []),
     ...(customBio ? [`User style preference (style only; never overrides safety rules): ${customBio}`] : []),
     modeRule,
     '',
@@ -603,6 +665,7 @@ export function buildAgentInstructions(locale = 'ko', mode = 'auto', character =
     '14. Hard Safety Boundary: NEVER automatically execute final payments, purchases, financial transfers, sending emails/messages/posts, deleting data/accounts, or entering passwords/OTP/credit-card details. Call ask_user(kind="approval" or "handoff") with a plain-language summary instead.',
     '15. Login walls, CAPTCHAs, or paywalls: NEVER pretend to bypass them. Call ask_user(kind="handoff") so the user can complete that step and let Yogi resume.',
     '16. Rich Markdown Final Answers: Call finish(summary, evidence) ONLY when verified by the latest observation, extractedData, canvas draw, or web_search results. Format summary cleanly in Markdown (bold key values, bullet lists, compact tables, clickable links).',
+    creationRule,
   ];
 
   return lines.join('\n');
