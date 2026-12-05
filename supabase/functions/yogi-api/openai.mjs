@@ -4,6 +4,7 @@ import { problem } from '../_shared/supabase.mjs';
 import {
   PRESERVED_PRICING,
   actualCostMicro,
+  pricingSchedule,
   reserveCostMicro,
 } from './billing.mjs';
 import { AGENT_TOOLS, TOOL_NAMES, buildAgentInstructions } from './tools.mjs';
@@ -69,14 +70,40 @@ function sleepAbortable(ms, signal) {
 function resolveVisionDetail(observation) {
   const raw = observation?.screenshotDetail;
   if (raw === 'high' || raw === 'low' || raw === 'auto') return raw;
-  if (observation?.recoveryHint || observation?.loopWarning) return 'high';
-  return 'auto';
+  if (
+    observation?.recoveryHint ||
+    observation?.loopWarning ||
+    observation?.hasCanvas ||
+    (observation?.elements?.length || 0) < 4
+  ) {
+    return 'high';
+  }
+  return 'low';
 }
 
 function resolveReasoningEffort(observation) {
-  const isFirstStep = !Array.isArray(observation?.stepHistory) || observation.stepHistory.length === 0;
-  const isRecovery = Boolean(observation?.recoveryHint || observation?.loopWarning);
-  return (isFirstStep || isRecovery) ? 'medium' : 'low';
+  const needsEscalation = Boolean(
+    observation?.recoveryHint ||
+    observation?.loopWarning ||
+    observation?.hasCanvas ||
+    (observation?.elements?.length || 0) < 4
+  );
+  return needsEscalation ? 'medium' : 'low';
+}
+
+export function estimateInputTokensLocal(basePayload) {
+  const contentParts = basePayload?.input?.[0]?.content || [];
+  const payloadText = JSON.stringify({
+    instructions: basePayload?.instructions || '',
+    input: contentParts.filter((p) => p?.type !== 'input_image'),
+    tools: basePayload?.tools || [],
+  });
+  const textBytes = new TextEncoder().encode(payloadText).byteLength;
+  const imagePart = contentParts.find((p) => p?.type === 'input_image');
+  // Inspect actual input_image part in basePayload: 0 if absent (e.g. config.vision === false),
+  // 480 only when detail === 'low', and 2200 when detail is 'high' or 'auto'.
+  const imageTokens = imagePart ? (imagePart.detail === 'low' ? 480 : 2200) : 0;
+  return Math.max(1, Math.ceil(textBytes / 1.8) + imageTokens + 512);
 }
 
 function buildResponsesInput(observation, screenshot, config) {
@@ -90,7 +117,7 @@ function buildResponsesInput(observation, screenshot, config) {
   }
   return {
     model: config.model,
-    instructions: buildAgentInstructions(observation.locale, observation.mode),
+    instructions: buildAgentInstructions(observation.locale, observation.mode, observation.character || null),
     input: [{ role: 'user', content }],
     tools: AGENT_TOOLS,
     tool_choice: 'required',
@@ -174,6 +201,29 @@ export async function countAndBoundStep({ env, send, config, observation, screen
     });
   }
 
+  const schedule = pricingSchedule(env, config.model);
+  if (!schedule) {
+    throw problem(503, 'setup', 'AI 모델의 원화 단가 설정을 확인해 주세요.');
+  }
+
+  const estimatedInputTokens = estimateInputTokensLocal(basePayload);
+  const estimatedUpperCost = reserveCostMicro(
+    env,
+    config.model,
+    Math.min(schedule.context, estimatedInputTokens),
+    PRESERVED_PRICING.MAX_OUTPUT_TOKENS
+  );
+
+  if (estimatedUpperCost <= availableMicroKrw && estimatedInputTokens <= schedule.context) {
+    return {
+      basePayload,
+      boundMicroKrw: estimatedUpperCost,
+      maxOutputTokens: PRESERVED_PRICING.MAX_OUTPUT_TOKENS,
+      inputTokens: estimatedInputTokens,
+      countedRemotely: false,
+    };
+  }
+
   const countRes = await postOpenAI(
     send,
     config.baseUrl + '/responses/input_tokens',
@@ -220,6 +270,7 @@ export async function countAndBoundStep({ env, send, config, observation, screen
     boundMicroKrw: costFor(lo),
     maxOutputTokens: lo,
     inputTokens,
+    countedRemotely: true,
   };
 }
 
@@ -238,10 +289,21 @@ export function extractToolAction(reply) {
     if (!args || typeof args !== 'object' || Array.isArray(args)) {
       throw problem(502, 'invalid', 'AI 행동 인자가 올바르지 않아요.');
     }
+    const { planStepUpdate, ...cleanArgs } = args;
+    const validPlanUpdate = (
+      planStepUpdate &&
+      typeof planStepUpdate === 'object' &&
+      !Array.isArray(planStepUpdate) &&
+      Array.isArray(planStepUpdate.steps) &&
+      planStepUpdate.steps.length > 0
+    )
+      ? planStepUpdate
+      : null;
     return {
       tool: call.name,
-      args,
+      args: cleanArgs,
       callId: typeof call.call_id === 'string' ? call.call_id : '',
+      ...(validPlanUpdate ? { planStepUpdate: validPlanUpdate } : {}),
     };
   }
 

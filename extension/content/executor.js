@@ -1,12 +1,15 @@
-// Verified Action Executor v2.1
-// Supports click, double_click, hover, type, select (native + ARIA combobox), drag, key,
-// scroll, batch_actions (2-4 safe micro-steps), find_in_page, extract_content, annotate, highlight.
+// Verified Action Executor v2.2
+// Supports click, double_click, hover, type, select (native + ARIA combobox), drag,
+// freehand <canvas> draw_canvas (polyline, circle, rect, polygon, function_curve),
+// key, scroll, batch_actions (up to 5 safe micro-steps), find_in_page, extract_content,
+// freeform annotate (box/circle/underline/arrow/freehand + colors + layering), highlight.
 globalThis.YogiContent = globalThis.YogiContent || {};
 
 globalThis.YogiContent.Executor = (() => {
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
   function setNativeValue(el, value) {
+    if (!el || (el.tagName !== 'INPUT' && el.tagName !== 'TEXTAREA')) return;
     const win = el.ownerDocument?.defaultView || window;
     const proto = el.tagName === 'TEXTAREA'
       ? win.HTMLTextAreaElement.prototype
@@ -16,6 +19,65 @@ globalThis.YogiContent.Executor = (() => {
     else el.value = value;
   }
 
+  function getDeepActiveElement(doc = document) {
+    let cur = (doc || document).activeElement;
+    for (let depth = 0; cur && depth < 16; depth++) {
+      if (cur.shadowRoot?.activeElement) {
+        cur = cur.shadowRoot.activeElement;
+      } else if (cur.tagName === 'IFRAME' && cur.contentDocument?.activeElement) {
+        cur = cur.contentDocument.activeElement;
+      } else {
+        break;
+      }
+    }
+    return cur || null;
+  }
+
+  function isDirectEditable(el) {
+    return Boolean(
+      el &&
+      (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)
+    );
+  }
+
+  function resolveEditableTargetSync(el, doc) {
+    if (!el) return null;
+    const targetDoc = doc || el.ownerDocument || document;
+    if (isDirectEditable(el)) return el;
+
+    if (el.tagName === 'LABEL' && el.getAttribute?.('for')) {
+      const forId = el.getAttribute('for');
+      const rootNode = el.getRootNode?.() || targetDoc;
+      const linked = rootNode.getElementById?.(forId) || targetDoc.getElementById?.(forId);
+      if (isDirectEditable(linked)) return linked;
+    }
+
+    const inner = el.querySelector?.(
+      'input:not([type="hidden"]):not([disabled]), textarea:not([disabled]), [contenteditable="true"], [contenteditable=""], [contenteditable="plaintext-only"], [role="textbox"], [role="searchbox"]'
+    );
+    return inner || null;
+  }
+
+  async function resolveEditableTarget(el, doc, { allowClick = true } = {}) {
+    const direct = resolveEditableTargetSync(el, doc);
+    if (direct) return direct;
+
+    if (el && allowClick) {
+      const targetDoc = doc || el.ownerDocument || document;
+      el.click?.();
+      await sleep(90);
+      const active = getDeepActiveElement(targetDoc);
+      if (
+        active &&
+        (isDirectEditable(active) || ['textbox', 'searchbox'].includes(active.getAttribute?.('role')))
+      ) {
+        return active;
+      }
+    }
+
+    return null;
+  }
+
   async function revealElement(el, frameOffset = { left: 0, top: 0 }) {
     const r0 = el.getBoundingClientRect();
     const topGlobal = r0.top + frameOffset.top;
@@ -23,7 +85,7 @@ globalThis.YogiContent.Executor = (() => {
     const inView = topGlobal >= 40 && bottomGlobal <= window.innerHeight - 40;
     if (!inView) {
       el.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'center' });
-      await sleep(260);
+      await sleep(150);
     }
     const r = el.getBoundingClientRect();
     return {
@@ -45,7 +107,7 @@ globalThis.YogiContent.Executor = (() => {
     return hit === el || el.contains(hit) || hit.contains(el);
   }
 
-  function watchMutations(doc, durationMs = 220) {
+  function watchMutations(doc, durationMs = 120) {
     const targetDoc = doc || document;
     return new Promise((resolve) => {
       let count = 0;
@@ -80,6 +142,121 @@ globalThis.YogiContent.Executor = (() => {
     };
   }
 
+  function findPrimaryCanvas(ref) {
+    const Observer = globalThis.YogiContent.Observer;
+    if (ref) {
+      const info = Observer.getElementInfo(ref);
+      if (info?.el) return info;
+    }
+    const canvases = [...document.querySelectorAll('canvas')]
+      .filter((c) => {
+        const r = c.getBoundingClientRect();
+        return r.width >= 40 && r.height >= 40 && getComputedStyle(c).display !== 'none';
+      })
+      .sort((a, b) => {
+        const ra = a.getBoundingClientRect();
+        const rb = b.getBoundingClientRect();
+        return (rb.width * rb.height) - (ra.width * ra.height);
+      });
+    if (canvases[0]) {
+      return { el: canvases[0], frameOffset: { left: 0, top: 0 } };
+    }
+    return null;
+  }
+
+  function resolveCoordPair(x, y, rect) {
+    const nx = Number(x);
+    const ny = Number(y);
+    if (!Number.isFinite(nx) || !Number.isFinite(ny)) return null;
+    const isNorm = nx >= 0 && nx <= 1.05 && ny >= 0 && ny <= 1.05;
+    if (isNorm && rect) {
+      return [rect.left + nx * rect.width, rect.top + ny * rect.height];
+    }
+    return [nx, ny];
+  }
+
+  function resolveCanvasStrokes(strokes, rect) {
+    const resolved = [];
+    for (const st of (Array.isArray(strokes) ? strokes : []).slice(0, 16)) {
+      if (!st || typeof st !== 'object') continue;
+      const type = st.type || 'polyline';
+
+      if (type === 'circle') {
+        const center = resolveCoordPair(st.cx ?? 0.5, st.cy ?? 0.5, rect);
+        if (!center) continue;
+        const rawR = Number(st.r ?? 0.2);
+        const radius = rawR > 0 && rawR <= 1.05 && rect
+          ? rawR * Math.min(rect.width, rect.height)
+          : Math.max(8, rawR);
+        const pts = [];
+        const segments = 36;
+        for (let i = 0; i <= segments; i++) {
+          const a = (i / segments) * Math.PI * 2;
+          pts.push([center[0] + Math.cos(a) * radius, center[1] + Math.sin(a) * radius]);
+        }
+        resolved.push({ points: pts, smooth: true });
+      } else if (type === 'rect') {
+        const tl = resolveCoordPair(st.x ?? 0.2, st.y ?? 0.2, rect);
+        if (!tl) continue;
+        const rawW = Number(st.width ?? 0.4);
+        const rawH = Number(st.height ?? 0.4);
+        const w = rawW > 0 && rawW <= 1.05 && rect ? rawW * rect.width : rawW;
+        const h = rawH > 0 && rawH <= 1.05 && rect ? rawH * rect.height : rawH;
+        resolved.push({
+          points: [
+            [tl[0], tl[1]],
+            [tl[0] + w, tl[1]],
+            [tl[0] + w, tl[1] + h],
+            [tl[0], tl[1] + h],
+            [tl[0], tl[1]],
+          ],
+          smooth: false,
+        });
+      } else {
+        const rawList = type === 'function_curve' ? (st.samples || st.points || []) : (st.points || []);
+        const pts = rawList
+          .map((p) => (Array.isArray(p) ? resolveCoordPair(p[0], p[1], rect) : resolveCoordPair(p?.x, p?.y, rect)))
+          .filter(Boolean);
+        if (pts.length < 2) continue;
+        if (type === 'polygon') {
+          pts.push(pts[0]);
+        }
+        resolved.push({ points: pts, smooth: type !== 'polygon' });
+      }
+    }
+    return resolved;
+  }
+
+  async function dispatchDomCanvasStrokes(canvasEl, resolvedStrokes, reason) {
+    const Overlay = globalThis.YogiContent.Overlay;
+    let totalPts = 0;
+    for (const stroke of resolvedStrokes) {
+      const pts = stroke.points || [];
+      if (pts.length < 2) continue;
+      const [sx, sy] = pts[0];
+      Overlay.moveCursor(sx, sy, reason || '');
+      canvasEl.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, clientX: sx, clientY: sy, button: 0, buttons: 1, pointerId: 1, pointerType: 'mouse' }));
+      canvasEl.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, clientX: sx, clientY: sy, button: 0, buttons: 1 }));
+
+      for (let i = 1; i < pts.length; i++) {
+        const [x, y] = pts[i];
+        canvasEl.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0, buttons: 1, pointerId: 1, pointerType: 'mouse' }));
+        canvasEl.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0, buttons: 1 }));
+        if (i % 4 === 0 || i === pts.length - 1) {
+          Overlay.moveCursor(x, y, reason || '');
+        }
+        totalPts++;
+        await sleep(6);
+      }
+
+      const [ex, ey] = pts[pts.length - 1];
+      canvasEl.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, cancelable: true, clientX: ex, clientY: ey, button: 0, buttons: 0, pointerId: 1, pointerType: 'mouse' }));
+      canvasEl.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true, clientX: ex, clientY: ey, button: 0, buttons: 0 }));
+      await sleep(24);
+    }
+    return totalPts;
+  }
+
   async function executeSingle(action, { fast = false } = {}) {
     const Observer = globalThis.YogiContent.Observer;
     const Overlay = globalThis.YogiContent.Overlay;
@@ -93,7 +270,7 @@ globalThis.YogiContent.Executor = (() => {
 
     if (tool === 'find_in_page') {
       const res = Observer.findInPage(args.query || '');
-      await sleep(240);
+      await sleep(120);
       return {
         outcome: res.count > 0 ? 'changed' : 'no_change',
         detail: res.count > 0 ? `found ${res.count} matches for "${args.query}"` : `no matches for "${args.query}"`,
@@ -110,6 +287,40 @@ globalThis.YogiContent.Executor = (() => {
       };
     }
 
+    if (tool === 'draw_canvas') {
+      const targetInfo = findPrimaryCanvas(args.ref);
+      const rect = targetInfo
+        ? await revealElement(targetInfo.el, targetInfo.frameOffset)
+        : { left: 0, top: 0, width: window.innerWidth || 1200, height: window.innerHeight || 800 };
+
+      const resolvedStrokes = resolveCanvasStrokes(args.strokes, rect);
+      if (!resolvedStrokes.length) {
+        return { outcome: 'error', detail: 'no_valid_canvas_strokes' };
+      }
+
+      const firstPt = resolvedStrokes[0].points[0];
+      Overlay.moveCursor(firstPt[0], firstPt[1], args.reason || '');
+      if (args.reason) Overlay.showCaption(args.reason, { isExplicitAnnotation: false });
+
+      if (args.domDirect && targetInfo?.el) {
+        const pts = await dispatchDomCanvasStrokes(targetInfo.el, resolvedStrokes, args.reason || '');
+        return {
+          outcome: pts > 0 ? 'changed' : 'no_change',
+          detail: `dom_draw_canvas(${resolvedStrokes.length} strokes, ${pts} pts)`,
+        };
+      }
+
+      return {
+        needsCdp: true,
+        cdpTool: 'draw_canvas',
+        resolvedStrokes,
+        reason: args.reason || '',
+        point: { x: firstPt[0], y: firstPt[1] },
+        outcome: 'no_change',
+        detail: `cdp_draw_canvas_requested(${resolvedStrokes.length})`,
+      };
+    }
+
     if (tool === 'annotate') {
       let targetRect = null;
       if (args.ref) {
@@ -119,7 +330,7 @@ globalThis.YogiContent.Executor = (() => {
         const found = Observer.findTextRect(args.textMatch);
         if (found) {
           found.el?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
-          await sleep(260);
+          await sleep(150);
           const refreshed = Observer.findTextRect(args.textMatch);
           targetRect = refreshed?.rect || found.rect;
         }
@@ -127,18 +338,20 @@ globalThis.YogiContent.Executor = (() => {
         targetRect = args.rect;
       }
 
-      if (targetRect) {
-        Overlay.showAnnotation(targetRect, {
-          style: args.style || 'box',
-          caption: args.caption || args.reason || '',
-        });
-      } else if (args.caption) {
-        Overlay.showCaption(args.caption);
-      }
-      await sleep(320);
+      Overlay.showAnnotation(targetRect, {
+        style: args.style || 'box',
+        color: args.color || null,
+        clearPrevious: args.clearPrevious !== false,
+        fromPoint: args.fromPoint || null,
+        toPoint: args.toPoint || null,
+        strokes: args.strokes || null,
+        caption: args.caption || args.reason || '',
+        reason: args.reason || '',
+      });
+      await sleep(180);
       return {
         outcome: 'changed',
-        detail: `annotated:${args.ref || args.textMatch || 'caption'}`,
+        detail: `annotated:${args.style || 'box'}:${args.ref || args.textMatch || 'screen'}`,
       };
     }
 
@@ -156,7 +369,7 @@ globalThis.YogiContent.Executor = (() => {
         const delta = Math.round((target ? target.clientHeight : window.innerHeight) * pages) * (args.direction === 'up' ? -1 : 1);
         (target || window).scrollBy({ top: delta, behavior: 'smooth' });
       }
-      await sleep(300);
+      await sleep(160);
       const afterY = target ? target.scrollTop : window.scrollY;
       return {
         outcome: Math.abs(afterY - beforeY) > 4 ? 'changed' : 'no_change',
@@ -169,7 +382,7 @@ globalThis.YogiContent.Executor = (() => {
       const parsed = parseKeyCombo(combo);
       const active = document.activeElement || document.body;
       const beforeUrl = location.href;
-      const mutPromise = watchMutations(active.ownerDocument, 220);
+      const mutPromise = watchMutations(active.ownerDocument, 120);
 
       active.dispatchEvent(new KeyboardEvent('keydown', { ...parsed, bubbles: true, cancelable: true }));
       active.dispatchEvent(new KeyboardEvent('keyup', { ...parsed, bubbles: true, cancelable: true }));
@@ -199,7 +412,7 @@ globalThis.YogiContent.Executor = (() => {
         to = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
       }
       if (!from || !to) return { outcome: 'error', detail: 'missing_drag_endpoints' };
-      await sleep(180);
+      await sleep(100);
       return { needsCdp: true, cdpTool: 'drag', from, to, point: from, outcome: 'no_change', detail: 'cdp_drag_requested' };
     }
 
@@ -216,16 +429,17 @@ globalThis.YogiContent.Executor = (() => {
 
     const cx = rect.left + rect.width / 2;
     const cy = rect.top + rect.height / 2;
-    Overlay.highlightRect(rect, args.note || args.reason || '');
-    await sleep(fast ? 160 : 300);
+    const actionLabel = args.note || args.reason || (tool === 'type' ? `"${String(args.text || '').slice(0, 22)}"` : tool);
+    Overlay.highlightRect(rect, actionLabel);
+    await sleep(fast ? 80 : 140);
 
     if (tool === 'highlight') {
-      if (args.note) Overlay.showCaption(args.note);
+      if (args.note) Overlay.showCaption(args.note, { isExplicitAnnotation: true });
       return { outcome: 'changed', detail: `highlighted:${args.ref}` };
     }
 
     if (tool === 'hover') {
-      const mutPromise = watchMutations(el.ownerDocument, 200);
+      const mutPromise = watchMutations(el.ownerDocument, 120);
       el.dispatchEvent(new PointerEvent('pointerover', { bubbles: true, clientX: cx, clientY: cy }));
       el.dispatchEvent(new PointerEvent('pointerenter', { bubbles: false, clientX: cx, clientY: cy }));
       el.dispatchEvent(new MouseEvent('mouseover', { bubbles: true, clientX: cx, clientY: cy }));
@@ -244,7 +458,7 @@ globalThis.YogiContent.Executor = (() => {
     if (tool === 'double_click') {
       const beforeUrl = location.href;
       Overlay.pulseClick();
-      const mutPromise = watchMutations(el.ownerDocument, 240);
+      const mutPromise = watchMutations(el.ownerDocument, 120);
       el.focus?.({ preventScroll: true });
       el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, clientX: cx, clientY: cy, detail: 1 }));
       el.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, clientX: cx, clientY: cy, detail: 1 }));
@@ -276,7 +490,7 @@ globalThis.YogiContent.Executor = (() => {
         };
       }
 
-      const mutPromise = watchMutations(el.ownerDocument, 220);
+      const mutPromise = watchMutations(el.ownerDocument, 120);
       el.focus?.({ preventScroll: true });
       el.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientX: cx, clientY: cy }));
       el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, clientX: cx, clientY: cy }));
@@ -297,37 +511,89 @@ globalThis.YogiContent.Executor = (() => {
       const clearFirst = args.clearFirst !== false;
       const beforeUrl = location.href;
       Overlay.pulseClick();
-      el.focus?.({ preventScroll: true });
-      el.click?.();
 
-      const mutPromise = watchMutations(el.ownerDocument, 220);
-      if (el.isContentEditable) {
-        if (clearFirst) el.textContent = '';
-        el.ownerDocument.execCommand?.('insertText', false, text) || (el.textContent += text);
-        el.dispatchEvent(new InputEvent('input', { bubbles: true, data: text, inputType: 'insertText' }));
-      } else {
-        const nextVal = clearFirst ? text : (el.value || '') + text;
-        setNativeValue(el, nextVal);
-        el.dispatchEvent(new InputEvent('input', { bubbles: true, data: text, inputType: 'insertText' }));
-        el.dispatchEvent(new Event('change', { bubbles: true }));
+      const target = await resolveEditableTarget(el, el.ownerDocument);
+      if (!target) {
+        return {
+          needsCdp: true,
+          cdpTool: 'type',
+          text,
+          submit: Boolean(args.submit),
+          clearFirst,
+          point: { x: cx, y: cy },
+          ref: args.ref,
+          outcome: 'no_change',
+          detail: 'wrapper_not_editable_cdp',
+        };
+      }
+
+      const targetRect = target === el ? rect : await revealElement(target, info.frameOffset);
+      const tx = targetRect.left + targetRect.width / 2;
+      const ty = targetRect.top + targetRect.height / 2;
+
+      const isRich = Boolean(
+        target.isContentEditable ||
+        target.closest?.('[data-lexical-editor], .ProseMirror, [data-slate-editor], .ql-editor') ||
+        (['textbox', 'searchbox'].includes(target.getAttribute?.('role')) &&
+          target.tagName !== 'INPUT' &&
+          target.tagName !== 'TEXTAREA')
+      );
+
+      if (isRich || (target.tagName !== 'INPUT' && target.tagName !== 'TEXTAREA')) {
+        return {
+          needsCdp: true,
+          cdpTool: 'type',
+          text,
+          submit: Boolean(args.submit),
+          clearFirst,
+          point: { x: tx, y: ty },
+          ref: args.ref,
+          outcome: 'no_change',
+          detail: 'rich_editor_cdp',
+        };
+      }
+
+      target.focus?.({ preventScroll: true });
+      target.click?.();
+      const nextVal = clearFirst ? text : (target.value || '') + text;
+      setNativeValue(target, nextVal);
+      target.dispatchEvent(new InputEvent('input', { bubbles: true, data: text, inputType: 'insertText' }));
+      target.dispatchEvent(new Event('change', { bubbles: true }));
+
+      await sleep(50);
+      if (location.href !== beforeUrl) return { outcome: 'navigated', detail: location.href };
+
+      const readBack = String(target.value || '');
+      const verified = text.length === 0
+        ? (clearFirst ? readBack.length === 0 : true)
+        : (readBack.includes(text) || (clearFirst && text.length > 24 && readBack.includes(text.slice(0, 24)) && readBack.length >= text.length * 0.8));
+
+      if (!verified) {
+        return {
+          needsCdp: true,
+          cdpTool: 'type',
+          text,
+          submit: Boolean(args.submit),
+          clearFirst,
+          point: { x: tx, y: ty },
+          ref: args.ref,
+          outcome: 'no_change',
+          detail: 'type_verify_failed_cdp',
+        };
       }
 
       if (args.submit) {
-        el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true, cancelable: true }));
-        el.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true, cancelable: true }));
-        if (el.form) {
-          el.form.requestSubmit ? el.form.requestSubmit() : el.form.submit();
+        const mutPromise = watchMutations(target.ownerDocument, 120);
+        target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true, cancelable: true }));
+        target.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true, cancelable: true }));
+        if (target.form) {
+          target.form.requestSubmit ? target.form.requestSubmit() : target.form.submit();
         }
+        await mutPromise;
+        if (location.href !== beforeUrl) return { outcome: 'navigated', detail: location.href };
       }
 
-      const mutations = await mutPromise;
-      const verifiedValue = el.isContentEditable ? el.textContent : el.value;
-      if (location.href !== beforeUrl) return { outcome: 'navigated', detail: location.href };
-      if ((verifiedValue || '').includes(text.slice(0, 12))) {
-        return { outcome: 'changed', detail: `typed:${args.ref}` };
-      }
-      if (mutations > 0) return { outcome: 'changed', detail: `typed_mutated:${args.ref}` };
-      return { needsCdp: true, cdpTool: 'type', text, submit: Boolean(args.submit), point: { x: cx, y: cy }, outcome: 'no_change', detail: 'type_fallback' };
+      return { outcome: 'changed', detail: `typed:${args.ref}` };
     }
 
     if (tool === 'select') {
@@ -342,9 +608,8 @@ globalThis.YogiContent.Executor = (() => {
         el.dispatchEvent(new Event('change', { bubbles: true }));
         return { outcome: 'changed', detail: `selected:${match.text}` };
       }
-      // ARIA combobox / custom dropdown support
       el.click();
-      await sleep(240);
+      await sleep(140);
       const options = [...el.ownerDocument.querySelectorAll('[role="option"], [role="menuitem"], li')];
       const match = options.find((o) => {
         const txt = (o.innerText || o.textContent || '').trim().toLowerCase();
@@ -352,7 +617,7 @@ globalThis.YogiContent.Executor = (() => {
       });
       if (match) {
         match.click();
-        await sleep(140);
+        await sleep(90);
         return { outcome: 'changed', detail: `selected_aria:${args.value}` };
       }
       return { outcome: 'no_change', detail: `combobox_option_not_found:${args.value}` };
@@ -361,9 +626,35 @@ globalThis.YogiContent.Executor = (() => {
     return { outcome: 'no_change', detail: `unsupported:${tool}` };
   }
 
+  function verifyField({ ref, text, clearFirst = true } = {}) {
+    const Observer = globalThis.YogiContent.Observer;
+    const el = ref ? Observer?.getElement?.(ref) : null;
+    let target = el ? resolveEditableTargetSync(el, el.ownerDocument) : null;
+    if (!target) {
+      const deep = getDeepActiveElement(document);
+      if (
+        deep &&
+        (isDirectEditable(deep) || ['textbox', 'searchbox'].includes(deep.getAttribute?.('role')))
+      ) {
+        target = deep;
+      }
+    }
+    if (!target) return { verified: false, value: '' };
+
+    const value = (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')
+      ? String(target.value ?? '')
+      : String(target.innerText ?? target.textContent ?? '');
+    const normVal = value.trim();
+    const normText = String(text ?? '').trim();
+    const verified = normText.length === 0
+      ? (clearFirst ? normVal.length === 0 : true)
+      : (normVal.includes(normText) || (clearFirst && normText.length > 24 && normVal.includes(normText.slice(0, 24)) && normVal.length >= normText.length * 0.8));
+    return { verified, value };
+  }
+
   async function execute(action) {
     if (action?.tool === 'batch_actions' && Array.isArray(action.args?.steps)) {
-      const steps = action.args.steps.slice(0, 4);
+      const steps = action.args.steps.slice(0, 5);
       const details = [];
       for (let i = 0; i < steps.length; i++) {
         const sub = steps[i];
@@ -378,15 +669,16 @@ globalThis.YogiContent.Executor = (() => {
         if (res.needsCdp) {
           return {
             ...res,
+            remainingSteps: steps.slice(i + 1),
             detail: `batch_cdp(${i + 1}/${steps.length}): ${details.join(', ')}`,
           };
         }
-        await sleep(110);
+        if (i < steps.length - 1) await sleep(45);
       }
       return { outcome: 'changed', detail: `batch(${steps.length}): ${details.join(', ')}` };
     }
     return executeSingle(action);
   }
 
-  return Object.freeze({ execute });
+  return Object.freeze({ execute, resolveCanvasStrokes, resolveEditableTarget, verifyField });
 })();

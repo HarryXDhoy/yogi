@@ -9,9 +9,12 @@
   if (valid(requested)) try { localStorage.setItem('yogi.language', language); } catch {}
   const alternate = document.querySelector('[data-language-link]');
   const other = language === 'ko' ? 'en' : 'ko';
-  alternate.textContent = other === 'en' ? 'English' : '한국어';
-  alternate.lang = alternate.hreflang = other;
+  if (alternate) {
+    alternate.textContent = other === 'en' ? 'English' : '한국어';
+    alternate.lang = alternate.hreflang = other;
+  }
   function updateLink() {
+    if (!alternate) return;
     const next = new URL(location.href);
     next.searchParams.set('lang',other);
     alternate.href = next.href;

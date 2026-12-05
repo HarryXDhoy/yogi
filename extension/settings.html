@@ -16,14 +16,16 @@
         <img src="icons/icon-48.png" alt="Yogi" width="32" height="32">
         <div>
           <h1 data-i18n="settingsTitle">요기 설정</h1>
-          <p data-i18n="settingsSubtitle">어려운 설정 없이 꼭 필요한 항목만 모았어요.</p>
+          <p data-i18n="settingsSubtitle">계정·캐릭터·화면 설정을 한눈에 깔끔하게 관리해요.</p>
         </div>
       </div>
       <span id="savedToast" class="gb-chip" data-state="listening" hidden><span class="gb-chip-dot"></span><span data-i18n="savedToast">저장했어요</span></span>
     </header>
 
+    <div id="settingsTrialBannerSlot" style="margin-bottom:14px;border-radius:16px;overflow:hidden" hidden></div>
+
     <main class="settings-grid">
-      <!-- Card 1: Account & Plan -->
+      <!-- Card 1: Account & v2.2 Plans (Free / Pro / Max + Dual KRW/USD + Superwall) -->
       <section class="settings-card">
         <div class="card-head">
           <h2 data-i18n="cardAccountTitle">계정 및 이용권</h2>
@@ -32,7 +34,7 @@
         <div class="gb-divider"></div>
 
         <div id="signedOutCard" class="account-signed-out" hidden>
-          <p data-i18n="cardAccountSignedOut">Google 계정으로 로그인하면 매달 10건의 무료 작업을 바로 쓸 수 있어요.</p>
+          <p data-i18n="cardAccountSignedOut">Google 계정으로 로그인하면 매달 10건의 무료 작업과 7일 무료 Pro 체험을 바로 쓸 수 있어요.</p>
           <button type="button" id="settingsSignInBtn" class="gb-btn gb-btn-primary" data-i18n="signInCta">Google로 시작하기</button>
         </div>
 
@@ -42,7 +44,10 @@
               <strong id="accountName">Google</strong>
               <span id="accountEmail"></span>
             </div>
-            <button type="button" id="signOutBtn" class="gb-btn gb-btn-sm gb-btn-secondary" data-i18n="signOut">로그아웃</button>
+            <div style="display:flex;gap:8px;align-items:center">
+              <button type="button" id="manageSubBtn" class="gb-btn gb-btn-sm gb-btn-ghost" data-i18n="manageSubBtn" hidden>구독 관리 / 해지 안내</button>
+              <button type="button" id="signOutBtn" class="gb-btn gb-btn-sm gb-btn-secondary" data-i18n="signOut">로그아웃</button>
+            </div>
           </div>
 
           <div class="allowance-box">
@@ -54,30 +59,56 @@
             <p class="allowance-reset" id="allowanceReset"></p>
           </div>
 
-          <div class="plans-compare" id="plansCompare">
-            <div class="plan-box">
-              <div class="plan-title" data-i18n="planFreeName">무료</div>
-              <div class="plan-price" data-i18n="planFreePrice">0원 / 월 10건</div>
-              <p class="plan-desc" data-i18n="planFreeDesc">매달 1일(한국시간) 초기화 · 한 요청에 여러 단계가 필요해도 1건</p>
+          <div id="plansSection">
+            <div class="sw-toggles" style="margin-bottom:12px">
+              <div class="seg-group" id="settingsCurrGroup">
+                <button type="button" class="seg-btn" data-curr-val="KRW" aria-pressed="true" data-i18n="currencyKrw">한국 원화 (₩)</button>
+                <button type="button" class="seg-btn" data-curr-val="USD" aria-pressed="false" data-i18n="currencyUsd">Global USD ($)</button>
+              </div>
+              <div class="seg-group" id="settingsIntGroup">
+                <button type="button" class="seg-btn" data-int-val="12" aria-pressed="true" data-i18n="billingCycleAnnual">연간 (2개월 무료 · 17% 할인)</button>
+                <button type="button" class="seg-btn" data-int-val="1" aria-pressed="false" data-i18n="billingCycleMonthly">월간</button>
+              </div>
             </div>
-            <div class="plan-box plan-box-pro">
-              <div class="plan-title" data-i18n="planProMonthlyName">요기 Pro 월간</div>
-              <div class="plan-price" data-i18n="planProMonthlyPrice">월 4,900원</div>
-              <p class="plan-desc" data-i18n="planProDesc">부가세 포함 · 매월 AI 예산 4,500원 · 추가 요금 없음</p>
-              <button type="button" id="upgradeMonthlyBtn" class="gb-btn gb-btn-sm gb-btn-primary" data-i18n="upgradeMonthlyBtn">Pro 월간 시작 (4,900원)</button>
-            </div>
-            <div class="plan-box plan-box-pro">
-              <div class="plan-title" data-i18n="planProAnnualName">요기 Pro 연간</div>
-              <div class="plan-price" data-i18n="planProAnnualPrice">연 53,900원 (1개월 무료)</div>
-              <p class="plan-desc" data-i18n="planProDesc">부가세 포함 · 매월 AI 예산 4,500원 · 추가 요금 없음</p>
-              <button type="button" id="upgradeAnnualBtn" class="gb-btn gb-btn-sm gb-btn-secondary" data-i18n="upgradeAnnualBtn">Pro 연간 시작 (53,900원)</button>
+
+            <div class="plans-compare" id="plansCompare">
+              <div class="plan-box">
+                <div class="plan-title" data-i18n="planFreeName">무료</div>
+                <div class="plan-price" id="priceFree">0원 / 월 10건</div>
+                <p class="plan-desc" data-i18n="planFreeDesc">매달 1일(한국시간) 초기화 · 동시 1탭 · 기본 캐릭터 4색</p>
+                <button type="button" id="openPaywallBtn" class="gb-btn gb-btn-sm gb-btn-secondary" data-i18n="trialStartBtn">7일 무료로 Pro 체험하기</button>
+              </div>
+              <div class="plan-box plan-box-pro">
+                <div class="plan-title" data-i18n="planProName">요기 Pro</div>
+                <div class="plan-price" id="pricePro"><s class="sw-price-orig">₩118,800</s> <span class="sw-price-now">₩99,000/년</span> <span class="sw-discount-pill">2개월 무료 · 17% 할인</span></div>
+                <p class="plan-desc" data-i18n="planProDesc">월 AI 예산 8,900원 · 동시 2탭 · 커스텀 캐릭터 파일 업로드 · 추가 요금 없음</p>
+                <button type="button" id="upgradeProBtn" class="gb-btn gb-btn-sm gb-btn-primary">Pro 시작하기</button>
+              </div>
+              <div class="plan-box plan-box-pro">
+                <div class="plan-title" data-i18n="planMaxName">요기 Max</div>
+                <div class="plan-price" id="priceMax"><s class="sw-price-orig">₩238,800</s> <span class="sw-price-now">₩199,000/년</span> <span class="sw-discount-pill">2개월 무료 · 17% 할인</span></div>
+                <p class="plan-desc" data-i18n="planMaxDesc">월 AI 예산 18,900원 · 동시 6탭 · 긴 작업·음성 한도 대폭 확대 · 커스텀 캐릭터 업로드</p>
+                <button type="button" id="upgradeMaxBtn" class="gb-btn gb-btn-sm gb-btn-secondary">Max 시작하기</button>
+              </div>
             </div>
           </div>
         </div>
         <p id="billingError" class="settings-error" hidden></p>
       </section>
 
-      <!-- Card 2: How Yogi Acts (3-way selector) -->
+      <!-- Card 2: Dots Character Studio & Pro/Max ChatGPT Pets -->
+      <section class="settings-card" id="character-studio">
+        <div class="card-head">
+          <div>
+            <h2 data-i18n="studioTitle">캐릭터 스튜디오</h2>
+            <p style="margin:4px 0 0;font-size:12.5px;color:var(--gb-ink-secondary)" data-i18n="studioSubtitle"></p>
+          </div>
+        </div>
+        <div class="gb-divider"></div>
+        <div id="characterStudioMount"></div>
+      </section>
+
+      <!-- Card 3: How Yogi Acts (3-way selector) -->
       <section class="settings-card">
         <div class="card-head">
           <h2 data-i18n="cardModeTitle">작업 방식</h2>
@@ -88,7 +119,7 @@
             <input type="radio" name="actionMode" value="auto">
             <div>
               <strong data-i18n="modeAutoTitle">자동으로 진행 (기본)</strong>
-              <p data-i18n="modeAutoDesc">검색·이동·스크롤·초안 작성은 바로 진행하고, 결제·전송·삭제·비밀번호만 먼저 물어봐요.</p>
+              <p data-i18n="modeAutoDesc">검색·이동·스크롤·캔버스 그리기·초안 작성은 바로 진행하고, 결제·전송·삭제·비밀번호만 먼저 물어봐요.</p>
             </div>
           </label>
           <label class="mode-option">
@@ -102,16 +133,16 @@
             <input type="radio" name="actionMode" value="guide">
             <div>
               <strong data-i18n="modeGuideTitle">안내만</strong>
-              <p data-i18n="modeGuideDesc">직접 누르지 않고 어디를 누르면 되는지 커서와 링으로 가리켜만 줘요.</p>
+              <p data-i18n="modeGuideDesc">직접 누르지 않고 어디를 누르면 되는지 박스·화살표·자막과 커서로 가리켜만 줘요.</p>
             </div>
           </label>
         </div>
       </section>
 
-      <!-- Card 3: Voice & Appearance -->
+      <!-- Card 4: Voice, Subtitles & Appearance -->
       <section class="settings-card">
         <div class="card-head">
-          <h2 data-i18n="cardVoiceThemeTitle">음성 및 화면</h2>
+          <h2 data-i18n="cardVoiceThemeTitle">음성, 자막 및 화면</h2>
         </div>
         <div class="gb-divider"></div>
 
@@ -120,6 +151,14 @@
           <div class="seg-group" id="cornerLauncherGroup">
             <button type="button" class="seg-btn" data-corner-val="on" data-i18n="cornerLauncherOn">켜짐</button>
             <button type="button" class="seg-btn" data-corner-val="off" data-i18n="cornerLauncherOff">꺼짐</button>
+          </div>
+        </div>
+
+        <div class="pref-row">
+          <span data-i18n="subtitlesLabel">화면 하단 실시간 자막</span>
+          <div class="seg-group" id="subtitlesGroup">
+            <button type="button" class="seg-btn" data-sub-val="on" data-i18n="subtitlesOn">켜짐</button>
+            <button type="button" class="seg-btn" data-sub-val="off" data-i18n="subtitlesOff">꺼짐</button>
           </div>
         </div>
 
@@ -151,7 +190,7 @@
         </div>
       </section>
 
-      <!-- Card 4: Help & Shortcuts -->
+      <!-- Card 5: Help & Shortcuts -->
       <section class="settings-card">
         <div class="card-head">
           <h2 data-i18n="cardHelpTitle">도움말 및 단축키</h2>
@@ -159,11 +198,11 @@
         <div class="gb-divider"></div>
 
         <div class="help-row">
-          <span data-i18n="shortcutOpenLabel">요기 열기 / 닫기</span>
+          <span data-i18n="shortcutOpenLabel">요기 사이드 패널 열기</span>
           <span class="shortcut-keys"><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>Y</kbd></span>
         </div>
         <div class="help-row">
-          <span data-i18n="shortcutVoiceLabel">실시간 음성 시작</span>
+          <span data-i18n="shortcutVoiceLabel">실시간 음성 켜기 / 끄기</span>
           <span class="shortcut-keys"><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>V</kbd></span>
         </div>
 
@@ -180,6 +219,10 @@
   <script src="i18n/ko.js"></script>
   <script src="i18n/en.js"></script>
   <script src="i18n/index.js"></script>
+  <script src="content/pet-renderer.js"></script>
+  <script src="ui/pet-loader.js"></script>
+  <script src="ui/paywall.js"></script>
+  <script src="ui/character-studio.js"></script>
   <script src="settings.js"></script>
 </body>
 </html>

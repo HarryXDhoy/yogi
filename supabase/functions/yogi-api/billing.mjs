@@ -1,11 +1,5 @@
-// Exact preserved KRW pricing, micro-won token ledger, and Groble offer catalog.
-// Pricing parity (Spec §6.1):
-//   - Free: 0 KRW / 10 tasks/month (KST), max 33 model calls/task, max 20 rollbacks/24h
-//   - Pro Monthly: 4,900 KRW (VAT incl.) / 4,500 KRW monthly AI budget (4,500,000,000 micro-won)
-//   - Pro Annual: 53,900 KRW (VAT incl.) / fresh 4,500 KRW monthly AI budget each month
-//   - Token schedule (1 USD = 1,400 KRW, gpt-6.2-sol):
-//       Input 2,800 KRW/1M, Cached 140 KRW/1M, Output 14,000 KRW/1M
-//       Short context cap 272,000 tokens, Max output 4,096 tokens, Min output reserve 512 tokens
+// Yogi v2.2 Pricing, Micro-Won Token Ledger, Dual Checkout Catalog (Korea Groble KRW + Global Polar.sh USD).
+// Preserves legacy v1/v2.1 KRW constants & grandfathered contracts seamlessly alongside v2.2 Free / Pro / Max tiers.
 
 import { problem } from '../_shared/supabase.mjs';
 
@@ -29,6 +23,50 @@ export const PRESERVED_PRICING = Object.freeze({
   OUTPUT_KRW_PER_MILLION: 14000,
   VOICE_USER_CAPS: Object.freeze({ perMinute: 4, perDay: 20, perMonth: 100 }),
   VOICE_GLOBAL_CAPS: Object.freeze({ perMinute: 20, perDay: 120, perMonth: 2000 }),
+});
+
+export const V22_PRICING = Object.freeze({
+  KRW_PER_USD: 1400,
+  FREE: Object.freeze({
+    monthlyTasks: 10,
+    maxConcurrentTasks: 1,
+    maxSteps: 30,
+    maxModelCalls: 33,
+    voiceCaps: Object.freeze({ perMinute: 4, perDay: 20, perMonth: 100 }),
+  }),
+  PRO: Object.freeze({
+    monthlyPriceKrw: 9900,
+    annualPriceKrw: 99000,
+    annualOrigKrw: 118800,
+    monthlyPriceUsdCents: 799,
+    annualPriceUsdCents: 7990,
+    annualOrigUsdCents: 9588,
+    monthlyBudgetKrw: 8900,
+    monthlyBudgetMicroKrw: 8_900_000_000,
+    maxConcurrentTasks: 2,
+    maxSteps: 256,
+    maxModelCalls: 515,
+    voiceCaps: Object.freeze({ perMinute: 6, perDay: 40, perMonth: 200 }),
+  }),
+  MAX: Object.freeze({
+    monthlyPriceKrw: 19900,
+    annualPriceKrw: 199000,
+    annualOrigKrw: 238800,
+    monthlyPriceUsdCents: 1599,
+    annualPriceUsdCents: 15990,
+    annualOrigUsdCents: 19188,
+    monthlyBudgetKrw: 18900,
+    monthlyBudgetMicroKrw: 18_900_000_000,
+    maxConcurrentTasks: 6,
+    maxSteps: 512,
+    maxModelCalls: 1024,
+    voiceCaps: Object.freeze({ perMinute: 12, perDay: 120, perMonth: 600 }),
+  }),
+  TRIAL: Object.freeze({
+    tier: 'pro',
+    days: 7,
+    tasks: 30,
+  }),
 });
 
 const SCALE = 1_000_000n;
@@ -81,7 +119,6 @@ export function resolveOpenAIConfig(env, plan = 'free') {
 export function pricingSchedule(env, modelName) {
   const pricedModel = env('YOGI_PRO_PRICED_MODEL')?.trim() || PRESERVED_PRICING.DEFAULT_MODEL;
   if (!modelName || modelName !== pricedModel) {
-    // Allow custom OpenAI models when explicit KRW rates are configured
     if (!env('YOGI_PRO_INPUT_KRW_PER_MILLION')?.trim() || !env('YOGI_PRO_OUTPUT_KRW_PER_MILLION')?.trim()) {
       return null;
     }
@@ -131,8 +168,9 @@ export function actualCostMicro(env, modelName, usage) {
 }
 
 function validGrobleUrl(raw) {
+  if (!raw || typeof raw !== 'string') return null;
   try {
-    const u = new URL(raw);
+    const u = new URL(raw.trim());
     if (u.protocol !== 'https:' || u.port || u.username || u.password || u.hash) return null;
     if (!/^(?:[a-z0-9-]+\.)*groble\.im$/.test(u.hostname)) return null;
     return u;
@@ -147,70 +185,196 @@ function positiveInt(n) {
 
 export function buildOfferCatalog(env) {
   const proModel = resolveOpenAIConfig(env, 'pro');
-  const webhookReady = Boolean(env('GROBLE_WEBHOOK_SECRET')?.trim());
+  const grobleWebhookReady = Boolean(env('GROBLE_WEBHOOK_SECRET')?.trim());
+  const polarReady = Boolean(env('POLAR_ACCESS_TOKEN')?.trim() && env('POLAR_WEBHOOK_SECRET')?.trim());
   const pricingOk = Boolean(proModel && pricingSchedule(env, proModel.model));
   const sales = [];
   const trials = [];
 
-  if (!webhookReady || !pricingOk) {
+  if (!pricingOk) {
     return { sales, trials };
   }
 
-  const budgetRaw = env('YOGI_PRO_MONTHLY_BUDGET_KRW')?.trim();
-  const budgetKrw = budgetRaw ? Number(budgetRaw) : PRESERVED_PRICING.PRO_MONTHLY_BUDGET_KRW;
   const minStepMicro = reserveCostMicro(env, proModel.model, 1, PRESERVED_PRICING.MIN_OUTPUT_TOKENS);
 
   const addSale = (raw) => {
+    const provider = raw?.provider === 'polar' ? 'polar' : 'groble';
+    const currency = raw?.currency === 'USD' ? 'USD' : 'KRW';
     if (!PAID_TIERS.has(raw?.tier) || ![1, 12].includes(raw?.months)) return false;
-    if (!positiveInt(raw.amount) || !positiveInt(raw.monthlyBudget) || raw.monthlyBudget > raw.amount) return false;
+    const priceMinor = Number(raw.priceMinor ?? raw.amount);
+    const priceKrw = Number(raw.priceKrw ?? (currency === 'USD'
+      ? Math.max(Math.round((priceMinor / 100) * V22_PRICING.KRW_PER_USD), raw.monthlyBudget)
+      : raw.amount));
+    if (!positiveInt(priceMinor) || !positiveInt(priceKrw) || !positiveInt(raw.monthlyBudget) || raw.monthlyBudget > priceKrw) return false;
     if (raw.monthlyBudget * 1_000_000 < minStepMicro) return false;
     const productId = typeof raw.productId === 'string' ? raw.productId.trim() : '';
     if (!productId || productId.length > 200) return false;
-    const url = validGrobleUrl(raw.url);
-    if (!url) return false;
-    const normPath = url.pathname.replace(/\/+$/, '');
-    if (sales.some((s) => (s.tier === raw.tier && s.months === raw.months) || s.productId === productId ||
-        (s.url.origin === url.origin && s.url.pathname.replace(/\/+$/, '') === normPath))) {
+
+    let url = null;
+    let discountUrl = null;
+    if (provider === 'groble') {
+      url = validGrobleUrl(raw.url);
+      if (!url) return false;
+      if (raw.discountUrl) discountUrl = validGrobleUrl(raw.discountUrl);
+    }
+
+    if (sales.some((s) => (s.tier === raw.tier && s.months === raw.months && s.currency === currency) || s.productId === productId)) {
       return false;
     }
+
     sales.push({
+      provider,
+      currency,
       tier: raw.tier,
       months: raw.months,
-      amount: raw.amount,
+      amount: priceMinor,
+      priceMinor,
+      priceKrw,
       monthlyBudget: raw.monthlyBudget,
       productId,
       url,
+      discountUrl,
+      discountId: typeof raw.discountId === 'string' && raw.discountId.trim() ? raw.discountId.trim() : null,
+      ...(raw.origPriceMinor ? { origPriceMinor: raw.origPriceMinor } : {}),
+      ...(raw.savingsLabel ? { savingsLabel: raw.savingsLabel } : {}),
     });
     return true;
   };
 
-  // Standard preserved Monthly (4,900 KRW) & Annual (53,900 KRW) Groble env config
-  if (budgetKrw === PRESERVED_PRICING.PRO_MONTHLY_BUDGET_KRW) {
-    const monthlyPrice = Number(env('GROBLE_PRICE_KRW')?.trim() || '');
-    if (monthlyPrice === PRESERVED_PRICING.PRO_MONTHLY_PRICE_KRW && env('GROBLE_CHECKOUT_URL') && env('GROBLE_PRODUCT_ID')) {
-      addSale({
-        tier: 'pro',
-        months: 1,
-        amount: monthlyPrice,
-        monthlyBudget: budgetKrw,
-        productId: env('GROBLE_PRODUCT_ID'),
-        url: env('GROBLE_CHECKOUT_URL'),
-      });
+  // 1. Korea Groble KRW offers (prefer v2.2 Pro/Max products when configured; preserve legacy 4,900/53,900 fallback)
+  if (grobleWebhookReady) {
+    const grobleExitUrl = env('GROBLE_PRO_MONTHLY_DISCOUNT_URL')?.trim() || '';
+    const v22ProMonthly = addSale({
+      provider: 'groble',
+      currency: 'KRW',
+      tier: 'pro',
+      months: 1,
+      amount: Number(env('GROBLE_PRO_MONTHLY_PRICE_KRW')?.trim() || V22_PRICING.PRO.monthlyPriceKrw),
+      monthlyBudget: Number(env('YOGI_PRO_V22_MONTHLY_BUDGET_KRW')?.trim() || V22_PRICING.PRO.monthlyBudgetKrw),
+      productId: env('GROBLE_PRO_MONTHLY_PRODUCT_ID'),
+      url: env('GROBLE_PRO_MONTHLY_CHECKOUT_URL'),
+      discountUrl: grobleExitUrl,
+    });
+    const v22ProAnnual = addSale({
+      provider: 'groble',
+      currency: 'KRW',
+      tier: 'pro',
+      months: 12,
+      amount: Number(env('GROBLE_PRO_ANNUAL_PRICE_KRW')?.trim() || V22_PRICING.PRO.annualPriceKrw),
+      monthlyBudget: Number(env('YOGI_PRO_V22_MONTHLY_BUDGET_KRW')?.trim() || V22_PRICING.PRO.monthlyBudgetKrw),
+      productId: env('GROBLE_PRO_ANNUAL_PRODUCT_ID'),
+      url: env('GROBLE_PRO_ANNUAL_CHECKOUT_URL'),
+      origPriceMinor: V22_PRICING.PRO.annualOrigKrw,
+      savingsLabel: '2개월 무료 · 17% 할인',
+    });
+    addSale({
+      provider: 'groble',
+      currency: 'KRW',
+      tier: 'max',
+      months: 1,
+      amount: Number(env('GROBLE_MAX_MONTHLY_PRICE_KRW')?.trim() || V22_PRICING.MAX.monthlyPriceKrw),
+      monthlyBudget: Number(env('YOGI_MAX_MONTHLY_BUDGET_KRW')?.trim() || V22_PRICING.MAX.monthlyBudgetKrw),
+      productId: env('GROBLE_MAX_MONTHLY_PRODUCT_ID'),
+      url: env('GROBLE_MAX_MONTHLY_CHECKOUT_URL'),
+    });
+    addSale({
+      provider: 'groble',
+      currency: 'KRW',
+      tier: 'max',
+      months: 12,
+      amount: Number(env('GROBLE_MAX_ANNUAL_PRICE_KRW')?.trim() || V22_PRICING.MAX.annualPriceKrw),
+      monthlyBudget: Number(env('YOGI_MAX_MONTHLY_BUDGET_KRW')?.trim() || V22_PRICING.MAX.monthlyBudgetKrw),
+      productId: env('GROBLE_MAX_ANNUAL_PRODUCT_ID'),
+      url: env('GROBLE_MAX_ANNUAL_CHECKOUT_URL'),
+      origPriceMinor: V22_PRICING.MAX.annualOrigKrw,
+      savingsLabel: '2개월 무료 · 17% 할인',
+    });
+
+    // Legacy preserved Monthly (4,900 KRW) & Annual (53,900 KRW) fallback when v2.2 Pro products aren't configured yet
+    const budgetRaw = env('YOGI_PRO_MONTHLY_BUDGET_KRW')?.trim();
+    const budgetKrw = budgetRaw ? Number(budgetRaw) : PRESERVED_PRICING.PRO_MONTHLY_BUDGET_KRW;
+    if (!v22ProMonthly && budgetKrw === PRESERVED_PRICING.PRO_MONTHLY_BUDGET_KRW) {
+      const monthlyPrice = Number(env('GROBLE_PRICE_KRW')?.trim() || '');
+      if (monthlyPrice === PRESERVED_PRICING.PRO_MONTHLY_PRICE_KRW && env('GROBLE_CHECKOUT_URL') && env('GROBLE_PRODUCT_ID')) {
+        addSale({
+          provider: 'groble',
+          currency: 'KRW',
+          tier: 'pro',
+          months: 1,
+          amount: monthlyPrice,
+          monthlyBudget: budgetKrw,
+          productId: env('GROBLE_PRODUCT_ID'),
+          url: env('GROBLE_CHECKOUT_URL'),
+        });
+      }
     }
-    const annualPrice = Number(env('GROBLE_ANNUAL_PRICE_KRW')?.trim() || '');
-    if (annualPrice === PRESERVED_PRICING.PRO_ANNUAL_PRICE_KRW && env('GROBLE_ANNUAL_CHECKOUT_URL') && env('GROBLE_ANNUAL_PRODUCT_ID')) {
-      addSale({
-        tier: 'pro',
-        months: 12,
-        amount: annualPrice,
-        monthlyBudget: budgetKrw,
-        productId: env('GROBLE_ANNUAL_PRODUCT_ID'),
-        url: env('GROBLE_ANNUAL_CHECKOUT_URL'),
-      });
+    if (!v22ProAnnual && budgetKrw === PRESERVED_PRICING.PRO_MONTHLY_BUDGET_KRW) {
+      const annualPrice = Number(env('GROBLE_ANNUAL_PRICE_KRW')?.trim() || '');
+      if (annualPrice === PRESERVED_PRICING.PRO_ANNUAL_PRICE_KRW && env('GROBLE_ANNUAL_CHECKOUT_URL') && env('GROBLE_ANNUAL_PRODUCT_ID')) {
+        addSale({
+          provider: 'groble',
+          currency: 'KRW',
+          tier: 'pro',
+          months: 12,
+          amount: annualPrice,
+          monthlyBudget: budgetKrw,
+          productId: env('GROBLE_ANNUAL_PRODUCT_ID'),
+          url: env('GROBLE_ANNUAL_CHECKOUT_URL'),
+        });
+      }
     }
   }
 
-  // Optional extensible JSON offers (YOGI_AGENT_OFFERS)
+  // 2. Global Polar.sh USD offers (Pro $7.99/$79.90 -> ₩8,900 budget, Max $15.99/$159.90 -> ₩18,900 budget, 2 months free annual)
+  if (polarReady) {
+    const polarExitDiscountId = env('POLAR_EXIT_DISCOUNT_ID')?.trim() || null;
+    addSale({
+      provider: 'polar',
+      currency: 'USD',
+      tier: 'pro',
+      months: 1,
+      priceMinor: V22_PRICING.PRO.monthlyPriceUsdCents,
+      monthlyBudget: V22_PRICING.PRO.monthlyBudgetKrw,
+      productId: env('POLAR_PRO_MONTHLY_PRODUCT_ID'),
+      discountId: polarExitDiscountId,
+    });
+    addSale({
+      provider: 'polar',
+      currency: 'USD',
+      tier: 'pro',
+      months: 12,
+      priceMinor: V22_PRICING.PRO.annualPriceUsdCents,
+      monthlyBudget: V22_PRICING.PRO.monthlyBudgetKrw,
+      productId: env('POLAR_PRO_ANNUAL_PRODUCT_ID'),
+      discountId: polarExitDiscountId,
+      origPriceMinor: V22_PRICING.PRO.annualOrigUsdCents,
+      savingsLabel: '2 months free · 17% off',
+    });
+    addSale({
+      provider: 'polar',
+      currency: 'USD',
+      tier: 'max',
+      months: 1,
+      priceMinor: V22_PRICING.MAX.monthlyPriceUsdCents,
+      monthlyBudget: V22_PRICING.MAX.monthlyBudgetKrw,
+      productId: env('POLAR_MAX_MONTHLY_PRODUCT_ID'),
+      discountId: polarExitDiscountId,
+    });
+    addSale({
+      provider: 'polar',
+      currency: 'USD',
+      tier: 'max',
+      months: 12,
+      priceMinor: V22_PRICING.MAX.annualPriceUsdCents,
+      monthlyBudget: V22_PRICING.MAX.monthlyBudgetKrw,
+      productId: env('POLAR_MAX_ANNUAL_PRODUCT_ID'),
+      discountId: polarExitDiscountId,
+      origPriceMinor: V22_PRICING.MAX.annualOrigUsdCents,
+      savingsLabel: '2 months free · 17% off',
+    });
+  }
+
+  // 3. Optional extensible JSON offers (YOGI_AGENT_OFFERS)
   const rawCatalog = env('YOGI_AGENT_OFFERS')?.trim();
   if (rawCatalog) {
     try {
@@ -230,15 +394,74 @@ export function buildOfferCatalog(env) {
     }
   }
 
+  // 4. Default Superwall Stage 1: 7-day Pro free trial (30 tasks) unless explicitly disabled
+  if (env('YOGI_TRIAL_ENABLED')?.trim() !== 'false' && !trials.some((t) => t.tier === 'pro')) {
+    trials.push({ ...V22_PRICING.TRIAL });
+  }
+
   return { sales, trials };
+}
+
+export async function createPolarCheckoutSession({ env, send = fetch, sale, orderRef, user, applyExitOffer = false, signal }) {
+  const token = env('POLAR_ACCESS_TOKEN')?.trim();
+  if (!token) throw problem(503, 'store_unavailable', '글로벌 USD 결제를 준비 중이에요.');
+
+  const baseRaw = (env('POLAR_API_BASE') || 'https://api.polar.sh/v1').trim().replace(/\/+$/, '');
+  const u = new URL(baseRaw);
+  if (u.protocol !== 'https:' || !/^(?:sandbox-)?api\.polar\.sh$/.test(u.hostname)) {
+    throw problem(503, 'setup', 'Polar 결제 API 주소를 확인해 주세요.');
+  }
+
+  const payload = {
+    products: [sale.productId],
+    allow_discount_codes: true,
+    success_url: 'https://yogi-yogi.vercel.app/?checkout=success&checkout_id={CHECKOUT_ID}',
+    metadata: {
+      yogi_order_ref: orderRef,
+      yogi_user_id: user.userId,
+      yogi_tier: sale.tier,
+      yogi_months: sale.months,
+    },
+  };
+  if (user.email) payload.customer_email = user.email;
+  if (user.userId) payload.external_customer_id = user.userId;
+  if (applyExitOffer && sale.discountId) {
+    payload.discount_id = sale.discountId;
+  }
+
+  const res = await send(`${baseRaw}/checkouts/`, {
+    method: 'POST',
+    headers: {
+      authorization: `Bearer ${token}`,
+      'content-type': 'application/json',
+    },
+    body: JSON.stringify(payload),
+    redirect: 'error',
+    cache: 'no-store',
+    signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(15_000)]) : AbortSignal.timeout(15_000),
+  });
+
+  if (!res.ok) {
+    throw problem(503, 'store_unavailable', '글로벌 USD 결제 페이지를 열지 못했어요. 잠시 후 다시 시도해 주세요.');
+  }
+  const data = await res.json().catch(() => null);
+  if (typeof data?.url !== 'string' || !/^https:\/\//i.test(data.url)) {
+    throw problem(502, 'store_unavailable', '결제 URL을 확인하지 못했어요.');
+  }
+  return data.url;
 }
 
 export function publicOffer(sale) {
   return {
+    provider: sale.provider,
+    currency: sale.currency,
     tier: sale.tier,
     months: sale.months,
     amount: sale.amount,
+    priceMinor: sale.priceMinor,
     monthlyBudget: sale.monthlyBudget,
-    currency: 'KRW',
+    hasExitOffer: Boolean(sale.discountUrl || sale.discountId),
+    ...(sale.origPriceMinor ? { origPriceMinor: sale.origPriceMinor } : {}),
+    ...(sale.savingsLabel ? { savingsLabel: sale.savingsLabel } : {}),
   };
 }

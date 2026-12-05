@@ -1,20 +1,39 @@
-// Offscreen WebRTC Audio Host for OpenAI Realtime API (Gemini-Live-style low-latency voice).
-// Handles bidirectional audio, native barge-in, tool bridge to browser harness, and instant mic release.
+// Offscreen WebRTC Audio Host for OpenAI Realtime API (v2.2).
+// Handles bidirectional audio, safe response.cancel barge-in, non-fatal error resilience,
+// live mic energy metering, 1-click mute toggle, user/AI transcripts, and instant mic release.
 (() => {
   let pc = null;
   let dc = null;
   let localStream = null;
+  let audioCtx = null;
+  let levelTimer = null;
+  let isMuted = false;
   const remoteAudio = document.getElementById('remoteAudio');
 
   function notifyState(state, extra = {}) {
     chrome.runtime.sendMessage({
       type: 'OFFSCREEN_VOICE_STATE',
       state,
+      muted: isMuted,
       ...extra,
     }).catch(() => {});
   }
 
+  function stopMicMeter() {
+    if (levelTimer) {
+      clearInterval(levelTimer);
+      levelTimer = null;
+    }
+    if (audioCtx) {
+      try { audioCtx.close(); } catch {}
+      audioCtx = null;
+    }
+  }
+
   function cleanup() {
+    stopMicMeter();
+    isMuted = false;
+    processor?.reset();
     try { dc?.close(); } catch {}
     dc = null;
     try { pc?.close(); } catch {}
@@ -36,71 +55,48 @@
     }
   }
 
-  async function handleRealtimeEvent(raw) {
-    let evt;
+  const processor = globalThis.YogiVoiceCore.createVoiceEventProcessor({
+    sendEvent,
+    notifyState,
+    cleanup,
+    onToolCall: async ({ callId, name, args }) =>
+      chrome.runtime.sendMessage({
+        type: 'OFFSCREEN_VOICE_TOOL_CALL',
+        callId,
+        name,
+        args,
+      }).catch(() => ({ output: { error: 'Tool execution failed.' } })),
+  });
+
+  function startMicMeter(stream) {
+    stopMicMeter();
     try {
-      evt = JSON.parse(raw);
-    } catch {
-      return;
-    }
-
-    switch (evt.type) {
-      case 'input_audio_buffer.speech_started':
-        // Native barge-in: user started speaking, cancel active AI speech immediately
-        sendEvent({ type: 'response.cancel' });
-        notifyState('listening');
-        break;
-
-      case 'response.audio.delta':
-      case 'response.output_audio.delta':
-        notifyState('speaking');
-        break;
-
-      case 'response.audio_transcript.delta':
-      case 'response.output_audio_transcript.delta':
-        if (typeof evt.delta === 'string') {
-          notifyState('speaking', { transcript: evt.delta });
+      const AudioCtx = globalThis.AudioContext || globalThis.webkitAudioContext;
+      if (!AudioCtx) return;
+      audioCtx = new AudioCtx();
+      const source = audioCtx.createMediaStreamSource(stream);
+      const analyser = audioCtx.createAnalyser();
+      analyser.fftSize = 256;
+      source.connect(analyser);
+      const buf = new Uint8Array(analyser.frequencyBinCount);
+      levelTimer = setInterval(() => {
+        if (!pc || pc.connectionState === 'closed') return;
+        if (isMuted) {
+          notifyState(undefined, { micLevel: 0 });
+          return;
         }
-        break;
-
-      case 'response.done':
-        notifyState('listening');
-        break;
-
-      case 'response.function_call_arguments.done': {
-        const callId = evt.call_id;
-        const name = evt.name;
-        let args = {};
-        try {
-          args = evt.arguments ? JSON.parse(evt.arguments) : {};
-        } catch {}
-
-        const resp = await chrome.runtime.sendMessage({
-          type: 'OFFSCREEN_VOICE_TOOL_CALL',
-          callId,
-          name,
-          args,
-        }).catch(() => ({ output: { error: 'Tool execution failed.' } }));
-
-        sendEvent({
-          type: 'conversation.item.create',
-          item: {
-            type: 'function_call_output',
-            call_id: callId,
-            output: JSON.stringify(resp?.output ?? { ok: true }),
-          },
-        });
-        sendEvent({ type: 'response.create' });
-        break;
-      }
-
-      case 'error':
-        notifyState('error', { error: evt.error?.message || '실시간 음성 연결 중 오류가 발생했어요.' });
-        cleanup();
-        break;
-
-      default:
-        break;
+        analyser.getByteTimeDomainData(buf);
+        let sum = 0;
+        for (let i = 0; i < buf.length; i++) {
+          const v = (buf[i] - 128) / 128;
+          sum += v * v;
+        }
+        const rms = Math.sqrt(sum / buf.length);
+        const level = Math.min(1, Math.round(rms * 550) / 100);
+        notifyState(undefined, { micLevel: level });
+      }, 150);
+    } catch {
+      // Metering is optional enhancement
     }
   }
 
@@ -126,9 +122,17 @@
       );
     }
 
+    const audioTracks = localStream.getAudioTracks();
+    if (!audioTracks.length) {
+      cleanup();
+      throw new Error(locale === 'en' ? 'No active microphone track found.' : '사용 가능한 마이크를 찾지 못했어요.');
+    }
+
     pc = new RTCPeerConnection();
     pc.ontrack = (event) => {
       if (remoteAudio && event.streams[0]) {
+        remoteAudio.muted = false;
+        remoteAudio.volume = 1;
         remoteAudio.srcObject = event.streams[0];
         remoteAudio.play().catch(() => {});
       }
@@ -140,13 +144,16 @@
       }
     };
 
-    for (const track of localStream.getAudioTracks()) {
+    for (const track of audioTracks) {
       pc.addTrack(track, localStream);
     }
 
     dc = pc.createDataChannel('oai-events');
-    dc.onmessage = (event) => handleRealtimeEvent(event.data);
-    dc.onopen = () => notifyState('listening');
+    dc.onmessage = (event) => processor.handleEvent(event.data);
+    dc.onopen = () => {
+      startMicMeter(localStream);
+      notifyState('listening', { micLevel: 0 });
+    };
     dc.onclose = () => {
       cleanup();
       notifyState('ended');
@@ -177,6 +184,16 @@
     await pc.setRemoteDescription({ type: 'answer', sdp: answerSdp });
   }
 
+  function setMuted(nextMuted) {
+    isMuted = Boolean(nextMuted);
+    if (localStream) {
+      localStream.getAudioTracks().forEach((track) => {
+        track.enabled = !isMuted;
+      });
+    }
+    notifyState(undefined, { muted: isMuted, micLevel: isMuted ? 0 : 0.1 });
+  }
+
   chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     if (msg?.target !== 'offscreen') return false;
 
@@ -188,6 +205,12 @@
           sendResponse({ ok: false, error: err?.message || '음성 연결 실패' });
         });
       return true;
+    }
+
+    if (msg.type === 'OFFSCREEN_VOICE_MUTE') {
+      setMuted(msg.muted);
+      sendResponse({ ok: true, muted: isMuted });
+      return false;
     }
 
     if (msg.type === 'OFFSCREEN_VOICE_DISCONNECT') {

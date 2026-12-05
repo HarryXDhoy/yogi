@@ -1,4 +1,4 @@
-// Typed client for Supabase Edge Function /functions/v1/yogi-api (v2.1)
+// Typed client for Supabase Edge Function /functions/v1/yogi-api (v2.2)
 import { authenticatedPost, getServiceConfig, hasSignedInSession } from './auth.js';
 
 const API_PATH = '/functions/v1/yogi-api';
@@ -44,7 +44,7 @@ export function requestWebSearch({ taskId, observationId, goal, query, locale, s
   );
 }
 
-export function requestRealtimeSession({ sessionId, locale, voice, pageContext, signal }) {
+export function requestRealtimeSession({ sessionId, locale, voice, pageContext, character, signal }) {
   return authenticatedPost(
     API_PATH,
     {
@@ -53,21 +53,92 @@ export function requestRealtimeSession({ sessionId, locale, voice, pageContext, 
       locale,
       voice,
       pageContext,
+      ...(character ? { character } : {}),
     },
     { signal, timeout: 20_000 }
   );
 }
 
-export function requestCheckout({ tier = 'pro', months = 1, expectedPriceKrw, expectedBudgetKrw }) {
+export function requestCheckout({
+  tier = 'pro',
+  months = 1,
+  currency = 'KRW',
+  expectedPriceKrw,
+  expectedPriceMinor,
+  expectedBudgetKrw,
+  applyExitOffer = false,
+}) {
   return authenticatedPost(
     API_PATH,
     {
       action: 'checkout',
       tier,
       months,
-      expectedPriceKrw,
-      expectedBudgetKrw,
+      currency,
+      ...(expectedPriceKrw !== undefined ? { expectedPriceKrw } : {}),
+      ...(expectedPriceMinor !== undefined ? { expectedPriceMinor } : {}),
+      ...(expectedBudgetKrw !== undefined ? { expectedBudgetKrw } : {}),
+      ...(applyExitOffer ? { applyExitOffer: true } : {}),
     },
+    { timeout: 20_000 }
+  );
+}
+
+export function requestStartTrial({ tier = 'pro', days = 7, tasks = 30 } = {}) {
+  return authenticatedPost(
+    API_PATH,
+    {
+      action: 'start_trial',
+      tier,
+      days,
+      tasks,
+    },
+    { timeout: 15_000 }
+  );
+}
+
+export async function listRemoteConversations({ limit = 50, query = '' } = {}) {
+  if (!getServiceConfig() || !(await hasSignedInSession())) return { conversations: [] };
+  return authenticatedPost(
+    API_PATH,
+    { action: 'history_list', limit, ...(query ? { query } : {}) },
+    { timeout: 15_000 }
+  );
+}
+
+export async function saveRemoteConversation(thread) {
+  if (!getServiceConfig() || !(await hasSignedInSession())) return null;
+  return authenticatedPost(
+    API_PATH,
+    {
+      action: 'history_save',
+      id: thread.id,
+      title: thread.title,
+      tabUrl: thread.tabUrl,
+      tabTitle: thread.tabTitle,
+      status: thread.status,
+      summary: thread.summary,
+      messages: thread.messages,
+      plan: thread.plan,
+    },
+    { timeout: 15_000 }
+  );
+}
+
+export async function deleteRemoteConversation(id) {
+  if (!getServiceConfig() || !(await hasSignedInSession())) return null;
+  return authenticatedPost(
+    API_PATH,
+    { action: 'history_delete', id },
+    { timeout: 15_000 }
+  );
+}
+
+export async function updateRemoteProfile(payload) {
+  if (!getServiceConfig() || !(await hasSignedInSession())) return null;
+  return authenticatedPost(
+    API_PATH,
+    { action: 'profile_update', ...payload },
     { timeout: 15_000 }
   );
 }

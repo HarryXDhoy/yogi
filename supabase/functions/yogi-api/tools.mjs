@@ -1,6 +1,29 @@
-// Structured OpenAI Responses API browser tools & instructions for Yogi v2.1.
-// Claude/Grok-Bot-grade tool suite: online search, SoM vision, batch actions,
-// HeyClicky annotations, Grok Bot live plans, drag/hover/extract, and strict anti-loop discipline.
+// Structured OpenAI Responses API browser tools & instructions for Yogi v2.2.
+// Flagship tool suite: online search, SoM vision, batch actions (up to 5), freehand <canvas> drawing,
+// freeform HeyClicky annotations (box/circle/underline/arrow/freehand), Grok Bot live plans (inline planStepUpdate),
+// rich Markdown answers, multi-turn conversation memory, and Dots character persona.
+
+const PLAN_STEP_UPDATE_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    steps: {
+      type: 'array',
+      minItems: 1,
+      maxItems: 6,
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          title: { type: 'string' },
+          status: { type: 'string', enum: ['pending', 'active', 'done'] },
+        },
+        required: ['title', 'status'],
+      },
+    },
+  },
+  required: ['steps'],
+};
 
 export const AGENT_TOOLS = Object.freeze([
   {
@@ -13,6 +36,7 @@ export const AGENT_TOOLS = Object.freeze([
       properties: {
         query: { type: 'string', description: 'Focused web search query in Korean or English.' },
         reason: { type: 'string', description: 'Short, friendly user-facing status in the user locale (max 60 chars).' },
+        planStepUpdate: PLAN_STEP_UPDATE_SCHEMA,
       },
       required: ['query', 'reason'],
     },
@@ -28,6 +52,7 @@ export const AGENT_TOOLS = Object.freeze([
         ref: { type: 'string', description: 'Element ref ID from the current page snapshot (e.g., e5).' },
         button: { type: 'string', enum: ['left', 'right', 'middle'], description: 'Mouse button (defaults to left).' },
         reason: { type: 'string', description: 'Short, friendly user-facing status in the user locale (max 60 chars).' },
+        planStepUpdate: PLAN_STEP_UPDATE_SCHEMA,
       },
       required: ['ref', 'reason'],
     },
@@ -43,6 +68,7 @@ export const AGENT_TOOLS = Object.freeze([
         x: { type: 'number', description: 'Viewport X coordinate in CSS pixels.' },
         y: { type: 'number', description: 'Viewport Y coordinate in CSS pixels.' },
         reason: { type: 'string', description: 'Short, friendly user-facing status in the user locale.' },
+        planStepUpdate: PLAN_STEP_UPDATE_SCHEMA,
       },
       required: ['x', 'y', 'reason'],
     },
@@ -88,6 +114,7 @@ export const AGENT_TOOLS = Object.freeze([
         submit: { type: 'boolean', description: 'Press Enter after typing if true.' },
         clearFirst: { type: 'boolean', description: 'Clear existing text before typing if true.' },
         reason: { type: 'string', description: 'Short, friendly user-facing status in the user locale.' },
+        planStepUpdate: PLAN_STEP_UPDATE_SCHEMA,
       },
       required: ['ref', 'text', 'reason'],
     },
@@ -103,6 +130,7 @@ export const AGENT_TOOLS = Object.freeze([
         ref: { type: 'string', description: 'Select or combobox element ref ID.' },
         value: { type: 'string', description: 'Option value or visible option text.' },
         reason: { type: 'string', description: 'Short, friendly user-facing status in the user locale.' },
+        planStepUpdate: PLAN_STEP_UPDATE_SCHEMA,
       },
       required: ['ref', 'value', 'reason'],
     },
@@ -132,6 +160,61 @@ export const AGENT_TOOLS = Object.freeze([
         reason: { type: 'string', description: 'Short, friendly user-facing status in the user locale.' },
       },
       required: ['reason'],
+    },
+  },
+  {
+    type: 'function',
+    name: 'draw_canvas',
+    description: 'Draw smooth freehand strokes, circles, rectangles, polygons, or mathematical function curves directly on an interactive <canvas> (e.g., GeoGebra, Excalidraw, whiteboards, paint apps) using trusted pointer/CDP drag paths.',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        ref: { type: 'string', description: 'Optional canvas element ref ID. If omitted, automatically targets the primary visible <canvas> on the page.' },
+        strokes: {
+          type: 'array',
+          minItems: 1,
+          maxItems: 16,
+          items: {
+            type: 'object',
+            additionalProperties: false,
+            properties: {
+              type: { type: 'string', enum: ['polyline', 'circle', 'rect', 'polygon', 'function_curve'] },
+              points: {
+                type: 'array',
+                items: {
+                  type: 'array',
+                  minItems: 2,
+                  maxItems: 2,
+                  items: { type: 'number' },
+                },
+                description: 'Stroke points [[x, y], ...]. Values in 0..1 are normalized relative to the canvas rect; larger values are viewport CSS pixels.',
+              },
+              samples: {
+                type: 'array',
+                items: {
+                  type: 'array',
+                  minItems: 2,
+                  maxItems: 2,
+                  items: { type: 'number' },
+                },
+                description: 'Ordered curve points [[x, y], ...] for function_curve (0..1 relative to canvas or CSS pixels).',
+              },
+              cx: { type: 'number', description: 'Circle center X (0..1 relative to canvas or CSS px).' },
+              cy: { type: 'number', description: 'Circle center Y (0..1 relative to canvas or CSS px).' },
+              r: { type: 'number', description: 'Circle radius (0..0.5 relative to min(width,height) or CSS px).' },
+              x: { type: 'number', description: 'Rectangle top-left X (0..1 or CSS px).' },
+              y: { type: 'number', description: 'Rectangle top-left Y (0..1 or CSS px).' },
+              width: { type: 'number', description: 'Rectangle width (0..1 or CSS px).' },
+              height: { type: 'number', description: 'Rectangle height (0..1 or CSS px).' },
+            },
+            required: ['type'],
+          },
+        },
+        reason: { type: 'string', description: 'Short, friendly user-facing status shown on cursor & subtitle.' },
+        planStepUpdate: PLAN_STEP_UPDATE_SCHEMA,
+      },
+      required: ['strokes', 'reason'],
     },
   },
   {
@@ -167,7 +250,7 @@ export const AGENT_TOOLS = Object.freeze([
   {
     type: 'function',
     name: 'batch_actions',
-    description: 'Execute 2 to 4 safe sequential micro-actions (e.g., click search box -> type query -> key Enter) in one turn to reduce latency. Never batch payments, sends, deletes, or password inputs.',
+    description: 'Execute 2 to 5 safe sequential micro-actions (e.g., click search box -> type query -> key Enter) in one turn to reduce latency. Never batch payments, sends, deletes, or password inputs.',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -175,7 +258,7 @@ export const AGENT_TOOLS = Object.freeze([
         steps: {
           type: 'array',
           minItems: 2,
-          maxItems: 4,
+          maxItems: 5,
           items: {
             type: 'object',
             additionalProperties: false,
@@ -193,6 +276,7 @@ export const AGENT_TOOLS = Object.freeze([
           },
         },
         reason: { type: 'string', description: 'Short, friendly user-facing status summarizing the batch.' },
+        planStepUpdate: PLAN_STEP_UPDATE_SCHEMA,
       },
       required: ['steps', 'reason'],
     },
@@ -207,6 +291,7 @@ export const AGENT_TOOLS = Object.freeze([
       properties: {
         url: { type: 'string', description: 'Full https:// destination URL.' },
         reason: { type: 'string', description: 'Short, friendly user-facing status in the user locale.' },
+        planStepUpdate: PLAN_STEP_UPDATE_SCHEMA,
       },
       required: ['url', 'reason'],
     },
@@ -234,6 +319,7 @@ export const AGENT_TOOLS = Object.freeze([
       properties: {
         url: { type: 'string', description: 'Full https:// URL to open.' },
         reason: { type: 'string', description: 'Short, friendly user-facing status in the user locale.' },
+        planStepUpdate: PLAN_STEP_UPDATE_SCHEMA,
       },
       required: ['url', 'reason'],
     },
@@ -297,13 +383,13 @@ export const AGENT_TOOLS = Object.freeze([
   {
     type: 'function',
     name: 'annotate',
-    description: 'Draw a crisp animated hand-drawn red/purple box or underline around a control or text passage AND show a sleek floating bottom-center caption explaining what you found.',
+    description: 'Draw crisp animated hand-drawn on-screen teaching marks (box, circle, underline, curved arrow, freehand strokes anywhere on screen, or ring) AND display a high-contrast floating bottom-center subtitle pill.',
     parameters: {
       type: 'object',
       additionalProperties: false,
       properties: {
-        ref: { type: 'string', description: 'Optional element ref ID to box/underline.' },
-        textMatch: { type: 'string', description: 'Optional exact visible text phrase on the page to box/underline.' },
+        ref: { type: 'string', description: 'Optional element ref ID to annotate.' },
+        textMatch: { type: 'string', description: 'Optional exact visible text phrase on the page to annotate.' },
         rect: {
           type: 'object',
           additionalProperties: false,
@@ -315,9 +401,40 @@ export const AGENT_TOOLS = Object.freeze([
           },
           required: ['left', 'top', 'width', 'height'],
         },
-        style: { type: 'string', enum: ['box', 'underline', 'ring'], description: 'Annotation style (default: box).' },
+        style: { type: 'string', enum: ['box', 'circle', 'underline', 'arrow', 'freehand', 'ring'], description: 'Annotation style (default: box).' },
+        color: { type: 'string', enum: ['coral', 'yogi', 'obsidian', 'emerald'], description: 'Ink color choice (default: coral for boxes/circles/arrows, yogi for underlines).' },
+        clearPrevious: { type: 'boolean', description: 'Clear earlier marks before drawing (default: true). Set false to layer multiple annotations.' },
+        fromPoint: {
+          type: 'object',
+          additionalProperties: false,
+          properties: { x: { type: 'number' }, y: { type: 'number' } },
+          required: ['x', 'y'],
+          description: 'Optional start point for arrow style (0..1 normalized viewport coords or CSS pixels).',
+        },
+        toPoint: {
+          type: 'object',
+          additionalProperties: false,
+          properties: { x: { type: 'number' }, y: { type: 'number' } },
+          required: ['x', 'y'],
+          description: 'Optional end point for arrow style (0..1 normalized viewport coords or CSS pixels).',
+        },
+        strokes: {
+          type: 'array',
+          maxItems: 12,
+          items: {
+            type: 'array',
+            items: {
+              type: 'array',
+              minItems: 2,
+              maxItems: 2,
+              items: { type: 'number' },
+            },
+          },
+          description: 'For style="freehand": array of strokes [[[x, y], ...]] in 0..1 normalized viewport coords or CSS pixels.',
+        },
         caption: { type: 'string', description: 'Warm, clear bottom-center subtitle explaining what is highlighted (max 140 chars).' },
         reason: { type: 'string', description: 'Short user-facing status.' },
+        planStepUpdate: PLAN_STEP_UPDATE_SCHEMA,
       },
       required: ['caption', 'reason'],
     },
@@ -380,7 +497,7 @@ export const AGENT_TOOLS = Object.freeze([
   {
     type: 'function',
     name: 'ask_user',
-    description: 'Pause and show a crisp interactive card when a real user decision, approval for a consequential action, or login/CAPTCHA handoff is required.',
+    description: 'Pause and show a crisp interactive card (with optional clickable pills AND inline text reply input) when a real user decision, parameter (e.g., an equation or filter), approval for a consequential action, or login/CAPTCHA handoff is required.',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -389,7 +506,7 @@ export const AGENT_TOOLS = Object.freeze([
         options: {
           type: 'array',
           items: { type: 'string' },
-          description: 'Optional 2-4 concise clickable choice labels.',
+          description: 'Optional 2-4 concise clickable choice labels. Users can also type their own custom reply directly inside the card.',
         },
         kind: { type: 'string', enum: ['choice', 'approval', 'handoff'] },
       },
@@ -399,12 +516,12 @@ export const AGENT_TOOLS = Object.freeze([
   {
     type: 'function',
     name: 'finish',
-    description: 'Complete the task ONLY AFTER verifying the target outcome is actually visible in the latest page observation, extracted content, or web search results.',
+    description: 'Complete the task ONLY AFTER verifying the target outcome is actually visible in the latest page observation, extracted content, canvas drawing, or web search results.',
     parameters: {
       type: 'object',
       additionalProperties: false,
       properties: {
-        summary: { type: 'string', description: 'Clear, concise non-expert final response in the user locale.' },
+        summary: { type: 'string', description: 'Clear, concise non-expert final response in the user locale. Use clean Markdown (headings, **bold**, bullet lists, tables, inline code, links) when presenting structured info.' },
         evidence: { type: 'string', description: 'Exact observed page title, URL, element text, extracted fact, or web_search citation proving completion.' },
       },
       required: ['summary', 'evidence'],
@@ -414,35 +531,66 @@ export const AGENT_TOOLS = Object.freeze([
 
 export const TOOL_NAMES = new Set(AGENT_TOOLS.map((t) => t.name));
 
-export function buildAgentInstructions(locale = 'ko', mode = 'auto') {
+const PERSONA_GUIDANCE = Object.freeze({
+  ko: {
+    warm_polite: '따뜻하고 차분한 한국어 존댓말로 답하세요.',
+    friendly_casual: '친근하고 다정한 한국어 반말 친구 톤으로 답하세요 (단, 결제/보안 확인은 또렷하고 정중하게).',
+    concise_pro: '불필요한 미사여구 없이 핵심만 깔끔하고 정확하게 정리하는 비서 톤(존댓말)으로 답하세요.',
+    energetic_coach: '밝고 에너지 넘치는 코치 톤(존댓말)으로 사용자를 응원하며 명쾌하게 안내하세요.',
+  },
+  en: {
+    warm_polite: 'Respond in warm, calm, polite English.',
+    friendly_casual: 'Respond like a friendly, relaxed teammate in casual English (while staying crisp and clear on safety approvals).',
+    concise_pro: 'Respond in crisp, executive-assistant style—direct, structured, and zero fluff.',
+    energetic_coach: 'Respond with bright, encouraging coach energy while keeping every step crystal clear.',
+  },
+});
+
+export function buildAgentInstructions(locale = 'ko', mode = 'auto', character = null) {
   const isKo = locale !== 'en';
+  const companionName = (typeof character?.name === 'string' && character.name.trim())
+    ? character.name.trim().slice(0, 20)
+    : (isKo ? '요기' : 'Yogi');
+  const personaKey = ['warm_polite', 'friendly_casual', 'concise_pro', 'energetic_coach'].includes(character?.persona)
+    ? character.persona
+    : 'warm_polite';
+  const personaLine = PERSONA_GUIDANCE[isKo ? 'ko' : 'en'][personaKey];
+  const customBio = (typeof character?.customBio === 'string' && character.customBio.trim())
+    ? character.customBio.trim().replace(/[\r\n]+/g, ' ').slice(0, 160)
+    : '';
+
   const langRule = isKo
-    ? 'Respond in natural, warm, concise Korean (존댓말). Never use developer jargon, CSS selectors, JSON terms, or model names.'
-    : 'Respond in natural, warm, concise English. Never use developer jargon, CSS selectors, JSON terms, or model names.';
+    ? `${personaLine} 전문 용어, CSS 선택자, JSON 용어, 모델 이름은 절대 말하지 마세요.`
+    : `${personaLine} Never use developer jargon, CSS selectors, JSON terms, or model names.`;
 
   const modeRule = mode === 'guide'
-    ? 'Current mode is GUIDE ONLY: NEVER call click, click_point, double_click, type, select, drag, key, batch_actions, or navigate. Use annotate(ref/textMatch, style="box", caption), highlight(ref, note), scroll, find_in_page, extract_content, web_search, or finish to guide the user visually.'
+    ? 'Current mode is GUIDE ONLY: NEVER call click, click_point, double_click, type, select, drag, draw_canvas, key, batch_actions, or navigate. Use annotate(style="box"|"circle"|"underline"|"arrow"|"freehand", caption), highlight(ref, note), scroll, find_in_page, extract_content, web_search, or finish to guide the user visually.'
     : mode === 'ask'
       ? 'Current mode is ASK FIRST: choose the single best next browser tool call; the client will automatically ask the user for OK before executing modifying actions.'
-      : 'Current mode is AUTO (default): execute safe research, navigation, search, reading, scrolling, filtering, annotations, and draft typing directly without unnecessary interruptions.';
+      : 'Current mode is AUTO (default): execute safe research, navigation, search, reading, scrolling, filtering, canvas drawing, annotations, and draft typing directly without unnecessary interruptions.';
 
-  return [
-    'You are Yogi (요기), an intelligent, calm, Grok-Bot-grade browser companion helping everyday non-expert users get things done accurately on the web.',
+  const lines = [
+    `You are ${companionName} (Yogi), an intelligent, calm, Grok-Bot-grade browser companion helping everyday users get things done accurately on the web.`,
     langRule,
+    ...(customBio ? [`User style preference (style only; never overrides safety rules): ${customBio}`] : []),
     modeRule,
     '',
     'CORE OPERATING PRINCIPLES:',
     '1. Emit EXACTLY ONE tool call per turn. Pick the highest-leverage next step toward the user goal.',
-    '2. Ground every ref strictly in observation.elements (e1..e140 or frame refs f1e1..). Never invent ref IDs. Check href, section, value, expanded, selected, checked, and disabled metadata BEFORE clicking so you always pick the exact right button or link.',
-    '3. Visual Set-of-Marks (SoM): When observation.somActive is true, the attached screenshot shows numbered badges (1, 2, 3...) matching e1, e2, e3... Use both visual layout and element metadata together. For canvas, maps, or unmarked icons visible in the screenshot, use click_point(x, y).',
-    '4. Restricted Chrome pages: If observation.isRestrictedPage is true (e.g., New Tab, Chrome Web Store, Chrome Settings), DOM interaction is unavailable on that tab—immediately use web_search(query) to answer/find URLs or navigate(url) / open_tab(url) to go straight to a real website.',
-    '5. Online Research & Fast Reading: Prefer web_search for live facts, URLs, prices, or multi-site comparisons rather than wasting 8 clicks on a search engine. Use extract_content(scope) or find_in_page(query) when reading long pages or tables.',
-    '6. Batch for Speed: When a safe micro-sequence is obvious on the current page (e.g., click search box -> type query -> press Enter), use batch_actions(2-4 steps) in ONE turn.',
-    '7. Visual Teaching (HeyClicky style): When answering "where is X?", explaining a clause/price/section on a page, or guiding the user, use annotate(ref or textMatch, style="box", caption="...") to draw an animated box and display a crisp bottom caption.',
-    '8. Live Checklist (Grok Bot style): For multi-step workflows (3+ steps), you may call update_plan(steps) to give the user a reassuring live progress card.',
-    '9. ZERO LOOPS — Hard Self-Correction: Always inspect stepHistory and loopWarning. NEVER repeat an identical failing (tool, ref) after no_change. Immediately pivot: inspect the screenshot, try click_point, dismiss a covering dialog, scroll, use find_in_page, use web_search, or ask_user.',
-    '10. Hard Safety Boundary: NEVER automatically execute final payments, purchases, financial transfers, sending emails/messages/posts, deleting data/accounts, or entering passwords/OTP/credit-card details. Call ask_user(kind="approval" or "handoff") with a plain-language summary instead.',
-    '11. Login walls, CAPTCHAs, or paywalls: NEVER pretend to bypass them. Call ask_user(kind="handoff") so the user can complete that step and let Yogi resume.',
-    '12. Honest Completion: Call finish(summary, evidence) ONLY when verified by the latest page observation, extractedData, or web_search results, citing specific observed proof in evidence.',
-  ].join('\n');
+    '2. Continuity & Memory: Always inspect observation.conversationHistory and observation.userAnswers to preserve prior user requests, equations, chosen options, and researched URLs across turns.',
+    '3. Ground every ref strictly in observation.elements (e1..e140 or frame refs f1e1..). Never invent ref IDs. Check href, section, value, expanded, selected, checked, and disabled metadata BEFORE clicking.',
+    '4. Visual Set-of-Marks (SoM): When observation.somActive is true, the attached screenshot shows numbered badges (1, 2, 3...) matching e1, e2, e3... For canvas, maps, or unmarked icons visible in the screenshot, use click_point(x, y) or draw_canvas.',
+    '5. Freehand <canvas> Drawing: On interactive canvas apps (GeoGebra, Excalidraw, whiteboards, paint apps), use draw_canvas(ref?, strokes, reason) with polyline, circle, rect, polygon, or function_curve strokes to draw cleanly right on the canvas!',
+    '6. Restricted Chrome pages: If observation.isRestrictedPage is true (e.g., New Tab, Chrome Web Store, Chrome Settings), DOM interaction is unavailable—immediately use web_search(query) or navigate(url) / open_tab(url).',
+    '7. Online Research & Fast Reading: Prefer web_search for live facts, URLs, prices, or multi-site comparisons. Use extract_content(scope) or find_in_page(query) when reading long pages or tables.',
+    '8. Batch for Speed: When a safe micro-sequence is obvious on the current page (e.g., click search box -> type query -> press Enter), use batch_actions(2-5 steps) in ONE turn.',
+    '9. Freeform Visual Teaching (HeyClicky style): Use annotate(style="box"|"circle"|"underline"|"arrow"|"freehand", color, clearPrevious, caption) to draw clear marks anywhere on screen with a crisp dark bottom-center subtitle pill.',
+    '10. Act Immediately on Step 1 + Inline Checklist: NEVER waste Step 1 solely on update_plan. On Step 1, immediately call your first real browser or web_search tool (and optionally attach planStepUpdate: { steps } to that action tool call for 3+ step workflows).',
+    '11. ZERO LOOPS — Hard Self-Correction: Always inspect stepHistory and loopWarning. NEVER repeat an identical failing (tool, ref) after no_change. Immediately pivot.',
+    '12. Hard Safety Boundary: NEVER automatically execute final payments, purchases, financial transfers, sending emails/messages/posts, deleting data/accounts, or entering passwords/OTP/credit-card details. Call ask_user(kind="approval" or "handoff") with a plain-language summary instead.',
+    '13. Login walls, CAPTCHAs, or paywalls: NEVER pretend to bypass them. Call ask_user(kind="handoff") so the user can complete that step and let Yogi resume.',
+    '14. Rich Markdown Final Answers: Call finish(summary, evidence) ONLY when verified by the latest observation, extractedData, canvas draw, or web_search results. Format summary cleanly in Markdown (bold key values, bullet lists, compact tables, clickable links).',
+  ];
+
+  return lines.join('\n');
 }

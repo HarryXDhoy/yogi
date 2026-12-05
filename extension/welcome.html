@@ -22,6 +22,8 @@
         <button type="button" class="step-dot" data-go-step="2" aria-selected="false">2</button>
         <span class="step-line"></span>
         <button type="button" class="step-dot" data-go-step="3" aria-selected="false">3</button>
+        <span class="step-line"></span>
+        <button type="button" class="step-dot" data-go-step="4" aria-selected="false">4</button>
       </div>
       <div class="welcome-tools">
         <button type="button" id="langToggle" class="gb-btn gb-btn-sm gb-btn-secondary">English</button>
@@ -32,53 +34,134 @@
     </header>
 
     <main class="welcome-stage">
-      <!-- STEP 1: Welcome & One-Click Google Sign-In -->
+      <!-- BEAT 1: Meet & Customize Your Living Yogi Pet -->
       <section class="welcome-card gb-enter" data-step-panel="1">
         <div class="step1-grid">
           <div class="step1-copy">
-            <span class="gb-chip" data-state="working"><span class="gb-chip-dot"></span><span data-i18n="welcomeBadge">설치 완료 · 1분 안에 바로 시작</span></span>
-            <h1 class="welcome-h1" data-i18n="welcomeStep1Title">말로 부탁하면,&#10;요기가 직접 움직여요.</h1>
-            <p class="welcome-desc" data-i18n="welcomeStep1Desc">복잡한 설정 없이 Google 계정으로 3초 만에 시작하세요. 결제·전송·삭제는 항상 먼저 물어봅니다.</p>
-            <div class="gb-divider"></div>
-            <div id="authActionArea" class="welcome-actions">
-              <button type="button" id="googleSignInBtn" class="gb-btn gb-btn-primary">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M21.35 11.1H12v2.98h5.35c-.24 1.42-1.6 4.16-5.35 4.16-3.22 0-5.85-2.66-5.85-5.94s2.63-5.94 5.85-5.94c1.83 0 3.06.78 3.76 1.45l2.56-2.48C16.68 3.8 14.55 2.86 12 2.86 6.95 2.86 2.86 6.95 2.86 12S6.95 21.14 12 21.14c6.93 0 9.57-4.86 9.57-7.38 0-.5-.05-.88-.12-1.26Z"/></svg>
-                <span data-i18n="welcomeGoogleCta">Google로 3초 만에 시작하기</span>
-              </button>
-              <button type="button" id="skipAuthBtn" class="gb-btn gb-btn-ghost" data-i18n="welcomeSkipAuth">먼저 체험해 보기</button>
+            <span class="gb-chip" data-state="working"><span class="gb-chip-dot"></span><span data-i18n="welcomeBadge">설치 완료 · 30초 안에 바로 시작</span></span>
+            <h1 class="welcome-h1" data-i18n="welcomeBeat1Title">나만의 살아 움직이는&#10;요기를 만나보세요.</h1>
+            <p class="welcome-desc" data-i18n="welcomeBeat1Sub">모양과 색을 고르면 지금 바로 시선과 움직임이 따라와요. 주로 쓰실 목표도 함께 골라 주세요.</p>
+
+            <div class="welcome-customizer">
+              <div class="wc-row">
+                <label class="wc-label" for="welcomePetNameInput" data-i18n="studioNameLabel">동반자 이름</label>
+                <input type="text" id="welcomePetNameInput" class="wc-input" maxlength="20" placeholder="예: 요기, 모찌, 루나">
+              </div>
+
+              <div class="wc-row">
+                <span class="wc-label" data-i18n="studioShapeLabel">캐릭터 형태</span>
+                <div class="wc-pills" id="welcomeShapeRow">
+                  <button type="button" class="wc-pill" data-welcome-shape="cursor" aria-pressed="true" data-i18n="shapeCursor">요기 커서</button>
+                  <button type="button" class="wc-pill" data-welcome-shape="orb" aria-pressed="false" data-i18n="shapeOrb">오브</button>
+                  <button type="button" class="wc-pill" data-welcome-shape="clover" aria-pressed="false" data-i18n="shapeClover">클로버</button>
+                  <button type="button" class="wc-pill" data-welcome-shape="bean" aria-pressed="false" data-i18n="shapeBean">빈</button>
+                  <button type="button" class="wc-pill" data-welcome-shape="squircle" aria-pressed="false" data-i18n="shapeSquircle">라운드 배지</button>
+                  <button type="button" class="wc-pill" data-welcome-shape="dome" aria-pressed="false" data-i18n="shapeDome">돔</button>
+                </div>
+              </div>
+
+              <div class="wc-row">
+                <span class="wc-label" data-i18n="studioColorLabel">색상 팔레트</span>
+                <div class="wc-swatches" id="welcomeColorRow">
+                  <button type="button" class="wc-swatch" data-welcome-color="#885cf5" style="background:#885cf5" aria-pressed="true" aria-label="Yogi Violet"></button>
+                  <button type="button" class="wc-swatch" data-welcome-color="#52c47c" style="background:#52c47c" aria-pressed="false" aria-label="Mint"></button>
+                  <button type="button" class="wc-swatch" data-welcome-color="#4080ff" style="background:#4080ff" aria-pressed="false" aria-label="Cobalt"></button>
+                  <button type="button" class="wc-swatch" data-welcome-color="#1b1a18" style="background:#1b1a18" aria-pressed="false" aria-label="Obsidian"></button>
+                </div>
+              </div>
+
+              <div class="wc-row">
+                <span class="wc-label" data-i18n="paywallStepGoalTitle">주로 어떤 일에 요기를 쓰실 건가요?</span>
+                <div class="sw-goal-grid" id="welcomeGoalGrid">
+                  <button type="button" class="sw-goal-pill" data-welcome-goal="automation" data-selected="true" data-i18n="goalAutomation">반복 웹 업무 자동화</button>
+                  <button type="button" class="sw-goal-pill" data-welcome-goal="research" data-selected="false" data-i18n="goalResearch">자료 조사·요약</button>
+                  <button type="button" class="sw-goal-pill" data-welcome-goal="study" data-selected="false" data-i18n="goalStudy">학습·지오지브라·문서 보조</button>
+                  <button type="button" class="sw-goal-pill" data-welcome-goal="guide" data-selected="false" data-i18n="goalGuide">복잡한 사이트 안내</button>
+                </div>
+              </div>
             </div>
-            <div id="signedInBanner" class="signed-in-banner" hidden>
-              <span class="signed-in-text" id="signedInText"></span>
-              <button type="button" id="goStep2Btn" class="gb-btn gb-btn-primary" data-i18n="welcomeContinue">다음: 직접 움직이는 모습 보기</button>
+
+            <div class="step-footer" style="margin-top:18px">
+              <span></span>
+              <button type="button" id="goBeat2Btn" class="gb-btn gb-btn-primary">다음: 로그인 &amp; 사이트 연결</button>
             </div>
-            <p id="authError" class="welcome-error" hidden></p>
           </div>
 
-          <div class="step1-visual" aria-hidden="true">
+          <div class="step1-visual">
             <div class="mascot-orb">
-              <img src="icons/icon-128.png" alt="" width="76" height="76">
+              <div class="mascot-stage" id="welcomePetStage"></div>
+              <div class="mascot-ground-shadow"></div>
             </div>
             <div class="preview-bubbles">
-              <div class="yogi-bubble yogi-bubble-user">이 페이지에서 신청 버튼 찾아서 눌러줘</div>
-              <div class="yogi-bubble yogi-bubble-agent" style="display:inline-flex;align-items:center;gap:8px;white-space:normal"><span class="gb-dots"><i></i><i></i><i></i></span><span>화면을 확인하고 바로 움직일게요</span></div>
+              <div class="yogi-bubble yogi-bubble-agent" id="welcomeGreetingBubble">안녕! 마우스를 움직여 보세요. 눈동자가 따라가고 있어요.</div>
+              <div class="yogi-bubble yogi-bubble-user" id="welcomeGoalBubble">반복 웹 업무를 차분하게 대신 처리해 줘!</div>
             </div>
           </div>
         </div>
       </section>
 
-      <!-- STEP 2: Live Interactive Sandbox Demo -->
+      <!-- BEAT 2: 3-Second Google Sign-In & 1-Click Site Access -->
       <section class="welcome-card gb-enter" data-step-panel="2" hidden>
         <div class="step-header">
-          <h2 class="welcome-h2" data-i18n="welcomeStep2Title">요기가 화면을 다루는 모습을&#10;지금 바로 확인해 보세요.</h2>
-          <p class="welcome-desc" data-i18n="welcomeStep2Desc">권한을 묻기 전에 여기서 바로 체험할 수 있어요. 아래 예시를 눌러 보세요.</p>
+          <h2 class="welcome-h2" data-i18n="welcomeBeat2Title">Google로 3초 만에 연결하고,&#10;안전하게 시작하세요.</h2>
+          <p class="welcome-desc" data-i18n="welcomeBeat2Sub">결제·전송·삭제·비밀번호는 절대 혼자 누르지 않아요. 항상 먼저 물어보고, Esc나 마우스로 바로 멈출 수 있어요.</p>
+        </div>
+
+        <div class="safety-assurance">
+          <span class="safety-shield" aria-hidden="true">✓</span>
+          <span data-i18n="safetyAutoPaused">결제·전송·삭제 또는 민감한 정보 입력은 직접 확인 후 진행해요.</span>
+        </div>
+
+        <div id="authActionArea" class="welcome-actions" style="margin-top:18px">
+          <button type="button" id="googleSignInBtn" class="gb-btn gb-btn-primary">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M21.35 11.1H12v2.98h5.35c-.24 1.42-1.6 4.16-5.35 4.16-3.22 0-5.85-2.66-5.85-5.94s2.63-5.94 5.85-5.94c1.83 0 3.06.78 3.76 1.45l2.56-2.48C16.68 3.8 14.55 2.86 12 2.86 6.95 2.86 2.86 6.95 2.86 12S6.95 21.14 12 21.14c6.93 0 9.57-4.86 9.57-7.38 0-.5-.05-.88-.12-1.26Z"/></svg>
+            <span data-i18n="welcomeGoogleCta">Google로 3초 만에 시작하기</span>
+          </button>
+          <button type="button" id="skipAuthBtn" class="gb-btn gb-btn-ghost" data-i18n="welcomeSkipAuth">먼저 체험해 보기</button>
+        </div>
+        <div id="signedInBanner" class="signed-in-banner" hidden style="margin-top:16px">
+          <span class="signed-in-text" id="signedInText"></span>
+          <button type="button" id="goStep2Btn" class="gb-btn gb-btn-primary" data-i18n="welcomeContinue">다음: 직접 움직이는 모습 보기</button>
+        </div>
+        <p id="authError" class="welcome-error" hidden></p>
+
+        <div class="perm-list">
+          <div class="perm-row">
+            <div>
+              <h3 class="perm-title" data-i18n="welcomeSitePermTitle">모든 사이트에서 요기 버튼 및 작업 이어가기</h3>
+              <p class="perm-desc" data-i18n="welcomeSitePermDesc">웹페이지 모서리에 작은 요기를 띄우고 다른 페이지로 넘어가도 작업을 이어가요.</p>
+            </div>
+            <button type="button" id="requestSitePermBtn" class="gb-btn gb-btn-secondary" data-i18n="welcomeSitePermBtn">사이트 접근 허용</button>
+          </div>
+
+          <div class="perm-row">
+            <div>
+              <h3 class="perm-title" data-i18n="welcomeMicTitle">실시간 음성 마이크 준비 (선택)</h3>
+              <p class="perm-desc" data-i18n="welcomeMicDesc">음성 버튼을 누르면 대화하듯 실시간으로 시킬 수 있어요.</p>
+            </div>
+            <button type="button" id="testMicBtn" class="gb-btn gb-btn-secondary" data-i18n="welcomeMicBtn">마이크 테스트</button>
+          </div>
+        </div>
+
+        <div class="step-footer">
+          <button type="button" id="backToBeat1Btn" class="gb-btn gb-btn-ghost" data-i18n="paywallBackBtn">이전</button>
+          <button type="button" id="goBeat3Btn" class="gb-btn gb-btn-primary" data-i18n="welcomeContinue">다음: 직접 움직이는 모습 보기</button>
+        </div>
+      </section>
+
+      <!-- BEAT 3: 60fps Live Interactive Mock Browser Playground -->
+      <section class="welcome-card gb-enter" data-step-panel="3" hidden>
+        <div class="step-header">
+          <h2 class="welcome-h2" data-i18n="welcomeBeat3Title">방금 꾸민 내 요기가&#10;화면 위에서 바로 움직여요.</h2>
+          <p class="welcome-desc" data-i18n="welcomeBeat3Sub">아래 예시를 눌러 60fps 곡선 이동, 타이핑, 마크다운 요약, 코랄 손그림 안내를 체험해 보세요.</p>
         </div>
 
         <div class="demo-prompts">
           <button type="button" id="runDemoSearch" class="gb-btn gb-btn-primary">
-            <span data-i18n="welcomeDemoPrompt1">고래 문서를 검색해서 열어줘</span>
+            <span data-i18n="welcomeDemoPrompt1">고래 문서를 검색해서 요약해줘</span>
           </button>
           <button type="button" id="runDemoGuide" class="gb-btn gb-btn-secondary">
-            <span data-i18n="welcomeDemoPrompt2">연락처 버튼 위치만 알려줘</span>
+            <span data-i18n="welcomeDemoPrompt2">문의 버튼에 동그라미로 알려줘</span>
           </button>
         </div>
 
@@ -122,67 +205,96 @@
                 <button type="button" class="gb-btn gb-btn-sm gb-btn-ghost" id="resetSandboxBtn">←</button>
               </div>
               <h3>고래 (Whale)</h3>
-              <p class="sandbox-highlight" id="sandboxArticleBody" data-i18n="welcomeDemoArticleBody">고래는 고래하목에 속하는 해양 포유류로, 깊은 바다를 누비며 소리로 소통해요.</p>
+              <div class="sandbox-markdown-card" id="sandboxMarkdownCard"></div>
             </div>
 
-            <!-- Live Yogi Cursor & Ring inside Sandbox -->
+            <!-- Coral Freehand Annotation SVG Overlay -->
+            <svg class="sandbox-annotation-svg" id="sandboxAnnotationSvg" aria-hidden="true">
+              <path id="sandboxFreehandCircle" class="sandbox-sketch-path" d="" fill="none" stroke="#ef4444" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" hidden></path>
+            </svg>
+
+            <!-- Bottom Subtitle Pill -->
+            <div class="sandbox-subtitle-pill" id="sandboxSubtitlePill" data-visible="false">
+              <span class="sandbox-subtitle-dot"></span>
+              <span id="sandboxSubtitleText"></span>
+            </div>
+
+            <!-- Live Customized Yogi Pet Cursor & Ring inside Sandbox -->
             <div class="sandbox-ring" id="sandboxRing"></div>
             <div class="sandbox-cursor" id="sandboxCursor">
-              <svg class="yogi-cursor-svg" viewBox="0 0 32 32" fill="none">
-                <path d="M4.5 3.5L27 13L16.8 16.8L12.8 27L4.5 3.5Z" fill="#885CF5" stroke="#241748" stroke-width="2" stroke-linejoin="round"/>
-                <rect x="10.2" y="10.2" width="2.2" height="4.2" rx="1.1" fill="#18122B"/>
-                <rect x="14.2" y="10.2" width="2.2" height="4.2" rx="1.1" fill="#18122B"/>
-              </svg>
+              <div class="sandbox-cursor-ripple" id="sandboxCursorRipple"></div>
+              <div class="sandbox-cursor-avatar" id="sandboxCursorAvatar"></div>
               <span class="yogi-cursor-label" id="sandboxCursorLabel" hidden></span>
             </div>
           </div>
         </div>
 
         <div class="step-footer">
-          <p class="demo-caption" id="demoFeedback"></p>
-          <button type="button" id="goStep3Btn" class="gb-btn gb-btn-primary" data-i18n="welcomeNextStep3">다음: 준비 마무리</button>
+          <div style="display:flex;align-items:center;gap:12px">
+            <button type="button" id="backToBeat2Btn" class="gb-btn gb-btn-ghost" data-i18n="paywallBackBtn">이전</button>
+            <p class="demo-caption" id="demoFeedback"></p>
+          </div>
+          <button type="button" id="goStep3Btn" class="gb-btn gb-btn-primary" data-i18n="welcomeNextStep3">다음: 마무리 및 혜택</button>
         </div>
       </section>
 
-      <!-- STEP 3: Optional Site Access, Mic Readiness & Shortcut -->
-      <section class="welcome-card gb-enter" data-step-panel="3" hidden>
-        <div class="step-header">
-          <h2 class="welcome-h2" data-i18n="welcomeStep3Title">이제 어디서나&#10;요기를 부를 수 있어요.</h2>
-          <p class="welcome-desc" data-i18n="welcomeStep3Desc">다른 페이지로 이동해도 작업이 끊기지 않도록 사이트 접근을 켜 두면 훨씬 매끄러워요.</p>
+      <!-- BEAT 4: Shortcuts + 7-Day Free Pro Trial + Start Free -->
+      <section class="welcome-card gb-enter" data-step-panel="4" hidden>
+        <div class="beat4-hero">
+          <div class="beat4-pet-badge" id="welcomeDonePetStage"></div>
+          <div>
+            <h2 class="welcome-h2" data-i18n="welcomeBeat4Title">준비 완료! 언제든 단축키로 불러보세요.</h2>
+            <p class="welcome-desc" data-i18n="welcomeBeat4Sub">사이드 패널을 열거나 라이브 음성을 켜고, 지금 바로 첫 작업을 시작해 보세요.</p>
+          </div>
         </div>
 
         <div class="perm-list">
           <div class="perm-row">
             <div>
-              <h3 class="perm-title" data-i18n="welcomeSitePermTitle">다른 사이트에서도 이어서 작업하기</h3>
-              <p class="perm-desc" data-i18n="welcomeSitePermDesc">다른 페이지로 넘어가도 이어서 일할 수 있어요.</p>
-            </div>
-            <button type="button" id="requestSitePermBtn" class="gb-btn gb-btn-secondary" data-i18n="welcomeSitePermBtn">사이트 접근 허용</button>
-          </div>
-
-          <div class="perm-row">
-            <div>
-              <h3 class="perm-title" data-i18n="welcomeMicTitle">실시간 음성 마이크 준비 (선택)</h3>
-              <p class="perm-desc" data-i18n="welcomeMicDesc">음성 버튼을 누르면 대화하듯 실시간으로 시킬 수 있어요.</p>
-            </div>
-            <button type="button" id="testMicBtn" class="gb-btn gb-btn-secondary" data-i18n="welcomeMicBtn">마이크 테스트</button>
-          </div>
-
-          <div class="perm-row">
-            <div>
-              <h3 class="perm-title" data-i18n="welcomeShortcutLabel">어느 페이지에서나 여는 단축키</h3>
-              <p class="perm-desc">Chrome Toolbar · Extensions</p>
+              <h3 class="perm-title" data-i18n="welcomeShortcutLabel">어느 탭에서나 사이드 패널 열기</h3>
+              <p class="perm-desc">Side Panel · Any webpage or New Tab</p>
             </div>
             <div class="shortcut-pills">
               <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>Y</kbd>
             </div>
           </div>
+
+          <div class="perm-row">
+            <div>
+              <h3 class="perm-title" data-i18n="welcomeVoiceShortcutLabel">어느 탭에서나 실시간 음성 켜기/끄기</h3>
+              <p class="perm-desc">Live Voice · Hands-free across tabs</p>
+            </div>
+            <div class="shortcut-pills">
+              <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>V</kbd>
+            </div>
+          </div>
         </div>
+
+        <div class="trial-offer-card">
+          <div class="trial-offer-copy">
+            <div class="trial-offer-badges">
+              <span class="sw-discount-pill" data-i18n="annualDiscountBadge">2개월 무료 · 17% 할인</span>
+              <span class="trial-annual-price">
+                <s class="sw-price-orig" id="welcomeTrialOrigPrice">₩118,800</s>
+                <strong id="welcomeTrialAnnualPrice">₩99,000/년</strong>
+              </span>
+            </div>
+            <h3 class="trial-offer-title" data-i18n="welcomeTrialCta">7일 무료 Pro 체험으로 시작하기</h3>
+            <p class="perm-desc" data-i18n="trialPromise">체험이 끝나기 2일 전에 미리 알려 드릴게요. 원치 않으면 클릭 한 번으로 무료로 돌아가요.</p>
+          </div>
+          <div class="trial-offer-actions">
+            <button type="button" id="startTrialBtn" class="gb-btn gb-btn-primary" data-i18n="welcomeTrialCta">7일 무료 Pro 체험 시작</button>
+          </div>
+        </div>
+        <p id="trialStatusBanner" class="trial-status-banner" hidden></p>
 
         <div class="gb-divider"></div>
         <div class="step-footer">
-          <button type="button" id="openSettingsFromWelcome" class="gb-btn gb-btn-ghost" data-i18n="openSettings">설정</button>
-          <button type="button" id="finishWelcomeBtn" class="gb-btn gb-btn-primary" data-i18n="welcomeFinishCta">요기 시작하기</button>
+          <div style="display:flex;gap:8px;align-items:center">
+            <button type="button" id="backToBeat3Btn" class="gb-btn gb-btn-ghost" data-i18n="paywallBackBtn">이전</button>
+            <button type="button" id="openSettingsFromWelcome" class="gb-btn gb-btn-ghost" data-i18n="openSettings">설정</button>
+          </div>
+          <button type="button" id="finishWelcomeBtn" class="gb-btn gb-btn-primary" data-i18n="welcomeStartFreeCta">무료로 바로 시작하기</button>
         </div>
       </section>
     </main>
@@ -191,6 +303,8 @@
   <script src="i18n/ko.js"></script>
   <script src="i18n/en.js"></script>
   <script src="i18n/index.js"></script>
+  <script src="content/pet-renderer.js"></script>
+  <script src="ui/markdown.js"></script>
   <script src="welcome.js"></script>
 </body>
 </html>

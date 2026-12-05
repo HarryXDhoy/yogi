@@ -18,3 +18,7 @@ verify_jwt = true
 # Groble authenticates the original request body with its HMAC-SHA256 webhook signature.
 [functions.groble-webhook]
 verify_jwt = false
+
+# Polar.sh authenticates the raw request body via Standard Webhooks HMAC-SHA256 signature.
+[functions.polar-webhook]
+verify_jwt = false

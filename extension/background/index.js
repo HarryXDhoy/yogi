@@ -1,9 +1,22 @@
-// Yogi v2.1 MV3 Service Worker Entrypoint
-// - Chrome Side Panel opens directly on toolbar click / Alt+Shift+Y across ALL tabs (zero gallery errors!)
-// - Dynamic persistent registration of Always-On Corner Launcher on normal websites
-// - Multi-task Pro concurrency message routing + OpenAI Realtime Voice bridge
-import { fetchAccountStatus, requestCheckout, requestRealtimeSession } from './api.js';
+// Yogi v2.2 MV3 Service Worker Entrypoint
+// - Chrome Side Panel opens directly on toolbar click / Alt+Shift+Y across ALL tabs
+// - Dynamic persistent registration of Always-On Corner Launcher (with Dots / Custom Pet renderer)
+// - Free/Pro/Max concurrency, Dual KRW/USD checkout, 7-day Pro trial, Synced Conversation History,
+//   Superwall Profile Updates, and OpenAI Realtime Voice bridge (with mute & transcript events).
+import { isRestrictedUrl } from './anti-loop.js';
+import {
+  fetchAccountStatus,
+  requestCheckout,
+  requestRealtimeSession,
+  requestStartTrial,
+  updateRemoteProfile,
+} from './api.js';
 import { signInWithGoogle, signOut } from './auth.js';
+import {
+  deleteConversationThread,
+  listConversationThreads,
+  renameConversationThread,
+} from './history.js';
 import {
   clearConversation,
   ensureMounted,
@@ -13,6 +26,7 @@ import {
   pauseTask,
   readCurrentPageSummary,
   registerNavigationListeners,
+  reopenConversation,
   resolveApproval,
   resumeTask,
   startTask,
@@ -21,11 +35,14 @@ import {
 
 const OFFSCREEN_URL = 'offscreen/voice.html';
 const CORNER_SCRIPT_ID = 'yogi-corner-launcher';
+let voiceSessionState = 'idle'; // 'idle' | 'connecting' | 'listening' | 'speaking'
 let voiceActiveTabId = null;
+let voiceLastError = '';
+let voiceMuted = false;
+let voiceSessionSeq = 0;
 
 registerNavigationListeners();
 
-// Open Chrome Side Panel cleanly on toolbar click / Alt+Shift+Y across EVERY tab (including New Tab & Web Store)
 function configureSidePanelBehavior() {
   chrome.sidePanel?.setPanelBehavior?.({ openPanelOnActionClick: true }).catch(() => {});
 }
@@ -39,18 +56,26 @@ async function syncCornerLauncherRegistration() {
     const enabled = hasOriginPerm && syncPrefs?.cornerLauncherEnabled !== false;
 
     const existing = await chrome.scripting.getRegisteredContentScripts({ ids: [CORNER_SCRIPT_ID] }).catch(() => []);
-    if (enabled && existing.length === 0) {
-      await chrome.scripting.registerContentScripts([
-        {
-          id: CORNER_SCRIPT_ID,
-          js: ['content/corner-launcher.js'],
-          matches: ['https://*/*', 'http://*/*'],
-          excludeMatches: ['https://chromewebstore.google.com/*', 'https://chrome.google.com/webstore*'],
-          runAt: 'document_idle',
-          persistAcrossSessions: true,
-        },
-      ]);
-    } else if (!enabled && existing.length > 0) {
+    const desiredFiles = ['content/pet-renderer.js', 'content/corner-launcher.js'];
+    if (enabled) {
+      const needsUpdate = existing.length === 0 ||
+        JSON.stringify(existing[0]?.js || []) !== JSON.stringify(desiredFiles);
+      if (needsUpdate) {
+        if (existing.length > 0) {
+          await chrome.scripting.unregisterContentScripts({ ids: [CORNER_SCRIPT_ID] }).catch(() => {});
+        }
+        await chrome.scripting.registerContentScripts([
+          {
+            id: CORNER_SCRIPT_ID,
+            js: desiredFiles,
+            matches: ['https://*/*', 'http://*/*'],
+            excludeMatches: ['https://chromewebstore.google.com/*', 'https://chrome.google.com/webstore*'],
+            runAt: 'document_idle',
+            persistAcrossSessions: true,
+          },
+        ]);
+      }
+    } else if (existing.length > 0) {
       await chrome.scripting.unregisterContentScripts({ ids: [CORNER_SCRIPT_ID] });
     }
   } catch {
@@ -78,15 +103,16 @@ chrome.runtime.onInstalled.addListener((details) => {
 chrome.permissions?.onAdded?.addListener(() => syncCornerLauncherRegistration());
 chrome.permissions?.onRemoved?.addListener(() => syncCornerLauncherRegistration());
 
-// Keyboard shortcut for Gemini-Live-style voice toggle (Alt+Shift+V)
-chrome.commands?.onCommand?.addListener(async (command) => {
+// Keyboard shortcut for live voice toggle (Alt+Shift+V)
+chrome.commands?.onCommand?.addListener((command, tab) => {
   if (command !== 'toggle-voice') return;
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (chrome.sidePanel?.open && tab?.windowId) {
-    await chrome.sidePanel.open({ windowId: tab.windowId }).catch(() => {});
+    chrome.sidePanel.open({ windowId: tab.windowId }).catch(() => {});
   }
-  if (tab?.id) {
-    await ensureMounted(tab.id, { expand: false, hidePanel: true, startVoice: true }).catch(() => {});
+  if (['connecting', 'listening', 'speaking'].includes(voiceSessionState)) {
+    stopVoiceSession().catch(() => {});
+  } else {
+    startVoiceSessionForTab(tab?.id).catch(() => {});
   }
 });
 
@@ -109,15 +135,111 @@ async function closeOffscreenVoiceDoc() {
   await chrome.offscreen.closeDocument().catch(() => {});
 }
 
-async function notifyVoiceListeners(payload) {
+async function notifyVoiceListeners(payload, tabIdOverride = null) {
   chrome.runtime.sendMessage({ type: 'YOGI_VOICE_EVENT', ...payload }).catch(() => {});
-  if (!voiceActiveTabId) return;
-  await chrome.tabs.sendMessage(voiceActiveTabId, { type: 'YOGI_VOICE_EVENT', ...payload }).catch(() => {});
+  const targetTabId = tabIdOverride ?? voiceActiveTabId;
+  if (!targetTabId) return;
+  const tab = await chrome.tabs.get(targetTabId).catch(() => null);
+  if (!tab || isRestrictedUrl(tab.url)) return;
+  await chrome.tabs.sendMessage(targetTabId, { type: 'YOGI_VOICE_EVENT', ...payload }).catch(() => {});
+}
+
+async function startVoiceSessionForTab(tabId) {
+  const seq = ++voiceSessionSeq;
+  voiceSessionState = 'connecting';
+  voiceLastError = '';
+  voiceMuted = false;
+  if (tabId) voiceActiveTabId = tabId;
+  void notifyVoiceListeners({ state: 'connecting', muted: false });
+
+  try {
+    let resolvedTabId = tabId || voiceActiveTabId;
+    if (!resolvedTabId) {
+      const [active] = await chrome.tabs.query({ active: true, currentWindow: true }).catch(() => []);
+      resolvedTabId = active?.id || null;
+      if (seq === voiceSessionSeq && resolvedTabId) {
+        voiceActiveTabId = resolvedTabId;
+      }
+    }
+    if (seq !== voiceSessionSeq) return { cancelled: true };
+
+    const [sync, tab] = await Promise.all([
+      chrome.storage.sync.get(['locale', 'voiceStyle', 'yogiCharacter']),
+      resolvedTabId ? chrome.tabs.get(resolvedTabId).catch(() => null) : Promise.resolve(null),
+    ]);
+    if (seq !== voiceSessionSeq) return { cancelled: true };
+
+    const uiLang = chrome.i18n?.getUILanguage?.() || 'ko';
+    const locale = sync?.locale === 'en' || sync?.locale === 'ko' ? sync.locale : (/^en\b/i.test(uiLang) ? 'en' : 'ko');
+    const voice = sync?.voiceStyle || 'gentle';
+
+    const session = await requestRealtimeSession({
+      sessionId: crypto.randomUUID(),
+      locale,
+      voice,
+      pageContext: tab ? { title: tab.title, url: tab.url } : null,
+      character: sync?.yogiCharacter || null,
+    });
+    if (seq !== voiceSessionSeq) return { cancelled: true };
+
+    await ensureOffscreenVoiceDoc();
+    if (seq !== voiceSessionSeq) {
+      await closeOffscreenVoiceDoc();
+      return { cancelled: true };
+    }
+
+    const started = await chrome.runtime.sendMessage({
+      target: 'offscreen',
+      type: 'OFFSCREEN_VOICE_CONNECT',
+      session,
+      locale,
+    });
+    if (seq !== voiceSessionSeq) {
+      await chrome.runtime.sendMessage({ target: 'offscreen', type: 'OFFSCREEN_VOICE_DISCONNECT' }).catch(() => {});
+      await closeOffscreenVoiceDoc();
+      return { cancelled: true };
+    }
+
+    if (!started?.ok) {
+      throw new Error(started?.error || '마이크 연결을 시작하지 못했어요.');
+    }
+
+    if (voiceSessionState === 'connecting') {
+      voiceSessionState = 'listening';
+    }
+    void notifyVoiceListeners({ state: voiceSessionState, muted: voiceMuted });
+    return { ok: true };
+  } catch (err) {
+    if (seq !== voiceSessionSeq) {
+      await closeOffscreenVoiceDoc();
+      return { cancelled: true };
+    }
+    const errorMsg = err?.message || '마이크 연결을 시작하지 못했어요.';
+    const prevTabId = voiceActiveTabId;
+    voiceSessionState = 'idle';
+    voiceMuted = false;
+    voiceLastError = errorMsg;
+    await notifyVoiceListeners({ state: 'error', error: errorMsg }, prevTabId);
+    await closeOffscreenVoiceDoc();
+    throw err;
+  }
+}
+
+async function stopVoiceSession() {
+  voiceSessionSeq += 1;
+  const prevTabId = voiceActiveTabId;
+  voiceSessionState = 'idle';
+  voiceMuted = false;
+  voiceLastError = '';
+  voiceActiveTabId = null;
+  void notifyVoiceListeners({ state: 'ended' }, prevTabId);
+  await chrome.runtime.sendMessage({ target: 'offscreen', type: 'OFFSCREEN_VOICE_DISCONNECT' }).catch(() => {});
+  await closeOffscreenVoiceDoc();
 }
 
 chrome.tabs.onRemoved.addListener((tabId) => {
   if (tabId === voiceActiveTabId) {
-    closeOffscreenVoiceDoc();
+    voiceActiveTabId = null;
   }
 });
 
@@ -140,7 +262,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       case 'YOGI_SIGN_OUT':
         await signOut();
         invalidateAccountCapCache();
-        await closeOffscreenVoiceDoc();
+        await stopVoiceSession();
         return { ok: true };
 
       case 'YOGI_START_CHECKOUT':
@@ -149,9 +271,64 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           data: await requestCheckout({
             tier: msg.tier,
             months: msg.months,
+            currency: msg.currency || 'KRW',
             expectedPriceKrw: msg.expectedPriceKrw,
+            expectedPriceMinor: msg.expectedPriceMinor,
             expectedBudgetKrw: msg.expectedBudgetKrw,
+            applyExitOffer: Boolean(msg.applyExitOffer),
           }),
+        };
+
+      case 'YOGI_START_TRIAL': {
+        const res = await requestStartTrial({
+          tier: msg.tier || 'pro',
+          days: msg.days || 7,
+          tasks: msg.tasks || 30,
+        });
+        invalidateAccountCapCache();
+        return { ok: true, data: res };
+      }
+
+      case 'YOGI_PROFILE_UPDATE': {
+        const res = await updateRemoteProfile({
+          goalTag: msg.goalTag,
+          markExitOffer: msg.markExitOffer,
+          dismissTrialReminder: msg.dismissTrialReminder,
+          incrementCompleted: msg.incrementCompleted,
+          characterName: msg.characterName,
+        }).catch(() => null);
+        return { ok: true, data: res };
+      }
+
+      // ==================== Persistent Conversation History ====================
+      case 'YOGI_HISTORY_LIST':
+        return {
+          ok: true,
+          data: await listConversationThreads({
+            query: msg.query || '',
+            syncRemote: Boolean(msg.syncRemote),
+          }),
+        };
+
+      case 'YOGI_HISTORY_REOPEN':
+        return {
+          ok: true,
+          data: await reopenConversation({
+            conversationId: msg.conversationId,
+            tabId: senderTabId,
+          }),
+        };
+
+      case 'YOGI_HISTORY_RENAME':
+        return {
+          ok: true,
+          data: await renameConversationThread(msg.conversationId, msg.title),
+        };
+
+      case 'YOGI_HISTORY_DELETE':
+        return {
+          ok: true,
+          data: { deleted: await deleteConversationThread(msg.conversationId) },
         };
 
       case 'YOGI_SYNC_CORNER_LAUNCHER':
@@ -177,9 +354,15 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         await ensureMounted(senderTabId, { expand: msg.expand !== false, hidePanel: Boolean(msg.hidePanel), startVoice: Boolean(msg.startVoice) });
         return { ok: true };
 
-      case 'YOGI_OPEN_SETTINGS':
-        chrome.runtime.openOptionsPage();
+      case 'YOGI_OPEN_SETTINGS': {
+        if (msg.section) {
+          const url = chrome.runtime.getURL(`settings.html#${encodeURIComponent(msg.section)}`);
+          await chrome.tabs.create({ url });
+        } else {
+          chrome.runtime.openOptionsPage();
+        }
         return { ok: true };
+      }
 
       case 'YOGI_START_TASK': {
         const targetTabId = senderTabId || (await chrome.tabs.query({ active: true, currentWindow: true }))[0]?.id;
@@ -222,47 +405,85 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         return { ok: true, data: await getAllTasks() };
 
       // ==================== OpenAI Realtime Voice Lifecycle ====================
+      case 'YOGI_GET_VOICE_STATE':
+        return {
+          ok: true,
+          data: {
+            state: voiceSessionState,
+            muted: voiceMuted,
+            error: voiceLastError,
+          },
+        };
+
       case 'YOGI_VOICE_START': {
-        const targetTabId = senderTabId || (await chrome.tabs.query({ active: true, currentWindow: true }))[0]?.id;
-        voiceActiveTabId = targetTabId || null;
-        const sync = await chrome.storage.sync.get(['locale', 'voiceStyle']);
-        const uiLang = chrome.i18n?.getUILanguage?.() || 'ko';
-        const locale = sync?.locale === 'en' || sync?.locale === 'ko' ? sync.locale : (/^en\b/i.test(uiLang) ? 'en' : 'ko');
-        const voice = sync?.voiceStyle || 'gentle';
-        const tab = targetTabId ? await chrome.tabs.get(targetTabId).catch(() => null) : null;
-
-        const session = await requestRealtimeSession({
-          sessionId: crypto.randomUUID(),
-          locale,
-          voice,
-          pageContext: tab ? { title: tab.title, url: tab.url } : null,
-        });
-
-        await ensureOffscreenVoiceDoc();
-        const started = await chrome.runtime.sendMessage({
-          target: 'offscreen',
-          type: 'OFFSCREEN_VOICE_CONNECT',
-          session,
-          locale,
-        });
-        if (!started?.ok) {
-          await closeOffscreenVoiceDoc();
-          throw new Error(started?.error || '마이크 연결을 시작하지 못했어요.');
-        }
+        await startVoiceSessionForTab(senderTabId || null);
         return { ok: true };
       }
 
+      case 'YOGI_VOICE_MUTE': {
+        const res = await chrome.runtime.sendMessage({
+          target: 'offscreen',
+          type: 'OFFSCREEN_VOICE_MUTE',
+          muted: Boolean(msg.muted),
+        }).catch(() => ({ ok: false }));
+        if (res?.ok) {
+          voiceMuted = Boolean(res.muted);
+        }
+        return { ok: Boolean(res?.ok), muted: Boolean(res?.muted) };
+      }
+
       case 'YOGI_VOICE_STOP':
-        await chrome.runtime.sendMessage({ target: 'offscreen', type: 'OFFSCREEN_VOICE_DISCONNECT' }).catch(() => {});
-        await closeOffscreenVoiceDoc();
+        await stopVoiceSession();
         return { ok: true };
 
-      case 'OFFSCREEN_VOICE_STATE':
-        await notifyVoiceListeners({ state: msg.state, transcript: msg.transcript, error: msg.error });
-        if (msg.state === 'ended' || msg.state === 'error') {
-          await closeOffscreenVoiceDoc();
+      case 'OFFSCREEN_VOICE_STATE': {
+        if (msg.muted !== undefined) {
+          voiceMuted = Boolean(msg.muted);
         }
+        if (msg.state === 'ended') {
+          if (voiceSessionState === 'idle') {
+            await closeOffscreenVoiceDoc();
+            return { ok: true };
+          }
+          const prevTabId = voiceActiveTabId;
+          voiceSessionState = 'idle';
+          voiceMuted = false;
+          await notifyVoiceListeners({
+            state: 'ended',
+            muted: false,
+            error: msg.error,
+          }, prevTabId);
+          await closeOffscreenVoiceDoc();
+          return { ok: true };
+        }
+        if (msg.state === 'error') {
+          const prevTabId = voiceActiveTabId;
+          voiceSessionState = 'idle';
+          voiceMuted = false;
+          voiceLastError = msg.error || '';
+          await notifyVoiceListeners({
+            state: 'error',
+            muted: false,
+            error: msg.error,
+          }, prevTabId);
+          await closeOffscreenVoiceDoc();
+          return { ok: true };
+        }
+        if (['connecting', 'listening', 'speaking'].includes(msg.state)) {
+          voiceSessionState = msg.state;
+          voiceLastError = '';
+        }
+        await notifyVoiceListeners({
+          state: msg.state,
+          transcript: msg.transcript,
+          userTranscript: msg.userTranscript,
+          assistantTranscriptDone: msg.assistantTranscriptDone,
+          micLevel: msg.micLevel,
+          muted: msg.muted,
+          error: msg.error,
+        });
         return { ok: true };
+      }
 
       // Live tool bridge from OpenAI Realtime API -> Browser Harness
       case 'OFFSCREEN_VOICE_TOOL_CALL': {
@@ -287,7 +508,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         if (name === 'answer_approval_card') {
           await resolveApproval({
             tabId: targetTab,
-            decision: args.decision === 'select' ? 'approve' : args.decision,
+            decision: args.decision === 'select' ? 'select' : args.decision,
             option: args.option,
           });
           return { ok: true, output: { resolved: true } };

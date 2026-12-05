@@ -5,7 +5,8 @@
 ## 스토어 등록정보
 
 **이름** 요기  
-**언어** 한국어, English
+**언어** 한국어, English  
+**프로모션 동영상 (YouTube)** `https://www.youtube.com/watch?v=RZz1PscBh-s` (`harryjaewon@gmail.com`, Public)
 
 **카테고리** 워크플로 및 계획(Workflow & Planning)  
 **가격** 무료 설치, 선택형 유료 구독 포함  
@@ -13,13 +14,17 @@
 
 ### 상세 설명
 
-낯선 웹사이트에서 어디를 눌러야 할지 모르겠다면 요기에 하고 싶은 일을 말하거나 적어 보세요. 툴바 아이콘이나 단축키(Alt+Shift+Y)를 누르면 새 탭과 Chrome 웹 스토어 포함 어느 탭에서나 사이드 패널이 열리며, 사이트 접근을 허용하면 일반 웹페이지 모서리의 요기 버튼으로 언제든 바로 부를 수 있습니다.
+낯선 웹사이트에서 어디를 눌러야 할지 모르겠다면 요기에 하고 싶은 일을 말하거나 적어 보세요. 툴바 아이콘이나 단축키(`Alt+Shift+Y`)를 누르면 새 탭과 Chrome 웹 스토어 포함 어느 탭에서나 사이드 패널이 열리며, `Alt+Shift+V` 단축키로 어느 탭에서나 실시간 음성을 바로 켜고 끌 수 있습니다. 사이트 접근을 허용하면 일반 웹페이지 모서리의 살아 움직이는 요기 펫으로 언제든 바로 부를 수 있습니다.
 
-‘안내만’을 고르면 요기가 화면의 핵심 영역에 박스·자막과 선명한 커서로 위치를 짚어 줍니다. 자동 조작을 선택하면 요기가 화면과 시각 배지(Set-of-Marks)를 함께 이해하고, 필요한 경우 온라인 웹 검색과 안전한 연속 동작으로 빠르게 처리하며, 바뀐 결과를 확인하면서 다음 단계로 넘어갑니다. 결제·전송·삭제와 비밀번호·카드 입력은 항상 먼저 확인을 받습니다.
+요기는 1–2초 단위 고속 반응과 최대 5단계 연속 동작으로 화면을 매끄럽게 처리하고, 질문과 조사 결과를 깔끔한 마크다운 표·목록·코드 블록으로 정리해 주며, 대화 기록을 자동 저장·검색해 다음 날에도 맥락을 이어갈 수 있습니다. ‘안내만’을 고르면 화면의 핵심 영역에 박스·동그라미·밑줄·화살표·자유 손그림 주석과 선명한 하단 자막으로 위치를 짚어 줍니다. 자동 조작 모드에서는 적응형 시각 인식, 온라인 웹 검색, HTML `<canvas>` 위 직접 곡선·그래프 그리기를 지원하며, 결제·전송·삭제와 비밀번호·카드 입력은 항상 먼저 확인을 받습니다.
 
-Google 계정으로 로그인하면 무료 사용량(월 10건, 1개 작업 실행) 안에서 브라우저 작업을 바로 이용할 수 있습니다. Pro는 월 4,900원 또는 연 53,900원으로 매달 AI 예산 4,500원과 최대 4개 탭 동시 실행을 제공해 긴 작업과 여러 웹 작업을 여유롭게 이어갈 수 있습니다. 남은 사용량과 갱신일, 이용 가능한 구독 조건은 요기 설정에서 확인할 수 있습니다.
+나만의 캐릭터 스튜디오에서 시선을 따라 눈이 움직이는 6가지 살아 있는 Grok-Bot 형태(커서·오브·클로버·빈·라운드 배지·돔)와 이름·색상·표정·액세서리·말투를 꾸밀 수 있으며, Pro·Max에서는 `.codex-pet.zip`(ChatGPT Pets 호환)과 투명 PNG/WEBP/GIF 커스텀 펫을 올려 커서와 모서리 펫으로 움직이게 할 수 있습니다.
 
-작업 중에는 요기 서버와 OpenAI가 요청 내용, 화면의 버튼 이름과 상태, 주변 문구, 필요한 경우 번호 배지가 표시된 화면 캡처를 처리합니다. 새 작업을 시작하면 이전 대화는 전송하지 않습니다. 음성은 마이크 버튼을 눌러 켤 때만 OpenAI 실시간 음성 연결에 사용하며 종료 즉시 마이크를 해제합니다.
+Google 계정으로 로그인하면 무료 사용량(월 10건, 동시 1탭) 안에서 바로 이용할 수 있으며, 처음 한 번 7일 무료로 Yogi Pro를 체험할 수 있습니다.
+• Yogi Pro: 월 9,900원 / 연 99,000원 (2개월 무료 · 글로벌 $7.99/월 · $79.90/년) — 월 AI 예산 8,900원(추가 과금 없음), 동시 2탭 실행, 커스텀 펫 업로드
+• Yogi Max: 월 19,900원 / 연 199,000원 (2개월 무료 · 글로벌 $15.99/월 · $159.90/년) — 월 AI 예산 18,900원, 동시 6탭 실행, 최대 512단계 긴 작업 및 음성 한도 대폭 확대
+
+작업 중에는 요기 서버와 OpenAI가 요청 내용, 화면의 버튼 이름과 상태, 주변 문구, 필요한 경우 번호 배지가 표시된 화면 캡처를 처리합니다. 음성은 마이크 버튼을 눌러 켤 때만 OpenAI 실시간 음성 연결에 사용하며 종료 즉시 마이크를 해제합니다. 커스텀 펫 파일은 사용자의 기기 로컬에만 저장됩니다.
 
 ### English listing
 
@@ -31,11 +36,15 @@ Tell Yogi what you need on a webpage. Let it click, type and search, or follow i
 
 **Detailed description**
 
-Open Yogi from Chrome’s Side Panel on any tab—including New Tab and Chrome Web Store—or click the optional frosted corner Yogi button on normal websites, and tell it what you need in English or Korean.
+Open Yogi from Chrome’s Side Panel on any tab—including New Tab and Chrome Web Store—press `Alt+Shift+V` to toggle live voice from any tab, or click your living frameless corner Yogi pet on normal websites, and tell it what you need in English or Korean.
 
-In Guide Only mode, Yogi draws crisp visual boxes, bottom subtitles, and a clear purple cursor pointing straight to what you need. In Automatic mode, Yogi reads controls, uses adaptive numbered visual grounding and live web search when needed, checks what changed after each action, and finishes multi-step tasks cleanly. Press Esc or move your mouse anytime to take over. Payments, sending messages, deletions, and password/card entry always wait for your OK.
+With Yogi’s fast 1–2s step harness and up to 5-step batched actions, Yogi formats answers cleanly with rich Markdown headings, lists, tables, and code blocks, automatically saves searchable conversation history so you can pick up where you left off, and lets you reply inline whenever Yogi asks a clarifying question. In Guide Only mode, Yogi draws crisp boxes, circles, underlines, arrows, and freehand annotations with clear bottom subtitles. In Automatic mode, Yogi reads controls, uses adaptive numbered visual grounding, live web search, 60fps curved physics cursor motion, and smooth freehand drawing directly on HTML `<canvas>` whiteboards and graph apps. Press Esc or move your mouse anytime to take over. Payments, sending messages, deletions, and password/card entry always wait for your OK.
 
-Sign in with Google to run 10 browser tasks per month for free (1 active task at a time). Pro (KRW 4,900/month or KRW 53,900/year) provides a monthly KRW 4,500 AI budget with zero overage billing and lets you run up to 4 concurrent tasks across separate tabs simultaneously. Settings shows your remaining allowance, reset date, and subscription options.
+Personalize your living Grok-Bot companion in the built-in Character Studio—6 eye-tracking organic shapes (`cursor`, `orb`, `clover`, `bean`, `squircle`, `dome`), name, colors, eyes, accessories, and tone—or upload `.codex-pet.zip` (ChatGPT Pets compatible) and transparent PNG/WEBP/GIF animated pets on Pro & Max (stored 100% locally on your device).
+
+Sign in with Google for 10 free tasks/month (1 active tab) plus a one-time 7-day free Yogi Pro trial:
+• Yogi Pro: $7.99/mo · $79.90/yr (2 months free · KRW 9,900/mo · 99,000/yr) — monthly AI budget with zero overage billing, 2 concurrent tabs, custom pet uploads
+• Yogi Max: $15.99/mo · $159.90/yr (2 months free · KRW 19,900/mo · 199,000/yr) — expanded monthly AI budget, 6 concurrent tabs, up to 512-step long tasks & extended live voice allowance
 
 To carry out a request, Yogi sends the request, relevant page control metadata, and temporary numbered viewport snapshots when needed to the Yogi service and OpenAI. Live voice mode connects your microphone only while active and releases it immediately when stopped.
 
@@ -55,7 +64,7 @@ Paste each explanation into the field with the matching name.
 | --- | --- |
 | activeTab | When a user opens Yogi from the toolbar or its shortcut, Yogi needs temporary access to that tab to identify visible controls, display its cursor and guide the user through the requested task. |
 | debugger | During automatic or approval-based browser tasks, Yogi attaches Chrome's debugger only as a trusted input fallback (click, text entry, keyboard) when custom web controls ignore standard DOM events, and detaches immediately once the action completes. |
-| Host permission | The Supabase host handles Google sign-in, plan and usage checks, Groble checkout setup, and server-side AI step and ephemeral voice token requests. The OpenAI host is used solely by the offscreen WebRTC voice host to exchange SDP with a short-lived server-minted token when the user explicitly starts live voice mode. Optional HTTP and HTTPS site access lets Yogi display its companion panel on approved sites and continue a requested task across page or tab changes. |
+| Host permission | The Supabase host handles Google sign-in, plan and usage checks, synced conversation history, Groble (KRW) and Polar.sh (USD) checkout setup, and server-side AI step and ephemeral voice token requests. The OpenAI host is used solely by the offscreen WebRTC voice host to exchange SDP with a short-lived server-minted token when the user explicitly starts live voice mode. Optional HTTP and HTTPS site access lets Yogi display its companion panel on approved sites and continue a requested task across page or tab changes. |
 | identity | Yogi starts a Google sign-in flow through Supabase and uses Chrome's identity API to receive the sign-in result in the extension. This connects the user to their account and usage allowance. |
 | offscreen | When the user explicitly activates live voice mode, an offscreen extension document acquires the microphone and maintains a low-latency WebRTC audio connection to OpenAI's Realtime API using a short-lived ephemeral token, releasing the microphone immediately when stopped or closed. |
 | scripting | Yogi injects its packaged Shadow DOM scripts into the permitted task page to read visible controls, draw the guide cursor and visual annotations, optionally display the corner launcher button, and perform actions the user requested. |

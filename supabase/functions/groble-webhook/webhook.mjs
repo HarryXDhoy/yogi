@@ -156,6 +156,12 @@ export function createWebhook({ env, knowsProduct, apply, now = Date.now }) {
       const configuredIds = [
         env('GROBLE_PRODUCT_ID')?.trim(),
         env('GROBLE_ANNUAL_PRODUCT_ID')?.trim(),
+        env('GROBLE_PRO_MONTHLY_PRODUCT_ID')?.trim(),
+        env('GROBLE_PRO_ANNUAL_PRODUCT_ID')?.trim(),
+        env('GROBLE_MAX_MONTHLY_PRODUCT_ID')?.trim(),
+        env('GROBLE_MAX_ANNUAL_PRODUCT_ID')?.trim(),
+        'f4T5ge',
+        'px5G39',
         'UiUmxn',
       ].filter(Boolean);
       if (!configuredIds.includes(productId) && !(await knowsProduct(productId))) {

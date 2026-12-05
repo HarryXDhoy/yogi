@@ -5,9 +5,11 @@ globalThis.YogiContent.CompanionPanel = (() => {
   let root = null;
   let dockEl = null;
   let pillEl = null;
+  let pillAvatarEl = null;
   let pillLabelEl = null;
   let pillMicBtn = null;
   let panelEl = null;
+  let panelAvatarEl = null;
   let statusChipEl = null;
   let statusTextEl = null;
   let timelineEl = null;
@@ -22,16 +24,67 @@ globalThis.YogiContent.CompanionPanel = (() => {
   let locale = 'ko';
   let taskState = null;
   let voiceState = { state: 'idle', transcript: '', error: '' };
+  let character = null;
+  let customPet = null;
+  let isProOrMax = false;
+  let pillAvatarCtrl = null;
+  let panelAvatarCtrl = null;
+  let lastAvatarKey = '';
 
   const i18n = () => globalThis.YogiI18n;
   const t = (key, vars) => i18n()?.t(locale, key, vars) || key;
 
-  function mascotImgUrl() {
-    try {
-      return chrome.runtime.getURL('icons/icon-48.png');
-    } catch {
-      return '';
+  function syncHostVisibilityAttr() {
+    const host = root?.host;
+    if (host && typeof host.setAttribute === 'function') {
+      host.setAttribute('data-yogi-panel-visible', String(!hidden && expanded));
     }
+  }
+
+  function renderAvatars(avatarState = 'idle') {
+    if (!globalThis.YogiPetRenderer) return;
+    const key = JSON.stringify({ character, customPet, isProOrMax });
+    if (key !== lastAvatarKey || !pillAvatarCtrl || !panelAvatarCtrl) {
+      lastAvatarKey = key;
+      if (pillAvatarEl) {
+        pillAvatarCtrl?.destroy?.();
+        pillAvatarCtrl = globalThis.YogiPetRenderer.mountAvatar(pillAvatarEl, {
+          character: character || {},
+          customPet,
+          size: 20,
+          state: avatarState,
+          isProOrMax,
+          interactive: true,
+        });
+      }
+      if (panelAvatarEl) {
+        panelAvatarCtrl?.destroy?.();
+        panelAvatarCtrl = globalThis.YogiPetRenderer.mountAvatar(panelAvatarEl, {
+          character: character || {},
+          customPet,
+          size: 24,
+          state: avatarState,
+          isProOrMax,
+          interactive: true,
+        });
+      }
+    } else {
+      pillAvatarCtrl?.setState?.(avatarState);
+      panelAvatarCtrl?.setState?.(avatarState);
+    }
+  }
+
+  async function loadCharacterPrefs() {
+    try {
+      const [sync, local] = await Promise.all([
+        chrome.storage?.sync?.get(['yogiCharacter']),
+        chrome.storage?.local?.get(['yogiActiveCustomPet', 'yogiPlanIsPaid']),
+      ]);
+      if (sync?.yogiCharacter !== undefined) character = sync.yogiCharacter || null;
+      if (local?.yogiActiveCustomPet !== undefined) customPet = local.yogiActiveCustomPet || null;
+      if (local?.yogiPlanIsPaid !== undefined) isProOrMax = Boolean(local.yogiPlanIsPaid);
+      render();
+    } catch {}
   }
 
   function mount(shadowRoot) {
@@ -39,18 +92,17 @@ globalThis.YogiContent.CompanionPanel = (() => {
     dockEl = document.createElement('div');
     dockEl.className = 'yogi-dock-layer gb-root';
 
-    const logoSrc = mascotImgUrl();
-
     // Collapsed frosted pill
     pillEl = document.createElement('div');
     pillEl.className = 'yogi-pill gb-enter';
     pillEl.innerHTML = `
-      <span class="yogi-pill-avatar"><img src="${logoSrc}" alt="Yogi" width="18" height="18"></span>
+      <span class="yogi-pill-avatar"></span>
       <span class="yogi-pill-label"></span>
       <button type="button" class="yogi-pill-mic" aria-label="Voice">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>
       </button>
     `;
+    pillAvatarEl = pillEl.querySelector('.yogi-pill-avatar');
     pillLabelEl = pillEl.querySelector('.yogi-pill-label');
     pillMicBtn = pillEl.querySelector('.yogi-pill-mic');
 
@@ -72,7 +124,7 @@ globalThis.YogiContent.CompanionPanel = (() => {
     panelEl.innerHTML = `
       <header class="yogi-panel-header">
         <div class="yogi-panel-brand">
-          <img src="${logoSrc}" alt="Yogi" width="22" height="22">
+          <span class="yogi-panel-avatar" style="display:inline-grid;place-items:center;width:24px;height:24px;flex:none"></span>
           <span class="yogi-panel-title" data-role="brand">요기</span>
           <span class="gb-chip" data-role="statusChip" data-state="idle">
             <span class="gb-chip-dot"></span>
@@ -118,6 +170,7 @@ globalThis.YogiContent.CompanionPanel = (() => {
       </form>
     `;
 
+    panelAvatarEl = panelEl.querySelector('.yogi-panel-avatar');
     statusChipEl = panelEl.querySelector('[data-role="statusChip"]');
     statusTextEl = panelEl.querySelector('[data-role="statusText"]');
     timelineEl = panelEl.querySelector('[data-role="timeline"]');
@@ -155,6 +208,15 @@ globalThis.YogiContent.CompanionPanel = (() => {
       const goal = inputEl.value.trim();
       if (!goal) return;
       inputEl.value = '';
+      if (taskState?.status === 'awaiting_approval' && taskState.pendingApproval) {
+        chrome.runtime.sendMessage({
+          type: 'YOGI_RESOLVE_APPROVAL',
+          taskId: taskState.taskId,
+          decision: 'select',
+          option: goal,
+        }).catch(() => {});
+        return;
+      }
       submitGoal(goal);
     });
 
@@ -165,7 +227,19 @@ globalThis.YogiContent.CompanionPanel = (() => {
 
     dockEl.append(pillEl, panelEl);
     root.append(dockEl);
+    syncHostVisibilityAttr();
     render();
+    loadCharacterPrefs();
+    chrome.storage?.onChanged?.addListener((changes, area) => {
+      if (area === 'sync' && changes.yogiCharacter) {
+        character = changes.yogiCharacter.newValue || null;
+        render();
+      } else if (area === 'local' && (changes.yogiActiveCustomPet || changes.yogiPlanIsPaid)) {
+        if (changes.yogiActiveCustomPet) customPet = changes.yogiActiveCustomPet.newValue || null;
+        if (changes.yogiPlanIsPaid) isProOrMax = Boolean(changes.yogiPlanIsPaid.newValue);
+        render();
+      }
+    });
   }
 
   function submitGoal(goal) {
@@ -195,6 +269,7 @@ globalThis.YogiContent.CompanionPanel = (() => {
   function setExpanded(val) {
     expanded = Boolean(val);
     hidden = false;
+    syncHostVisibilityAttr();
     render();
     if (expanded) setTimeout(() => inputEl?.focus(), 60);
   }
@@ -202,10 +277,14 @@ globalThis.YogiContent.CompanionPanel = (() => {
   function setHidden(val) {
     hidden = Boolean(val);
     if (dockEl) dockEl.hidden = hidden;
+    syncHostVisibilityAttr();
   }
 
   function sync({ prefs, taskState: nextState, expand, startVoice }) {
     if (prefs?.locale) locale = prefs.locale;
+    if (prefs?.character !== undefined) character = prefs.character || null;
+    if (prefs?.customPet !== undefined) customPet = prefs.customPet || null;
+    if (prefs?.isProOrMax !== undefined) isProOrMax = Boolean(prefs.isProOrMax);
     if (nextState !== undefined) taskState = nextState;
     if (expand) setExpanded(true);
     if (startVoice) {
@@ -235,14 +314,19 @@ globalThis.YogiContent.CompanionPanel = (() => {
     dockEl.hidden = hidden;
     pillEl.hidden = expanded;
     panelEl.hidden = !expanded;
+    syncHostVisibilityAttr();
 
     const badge = computeBadge();
-    pillLabelEl.textContent = badge.state === 'idle' ? t('brand') : badge.text;
     const voiceActive = ['connecting', 'listening', 'speaking'].includes(voiceState.state);
+    const avatarState = taskState?.status || (voiceActive ? 'running' : 'idle');
+    renderAvatars(avatarState);
+
+    const brandName = (typeof character?.name === 'string' && character.name.trim()) ? character.name.trim() : t('brand');
+    pillLabelEl.textContent = badge.state === 'idle' ? brandName : badge.text;
     pillMicBtn.dataset.active = String(voiceActive);
     voiceOrbBtn.dataset.active = String(voiceActive);
 
-    panelEl.querySelector('[data-role="brand"]').textContent = t('brand');
+    panelEl.querySelector('[data-role="brand"]').textContent = brandName;
     statusChipEl.dataset.state = badge.state;
     statusTextEl.textContent = badge.text;
     inputEl.placeholder = t('composerPlaceholder');
@@ -285,7 +369,14 @@ globalThis.YogiContent.CompanionPanel = (() => {
       for (const msg of messages) {
         const b = document.createElement('div');
         b.className = `yogi-bubble gb-enter ${msg.role === 'user' ? 'yogi-bubble-user' : 'yogi-bubble-agent'}`;
-        b.textContent = msg.text;
+        if (msg.role === 'agent' && globalThis.YogiMarkdown) {
+          b.appendChild(globalThis.YogiMarkdown.render(msg.text, {
+            copyLabel: t('copyBtn'),
+            copiedLabel: t('copiedBtn'),
+          }));
+        } else {
+          b.textContent = msg.text;
+        }
         timelineEl.append(b);
       }
     }
@@ -372,6 +463,30 @@ globalThis.YogiContent.CompanionPanel = (() => {
         });
         actBox.append(okBtn, noBtn);
       }
+
+      // Inline freeform reply inside every ask_user / approval / handoff card
+      const replyForm = document.createElement('form');
+      replyForm.className = 'yogi-inline-reply';
+      replyForm.innerHTML = `
+        <input type="text" class="yogi-inline-input" autocomplete="off">
+        <button type="submit" class="gb-btn gb-btn-sm gb-btn-primary"></button>
+      `;
+      const replyInput = replyForm.querySelector('.yogi-inline-input');
+      const replyBtn = replyForm.querySelector('button');
+      replyInput.placeholder = t('inlineReplyPlaceholder');
+      replyBtn.textContent = t('inlineReplySend');
+      replyForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const val = replyInput.value.trim();
+        if (!val) return;
+        chrome.runtime.sendMessage({
+          type: 'YOGI_RESOLVE_APPROVAL',
+          taskId: taskState.taskId,
+          decision: 'select',
+          option: val,
+        }).catch(() => {});
+      });
+      card.append(replyForm);
       timelineEl.append(card);
     }
 

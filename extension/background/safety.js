@@ -61,7 +61,7 @@ export function evaluateActionSafety(action, observation, mode = 'auto', locale 
   // Batch actions: validate every sub-step strictly BEFORE allowing execution
   if (tool === 'batch_actions') {
     const steps = Array.isArray(args.steps) ? args.steps : [];
-    if (!steps.length || steps.length > 4) {
+    if (!steps.length || steps.length > 5) {
       return {
         allowed: false,
         kind: 'approval',
@@ -159,7 +159,7 @@ export function evaluateActionSafety(action, observation, mode = 'auto', locale 
   if (mode === 'ask') {
     const summary = args.reason || (target?.label
       ? (isKo ? `'${target.label}' 조작` : `Interact with "${target.label}"`)
-      : tool);
+      : (tool === 'draw_canvas' ? (isKo ? '캔버스 그리기' : 'Draw on canvas') : tool));
     return {
       allowed: false,
       kind: 'approval',

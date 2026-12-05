@@ -7,7 +7,7 @@
 // - Hard Anti-Loop Breaker (Strike 1 diagnostic -> Strike 2 local block + high-detail SoM -> 3-step circuit breaker)
 // - Full OpenAI v2.1 tool suite (web_search, batch_actions, annotate, update_plan, extract_content, find_in_page, etc.)
 
-import { fetchAccountStatus, requestAgentStep, requestWebSearch } from './api.js';
+import { fetchAccountStatus, requestAgentStep, requestWebSearch, updateRemoteProfile } from './api.js';
 import {
   buildActionFingerprint,
   buildDiagnosticRecoveryHint,
@@ -16,7 +16,8 @@ import {
   evaluateConcurrencyAllowance,
   isRestrictedUrl,
 } from './anti-loop.js';
-import { cdpClick, cdpDrag, cdpHover, cdpInsertText, cdpPressKey } from './debugger-input.js';
+import { cdpClick, cdpDrag, cdpDrawStrokes, cdpHover, cdpPressKey, cdpTypeText } from './debugger-input.js';
+import { getConversationThread, saveConversationThread } from './history.js';
 import { evaluateActionSafety } from './safety.js';
 
 const STORE_KEY = 'yogiV21TasksStore';
@@ -24,6 +25,8 @@ const CONTENT_FILES = [
   'i18n/ko.js',
   'i18n/en.js',
   'i18n/index.js',
+  'ui/markdown.js',
+  'content/pet-renderer.js',
   'content/observer.js',
   'content/som-overlay.js',
   'content/overlay-cursor.js',
@@ -100,16 +103,23 @@ async function broadcastTasks(focusTaskId = null) {
 
 async function getPrefs() {
   try {
-    const sync = await chrome.storage.sync.get(['actionMode', 'locale', 'theme', 'voiceStyle']);
+    const [sync, local] = await Promise.all([
+      chrome.storage.sync.get(['actionMode', 'locale', 'theme', 'voiceStyle', 'subtitlesEnabled', 'yogiCharacter']),
+      chrome.storage.local.get(['yogiActiveCustomPet']),
+    ]);
     const uiLang = chrome.i18n?.getUILanguage?.() || 'ko';
     return {
       mode: ['auto', 'ask', 'guide'].includes(sync?.actionMode) ? sync.actionMode : 'auto',
       locale: sync?.locale === 'en' || sync?.locale === 'ko' ? sync.locale : (/^en\b/i.test(uiLang) ? 'en' : 'ko'),
       theme: sync?.theme || 'system',
       voiceStyle: sync?.voiceStyle || 'gentle',
+      subtitlesEnabled: sync?.subtitlesEnabled !== false,
+      character: sync?.yogiCharacter || null,
+      customPet: local?.yogiActiveCustomPet || null,
+      isProOrMax: cachedConcurrencyCap.plan === 'pro' || cachedConcurrencyCap.plan === 'max',
     };
   } catch {
-    return { mode: 'auto', locale: 'ko', theme: 'system', voiceStyle: 'gentle' };
+    return { mode: 'auto', locale: 'ko', theme: 'system', voiceStyle: 'gentle', subtitlesEnabled: true, character: null, customPet: null, isProOrMax: false };
   }
 }
 
@@ -121,14 +131,33 @@ async function resolveAccountTierCap() {
   try {
     const status = await fetchAccountStatus();
     if (status?.state === 'signed_in') {
+      const fallback = status.plan === 'max' ? 6 : (status.plan === 'pro' ? 2 : 1);
       const cap = Number.isInteger(status.maxConcurrentTasks)
         ? status.maxConcurrentTasks
-        : (status.plan === 'free' ? 1 : 4);
+        : fallback;
       cachedConcurrencyCap = { value: cap, plan: status.plan || 'free', fetchedAt: now };
       return cachedConcurrencyCap;
     }
   } catch {}
   return cachedConcurrencyCap;
+}
+
+async function persistTaskToHistory(state, { syncRemote = true } = {}) {
+  if (!state || !Array.isArray(state.messages) || state.messages.length === 0) return;
+  const tab = state.activeTabId ? await chrome.tabs.get(state.activeTabId).catch(() => null) : null;
+  const convId = state.conversationId || state.taskId;
+  const lastAgent = [...state.messages].reverse().find((m) => m.role === 'agent')?.text || '';
+  const firstUser = state.messages.find((m) => m.role === 'user')?.text || state.goal || '';
+  await saveConversationThread({
+    id: convId,
+    title: state.conversationTitle || firstUser.slice(0, 80),
+    tabUrl: tab?.url || state.tabUrl || '',
+    tabTitle: tab?.title || state.tabTitle || '',
+    status: state.status || 'done',
+    summary: lastAgent || firstUser,
+    messages: state.messages,
+    plan: state.plan || null,
+  }, { syncRemote }).catch(() => {});
 }
 
 export function invalidateAccountCapCache() {
@@ -193,9 +222,18 @@ async function listOpenTabs(activeTabId) {
   }
 }
 
+function bytesToBase64(bytes) {
+  let binary = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+}
+
 // Captures viewport JPEG with crisp temporary Set-of-Marks badges (<80ms flicker-free).
 // Only captures if tabId is currently active in its window (so background Pro tabs never capture the wrong tab!).
-async function captureSomViewportScreenshot(tabId) {
+async function captureSomViewportScreenshot(tabId, { lowDetail = true } = {}) {
   try {
     const tab = await chrome.tabs.get(tabId);
     if (!tab || !tab.active || isRestrictedUrl(tab.url)) {
@@ -203,7 +241,38 @@ async function captureSomViewportScreenshot(tabId) {
     }
     const somRes = await chrome.tabs.sendMessage(tabId, { type: 'YOGI_SOM_SHOW' }).catch(() => null);
     try {
-      const dataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, { format: 'jpeg', quality: 66 });
+      let dataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, {
+        format: 'jpeg',
+        quality: lowDetail ? 55 : 68,
+      });
+      if (
+        lowDetail &&
+        typeof dataUrl === 'string' &&
+        typeof createImageBitmap === 'function' &&
+        typeof OffscreenCanvas === 'function'
+      ) {
+        let bmp = null;
+        try {
+          const blob = await (await fetch(dataUrl)).blob();
+          bmp = await createImageBitmap(blob);
+          if (bmp.width > 1024) {
+            const targetW = 1024;
+            const targetH = Math.max(1, Math.round(bmp.height * (targetW / bmp.width)));
+            const canvas = new OffscreenCanvas(targetW, targetH);
+            const ctx = canvas.getContext('2d');
+            if (ctx) {
+              ctx.drawImage(bmp, 0, 0, targetW, targetH);
+              const outBlob = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.55 });
+              const buf = new Uint8Array(await outBlob.arrayBuffer());
+              dataUrl = `data:image/jpeg;base64,${bytesToBase64(buf)}`;
+            }
+          }
+        } catch {
+          // Graceful fallback to raw captureVisibleTab JPEG
+        } finally {
+          bmp?.close?.();
+        }
+      }
       if (typeof dataUrl === 'string' && dataUrl.length < 1_150_000) {
         return { screenshot: dataUrl, somActive: Boolean(somRes?.count > 0) };
       }
@@ -225,7 +294,7 @@ function waitForTabSettled(tabId, timeoutMs = 8000) {
       done = true;
       clearTimeout(timer);
       chrome.tabs.onUpdated.removeListener(onUpdated);
-      setTimeout(resolve, 350);
+      setTimeout(resolve, 120);
     };
     const onUpdated = (id, info) => {
       if (id === tabId && info.status === 'complete') finish();
@@ -337,10 +406,10 @@ async function executeActionOnTab(state, action, signal) {
       label: args.reason || '',
       pulse: true,
     }).catch(() => {});
-    await new Promise((r) => setTimeout(r, 240));
+    await new Promise((r) => setTimeout(r, 120));
     const beforeTab = await chrome.tabs.get(tabId).catch(() => null);
     await cdpClick(tabId, x, y, { button: 'left', clickCount: 1 });
-    await new Promise((r) => setTimeout(r, 260));
+    await new Promise((r) => setTimeout(r, 120));
     const afterTab = await chrome.tabs.get(tabId).catch(() => null);
     if (beforeTab?.url && afterTab?.url && beforeTab.url !== afterTab.url) {
       await waitForTabSettled(tabId, 5000);
@@ -382,19 +451,61 @@ async function executeActionOnTab(state, action, signal) {
         await cdpHover(tabId, result.point.x, result.point.y);
       } else if (cdpKind === 'drag' && result.from && result.to) {
         await cdpDrag(tabId, result.from.x, result.from.y, result.to.x, result.to.y);
+      } else if (cdpKind === 'draw_canvas' && Array.isArray(result.resolvedStrokes)) {
+        const drawn = await cdpDrawStrokes(tabId, result.resolvedStrokes, {
+          onPoint: async (x, y) => {
+            await chrome.tabs.sendMessage(tabId, {
+              type: 'YOGI_MOVE_CURSOR',
+              x,
+              y,
+              label: result.reason || args.reason || '',
+              pulse: false,
+            }).catch(() => {});
+          },
+        });
+        return {
+          outcome: drawn.strokesDrawn > 0 ? 'changed' : 'no_change',
+          detail: `cdp_draw_canvas(${drawn.strokesDrawn} strokes, ${drawn.pointsDrawn} pts)`,
+        };
       } else if (cdpKind === 'type' && result.point) {
-        await cdpClick(tabId, result.point.x, result.point.y);
-        await cdpInsertText(tabId, result.text ?? args.text ?? '');
-        if (result.submit || args.submit) await cdpPressKey(tabId, 'Enter');
+        const textToType = result.text ?? args.text ?? '';
+        const clearFirst = result.clearFirst !== false && args.clearFirst !== false;
+        const submit = Boolean(result.submit || args.submit);
+        await cdpTypeText(tabId, result.point.x, result.point.y, textToType, { clearFirst, submit });
       } else if (cdpKind === 'key') {
         await cdpPressKey(tabId, result.combo || args.combo || 'Enter');
       }
-      await new Promise((r) => setTimeout(r, 240));
+      await new Promise((r) => setTimeout(r, 120));
       const afterTab = await chrome.tabs.get(tabId).catch(() => null);
       if (beforeTab?.url && afterTab?.url && beforeTab.url !== afterTab.url) {
         await waitForTabSettled(tabId, 5000);
         await ensureMounted(tabId, { hidePanel: state.hideOnPagePanel !== false }).catch(() => {});
         return { outcome: 'navigated', detail: `cdp_${cdpKind}_navigated` };
+      }
+      if (cdpKind === 'type') {
+        const verifyRes = await chrome.tabs.sendMessage(tabId, {
+          type: 'YOGI_VERIFY_FIELD',
+          ref: result.ref || args.ref || null,
+          text: result.text ?? args.text ?? '',
+          clearFirst: result.clearFirst !== false && args.clearFirst !== false,
+        }).catch(() => null);
+        if (!verifyRes?.verified) {
+          return { outcome: 'no_change', detail: 'cdp_type_not_persisted' };
+        }
+      }
+      if (Array.isArray(result.remainingSteps) && result.remainingSteps.length > 0) {
+        const remRes = await executeActionOnTab(
+          state,
+          { tool: 'batch_actions', args: { ...args, steps: result.remainingSteps } },
+          signal
+        );
+        if (remRes?.outcome === 'navigated' || remRes?.outcome === 'error') {
+          return remRes;
+        }
+        return {
+          outcome: remRes?.outcome || 'changed',
+          detail: `cdp_${cdpKind}+${remRes?.detail || 'batch'}`,
+        };
       }
       return { outcome: 'changed', detail: `cdp_${cdpKind}` };
     } catch (err) {
@@ -467,7 +578,7 @@ async function runLoop(taskId) {
       let snapshot = null;
       let screenshot = null;
       let somActive = false;
-      let screenshotDetail = 'auto';
+      let screenshotDetail = 'low';
 
       if (restricted) {
         snapshot = {
@@ -492,18 +603,24 @@ async function runLoop(taskId) {
         }
 
         // Adaptive Set-of-Marks Vision Grounding:
-        // Step 1, after every URL navigation/tab switch, modal/canvas/dense UI, or recovery step!
+        // Step 1, after every URL navigation/tab switch, modal/canvas/sparse UI, or recovery step!
         const recoveryHintCheck = buildDiagnosticRecoveryHint(state.stepHistory, state.locale);
         const isFirstStep = state.stepsUsed === 0;
         const urlChanged = state.lastScreenshotUrl !== snapshot.url;
-        const needsHighDetail = Boolean(state.forceHighDetailSom || state.pendingLoopWarning || recoveryHintCheck || snapshot.hasCanvas);
-        const shouldCaptureSom = isFirstStep || urlChanged || needsHighDetail || Boolean(snapshot.activeModal) || (snapshot.elements?.length || 0) < 4;
+        const needsHighDetail = Boolean(
+          state.forceHighDetailSom ||
+          state.pendingLoopWarning ||
+          recoveryHintCheck ||
+          snapshot.hasCanvas ||
+          (snapshot.elements?.length || 0) < 4
+        );
+        screenshotDetail = needsHighDetail ? 'high' : 'low';
+        const shouldCaptureSom = isFirstStep || urlChanged || needsHighDetail || Boolean(snapshot.activeModal);
 
         if (shouldCaptureSom) {
-          const cap = await captureSomViewportScreenshot(state.activeTabId);
+          const cap = await captureSomViewportScreenshot(state.activeTabId, { lowDetail: !needsHighDetail });
           screenshot = cap.screenshot;
           somActive = cap.somActive;
-          screenshotDetail = needsHighDetail ? 'high' : 'auto';
           if (screenshot) {
             await mutateStore((store) => {
               const s = store.tasksById[taskId];
@@ -517,6 +634,11 @@ async function runLoop(taskId) {
 
       const recoveryHint = buildDiagnosticRecoveryHint(state.stepHistory, state.locale);
       const openTabs = await listOpenTabs(state.activeTabId);
+      const currentPrefs = await getPrefs();
+      const conversationHistory = (state.messages || [])
+        .slice(-10)
+        .filter((m) => m && typeof m.text === 'string' && m.text.trim())
+        .map((m) => ({ role: m.role === 'user' ? 'user' : 'agent', text: String(m.text).slice(0, 750) }));
 
       const observation = {
         goal: state.goal,
@@ -526,6 +648,7 @@ async function runLoop(taskId) {
         title: snapshot.title,
         isRestrictedPage: restricted,
         somActive,
+        hasCanvas: Boolean(snapshot.hasCanvas),
         screenshotDetail,
         viewport: snapshot.viewport || null,
         scroll: snapshot.scroll,
@@ -537,6 +660,14 @@ async function runLoop(taskId) {
         extractedData: state.lastExtractedData || null,
         stepHistory: state.stepHistory.slice(-12),
         userAnswers: state.userAnswers.slice(-6),
+        ...(conversationHistory.length ? { conversationHistory } : {}),
+        ...(currentPrefs.character ? {
+          character: {
+            name: currentPrefs.character.name || '',
+            persona: currentPrefs.character.persona || 'warm_polite',
+            customBio: currentPrefs.character.customBio || '',
+          },
+        } : {}),
         recoveryHint,
         loopWarning: state.pendingLoopWarning || null,
       };
@@ -569,6 +700,20 @@ async function runLoop(taskId) {
       }
 
       let action = stepResp.action;
+
+      if (Array.isArray(action?.planStepUpdate?.steps) && action.planStepUpdate.steps.length > 0) {
+        state = await mutateStore((store) => {
+          const s = store.tasksById[taskId];
+          if (!s) return null;
+          s.plan = action.planStepUpdate.steps.slice(0, 6).map((st) => ({
+            title: String(st.title || '').slice(0, 60),
+            status: ['pending', 'active', 'done'].includes(st.status) ? st.status : 'pending',
+          }));
+          s.updatedAt = Date.now();
+          return s;
+        });
+        if (!state || state.status !== 'running') break;
+      }
 
       // Grok Bot live plan update (does not trigger anti-loop or require DOM mutation)
       if (action.tool === 'update_plan' && Array.isArray(action.args?.steps)) {
@@ -670,6 +815,7 @@ async function runLoop(taskId) {
           s.updatedAt = Date.now();
           return s;
         });
+        await persistTaskToHistory(state, { syncRemote: false });
         await pushStateToTab(state);
         break;
       }
@@ -701,10 +847,13 @@ async function runLoop(taskId) {
           s.messages.push({
             role: 'agent',
             text: action.args.summary || (s.locale === 'en' ? 'Done!' : '완료했어요!'),
+            ts: Date.now(),
             ...(s.lastWebSources?.length ? { sources: s.lastWebSources } : {}),
           });
           return s;
         });
+        await persistTaskToHistory(state, { syncRemote: true });
+        updateRemoteProfile({ incrementCompleted: true }).catch(() => {});
         await pushStateToTab(state);
         break;
       }
@@ -793,7 +942,9 @@ async function runLoop(taskId) {
       }
 
       await pushStateToTab(state);
-      await new Promise((r) => setTimeout(r, 260));
+      if (execRes.outcome !== 'navigated') {
+        await new Promise((r) => setTimeout(r, 80));
+      }
     }
   } catch (err) {
     if (!signal.aborted) {
@@ -834,8 +985,8 @@ export async function startTask({ tabId, goal, hideOnPagePanel = true }) {
     const isKo = prefs.locale !== 'en';
     const msg = tierCap.plan === 'free'
       ? (isKo
-        ? '현재 진행 중인 작업을 마친 뒤 실행하거나 Pro로 업그레이드하면 여러 탭에서 동시에 돌릴 수 있어요.'
-        : 'Finish the current task first, or upgrade to Pro to run up to 4 tasks simultaneously across tabs.')
+        ? '현재 진행 중인 작업을 마친 뒤 실행하거나 Pro(2탭)·Max(6탭)로 업그레이드하면 여러 탭에서 동시에 돌릴 수 있어요.'
+        : 'Finish the current task first, or upgrade to Pro (2 tabs) or Max (6 tabs) to run multiple tasks simultaneously.')
       : (isKo
         ? `동시에 최대 ${tierCap.value}개 작업까지 실행할 수 있어요. 다른 작업이 끝난 뒤 이어서 실행해 주세요.`
         : `Up to ${tierCap.value} tasks can run simultaneously. Wait for one to finish first.`);
@@ -847,15 +998,19 @@ export async function startTask({ tabId, goal, hideOnPagePanel = true }) {
   if (prevOnTab) {
     loopControllers.get(prevOnTab.taskId)?.abort();
   }
-  const priorMessages = prevOnTab ? (prevOnTab.messages || []).slice(-10) : [];
+  const priorMessages = prevOnTab ? (prevOnTab.messages || []).slice(-16) : [];
   const tabInfo = await chrome.tabs.get(tabId).catch(() => null);
 
   const taskId = crypto.randomUUID();
+  const conversationId = prevOnTab?.conversationId || taskId;
   const state = {
     taskId,
+    conversationId,
+    conversationTitle: prevOnTab?.conversationTitle || cleanGoal.slice(0, 80),
     goal: cleanGoal,
     status: 'running',
     activeTabId: tabId,
+    tabUrl: String(tabInfo?.url || '').slice(0, 500),
     tabTitle: String(tabInfo?.title || cleanGoal).slice(0, 60),
     childTabIds: [],
     hideOnPagePanel,
@@ -863,7 +1018,7 @@ export async function startTask({ tabId, goal, hideOnPagePanel = true }) {
     locale: prefs.locale,
     liveStatus: prefs.locale === 'en' ? 'Looking at the page...' : '화면을 살펴보는 중...',
     stepsUsed: 0,
-    maxSteps: tierCap.plan === 'free' ? 30 : 256,
+    maxSteps: tierCap.plan === 'max' ? 512 : (tierCap.plan === 'pro' ? 256 : 30),
     plan: null,
     lastScreenshotUrl: null,
     lastExtractedData: null,
@@ -875,7 +1030,7 @@ export async function startTask({ tabId, goal, hideOnPagePanel = true }) {
     pendingApproval: null,
     error: null,
     updatedAt: Date.now(),
-    messages: [...priorMessages, { role: 'user', text: cleanGoal }],
+    messages: [...priorMessages, { role: 'user', text: cleanGoal, ts: Date.now() }],
   };
 
   await mutateStore((st) => {
@@ -884,8 +1039,61 @@ export async function startTask({ tabId, goal, hideOnPagePanel = true }) {
     st.tabToTaskId[String(tabId)] = taskId;
   });
 
+  await persistTaskToHistory(state, { syncRemote: false });
   await pushStateToTab(state);
   runLoop(taskId);
+  return state;
+}
+
+export async function reopenConversation({ conversationId, tabId } = {}) {
+  const thread = await getConversationThread(conversationId);
+  if (!thread) throw new Error('저장된 대화를 찾지 못했어요.');
+  const targetTabId = tabId || (await chrome.tabs.query({ active: true, currentWindow: true }))[0]?.id;
+  if (!targetTabId) throw new Error('활성 탭을 찾지 못했어요.');
+
+  const prefs = await getPrefs();
+  const prevOnTab = await getTaskForTab(targetTabId);
+  if (prevOnTab) loopControllers.get(prevOnTab.taskId)?.abort();
+
+  const tabInfo = await chrome.tabs.get(targetTabId).catch(() => null);
+  const taskId = crypto.randomUUID();
+  const state = {
+    taskId,
+    conversationId: thread.id,
+    conversationTitle: thread.title,
+    goal: thread.title,
+    status: 'done',
+    activeTabId: targetTabId,
+    tabUrl: String(tabInfo?.url || thread.tabUrl || '').slice(0, 500),
+    tabTitle: String(tabInfo?.title || thread.tabTitle || thread.title).slice(0, 60),
+    childTabIds: [],
+    hideOnPagePanel: true,
+    mode: prefs.mode,
+    locale: prefs.locale,
+    liveStatus: prefs.locale === 'en' ? 'Loaded conversation' : '이전 대화 불러옴',
+    stepsUsed: 0,
+    maxSteps: cachedConcurrencyCap.plan === 'max' ? 512 : (cachedConcurrencyCap.plan === 'pro' ? 256 : 30),
+    plan: thread.plan || null,
+    lastScreenshotUrl: null,
+    lastExtractedData: null,
+    lastWebSources: null,
+    forceHighDetailSom: false,
+    pendingLoopWarning: null,
+    stepHistory: [],
+    userAnswers: [],
+    pendingApproval: null,
+    error: null,
+    updatedAt: Date.now(),
+    messages: thread.messages || [],
+  };
+
+  await mutateStore((st) => {
+    if (prevOnTab) delete st.tasksById[prevOnTab.taskId];
+    st.tasksById[taskId] = state;
+    st.tabToTaskId[String(targetTabId)] = taskId;
+  });
+
+  await pushStateToTab(state);
   return state;
 }
 
@@ -1024,14 +1232,24 @@ export async function resolveApproval({ taskId, tabId, decision, option } = {}) 
       });
     });
   } else {
-    await mutateStore((store) => {
+    const cleanReply = typeof option === 'string' ? option.trim() : '';
+    const answerText = cleanReply || (decision === 'approve' ? 'Completed / approved by user' : String(decision));
+    state = await mutateStore((store) => {
       const s = store.tasksById[id];
-      if (!s) return;
+      if (!s) return null;
       s.userAnswers.push({
         question: pending.question,
-        answer: option || (decision === 'approve' ? 'Completed / approved by user' : String(decision)),
+        answer: answerText,
       });
+      if (cleanReply) {
+        s.messages.push({ role: 'user', text: cleanReply, ts: Date.now() });
+      }
+      s.liveStatus = s.locale === 'en' ? 'Continuing with your reply...' : '답변을 반영해 이어서 진행하는 중...';
+      s.updatedAt = Date.now();
+      return s;
     });
+    await persistTaskToHistory(state, { syncRemote: false });
+    await pushStateToTab(state);
   }
 
   runLoop(id);

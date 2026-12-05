@@ -161,6 +161,34 @@ body {
   font-size: 16px;
   font-weight: 600;
   color: var(--gb-ink-primary);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+}
+
+.plan-price .sw-price-now {
+  font-weight: 700;
+}
+
+.sw-price-orig {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--gb-ink-tertiary);
+  text-decoration: line-through;
+  margin-right: 2px;
+}
+
+.sw-discount-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 9999px;
+  background: var(--gb-success-soft);
+  color: var(--gb-success);
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
 }
 
 .plan-desc {

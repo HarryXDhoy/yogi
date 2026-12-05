@@ -3,6 +3,7 @@ globalThis.YogiContent = globalThis.YogiContent || {};
 
 globalThis.YogiContent.VoiceClient = (() => {
   let state = 'idle'; // idle | connecting | listening | speaking | error
+  let startedLocally = false;
   let listeners = new Set();
 
   function emit(detail) {
@@ -17,20 +18,28 @@ globalThis.YogiContent.VoiceClient = (() => {
 
   async function start() {
     if (state === 'connecting' || state === 'listening' || state === 'speaking') return;
+    startedLocally = true;
     emit({ state: 'connecting' });
     try {
       const resp = await chrome.runtime.sendMessage({ type: 'YOGI_VOICE_START' });
+      if (!startedLocally) return;
       if (!resp?.ok) {
+        startedLocally = false;
         emit({ state: 'error', error: resp?.error || '음성을 시작하지 못했어요.' });
         return;
       }
-      emit({ state: 'listening' });
+      if (state === 'connecting') {
+        emit({ state: 'listening' });
+      }
     } catch (err) {
+      if (!startedLocally) return;
+      startedLocally = false;
       emit({ state: 'error', error: err?.message || '음성을 시작하지 못했어요.' });
     }
   }
 
   async function stop() {
+    startedLocally = false;
     if (state === 'idle') return;
     emit({ state: 'idle' });
     await chrome.runtime.sendMessage({ type: 'YOGI_VOICE_STOP' }).catch(() => {});
@@ -43,15 +52,18 @@ globalThis.YogiContent.VoiceClient = (() => {
 
   function handleBackgroundEvent(msg) {
     if (msg.state === 'ended') {
+      startedLocally = false;
       emit({ state: 'idle' });
     } else {
+      if (msg.state === 'error') startedLocally = false;
       emit({ state: msg.state || state, transcript: msg.transcript, error: msg.error });
     }
   }
 
-  // Always release microphone immediately on page navigation/unload
+  // Only release microphone on pagehide if this tab locally initiated the voice session
   window.addEventListener('pagehide', () => {
-    if (state !== 'idle') {
+    if (startedLocally && state !== 'idle') {
+      startedLocally = false;
       chrome.runtime.sendMessage({ type: 'YOGI_VOICE_STOP' }).catch(() => {});
     }
   });

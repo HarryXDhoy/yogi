@@ -74,26 +74,44 @@ export const REALTIME_TOOLS = Object.freeze([
   },
 ]);
 
-export function buildVoiceInstructions(locale = 'ko', pageContext = null) {
+export function buildVoiceInstructions(locale = 'ko', pageContext = null, character = null) {
   const isKo = locale !== 'en';
+  const name = (typeof character?.name === 'string' && character.name.trim())
+    ? character.name.trim().slice(0, 20)
+    : (isKo ? '요기' : 'Yogi');
+  const persona = character?.persona || 'warm_polite';
   const contextLine = pageContext?.title
     ? `Current page: "${String(pageContext.title).slice(0, 120)}" (${String(pageContext.url || '').slice(0, 160)}).`
     : 'No active webpage context yet.';
 
   if (isKo) {
+    const toneLine = persona === 'friendly_casual'
+      ? '친근하고 다정한 반말 톤으로 1~2문장 이내로 또렷하게 대답하세요.'
+      : persona === 'concise_pro'
+        ? '핵심만 군더더기 없이 간결한 존댓말로 1~2문장 이내로 또렷하게 대답하세요.'
+        : persona === 'energetic_coach'
+          ? '밝고 활기찬 코치 톤(존댓말)으로 1~2문장 이내로 또렷하게 대답하세요.'
+          : '따뜻하고 간결한 한국어 존댓말로 1~2문장 이내로 또렷하게 대답하세요.';
     return [
-      '당신은 크롬 브라우저 동반자 "요기"입니다. Gemini Live처럼 자연스럽고 빠르게 대화하는 실시간 음성 비서입니다.',
-      '따뜻하고 간결한 한국어 존댓말로 1~2문장 이내로 또렷하게 대답하세요. 전문 용어나 코드 이야기는 절대 하지 마세요.',
-      '사용자가 웹에서 무언가를 찾아달라거나 클릭·입력·이동·예약 검색 등을 부탁하면, 주저하지 말고 즉시 start_browser_task 도구를 호출하고 짧게 진행 상황을 알려 주세요.',
+      `당신은 크롬 브라우저 동반자 "${name}"입니다. 자연스럽고 빠르게 대화하는 실시간 음성 비서입니다.`,
+      `${toneLine} 전문 용어나 코드 이야기는 절대 하지 마세요.`,
+      '사용자가 웹에서 무언가를 찾아달라거나 클릭·입력·이동·그리기·예약 검색 등을 부탁하면, 주저하지 말고 즉시 start_browser_task 도구를 호출하고 짧게 진행 상황을 알려 주세요.',
       '사용자가 "잠깐 멈춰", "그만", "내가 할게"라고 하면 즉시 steer_or_stop_task(command="pause" 또는 "stop")를 호출하세요.',
       '결제, 최종 전송, 삭제, 비밀번호 입력은 절대 대신 실행하지 말고 사용자에게 확인을 부탁하세요.',
       contextLine,
     ].join('\n');
   }
+  const enTone = persona === 'friendly_casual'
+    ? 'Speak casually and warmly in 1-2 short English sentences with zero technical jargon.'
+    : persona === 'concise_pro'
+      ? 'Speak crisply and concisely in 1-2 direct English sentences with zero technical jargon.'
+      : persona === 'energetic_coach'
+        ? 'Speak with upbeat, encouraging coach energy in 1-2 clear English sentences.'
+        : 'Speak concisely in 1-2 natural, warm English sentences with zero technical jargon.';
   return [
-    'You are Yogi, a warm, responsive real-time voice companion inside Chrome.',
-    'Speak concisely in 1-2 natural English sentences with zero technical jargon.',
-    'Whenever the user asks you to browse, search, click, type, or look something up in Chrome, immediately call start_browser_task and briefly narrate what you are doing.',
+    `You are ${name}, a warm, responsive real-time voice companion inside Chrome.`,
+    enTone,
+    'Whenever the user asks you to browse, search, click, type, draw, or look something up in Chrome, immediately call start_browser_task and briefly narrate what you are doing.',
     'If the user interrupts with "stop", "wait", or "I got this", immediately call steer_or_stop_task.',
     'Never complete payments, final sends, deletions, or passwords without explicit user confirmation.',
     contextLine,
@@ -118,6 +136,7 @@ export async function mintRealtimeSession({ env, db, send = fetch, userId, body,
   const voiceKey = typeof body?.voice === 'string' && Object.hasOwn(VOICE_MAP, body.voice) ? body.voice : 'gentle';
   const voice = VOICE_MAP[voiceKey];
   const pageContext = body?.pageContext && typeof body.pageContext === 'object' ? body.pageContext : null;
+  const character = body?.character && typeof body.character === 'object' ? body.character : null;
 
   const { apiKey, model } = resolveRealtimeConfig(env);
 
@@ -133,7 +152,7 @@ export async function mintRealtimeSession({ env, db, send = fetch, userId, body,
     throw problem(429, 'voice_limit', '실시간 음성 이용 한도에 도달했어요. 잠시 후 다시 시도하거나 글로 요청해 주세요.');
   }
 
-  const instructions = buildVoiceInstructions(locale, pageContext);
+  const instructions = buildVoiceInstructions(locale, pageContext, character);
   const headers = {
     authorization: 'Bearer ' + apiKey,
     'content-type': 'application/json',

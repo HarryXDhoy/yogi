@@ -1,9 +1,13 @@
-// Yogi v2.1 Edge Function router: status, agent_step, web_search, realtime_session, checkout, start_trial.
-// 100% OpenAI API + strict Google JWT + atomic KRW/task ledger + tier concurrency caps. Zero scheduled-work routes.
+// Yogi v2.2 Edge Function router:
+// status, agent_step, web_search, realtime_session, checkout (Korea Groble KRW + Global Polar.sh USD),
+// start_trial, history_list, history_save, history_delete, profile_update.
+// 100% OpenAI API + strict Google JWT + atomic KRW/task ledger + Free/Pro/Max tier limits. Zero scheduled-work routes.
 import { createSupabase, problem } from '../_shared/supabase.mjs';
 import {
   PRESERVED_PRICING,
+  V22_PRICING,
   buildOfferCatalog,
+  createPolarCheckoutSession,
   pricingSchedule,
   publicOffer,
   reserveCostMicro,
@@ -62,10 +66,21 @@ function validateScreenshot(raw) {
   if (raw === undefined || raw === null || raw === '') return null;
   if (typeof raw !== 'string') throw problem(400, 'invalid', '화면 이미지 형식이 올바르지 않아요.');
   const m = /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/]+=*)$/.exec(raw);
-  if (!m || m[2].length < 44 || m[2].length > MAX_SCREENSHOT_B64) {
+  if (!m || m[2].length < 16 || m[2].length > MAX_SCREENSHOT_B64) {
     throw problem(400, 'invalid', '화면 이미지 크기가 허용 범위를 초과했어요.');
   }
   return raw;
+}
+
+function sanitizeCharacter(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const name = typeof raw.name === 'string' ? raw.name.trim().slice(0, 20) : '';
+  const persona = ['warm_polite', 'friendly_casual', 'concise_pro', 'energetic_coach'].includes(raw.persona)
+    ? raw.persona
+    : 'warm_polite';
+  const customBio = typeof raw.customBio === 'string' ? raw.customBio.trim().replace(/[\r\n]+/g, ' ').slice(0, 160) : '';
+  if (!name && persona === 'warm_polite' && !customBio) return null;
+  return { name, persona, customBio };
 }
 
 function validateObservation(obs) {
@@ -82,8 +97,18 @@ function validateObservation(obs) {
   const openTabs = Array.isArray(obs.openTabs) ? obs.openTabs.slice(0, 20) : [];
   const stepHistory = Array.isArray(obs.stepHistory) ? obs.stepHistory.slice(-16) : [];
   const userAnswers = Array.isArray(obs.userAnswers) ? obs.userAnswers.slice(-8) : [];
+  const conversationHistory = Array.isArray(obs.conversationHistory)
+    ? obs.conversationHistory
+      .slice(-12)
+      .filter((m) => m && typeof m.text === 'string' && m.text.trim())
+      .map((m) => ({
+        role: m.role === 'user' ? 'user' : 'agent',
+        text: String(m.text).trim().slice(0, 800),
+      }))
+    : [];
   const plan = Array.isArray(obs.plan) ? obs.plan.slice(0, 10) : null;
   const screenshotDetail = ['low', 'auto', 'high'].includes(obs.screenshotDetail) ? obs.screenshotDetail : null;
+  const character = sanitizeCharacter(obs.character);
 
   return {
     goal,
@@ -93,6 +118,7 @@ function validateObservation(obs) {
     title: typeof obs.title === 'string' ? obs.title.slice(0, 300) : '',
     isRestrictedPage: Boolean(obs.isRestrictedPage),
     somActive: Boolean(obs.somActive),
+    hasCanvas: Boolean(obs.hasCanvas),
     ...(screenshotDetail ? { screenshotDetail } : {}),
     viewport: obs.viewport && typeof obs.viewport === 'object'
       ? { width: Number(obs.viewport.width) || 0, height: Number(obs.viewport.height) || 0 }
@@ -104,6 +130,8 @@ function validateObservation(obs) {
     openTabs,
     stepHistory,
     userAnswers,
+    ...(conversationHistory.length ? { conversationHistory } : {}),
+    ...(character ? { character } : {}),
     ...(plan ? { plan } : {}),
     extractedData: typeof obs.extractedData === 'string' ? obs.extractedData.slice(0, 6000) : null,
     recoveryHint: typeof obs.recoveryHint === 'string' ? obs.recoveryHint.slice(0, 500) : null,
@@ -116,17 +144,35 @@ function quotaErrorMessage(plan, usage, usagePeriod) {
     if (usagePeriod === 'day') return { quotaState: 'free_daily', message: '오늘의 무료 사용량을 모두 사용했어요.' };
     return { quotaState: 'free_exhausted', message: '이번 달 무료 작업 10건을 모두 사용했어요.' };
   }
+  const tierLabel = plan === 'max' ? 'Max' : 'Pro';
+  const limitText = Number.isFinite(usage?.limit) ? `${Number(usage.limit).toLocaleString('ko-KR')}원` : '월간';
   if (usage?.unit === 'krw' && usage.used >= usage.limit) {
-    return { quotaState: 'pro_budget_exhausted', message: '이번 달 Pro AI 예산 4,500원을 모두 사용했어요. 추가 요금 없이 멈췄어요.' };
+    return { quotaState: 'pro_budget_exhausted', message: `이번 달 ${tierLabel} AI 예산 ${limitText}을 모두 사용했어요. 추가 요금 없이 멈췄어요.` };
   }
   return { quotaState: 'insufficient_budget', message: '남은 AI 예산으로 이번 단계를 진행하기 어려워요. 추가 요금 없이 멈췄어요.' };
 }
 
 function concurrencyErrorMessage(plan, maxConcurrentTasks = 1) {
   if (plan === 'free') {
-    return '무료 이용권은 한 번에 1개의 작업만 실행할 수 있어요. 현재 작업을 마치거나 Pro로 업그레이드하면 여러 탭에서 동시에 돌릴 수 있어요.';
+    return '무료 이용권은 한 번에 1개의 작업만 실행할 수 있어요. 현재 작업을 마치거나 Pro(2탭)·Max(6탭)로 업그레이드하면 여러 탭에서 동시에 돌릴 수 있어요.';
+  }
+  if (plan === 'pro') {
+    return `Pro 이용권은 동시에 최대 ${maxConcurrentTasks}개 탭까지 실행할 수 있어요. 다른 작업이 끝난 뒤 이어서 실행하거나 Max(최대 6개 탭)로 업그레이드해 보세요.`;
   }
   return `동시에 최대 ${maxConcurrentTasks}개의 작업까지 실행할 수 있어요. 다른 작업이 끝난 뒤 이어서 실행해 주세요.`;
+}
+
+function sanitizeConversationMessages(raw) {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .slice(-40)
+    .filter((m) => m && typeof m.text === 'string' && m.text.trim())
+    .map((m) => ({
+      role: m.role === 'user' ? 'user' : 'agent',
+      text: String(m.text).slice(0, 4000),
+      ...(Array.isArray(m.sources) ? { sources: m.sources.slice(0, 6) } : {}),
+      ...(Number.isFinite(m.ts) ? { ts: m.ts } : {}),
+    }));
 }
 
 export function createHandler(env, send = fetch) {
@@ -173,9 +219,10 @@ export function createHandler(env, send = fetch) {
           const status = await db.rpc('yogi_status', { p_user_id: user.userId });
           const catalog = buildOfferCatalog(env);
           const aiReady = Boolean(resolveOpenAIConfig(env, status?.plan || 'free'));
+          const fallbackConcurrent = status.plan === 'max' ? 6 : (status.plan === 'pro' ? 2 : 1);
           const maxConcurrentTasks = Number.isInteger(status.maxConcurrentTasks)
             ? status.maxConcurrentTasks
-            : (status.plan === 'free' ? 1 : 4);
+            : fallbackConcurrent;
           return json({
             account: {
               email: user.email,
@@ -187,12 +234,28 @@ export function createHandler(env, send = fetch) {
             trial: status.trial,
             trialEligible: status.trialEligible,
             billingMonths: status.billingMonths,
+            provider: status.provider || null,
+            currency: status.currency || null,
             proUntil: status.proUntil,
             cancelAtPeriodEnd: status.cancelAtPeriodEnd,
+            customPetsEnabled: Boolean(status.customPetsEnabled ?? (status.plan === 'pro' || status.plan === 'max')),
             usagePeriod: status.usagePeriod,
             maxSteps: status.maxSteps,
             maxModelCalls: status.maxModelCalls,
             maxConcurrentTasks,
+            voiceCaps: status.voiceCaps || (
+              status.plan === 'max'
+                ? V22_PRICING.MAX.voiceCaps
+                : (status.plan === 'pro' ? V22_PRICING.PRO.voiceCaps : V22_PRICING.FREE.voiceCaps)
+            ),
+            profile: status.profile || {
+              goalTag: null,
+              completedTasksCount: 0,
+              exitOfferShownAt: null,
+              trialReminderDismissedAt: null,
+              characterName: null,
+              savedConversationsCount: 0,
+            },
             usage: {
               unit: status.usage.unit,
               used: status.usage.used,
@@ -203,9 +266,16 @@ export function createHandler(env, send = fetch) {
             trials: status.trialEligible ? catalog.trials : [],
             pricing: {
               freeMonthlyTasks: PRESERVED_PRICING.FREE_MONTHLY_TASKS,
-              proMonthlyPriceKrw: PRESERVED_PRICING.PRO_MONTHLY_PRICE_KRW,
-              proAnnualPriceKrw: PRESERVED_PRICING.PRO_ANNUAL_PRICE_KRW,
-              proMonthlyBudgetKrw: PRESERVED_PRICING.PRO_MONTHLY_BUDGET_KRW,
+              proMonthlyPriceKrw: V22_PRICING.PRO.monthlyPriceKrw,
+              proAnnualPriceKrw: V22_PRICING.PRO.annualPriceKrw,
+              proMonthlyBudgetKrw: V22_PRICING.PRO.monthlyBudgetKrw,
+              proMonthlyPriceUsdCents: V22_PRICING.PRO.monthlyPriceUsdCents,
+              proAnnualPriceUsdCents: V22_PRICING.PRO.annualPriceUsdCents,
+              maxMonthlyPriceKrw: V22_PRICING.MAX.monthlyPriceKrw,
+              maxAnnualPriceKrw: V22_PRICING.MAX.annualPriceKrw,
+              maxMonthlyBudgetKrw: V22_PRICING.MAX.monthlyBudgetKrw,
+              maxMonthlyPriceUsdCents: V22_PRICING.MAX.monthlyPriceUsdCents,
+              maxAnnualPriceUsdCents: V22_PRICING.MAX.annualPriceUsdCents,
             },
             aiReady,
             voiceReady: Boolean(env('YOGI_MODEL_API_KEY')?.trim()),
@@ -215,12 +285,19 @@ export function createHandler(env, send = fetch) {
         case 'checkout': {
           const tier = body.tier === 'max' ? 'max' : 'pro';
           const months = body.months === 12 ? 12 : 1;
+          const currency = body.currency === 'USD' ? 'USD' : 'KRW';
+          const applyExitOffer = Boolean(body.applyExitOffer);
           const catalog = buildOfferCatalog(env);
-          const sale = catalog.sales.find((s) => s.tier === tier && s.months === months);
+          const sale = catalog.sales.find((s) => s.tier === tier && s.months === months && s.currency === currency);
           if (!sale) {
-            throw problem(503, 'store_unavailable', '지금은 해당 구독 상품 결제를 준비 중이에요.');
+            throw problem(503, 'store_unavailable', currency === 'USD'
+              ? 'Global USD checkout is being prepared. Please try again shortly.'
+              : '지금은 해당 구독 상품 결제를 준비 중이에요.');
           }
-          if (body.expectedPriceKrw !== undefined && body.expectedPriceKrw !== sale.amount) {
+          if (currency === 'KRW' && body.expectedPriceKrw !== undefined && body.expectedPriceKrw !== sale.amount) {
+            throw problem(409, 'price_changed', '구독 요금이 변경되었어요. 화면을 새로고침한 뒤 다시 시도해 주세요.');
+          }
+          if (body.expectedPriceMinor !== undefined && body.expectedPriceMinor !== sale.priceMinor) {
             throw problem(409, 'price_changed', '구독 요금이 변경되었어요. 화면을 새로고침한 뒤 다시 시도해 주세요.');
           }
           if (body.expectedBudgetKrw !== undefined && body.expectedBudgetKrw !== sale.monthlyBudget) {
@@ -231,17 +308,38 @@ export function createHandler(env, send = fetch) {
             p_user_id: user.userId,
             p_tier: sale.tier,
             p_product_id: sale.productId,
-            p_price_krw: sale.amount,
+            p_price_krw: sale.priceKrw,
             p_monthly_budget_krw: sale.monthlyBudget,
             p_billing_months: sale.months,
+            p_provider: sale.provider,
+            p_currency: sale.currency,
+            p_price_minor: sale.priceMinor,
           });
           if (quote?.error === 'already_pro') {
-            throw problem(409, 'already_pro', '이미 유료 이용권을 사용 중이에요.');
+            throw problem(409, 'already_pro', '이미 해당 유료 이용권을 사용 중이에요.');
           }
           if (!UUID_RE.test(quote?.ref || '')) {
             throw problem(503, 'setup', '결제 링크를 생성하지 못했어요.');
           }
-          const checkoutUrl = new URL(sale.url.href);
+
+          if (sale.provider === 'polar') {
+            const checkoutUrl = await createPolarCheckoutSession({
+              env,
+              send,
+              sale,
+              orderRef: quote.ref,
+              user,
+              applyExitOffer,
+              signal: request.signal,
+            });
+            return json({
+              url: checkoutUrl,
+              offer: publicOffer(sale),
+            });
+          }
+
+          const baseCheckout = (applyExitOffer && sale.discountUrl) ? sale.discountUrl : sale.url;
+          const checkoutUrl = new URL(baseCheckout.href);
           checkoutUrl.searchParams.set('ref', quote.ref);
           return json({
             url: checkoutUrl.href,
@@ -251,7 +349,12 @@ export function createHandler(env, send = fetch) {
 
         case 'start_trial': {
           const catalog = buildOfferCatalog(env);
-          const trial = catalog.trials.find((t) => t.tier === body.tier && t.days === body.days && t.tasks === body.tasks);
+          const reqTier = body.tier === 'max' ? 'max' : 'pro';
+          const trial = catalog.trials.find((t) =>
+            t.tier === reqTier &&
+            (body.days === undefined || t.days === body.days) &&
+            (body.tasks === undefined || t.tasks === body.tasks)
+          );
           if (!trial) throw problem(409, 'price_changed', '체험 조건을 다시 확인해 주세요.');
           const started = await db.rpc('yogi_start_trial', {
             p_user_id: user.userId,
@@ -260,7 +363,58 @@ export function createHandler(env, send = fetch) {
             p_tasks: trial.tasks,
           });
           if (started !== true) throw problem(409, 'trial_used', '이미 체험을 이용한 계정이에요.');
-          return json({ started: true });
+          return json({ started: true, trial });
+        }
+
+        case 'history_list': {
+          const limit = Number.isInteger(body.limit) ? Math.min(100, Math.max(1, body.limit)) : 50;
+          const query = typeof body.query === 'string' ? body.query.trim().slice(0, 120) : null;
+          const items = await db.rpc('yogi_list_conversations', {
+            p_user_id: user.userId,
+            p_limit: limit,
+            p_query: query,
+          });
+          return json({ conversations: Array.isArray(items) ? items : [] });
+        }
+
+        case 'history_save': {
+          const id = typeof body.id === 'string' ? body.id.trim() : '';
+          if (!UUID_RE.test(id)) throw problem(400, 'invalid', '대화 식별자가 올바르지 않아요.');
+          const saved = await db.rpc('yogi_upsert_conversation', {
+            p_user_id: user.userId,
+            p_conversation_id: id,
+            p_title: typeof body.title === 'string' ? body.title.trim().slice(0, 140) : '',
+            p_tab_url: typeof body.tabUrl === 'string' ? body.tabUrl.slice(0, 500) : '',
+            p_tab_title: typeof body.tabTitle === 'string' ? body.tabTitle.slice(0, 140) : '',
+            p_status: typeof body.status === 'string' ? body.status.slice(0, 32) : 'done',
+            p_summary: typeof body.summary === 'string' ? body.summary.slice(0, 600) : '',
+            p_messages: sanitizeConversationMessages(body.messages),
+            p_plan: Array.isArray(body.plan) ? body.plan.slice(0, 8) : null,
+          });
+          return json(saved || { ok: true, id });
+        }
+
+        case 'history_delete': {
+          const id = typeof body.id === 'string' ? body.id.trim() : '';
+          if (!UUID_RE.test(id)) throw problem(400, 'invalid', '대화 식별자가 올바르지 않아요.');
+          const deleted = await db.rpc('yogi_delete_conversation', {
+            p_user_id: user.userId,
+            p_conversation_id: id,
+          });
+          return json({ deleted: Boolean(deleted) });
+        }
+
+        case 'profile_update': {
+          const goalTag = ['automation', 'research', 'study', 'guide'].includes(body.goalTag) ? body.goalTag : null;
+          const profile = await db.rpc('yogi_update_profile', {
+            p_user_id: user.userId,
+            p_goal_tag: goalTag,
+            p_mark_exit_offer: Boolean(body.markExitOffer),
+            p_dismiss_trial_reminder: Boolean(body.dismissTrialReminder),
+            p_increment_completed: Boolean(body.incrementCompleted),
+            p_character_name: typeof body.characterName === 'string' ? body.characterName.trim().slice(0, 24) : null,
+          });
+          return json({ profile });
         }
 
         case 'realtime_session': {
@@ -472,12 +626,13 @@ export function createHandler(env, send = fetch) {
             if (!settledOrRolledBack) {
               await settle(null, 0);
             }
+            const defaultConcurrent = reservation.plan === 'max' ? 6 : (reservation.plan === 'pro' ? 2 : 1);
             return json({
               action: stepResult.action,
               usedImage: stepResult.usedImage,
               plan: reservation.plan,
               maxSteps: reservation.maxSteps,
-              maxConcurrentTasks: reservation.maxConcurrentTasks ?? (reservation.plan === 'free' ? 1 : 4),
+              maxConcurrentTasks: reservation.maxConcurrentTasks ?? defaultConcurrent,
             });
           } catch (err) {
             if (!request.signal.aborted) {

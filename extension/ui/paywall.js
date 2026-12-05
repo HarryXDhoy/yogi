@@ -1,0 +1,516 @@
+// Superwall 4-Stage Monetization & Conversion Flow Component (v2.2).
+// Pure Grok-Bot monochrome warm-ivory aesthetic, transparent pricing, zero dark patterns:
+//   Stage 1: 7-day free Pro trial + real 48-hour pre-expiry top reminder banner
+//   Stage 2: 1-time Exit-Intent Save Card ("한 번 더 묻기") with 14-day cooldown
+//   Stage 3: 3-step Goal-First Paywall (Goal -> Tailored Value -> KRW/USD + Monthly/Annual Plan Cards)
+//   Stage 4: Personalized paywall copy & downgrade/cancel retention summary
+
+(function initYogiPaywall(global) {
+  const EXIT_OFFER_COOLDOWN_MS = 14 * 24 * 60 * 60 * 1000;
+  const TRIAL_REMINDER_WINDOW_MS = 48 * 60 * 60 * 1000;
+
+  const GOAL_VALUE_MAP = {
+    ko: {
+      automation: [
+        'Pro는 최대 2개 탭, Max는 최대 6개 탭을 동시에 자동 실행해요.',
+        '검색·필터링·입력·연속 동작까지 한 번에 처리하고 결제·전송만 확인받아요.',
+        '월 8,900원 / 18,900원 AI 예산으로 반나절 만에 멈출 걱정 없이 여유롭게 써요.',
+      ],
+      research: [
+        '실시간 웹 검색 + 페이지 핵심 표/요약을 깔끔한 마크다운과 출처 링크로 정리해요.',
+        '대화 기록이 자동 저장되어 이전 리서치 결과를 검색하고 바로 이어갈 수 있어요.',
+        'Pro/Max의 넉넉한 예산으로 긴 비교·조사 작업을 끝까지 마무리해요.',
+      ],
+      study: [
+        '지오지브라·화이트보드 `<canvas>` 위 직접 손그림·함수 곡선 그리기를 지원해요.',
+        '화면 어디든 박스·원·화살표·자막으로 핵심 개념을 눈앞에서 짚어 줘요.',
+        '살아 움직이는 6가지 요기 펫과 Pro/Max 커스텀 펫으로 학습 동반자를 꾸밀 수 있어요.',
+      ],
+      guide: [
+        '클릭하지 않고도 빨간 박스·화살표·선명한 하단 자막으로 정확한 버튼만 짚어 줘요.',
+        '실시간 음성 대화로 화면을 보면서 자연스럽게 물어보고 바로 안내받아요.',
+        '민감한 입력과 결제 단계에서는 항상 멈추고 사용자의 확인을 기다려요.',
+      ],
+    },
+    en: {
+      automation: [
+        'Run up to 2 parallel tabs on Pro or 6 parallel tabs on Max simultaneously.',
+        'Batch clicks, typing, and navigation cleanly while payments & sends always wait for your OK.',
+        'Generous ₩8,900 / ₩18,900 monthly AI budgets with zero surprise overage charges.',
+      ],
+      research: [
+        'Live web search and clean Markdown summaries with tables, code copy, and clickable citations.',
+        'Persistent searchable conversation history so you can resume any research thread instantly.',
+        'High step ceilings (256 on Pro, 512 on Max) built for deep multi-page comparisons.',
+      ],
+      study: [
+        'Draw smooth freehand strokes and math curves directly on <canvas> apps like GeoGebra.',
+        'Layer boxes, circles, curved arrows, and crisp subtitles anywhere on screen.',
+        'Customize your living 6-shape companion or upload custom ChatGPT Pets packages on Pro & Max.',
+      ],
+      guide: [
+        'Guide Only mode highlights exact controls with animated boxes, arrows, and bottom subtitles.',
+        'Talk naturally in real-time voice with instant barge-in and higher Pro/Max voice limits.',
+        'Strict client-side safety guard pauses before passwords, payments, sends, and deletions.',
+      ],
+    },
+  };
+
+  function getGoalLabel(goalTag, locale, i18n) {
+    const keyMap = {
+      automation: 'goalAutomation',
+      research: 'goalResearch',
+      study: 'goalStudy',
+      guide: 'goalGuide',
+    };
+    return i18n.t(locale, keyMap[goalTag] || 'goalAutomation');
+  }
+
+  function shouldShowTrialExpiryBanner(status, dismissedLocalTs = 0) {
+    if (!status || status.state !== 'signed_in' || !status.trial || !status.proUntil) return null;
+    const endsMs = Date.parse(status.proUntil);
+    if (!Number.isFinite(endsMs)) return null;
+    const remainingMs = endsMs - Date.now();
+    if (remainingMs <= 0 || remainingMs > TRIAL_REMINDER_WINDOW_MS) return null;
+    const serverDismissed = status.profile?.trialReminderDismissedAt
+      ? Date.parse(status.profile.trialReminderDismissedAt)
+      : 0;
+    const lastDismissed = Math.max(serverDismissed || 0, dismissedLocalTs || 0);
+    if (lastDismissed > Date.now() - 12 * 60 * 60 * 1000) return null;
+    return {
+      hoursLeft: Math.max(1, Math.ceil(remainingMs / (60 * 60 * 1000))),
+      endsMs,
+    };
+  }
+
+  function renderTrialExpiryBanner(containerEl, status, locale, i18n, { onUpgrade, onDismiss } = {}) {
+    if (!containerEl) return false;
+    const info = shouldShowTrialExpiryBanner(status);
+    if (!info) {
+      containerEl.hidden = true;
+      containerEl.innerHTML = '';
+      return false;
+    }
+    containerEl.hidden = false;
+    containerEl.innerHTML = `
+      <div class="sw-trial-banner gb-enter">
+        <span class="sw-trial-dot"></span>
+        <span class="sw-trial-text"></span>
+        <button type="button" class="gb-btn gb-btn-sm gb-btn-primary" data-sw="upgrade"></button>
+        <button type="button" class="gb-icon-btn sw-trial-close" data-sw="dismiss" aria-label="Dismiss">×</button>
+      </div>
+    `;
+    containerEl.querySelector('.sw-trial-text').textContent = i18n.t(locale, 'trialBannerSoon', { hours: info.hoursLeft });
+    containerEl.querySelector('[data-sw="upgrade"]').textContent = i18n.t(locale, 'trialBannerAction');
+    containerEl.querySelector('[data-sw="upgrade"]').addEventListener('click', () => onUpgrade?.());
+    containerEl.querySelector('[data-sw="dismiss"]').addEventListener('click', () => {
+      containerEl.hidden = true;
+      onDismiss?.();
+    });
+    return true;
+  }
+
+  function openPaywallModal({
+    locale = 'ko',
+    status = null,
+    initialStep = null,
+    i18n = global.YogiI18n,
+    onStartedTrial = null,
+    onGoalSaved = null,
+  } = {}) {
+    const existing = document.getElementById('yogiSuperwallOverlay');
+    if (existing) existing.remove();
+
+    const t = (key, vars) => i18n.t(locale, key, vars);
+    const savedGoal = status?.profile?.goalTag || null;
+    let selectedGoal = savedGoal || 'automation';
+    let step = initialStep || (savedGoal ? 3 : 1);
+    let currency = locale === 'en' ? 'USD' : 'KRW';
+    let interval = 12; // Default Annual to highlight best value
+    let showingExitOffer = false;
+    let modalError = '';
+
+    const overlay = document.createElement('div');
+    overlay.id = 'yogiSuperwallOverlay';
+    overlay.className = 'sw-overlay gb-root';
+    overlay.setAttribute('role', 'dialog');
+    overlay.setAttribute('aria-modal', 'true');
+
+    const dialog = document.createElement('div');
+    dialog.className = 'sw-modal gb-enter';
+    overlay.appendChild(dialog);
+    document.body.appendChild(overlay);
+
+    async function canShowExitOffer() {
+      if (status?.plan && status.plan !== 'free') return false;
+      const serverTs = status?.profile?.exitOfferShownAt ? Date.parse(status.profile.exitOfferShownAt) : 0;
+      let localTs = 0;
+      try {
+        const res = await global.chrome?.storage?.local?.get('yogiExitOfferShownAt');
+        localTs = Number(res?.yogiExitOfferShownAt) || 0;
+      } catch {}
+      return Date.now() - Math.max(serverTs || 0, localTs || 0) > EXIT_OFFER_COOLDOWN_MS;
+    }
+
+    async function markExitOfferShown() {
+      try {
+        await global.chrome?.storage?.local?.set({ yogiExitOfferShownAt: Date.now() });
+        global.chrome?.runtime?.sendMessage({ type: 'YOGI_PROFILE_UPDATE', markExitOffer: true }).catch(() => {});
+      } catch {}
+    }
+
+    async function attemptClose() {
+      if (!showingExitOffer && step >= 2 && (await canShowExitOffer())) {
+        showingExitOffer = true;
+        await markExitOfferShown();
+        render();
+        return;
+      }
+      overlay.remove();
+    }
+
+    async function runCheckout(tier, months, { applyExitOffer = false } = {}) {
+      modalError = '';
+      render();
+      try {
+        const resp = await global.chrome.runtime.sendMessage({
+          type: 'YOGI_START_CHECKOUT',
+          tier,
+          months,
+          currency,
+          applyExitOffer,
+        });
+        if (!resp?.ok || !resp.data?.url) {
+          throw new Error(resp?.error || (locale === 'en' ? 'Could not open checkout.' : '결제 페이지를 열지 못했어요.'));
+        }
+        global.chrome.tabs.create({ url: resp.data.url });
+        overlay.remove();
+      } catch (err) {
+        modalError = err?.message || (locale === 'en' ? 'Checkout unavailable right now.' : '결제 페이지를 열지 못했어요.');
+        render();
+      }
+    }
+
+    async function runStartTrial() {
+      modalError = '';
+      render();
+      try {
+        const resp = await global.chrome.runtime.sendMessage({
+          type: 'YOGI_START_TRIAL',
+          tier: 'pro',
+          days: 7,
+          tasks: 30,
+        });
+        if (!resp?.ok) throw new Error(resp?.error || '체험을 시작하지 못했어요.');
+        onStartedTrial?.();
+        overlay.remove();
+      } catch (err) {
+        modalError = err?.message || '체험을 시작하지 못했어요.';
+        render();
+      }
+    }
+
+    function formatPriceHtml(tier, curr, months) {
+      const badge = t('annualDiscountBadge');
+      if (curr === 'USD') {
+        if (months === 12) {
+          return tier === 'max'
+            ? `<s class="sw-price-orig">$191.88</s> <span class="sw-price-now">$159.90/yr</span> <span class="sw-discount-pill">${badge}</span>`
+            : `<s class="sw-price-orig">$95.88</s> <span class="sw-price-now">$79.90/yr</span> <span class="sw-discount-pill">${badge}</span>`;
+        }
+        return tier === 'max' ? '$15.99 / mo' : '$7.99 / mo';
+      }
+      if (months === 12) {
+        const unit = locale === 'en' ? 'yr' : '년';
+        return tier === 'max'
+          ? `<s class="sw-price-orig">₩238,800</s> <span class="sw-price-now">₩199,000/${unit}</span> <span class="sw-discount-pill">${badge}</span>`
+          : `<s class="sw-price-orig">₩118,800</s> <span class="sw-price-now">₩99,000/${unit}</span> <span class="sw-discount-pill">${badge}</span>`;
+      }
+      if (tier === 'max') return locale === 'en' ? '₩19,900/mo' : '월 19,900원';
+      return locale === 'en' ? '₩9,900/mo' : '월 9,900원';
+    }
+
+    function render() {
+      dialog.innerHTML = '';
+
+      const head = document.createElement('div');
+      head.className = 'sw-head';
+      const title = document.createElement('h3');
+      title.className = 'sw-title';
+      title.textContent = showingExitOffer ? t('exitOfferTitle') : t('paywallTitle');
+      const closeBtn = document.createElement('button');
+      closeBtn.type = 'button';
+      closeBtn.className = 'gb-icon-btn';
+      closeBtn.setAttribute('aria-label', 'Close');
+      closeBtn.textContent = '×';
+      closeBtn.addEventListener('click', attemptClose);
+      head.append(title, closeBtn);
+      dialog.appendChild(head);
+
+      // Stage 2: 1-Time Exit-Intent Save Card
+      if (showingExitOffer) {
+        const trialEligible = status?.trialEligible !== false;
+        const box = document.createElement('div');
+        box.className = 'sw-exit-card gb-enter';
+        box.innerHTML = `
+          <div class="sw-exit-badge">${trialEligible ? '7 DAYS FREE' : '20% OFF'}</div>
+          <p class="sw-exit-desc"></p>
+          <p class="sw-promise"></p>
+          <div class="sw-exit-actions">
+            <button type="button" class="gb-btn gb-btn-primary" data-sw="exitAccept"></button>
+            <button type="button" class="gb-btn gb-btn-ghost" data-sw="exitDismiss"></button>
+          </div>
+        `;
+        box.querySelector('.sw-exit-desc').textContent = trialEligible ? t('exitOfferDescTrial') : t('exitOfferDescDiscount');
+        box.querySelector('.sw-promise').textContent = t('trialPromise');
+        const acceptBtn = box.querySelector('[data-sw="exitAccept"]');
+        acceptBtn.textContent = trialEligible ? t('exitOfferAcceptTrial') : t('exitOfferAcceptDiscount');
+        acceptBtn.addEventListener('click', () => {
+          if (trialEligible) runStartTrial();
+          else runCheckout('pro', 1, { applyExitOffer: true });
+        });
+        box.querySelector('[data-sw="exitDismiss"]').textContent = t('exitOfferDismiss');
+        box.querySelector('[data-sw="exitDismiss"]').addEventListener('click', () => overlay.remove());
+        dialog.appendChild(box);
+        if (modalError) {
+          const errEl = document.createElement('p');
+          errEl.className = 'yogi-bubble-error';
+          errEl.textContent = modalError;
+          dialog.appendChild(errEl);
+        }
+        return;
+      }
+
+      // Stage 3 Step 1: Goal Selection
+      if (step === 1) {
+        const body = document.createElement('div');
+        body.className = 'sw-body gb-enter';
+        body.innerHTML = `
+          <div class="sw-step-kicker">STEP 1 / 3</div>
+          <h4 class="sw-h4">${t('paywallStepGoalTitle')}</h4>
+          <p class="sw-sub">${t('paywallStepGoalSub')}</p>
+          <div class="sw-goal-grid"></div>
+          <div class="sw-foot">
+            <button type="button" class="gb-btn gb-btn-primary" data-sw="next">${t('paywallNextBtn')}</button>
+          </div>
+        `;
+        const grid = body.querySelector('.sw-goal-grid');
+        for (const tag of ['automation', 'research', 'study', 'guide']) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'sw-goal-pill';
+          btn.dataset.selected = String(selectedGoal === tag);
+          btn.textContent = getGoalLabel(tag, locale, i18n);
+          btn.addEventListener('click', () => {
+            selectedGoal = tag;
+            render();
+          });
+          grid.appendChild(btn);
+        }
+        body.querySelector('[data-sw="next"]').addEventListener('click', () => {
+          global.chrome?.storage?.sync?.set({ yogiGoalTag: selectedGoal }).catch(() => {});
+          global.chrome?.runtime?.sendMessage({ type: 'YOGI_PROFILE_UPDATE', goalTag: selectedGoal }).catch(() => {});
+          onGoalSaved?.(selectedGoal);
+          step = 2;
+          render();
+        });
+        dialog.appendChild(body);
+        return;
+      }
+
+      // Stage 3 Step 2: Tailored Value Preview
+      if (step === 2) {
+        const bullets = GOAL_VALUE_MAP[locale === 'en' ? 'en' : 'ko'][selectedGoal] || GOAL_VALUE_MAP.ko.automation;
+        const body = document.createElement('div');
+        body.className = 'sw-body gb-enter';
+        body.innerHTML = `
+          <div class="sw-step-kicker">STEP 2 / 3 · ${getGoalLabel(selectedGoal, locale, i18n)}</div>
+          <h4 class="sw-h4">${getGoalLabel(selectedGoal, locale, i18n)}</h4>
+          <ul class="sw-value-list"></ul>
+          <div class="sw-foot">
+            <button type="button" class="gb-btn gb-btn-ghost" data-sw="back">${t('paywallBackBtn')}</button>
+            <button type="button" class="gb-btn gb-btn-primary" data-sw="seePlans">${t('paywallSeePlansBtn')}</button>
+          </div>
+        `;
+        const ul = body.querySelector('.sw-value-list');
+        for (const item of bullets) {
+          const li = document.createElement('li');
+          li.textContent = item;
+          ul.appendChild(li);
+        }
+        body.querySelector('[data-sw="back"]').addEventListener('click', () => { step = 1; render(); });
+        body.querySelector('[data-sw="seePlans"]').addEventListener('click', () => { step = 3; render(); });
+        dialog.appendChild(body);
+        return;
+      }
+
+      // Stage 3 Step 3 + Stage 4 Personalized Plan Selection
+      const completedTasks = status?.profile?.completedTasksCount || 0;
+      const body = document.createElement('div');
+      body.className = 'sw-body gb-enter';
+
+      if (completedTasks > 0 || savedGoal) {
+        const pers = document.createElement('p');
+        pers.className = 'sw-personalized';
+        pers.textContent = t('personalizedHeader', {
+          goal: getGoalLabel(selectedGoal, locale, i18n),
+          tasks: Math.max(1, completedTasks),
+        });
+        body.appendChild(pers);
+      }
+
+      // Currency & Billing Interval Toggles
+      const controls = document.createElement('div');
+      controls.className = 'sw-toggles';
+      controls.innerHTML = `
+        <div class="seg-group" data-sw="currToggle">
+          <button type="button" class="seg-btn" data-curr="KRW" aria-pressed="${currency === 'KRW'}">${t('currencyKrw')}</button>
+          <button type="button" class="seg-btn" data-curr="USD" aria-pressed="${currency === 'USD'}">${t('currencyUsd')}</button>
+        </div>
+        <div class="seg-group" data-sw="intToggle">
+          <button type="button" class="seg-btn" data-int="12" aria-pressed="${interval === 12}">${t('billingCycleAnnual')}</button>
+          <button type="button" class="seg-btn" data-int="1" aria-pressed="${interval === 1}">${t('billingCycleMonthly')}</button>
+        </div>
+      `;
+      controls.querySelectorAll('[data-curr]').forEach((b) => {
+        b.addEventListener('click', () => { currency = b.dataset.curr; render(); });
+      });
+      controls.querySelectorAll('[data-int]').forEach((b) => {
+        b.addEventListener('click', () => { interval = Number(b.dataset.int); render(); });
+      });
+      body.appendChild(controls);
+
+      // Stage 1: 7-Day Free Pro Trial Hero Strip (when eligible)
+      if (status?.trialEligible !== false && !status?.isPaid && !status?.trial) {
+        const trialCard = document.createElement('div');
+        trialCard.className = 'sw-trial-hero';
+        trialCard.innerHTML = `
+          <div>
+            <strong>${t('trialStartBtn')}</strong>
+            <p class="sw-promise">${t('trialPromise')}</p>
+          </div>
+          <button type="button" class="gb-btn gb-btn-primary" data-sw="startTrial">${t('trialStartBtn')}</button>
+        `;
+        trialCard.querySelector('[data-sw="startTrial"]').addEventListener('click', runStartTrial);
+        body.appendChild(trialCard);
+      }
+
+      // Pro & Max Cards
+      const grid = document.createElement('div');
+      grid.className = 'sw-plan-grid';
+
+      const plans = [
+        {
+          tier: 'pro',
+          name: t('planProName'),
+          badge: locale === 'en' ? 'POPULAR' : '추천',
+          priceHtml: formatPriceHtml('pro', currency, interval),
+          desc: t('planProDesc'),
+        },
+        {
+          tier: 'max',
+          name: t('planMaxName'),
+          badge: locale === 'en' ? '6 TABS · POWER' : '6탭 · 파워유저',
+          priceHtml: formatPriceHtml('max', currency, interval),
+          desc: t('planMaxDesc'),
+        },
+      ];
+
+      for (const p of plans) {
+        const card = document.createElement('div');
+        card.className = `sw-plan-card ${p.tier === 'pro' ? 'sw-plan-featured' : ''}`;
+        card.innerHTML = `
+          <div class="sw-plan-top">
+            <span class="sw-plan-name">${p.name}</span>
+            <span class="sw-plan-badge">${p.badge}</span>
+          </div>
+          <div class="sw-plan-price">${p.priceHtml}</div>
+          <p class="sw-plan-desc">${p.desc}</p>
+          <button type="button" class="gb-btn ${p.tier === 'pro' ? 'gb-btn-primary' : 'gb-btn-secondary'} sw-plan-cta"></button>
+        `;
+        const cta = card.querySelector('.sw-plan-cta');
+        cta.textContent = p.tier === 'max'
+          ? (locale === 'en' ? 'Choose Max' : 'Max 시작하기')
+          : (locale === 'en' ? 'Choose Pro' : 'Pro 시작하기');
+        cta.addEventListener('click', () => runCheckout(p.tier, interval));
+        grid.appendChild(card);
+      }
+      body.appendChild(grid);
+
+      if (modalError) {
+        const errEl = document.createElement('p');
+        errEl.className = 'yogi-bubble-error';
+        errEl.textContent = modalError;
+        body.appendChild(errEl);
+      }
+
+      const foot = document.createElement('div');
+      foot.className = 'sw-foot';
+      const goalBtn = document.createElement('button');
+      goalBtn.type = 'button';
+      goalBtn.className = 'gb-btn gb-btn-sm gb-btn-ghost';
+      goalBtn.textContent = `${t('paywallBackBtn')} (${getGoalLabel(selectedGoal, locale, i18n)})`;
+      goalBtn.addEventListener('click', () => { step = 1; render(); });
+      foot.appendChild(goalBtn);
+      body.appendChild(foot);
+
+      dialog.appendChild(body);
+    }
+
+    overlay.addEventListener('click', (e) => {
+      if (e.target === overlay) attemptClose();
+    });
+    render();
+    return { close: () => overlay.remove() };
+  }
+
+  function openRetentionModal({ locale = 'ko', status = null, i18n = global.YogiI18n, manageUrl = 'https://www.groble.im' } = {}) {
+    const existing = document.getElementById('yogiRetentionOverlay');
+    if (existing) existing.remove();
+    const t = (key, vars) => i18n.t(locale, key, vars);
+
+    const budget = i18n.formatKrw(status?.usage?.limit || 8900);
+    const tabs = status?.maxConcurrentTasks || 2;
+    const historyCount = status?.profile?.savedConversationsCount || 0;
+
+    const overlay = document.createElement('div');
+    overlay.id = 'yogiRetentionOverlay';
+    overlay.className = 'sw-overlay gb-root';
+    overlay.innerHTML = `
+      <div class="sw-modal sw-modal-sm gb-enter">
+        <div class="sw-head">
+          <h3 class="sw-title"></h3>
+          <button type="button" class="gb-icon-btn" data-ret="close">×</button>
+        </div>
+        <p class="sw-sub" style="margin:8px 0 16px"></p>
+        <div class="sw-exit-actions">
+          <button type="button" class="gb-btn gb-btn-primary" data-ret="keep"></button>
+          <a class="gb-btn gb-btn-ghost" target="_blank" rel="noopener noreferrer" data-ret="proceed"></a>
+        </div>
+      </div>
+    `;
+    overlay.querySelector('.sw-title').textContent = t('cancelRetentionTitle');
+    overlay.querySelector('.sw-sub').textContent = t('cancelRetentionBody', {
+      budget,
+      tabs,
+      history: historyCount,
+    });
+    overlay.querySelector('[data-ret="keep"]').textContent = t('cancelKeepBtn');
+    const proceed = overlay.querySelector('[data-ret="proceed"]');
+    proceed.textContent = t('cancelProceedBtn');
+    proceed.href = status?.provider === 'polar' ? 'https://polar.sh/purchases/subscriptions' : manageUrl;
+
+    overlay.querySelector('[data-ret="close"]').addEventListener('click', () => overlay.remove());
+    overlay.querySelector('[data-ret="keep"]').addEventListener('click', () => overlay.remove());
+    overlay.addEventListener('click', (e) => { if (e.target === overlay) overlay.remove(); });
+    document.body.appendChild(overlay);
+  }
+
+  global.YogiPaywall = Object.freeze({
+    shouldShowTrialExpiryBanner,
+    renderTrialExpiryBanner,
+    openPaywallModal,
+    openRetentionModal,
+    getGoalLabel,
+  });
+})(globalThis);

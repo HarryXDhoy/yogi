@@ -1,850 +1,1827 @@
 <!doctype html>
-<html lang="ko">
+<html lang="ko" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>요기 · 말로 쓰는 웹 도우미</title>
-<meta name="description" content="“운영시간 어디에 있어?” 요기가 버튼을 짚어 주고, 검색과 입력도 도와줘요.">
+<title>요기 · 크롬에서 말로 시키면 직접 해결하는 AI 동반자</title>
+<meta name="description" content="사이드 패널, 마크다운 요약, 캔버스 손그림, 실시간 음성, 도트 캐릭터·커스텀 펫까지. 말로 부탁하면 요기가 크롬에서 직접 찾아보고 정리해요.">
 <meta property="og:type" content="website">
 <meta property="og:locale" content="ko_KR">
 <meta property="og:site_name" content="요기">
 <meta property="og:url" content="https://yogi-yogi.vercel.app/">
-<meta property="og:title" content="요기 · 말로 쓰는 웹 도우미">
-<meta property="og:description" content="“운영시간 어디에 있어?” 요기가 버튼을 짚어 주고, 검색과 입력도 도와줘요.">
+<meta property="og:title" content="요기 · 크롬에서 말로 시키면 직접 해결하는 AI 동반자">
+<meta property="og:description" content="사이드 패널, 마크다운 요약, 캔버스 손그림, 실시간 음성, 도트 캐릭터·커스텀 펫까지. 말로 부탁하면 요기가 크롬에서 직접 찾아보고 정리해요.">
 <meta property="og:image" content="https://yogi-yogi.vercel.app/assets/share-yogi-cursor-v1.png">
 <meta property="og:image:type" content="image/png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="보라색 요기 커서가 ‘이용 안내’ 버튼을 가리키는 모습">
+<meta property="og:image:alt" content="요기 v2.2 크롬 AI 동반자">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="요기 · 말로 쓰는 웹 도우미">
-<meta name="twitter:description" content="“운영시간 어디에 있어?” 요기가 버튼을 짚어 주고, 검색과 입력도 도와줘요.">
+<meta name="twitter:title" content="요기 · 크롬 AI 브라우저 동반자">
+<meta name="twitter:description" content="말로 부탁하면 크롬에서 직접 찾고, 그리고, 정리하는 AI 동반자">
 <meta name="twitter:image" content="https://yogi-yogi.vercel.app/assets/share-yogi-cursor-v1.png">
-<meta name="twitter:image:alt" content="보라색 요기 커서가 ‘이용 안내’ 버튼을 가리키는 모습">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#131211">
 <meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff">
-<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#191918">
 <link rel="icon" href="assets/logo.png">
+<script src="analytics.js" defer></script>
 <style>
-  :root{
-    --bg:#fff; --bg2:#f7f7f5; --ink:#1a1a1a; --muted:#6b6a67; --dim:#9b9a97;
-    --violet:#8062E8; --lilac:#6c4fd6; --mint:#1c9c7b; --coral:#e2603f;
-    --line:#e9e9e7; --glass:#f7f7f5;
-    --t-violet:#f1edfc; --t-mint:#e6f5ef; --t-peach:#fdefe8; --t-yellow:#fbf4dc; --t-blue:#e8f1fb;
-    --ease:cubic-bezier(.2,.78,.22,1);
+  :root,
+  [data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #131211;
+    --surface: #1b1a18;
+    --ivory: #1b1a18;
+    --stage: #201f1d;
+    --elevated: #262522;
+    --border: #2b2927;
+    --line: #2b2927;
+    --line-strong: rgba(255, 255, 255, 0.14);
+    --ink: #ffffff;
+    --body: #d6d3cd;
+    --muted: #9d9992;
+    --dim: #736f68;
+    --btn-bg: #ffffff;
+    --btn-fg: #131211;
+    --btn-hover: #f3f1ec;
+    --yogi: #885cf5;
+    --yogi-soft: rgba(136, 92, 245, 0.18);
+    --done: #00c853;
+    --done-soft: rgba(0, 200, 83, 0.16);
+    --shadow-stage: 0 36px 84px -20px rgba(0, 0, 0, 0.72), 0 0 0 1px #2b2927;
+    --shadow-card: 0 0 0 1px #2b2927, 0 10px 28px rgba(0, 0, 0, 0.34);
+    --ease: cubic-bezier(0.22, 1, 0.36, 1);
   }
-  *{box-sizing:border-box}
-  html{scroll-behavior:smooth;background:var(--bg)}
-  body{margin:0;background:var(--bg);color:var(--ink);
-    font:17px/1.7 'Pretendard Variable','Pretendard',-apple-system,BlinkMacSystemFont,'Apple SD Gothic Neo','Malgun Gothic',sans-serif;
-    letter-spacing:-.02em;word-break:keep-all;overflow-wrap:anywhere;-webkit-font-smoothing:antialiased}
-  h1,h2,h3,p{margin:0}
-  h1,h2,h3{line-height:1.18;letter-spacing:-.045em;font-weight:800}
-  h1{font-size:clamp(42px,8vw,92px)}
-  h2{font-size:clamp(30px,4.6vw,56px)}
-  h3{font-size:19px;font-weight:700;letter-spacing:-.03em}
-  a{color:inherit}
-  .wrap{max-width:1160px;margin:0 auto;padding:0 28px}
-  .eyebrow{color:var(--muted);font-weight:700;font-size:14px;margin-bottom:16px}
-  .lead{color:var(--muted);font-size:clamp(16px,1.5vw,19px);margin-top:20px;max-width:30em}
-  a:focus-visible,button:focus-visible{outline:2px solid var(--lilac);outline-offset:3px;border-radius:8px}
-  .skip{position:absolute;left:-999px}.skip:focus{left:16px;top:12px;z-index:50;background:#fff;color:#000;padding:6px 12px;border-radius:8px}
 
-  /* nav */
-  nav{position:fixed;inset:0 0 auto 0;z-index:20;transition:background .3s,border-color .3s;border-bottom:1px solid transparent}
-  nav.scrolled{background:#ffffffeb;backdrop-filter:blur(14px);border-color:var(--line)}
-  nav .wrap{display:flex;align-items:center;justify-content:space-between;height:62px;max-width:none}
-  .feedbackLink{display:inline-flex;align-items:center;gap:4px;min-height:44px;color:var(--ink);font-size:15px;text-decoration:underline;text-underline-offset:.2em}
-  @media(max-width:440px){nav .wrap{padding-inline:10px;gap:4px}nav .lang-nav{gap:7px}nav .btn.small{padding-inline:9px}}
-  .brand{display:flex;align-items:center;gap:9px;font-weight:800;font-size:20px;text-decoration:none}
-  .brand img{width:28px;height:28px}
-  .btn{display:inline-flex;align-items:center;gap:8px;background:var(--ink);color:#fff;text-decoration:none;font-weight:600;
-    border-radius:11px;padding:13px 22px;font-size:16px;transition:transform .2s var(--ease),box-shadow .2s,background .2s}
-  .btn:hover{background:#000;transform:translateY(-2px);box-shadow:0 12px 26px -12px #00000066}
-  .btn.small{padding:7px 15px;font-size:14.5px;border-radius:9px}
-  .btn.ghost{background:var(--t-violet);color:#4b3596}
-  .btn.ghost:hover{background:#e6defa;box-shadow:none}
-
-  /* hero */
-  .hero{position:relative;min-height:100svh;display:grid;place-items:center;text-align:center;overflow:hidden;padding:110px 0 90px}
-  .hero .bgfx{position:absolute;inset:0;pointer-events:none}
-  .orb{position:absolute;border-radius:50%;filter:blur(90px);opacity:.75;will-change:transform}
-  .orb.a{width:46vw;height:46vw;left:-8vw;top:-10vw;background:#dcd0ff;animation:drift 16s ease-in-out infinite alternate}
-  .orb.b{width:38vw;height:38vw;right:-6vw;bottom:-14vw;background:#c8f0e3;opacity:.7;animation:drift 20s ease-in-out infinite alternate-reverse}
-  .orb.c{width:26vw;height:26vw;left:42%;top:52%;background:#ffdccf;opacity:.6;animation:drift 24s ease-in-out infinite alternate}
-  @keyframes drift{to{transform:translate3d(6vw,4vw,0) scale(1.12)}}
-  .dots{position:absolute;inset:0;background-image:radial-gradient(#00000017 1px,transparent 1.5px);background-size:30px 30px;
-    -webkit-mask-image:radial-gradient(ellipse 70% 60% at 50% 45%,#000 20%,transparent 75%);mask-image:radial-gradient(ellipse 70% 60% at 50% 45%,#000 20%,transparent 75%)}
-  .floater{position:absolute;width:44px;left:14%;top:30%;filter:drop-shadow(0 8px 14px #8062e866);animation:roam 18s var(--ease) infinite}
-  @keyframes roam{0%,100%{transform:translate(0,0) rotate(0)}22%{transform:translate(56vw,8vh) rotate(8deg)}
-    48%{transform:translate(62vw,44vh) rotate(-4deg)}74%{transform:translate(6vw,48vh) rotate(6deg)}}
-  .hero-in{position:relative;padding:0 24px}
-  .hero .name{font-weight:800;font-size:18px;margin-bottom:22px;display:inline-flex;align-items:center;gap:8px}
-  .hero .name img{width:26px;height:26px}
-  .hero .lead{margin:26px auto 0;max-width:32em}
-  .ask{display:inline-grid;text-align:left;gap:16px;background:var(--bg2);border:1px solid var(--line);border-radius:19px;
-    padding:16px 12px 9px 16px;margin-top:32px;width:min(360px,100%);font-size:17px;box-shadow:0 6px 22px -14px #0004}
-  .ask .typed{justify-self:start}
-  .ask-actions{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:13px}
-  .ask-actions .plus{font-size:23px;line-height:1}.ask-actions .send{margin-left:auto}
-  .ask .typed{overflow:hidden;white-space:nowrap;border-right:2px solid var(--lilac);animation:type 3s steps(19) .9s both,blink 1s step-end infinite}
-  .ask .send{flex:none;width:32px;height:32px;border-radius:50%;background:var(--ink);color:var(--bg);display:grid;place-items:center;font-size:18px}
-  @keyframes type{from{max-width:0}to{max-width:19em}}
-  @keyframes blink{50%{border-color:transparent}}
-  .hero .cta{display:flex;flex-wrap:wrap;gap:12px;justify-content:center;margin-top:34px}
-  .scrollhint{position:absolute;left:50%;bottom:26px;transform:translateX(-50%);font-size:12px;color:var(--dim);display:grid;justify-items:center;gap:8px}
-  .scrollhint i{width:1px;height:30px;background:linear-gradient(var(--ink),transparent);animation:hint 1.8s ease-in-out infinite;transform-origin:top}
-  @keyframes hint{0%{transform:scaleY(0)}60%{transform:scaleY(1);opacity:1}100%{transform:scaleY(1);opacity:0}}
-  .rise{opacity:0;transform:translateY(22px);animation:rise .9s var(--ease) both;animation-delay:calc(var(--d,0) * 130ms)}
-  @keyframes rise{to{opacity:1;transform:none}}
-
-  /* pinned scenes */
-  .scene{position:relative;height:calc(var(--n) * 85vh + 100vh)}
-  .pin{position:sticky;top:0;height:100svh;overflow:hidden;display:flex;align-items:center}
-  .pin::before{content:'';position:absolute;inset:0;background:radial-gradient(56vw 62vh at 76% 50%,var(--halo,#ebe5ff),transparent 72%);pointer-events:none}
-  .pin .wrap{position:relative;width:100%;display:grid;grid-template-columns:minmax(0,.82fr) minmax(0,1.18fr);gap:56px;align-items:center}
-  .chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:30px;list-style:none;padding:0}
-  .chips button{font:inherit;font-size:14.5px;letter-spacing:-.02em;color:var(--muted);background:var(--glass);border:1px solid var(--line);
-    border-radius:12px;padding:8px 14px;cursor:pointer;transition:color .3s,border-color .3s,background .3s,box-shadow .3s}
-  .chips button{background:#fff}
-  .chips button:hover{color:var(--ink);background:#f1f1ef}
-  .chips button[aria-current=true]{color:#fff;border-color:var(--ink);background:var(--ink);box-shadow:0 8px 20px -10px #000000a6}
-  .caption{color:var(--dim);font-size:12.5px;margin-top:14px;text-align:right}
-
-  /* mock browser — every size inside is relative to the screen width */
-  .screen{container-type:inline-size;position:relative;border-radius:16px;border:1px solid #dcdad5;background:#fff;overflow:hidden;
-    box-shadow:0 50px 100px -44px #3d2c7a80,0 2px 10px #0000000f}
-  .mock{font-size:1.72cqw;line-height:1.5;color:#282331;letter-spacing:-.02em;position:relative;aspect-ratio:16/10.4;display:flex;flex-direction:column}
-  .mbar{display:flex;align-items:center;gap:.5em;padding:.7em 1em;background:#f4f4f2;border-bottom:.08em solid #e6e5e1;flex:none}
-  .mbar i{width:.75em;height:.75em;border-radius:50%;background:#d6d5d0}
-  .mbar span{margin-left:.6em;flex:1;background:#fff;color:#8b8a86;border:.08em solid #e6e5e1;border-radius:.6em;padding:.2em 1em;font-size:.85em}
-  .view{position:relative;flex:1;background:#fff;overflow:hidden}
-  .pg{position:absolute;inset:0;padding:2.2em 2.6em;transition:opacity .5s,transform .6s var(--ease)}
-  .sk{height:.8em;border-radius:.4em;background:#eeedea;margin-top:.9em}
-  .site{font-weight:800;font-size:1.3em;display:flex;align-items:center;gap:.5em}
-  .site i{width:1.2em;height:1.2em;border-radius:.35em;background:#282331;display:inline-block}
-  .q{position:relative;margin-top:1.3em;width:62%;background:#fff;border:.12em solid #d7cfdf;border-radius:.8em;padding:.6em 1em;height:2.7em;
-    display:flex;align-items:center;transition:border-color .3s,box-shadow .3s}
-  .q .ph{color:#a79fb3}
-  .q .tx{display:none;font-weight:600}
-  .tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:1.1em;margin-top:1.8em}
-  .tiles div{height:7.5em;border-radius:1em;background:var(--t-yellow)}
-  .tiles div:nth-child(2){background:#e3f3ee}.tiles div:nth-child(3){background:#fbe9e4}
-  .dd{position:absolute;left:2.6em;top:8.5em;width:54%;background:#fff;border:.1em solid #d7cfdf;border-radius:.9em;padding:.4em;
-    box-shadow:0 1.2em 3em -1em #28203266;opacity:0;transform:translateY(-.6em);transition:opacity .35s,transform .45s var(--ease);pointer-events:none}
-  .dd div{padding:.55em .8em;border-radius:.6em;display:flex;gap:.7em;align-items:baseline}
-  .dd div small{color:#8a8296;font-size:.82em}
-  .dd div:first-child{transition:background .3s .5s}
-  .art h4{margin:0;font-size:2.1em;font-weight:800;letter-spacing:-.04em}
-  .art .cols{display:grid;grid-template-columns:1.6fr 1fr;gap:1.6em;margin-top:.6em}
-  .art .box{height:11em;border-radius:1em;background:linear-gradient(160deg,#cfe6f5,#9cc4e6)}
-  .art p{font-size:.95em;color:#4a4357;margin-top:.9em}
-
-  /* Yogi's own UI inside the mock */
-  .ycur{position:absolute;z-index:5;width:2.3em;height:2.3em;left:var(--x);top:var(--y);transition:left .9s var(--ease),top .9s var(--ease);
-    filter:drop-shadow(0 .2em .5em #8062e899)}
-  .ycur svg{width:100%;height:100%;display:block}
-  .bubble{position:absolute;z-index:5;left:calc(var(--x) + 2.4em);top:calc(var(--y) + 1.6em);background:#282331;color:#fff;border-radius:.8em;
-    padding:.45em .9em;font-size:.9em;font-weight:600;opacity:0;transform:scale(.8);transform-origin:0 0;transition:opacity .3s,transform .4s var(--ease),left .9s var(--ease),top .9s var(--ease)}
-  .ypanel{position:absolute;z-index:4;right:1.2em;bottom:1.2em;width:17.5em;background:#fffdff;border:.08em solid #d7cfdf;border-radius:1.2em;
-    padding:.9em 1em;box-shadow:0 .5em 2em #28203229}
-  .ypanel .t{display:flex;align-items:center;gap:.5em;font-weight:800}
-  .ypanel .t img{width:1.7em;height:1.7em}
-  .ypanel .f{margin-top:.6em;background:#f5f2f8;border:.08em solid #e0d9e7;border-radius:.8em;padding:.45em .7em;font-size:.82em;color:#625a6d;
-    display:flex;justify-content:space-between;align-items:center;gap:.5em}
-  .ypanel .f b{flex:none;width:1.7em;height:1.7em;border-radius:.5em;background:#59407d;color:#fff;display:grid;place-items:center;font-weight:400}
-  .ypanel .mode{margin-top:.55em;font-size:.78em;font-weight:700;color:#554963;position:relative;height:1.5em}
-  .ypanel .st{position:relative;margin-top:.3em;font-size:.8em;color:#51475f;min-height:2.9em}
-  .ypanel [data-s]{position:absolute;inset:0 auto auto 0;width:100%;opacity:0;transform:translateY(.4em);transition:opacity .3s,transform .4s var(--ease)}
-  .ypanel .ok{display:inline-block;margin-top:.35em;border:.08em solid #d9cde6;background:#f3edf9;color:#49345f;border-radius:.55em;padding:.15em .7em;font-weight:700}
-  .banner{position:absolute;z-index:6;left:50%;top:.9em;transform:translate(-50%,-180%);background:#282331;color:#fff;border-radius:99em;
-    padding:.35em 1.1em;font-size:.8em;font-weight:600;white-space:nowrap;transition:transform .5s var(--ease)}
-
-  /* scene 1 states */
-  #s-task{--halo:#ebe5ff}
-  #s-task .screen{--x:70%;--y:60%}
-  #s-task[data-step="0"] .screen{--x:33%;--y:34%}
-  #s-task[data-step="1"] .screen{--x:28%;--y:51%}
-  #s-task[data-step="2"] .screen{--x:64%;--y:52%}
-  #s-task .mbar .url-art{display:none}
-  #s-task[data-step="2"] .mbar .url-home{display:none}
-  #s-task[data-step="2"] .mbar .url-art{display:inline}
-  #s-task .pg.home{opacity:1;transform:none}
-  #s-task .pg.art{opacity:0;transform:translateY(1.2em);pointer-events:none}
-  #s-task[data-step="0"] .q,#s-task[data-step="1"] .q{border-color:var(--violet);box-shadow:0 0 0 .28em #8062e829}
-  #s-task[data-step="0"] .q .ph,#s-task[data-step="1"] .q .ph{display:none}
-  #s-task[data-step="0"] .q .tx,#s-task[data-step="1"] .q .tx{display:inline}
-  #s-task[data-step="0"] .banner,#s-task[data-step="1"] .banner{transform:translate(-50%,0)}
-  #s-task[data-step="1"] .dd{opacity:1;transform:none}
-  #s-task[data-step="1"] .dd div:first-child{background:#f1edfc}
-  #s-task[data-step="2"] .pg.home{opacity:0;transform:translateY(-.9em);pointer-events:none}
-  #s-task[data-step="2"] .pg.art{opacity:1;transform:none}
-  #s-task .art .hl{background:linear-gradient(#e9e0ff,#e9e0ff) 0 85%/0 45% no-repeat;transition:background-size .75s var(--ease) .35s;padding:0 .15em;border-radius:.2em}
-  #s-task[data-step="2"] .art .hl{background-size:100% 45%}
-  #s-task .ypanel .f{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  #s-task .ypanel .f span{overflow:hidden;text-overflow:ellipsis}
-  #s-task .ypanel .done-pill{display:inline-flex;align-items:center;gap:.3em;margin-top:.3em;background:#e6f5ef;color:#0f6d52;border-radius:99em;padding:.12em .65em;font-weight:700;font-size:.9em}
-  /* scene 2 states */
-  #s-mode{--halo:#d9f3ea}
-  #s-mode .screen{--x:70%;--y:58%}
-  #s-mode[data-step="1"] .screen{--x:12%;--y:42%}
-  #s-mode[data-step="2"] .screen{--x:40%;--y:26%}
-  #s-mode[data-step="3"] .screen{--x:12%;--y:42%}
-  .form label{display:block;font-weight:700;font-size:.9em;margin-top:1.2em}
-  .field{margin-top:.4em;width:58%;background:#fff;border:.12em solid #d7cfdf;border-radius:.8em;padding:.6em 1em;height:4.6em;position:relative;transition:border-color .3s,box-shadow .3s}
-  .field span{position:absolute;left:1em;top:.6em;transition:opacity .4s}
-  .field .new{opacity:0;font-weight:600}
-  .hbtn{display:inline-block;margin-top:1.4em;background:#282331;color:#fff;border-radius:.8em;padding:.55em 1.3em;font-weight:700;transition:transform .2s,box-shadow .3s}
-  .help{margin-top:.9em;width:58%;background:#efe9fb;border-radius:.8em;padding:.6em 1em;font-size:.88em;color:#49345f;opacity:0;transform:translateY(-.5em);transition:opacity .4s .7s,transform .5s var(--ease) .7s}
-  #s-mode[data-step="1"] .hbtn{animation:press .5s .85s both;box-shadow:0 0 0 .3em #8062e84d}
-  @keyframes press{40%{transform:scale(.93)}}
-  #s-mode[data-step="1"] .help{opacity:1;transform:none}
-  #s-mode[data-step="1"] .banner,#s-mode[data-step="2"] .banner{transform:translate(-50%,0)}
-  #s-mode[data-step="2"] .field{border-color:var(--violet);box-shadow:0 0 0 .3em #8062e82b}
-  #s-mode[data-step="2"] .field .old{opacity:0}
-  #s-mode[data-step="2"] .field .new{opacity:1;transition-delay:.8s}
-  #s-mode[data-step="3"] .hbtn{box-shadow:0 0 0 .3em #8062e84d}
-  #s-mode[data-step="3"] .bubble{opacity:1;transform:none;transition-delay:.7s,.7s,0s,0s}
-  .scene[data-step="0"] [data-s="0"],.scene[data-step="1"] [data-s="1"],.scene[data-step="2"] [data-s="2"],.scene[data-step="3"] [data-s="3"],
-  .scene[data-step="-1"] [data-s="-1"]{opacity:1;transform:none}
-
-  /* voice */
-  section.block{padding:130px 0;position:relative}
-  .voice{text-align:center;overflow:hidden}
-  .voice::before{content:'';position:absolute;inset:0;background:radial-gradient(50vw 40vh at 50% 62%,var(--t-yellow),transparent 70%)}
-  .voice .wrap{position:relative}
-  .voice .lead{margin-left:auto;margin-right:auto}
-  .wave{display:flex;align-items:center;justify-content:center;gap:5px;height:150px;margin-top:54px}
-  .wave i{width:6px;border-radius:6px;background:var(--ink);height:calc(14px + var(--h) * 1.25px);
-    animation:wave 1.3s ease-in-out infinite alternate;animation-delay:calc(var(--k) * -90ms);transform-origin:center}
-  @keyframes wave{from{transform:scaleY(.25)}to{transform:scaleY(1)}}
-  .says{display:flex;flex-wrap:wrap;justify-content:center;gap:10px;margin-top:40px}
-  .says span{border:1px solid var(--line);background:#fff;border-radius:14px;padding:9px 16px;font-size:15.5px;color:#37352f}
-
-  /* models + safety */
-  .head{max-width:38em;margin-bottom:48px}
-  .plan-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
-  .glass{background:var(--tint,var(--bg2));border:1px solid transparent;border-radius:22px;padding:30px;
-    transition:transform .35s var(--ease),border-color .3s,background .3s,box-shadow .3s}
-  .glass:hover{transform:translateY(-5px);box-shadow:0 22px 40px -28px #00000059}
-  .plan-grid .glass:nth-child(1){--tint:var(--t-violet)}.plan-grid .glass:nth-child(2){--tint:var(--t-blue)}
-  .grid3 .glass:nth-child(1){--tint:var(--t-mint)}.grid3 .glass:nth-child(2){--tint:var(--t-yellow)}.grid3 .glass:nth-child(3){--tint:var(--t-peach)}
-  .glass p{color:#4a4946}
-  .glass small{color:var(--lilac);font-weight:700;font-size:12.5px}
-  .glass h3{margin-top:6px}
-  .glass p{font-size:15.5px;margin-top:10px}
-  .safe{background:var(--bg)}
-  .safe h2 em{font-style:normal}
-  .grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
-  kbd{font:600 13px ui-monospace,SFMono-Regular,Menlo,monospace;background:#fff;border:1px solid #d9d9d6;border-bottom-width:2px;
-    border-radius:6px;padding:2px 7px;color:var(--ink)}
-  code{font:13.5px ui-monospace,Menlo,monospace;background:#f1f1ef;color:#c4432b;border-radius:5px;padding:1px 6px}
-
-  /* finale */
-  .finale{text-align:center;overflow:hidden;padding-bottom:110px}
-  .finale::before{content:'';position:absolute;inset:auto 0 0 0;height:70%;background:radial-gradient(60vw 50vh at 50% 100%,#e4dcff,transparent 70%)}
-  .finale .wrap{position:relative}
-  .finale .lead{margin:22px auto 0}
-  .finale ol{list-style:none;padding:0;margin:56px 0 0;display:grid;grid-template-columns:repeat(4,1fr);gap:16px;counter-reset:i;text-align:left}
-  .finale li{counter-increment:i;font-size:15px;color:var(--muted)}
-  .finale li::before{content:'0' counter(i);display:block;font:700 14px ui-monospace,Menlo,monospace;color:var(--dim);margin-bottom:10px;padding-top:16px;border-top:1px solid var(--ink)}
-  .finale li b{display:block;color:var(--ink);font-size:16.5px;margin-bottom:4px}
-  .finale .cta{margin-top:46px;display:flex;flex-wrap:wrap;gap:12px;justify-content:center;align-items:center}
-  .req{color:var(--dim);font-size:13.5px;margin-top:20px}
-  .limits{margin:24px auto 0;max-width:46em;color:var(--dim);font-size:13.5px}
-
-  footer{border-top:1px solid var(--line);padding:30px 0 44px;color:var(--dim);font-size:13.5px}
-  footer .wrap{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:center}
-  footer .meta{display:flex;flex-wrap:wrap;gap:16px;align-items:center}
-  footer .meta a{color:var(--muted)}
-  footer .meta a:not(.feedbackLink){text-decoration:none}
-  footer .meta a:hover{color:var(--ink)}
-
-
-  /* ===== motion layer ===== */
-  .progress{position:fixed;inset:0 0 auto 0;height:2px;z-index:30;background:linear-gradient(90deg,var(--violet),var(--mint));
-    transform-origin:0 50%;transform:scaleX(var(--page,0));pointer-events:none}
-
-  /* hero: words blur in, content recedes as you scroll away, light follows the pointer */
-  .hero{--hp:0;--mx:50%;--my:38%}
-  .hero .spot{position:absolute;inset:0;background:radial-gradient(460px circle at var(--mx) var(--my),#8062e826,transparent 70%)}
-  .hero .bgfx{transform:scale(calc(1 + var(--hp) * .22));will-change:transform}
-  .hero-in{transform:translateY(calc(var(--hp) * 14vh)) scale(calc(1 - var(--hp) * .14));opacity:calc(1 - var(--hp) * 1.5);
-    filter:blur(calc(var(--hp) * 10px));will-change:transform,opacity}
-  .w{display:inline-block;opacity:0;filter:blur(16px);transform:translateY(.4em) scale(1.06);animation:word 1s var(--ease) both;
-    animation-delay:calc(.2s + var(--w) * 130ms)}
-  @keyframes word{to{opacity:1;filter:blur(0);transform:none}}
-  .drifters span{position:absolute;left:var(--l);bottom:-14%;white-space:nowrap;border:1px solid #e3e2de;background:#fff;border-radius:12px;
-    padding:8px 16px;font-size:calc(13px + var(--z) * 5px);color:#37352f;box-shadow:0 8px 20px -14px #00000066;opacity:calc(.25 + var(--z) * .45);filter:blur(calc((1 - var(--z)) * 3.5px));
-    animation:floatup calc(30s - var(--z) * 12s) linear infinite;animation-delay:var(--dl)}
-  @keyframes floatup{to{transform:translateY(-130vh)}}
-
-  /* scenes: the screen swings in, keeps turning slightly with scroll, and shows what Yogi is doing */
-  .scene{--in:1;--p:0}
-  .pin .wrap>div:first-child{transform:translateX(calc((1 - var(--in)) * -8vw));opacity:var(--in)}
-  .stagebox{perspective:1600px}
-  .screen{transform:rotateY(calc((1 - var(--in)) * -28deg + (var(--p) - .5) * -9deg)) rotateX(calc((1 - var(--in)) * 10deg + 2deg))
-    translateX(calc((1 - var(--in)) * 14vw)) scale(calc(.8 + var(--in) * .2));opacity:var(--in);will-change:transform}
-  .rail{height:2px;background:var(--line);border-radius:2px;margin-top:24px;max-width:320px;overflow:hidden}
-  .rail i{display:block;height:100%;background:var(--ink);transform-origin:0 50%;transform:scaleX(var(--p))}
-  .count{margin-top:14px;font:700 13px ui-monospace,Menlo,monospace;color:var(--dim);letter-spacing:0;display:flex;gap:7px;align-items:baseline;overflow:hidden}
-  .count b{color:var(--ink);font-size:24px;display:inline-block}
-  .ycur::after{content:'';position:absolute;left:-.6em;top:-.6em;width:1.6em;height:1.6em;border-radius:50%;border:.14em solid var(--violet);opacity:0}
-  @keyframes ripple{0%{opacity:.9;transform:scale(.3)}100%{opacity:0;transform:scale(2.4)}}
-  @keyframes ripple2{0%{opacity:.9;transform:scale(.3)}100%{opacity:0;transform:scale(2.4)}}
-  #s-task[data-step="0"] .ycur::after,#s-mode[data-step="1"] .ycur::after{animation:ripple .7s .9s both}
-  #s-task[data-step="1"] .ycur::after,#s-mode[data-step="2"] .ycur::after{animation:ripple2 .7s .9s both}
-  .dd{counter-reset:n}
-  .dd div{position:relative}
-  .dd div::after{counter-increment:n;content:counter(n);position:absolute;right:.7em;top:50%;width:1.6em;height:1.6em;margin-top:-.8em;border-radius:50%;
-    background:var(--violet);color:#fff;font-size:.72em;font-weight:700;display:grid;place-items:center;transform:scale(0);transition:transform .35s var(--ease)}
-  #s-task[data-step="1"] .dd div::after{transform:scale(1);transition-delay:.55s}
-  #s-task[data-step="1"] .dd div:nth-child(2)::after{transition-delay:.68s}
-  #s-task[data-step="1"] .dd div:nth-child(3)::after{transition-delay:.81s}
-  #s-task .art .sk,#s-task .art .box{transform-origin:0 50%;transform:scaleX(0);transition:transform .7s var(--ease)}
-  #s-task[data-step="2"] .art .sk,#s-task[data-step="2"] .art .box{transform:scaleX(1);transition-delay:.25s}
-  #s-task[data-step="2"] .art .sk:nth-child(4){transition-delay:.33s}
-  #s-task[data-step="2"] .art .sk:nth-child(5){transition-delay:.41s}
-  #s-task[data-step="2"] .art .sk:nth-child(6){transition-delay:.49s}
-
-  /* band of example requests */
-  .band{padding:90px 0 20px;overflow:hidden;display:grid;gap:14px;
-    -webkit-mask-image:linear-gradient(90deg,transparent,#000 14%,#000 86%,transparent);mask-image:linear-gradient(90deg,transparent,#000 14%,#000 86%,transparent)}
-  .band .row{transform:translateX(calc(var(--ms,0) * var(--dir) * 1px))}
-  .band .track{display:flex;width:max-content;animation:marq 46s linear infinite}
-  .band .row:nth-child(2) .track{animation-direction:reverse;animation-duration:58s}
-  .band .track span{margin-right:12px;white-space:nowrap;background:var(--t-violet);border-radius:14px;padding:12px 22px;
-    font-size:clamp(16px,1.8vw,21px);font-weight:600;color:#37352f}
-  .band .track span:nth-child(5n+2){background:var(--t-mint)}.band .track span:nth-child(5n+3){background:var(--t-yellow)}
-  .band .track span:nth-child(5n+4){background:var(--t-peach)}.band .track span:nth-child(5n){background:var(--t-blue)}
-  @keyframes marq{to{transform:translateX(-50%)}}
-
-  /* voice */
-  .wave{position:relative}
-  .wave::before,.wave::after{content:'';position:absolute;left:50%;top:50%;width:150px;height:150px;margin:-75px;border-radius:50%;
-    border:1px solid #1a1a1a33;animation:ring 3.2s ease-out infinite}
-  .wave::after{animation-delay:1.6s}
-  @keyframes ring{from{transform:scale(.6);opacity:.9}to{transform:scale(4.4);opacity:0}}
-  .heard{height:1.7em;margin-top:36px;font-size:clamp(19px,2.2vw,26px);font-weight:700;letter-spacing:-.03em}
-  .heard span{border-right:2px solid var(--lilac);padding-right:5px;animation:blink 1s step-end infinite}
-  .says{margin-top:24px}
-  .says span{transition:color .3s,border-color .3s,background .3s,box-shadow .3s,transform .4s var(--ease)}
-  .says span.on{color:#fff;border-color:var(--ink);background:var(--ink);box-shadow:0 10px 22px -12px #000000a6;transform:translateY(-3px)}
-
-  /* cards tilt toward the pointer and catch its light */
-  .glass{position:relative;overflow:hidden;transform:perspective(900px) rotateX(var(--rx,0deg)) rotateY(var(--ry,0deg)) translateY(var(--ty,0px))}
-  .glass:hover{transform:perspective(900px) rotateX(var(--rx,0deg)) rotateY(var(--ry,0deg)) translateY(-5px)}
-  .glass::before{content:'';position:absolute;inset:0;background:radial-gradient(280px circle at var(--gx,50%) var(--gy,50%),#ffffffd9,transparent 70%);
-    opacity:0;transition:opacity .3s;pointer-events:none}
-  .glass:hover::before{opacity:1}
-  .js .glass.reveal.in{transform:perspective(900px) rotateX(var(--rx,0deg)) rotateY(var(--ry,0deg)) translateY(var(--ty,0px))}
-  .js .glass.reveal.in:hover{--ty:-5px}
-  .js .glass.reveal.live{transition:transform .18s ease-out,border-color .3s,opacity .8s,filter .8s;transition-delay:0s}
-  .safe h2 em{background:linear-gradient(#ffd3c4,#ffd3c4) 0 88%/0 38% no-repeat;transition:background-size 1.1s var(--ease) .6s}
-  .safe h2.in em{background-size:100% 38%}
-
-  /* finale */
-  .risers{position:absolute;inset:0;pointer-events:none;overflow:hidden}
-  .risers svg{position:absolute;bottom:-70px;left:var(--l);width:var(--s);opacity:.55;animation:riser var(--t) linear infinite;animation-delay:var(--dl)}
-  @keyframes riser{to{transform:translateY(-120vh) rotate(38deg);opacity:0}}
-  .finale .cta kbd{display:inline-block;animation:key 3s ease-in-out infinite}
-  .finale .cta kbd:nth-child(2){animation-delay:.16s}.finale .cta kbd:nth-child(3){animation-delay:.32s}
-  @keyframes key{0%,14%,100%{transform:none;background:#fff}7%{transform:translateY(2px);background:#e4dcff}}
-
-  /* scroll reveal (only once the script marks the page, so content stays visible without JS) */
-  .js .reveal{opacity:0;transform:translateY(30px);filter:blur(10px);transition:opacity .8s var(--ease),transform .8s var(--ease),filter .8s var(--ease);transition-delay:calc(var(--i,0) * 90ms)}
-  .js .reveal.in{opacity:1;transform:none;filter:none}
-
-  @media (prefers-color-scheme:dark){
-    :root{color-scheme:dark;--bg:#191918;--bg2:#252523;--ink:#f1efeb;--muted:#c2bfb9;--dim:#adaaa3;
-      --line:#454440;--glass:#272725;--lilac:#c4b2ff;--t-violet:#342d45;--t-mint:#243b32;--t-peach:#402e28;--t-yellow:#393426;--t-blue:#273440}
-    nav.scrolled{background:#191918ec}.orb{filter:blur(100px) brightness(.33)}
-    #s-task{--halo:#322841}#s-mode{--halo:#23372e}
-    .finale::before{background:radial-gradient(60vw 50vh at 50% 100%,#342d45,transparent 70%)}
-    .btn,.says span.on,.chips button[aria-current=true]{color:var(--bg)}
-    .btn:hover{background:#d9d6ce}.btn.ghost{color:var(--lilac)}.btn.ghost:hover{background:#453857}
-    .drifters span,.chips button,.says span,.finale .ictl,kbd{background:var(--bg2);border-color:var(--line);color:var(--ink)}
-    .chips button:hover{background:#363530}.chips button[aria-current=true],.says span.on{background:var(--ink)}
-    .glass p,.band .track span{color:var(--ink)}.glass::before{opacity:0}.glass:hover::before{opacity:.06}
-    .safe h2 em{background-image:linear-gradient(#654235,#654235)}
-    code{background:var(--bg2);color:#ffc7ae}.finale .cta kbd{animation:none}
-    .mock,.istage{color-scheme:light;--ink:#222;--t-yellow:#fbf4dc;--t-mint:#e6f5ef;--t-violet:#f1edfc}
-    .mock .ypanel,.idemo .iyogi{background:var(--bg2);color:#f1efeb;border-color:#56534e}
-    .mock .ypanel .f,.idemo .iyogi .f{background:#30302e;color:#e7e4dd;border-color:#504f49}
-    .mock .ypanel .mode,.mock .ypanel .st{color:#d8d4ce}
+  [data-theme="light"] {
+    color-scheme: light;
+    --bg: #ffffff;
+    --surface: #f7f6f2;
+    --ivory: #f7f6f2;
+    --stage: #f3f1ec;
+    --elevated: #ffffff;
+    --border: rgba(0, 0, 0, 0.09);
+    --line: rgba(0, 0, 0, 0.09);
+    --line-strong: rgba(0, 0, 0, 0.16);
+    --ink: #0a0a0a;
+    --body: #2c2c2b;
+    --muted: #6e6a64;
+    --dim: #9d9992;
+    --btn-bg: #0a0a0a;
+    --btn-fg: #ffffff;
+    --btn-hover: #252525;
+    --yogi: #885cf5;
+    --yogi-soft: rgba(136, 92, 245, 0.11);
+    --done: #00c853;
+    --done-soft: rgba(0, 200, 83, 0.12);
+    --shadow-stage: 0 24px 64px -22px rgba(10, 10, 10, 0.18), 0 0 0 0.5px rgba(0, 0, 0, 0.09);
+    --shadow-card: 0 0 0 0.5px rgba(10, 10, 10, 0.09), 0 4px 16px rgba(10, 10, 10, 0.04);
   }
-  @media (max-width:900px){
-    .pin .wrap{grid-template-columns:1fr;gap:26px}
-    .pin .lead{display:none}
-    .chips{margin-top:18px}.chips button{font-size:13px;padding:6px 11px}
-    .caption{display:none}
-    .plan-grid,.finale ol{grid-template-columns:repeat(2,1fr)}
-    .grid3{grid-template-columns:1fr}
-    section.block{padding:90px 0}
-    .floater{width:32px}
-    .pin .wrap>div:first-child{transform:none}
-    .screen{transform:translateY(calc((1 - var(--in)) * 8vh)) scale(calc(.9 + var(--in) * .1))}
-    .rail{margin-top:14px}.count{display:none}
-    .band{padding-top:60px}
+
+  *, *::before, *::after { box-sizing: border-box; }
+  html { scroll-behavior: smooth; background: var(--bg); }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font: 16px/1.6 -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Pretendard Variable', 'Pretendard', 'Noto Sans KR', 'Segoe UI', sans-serif;
+    letter-spacing: -0.015em;
+    word-break: keep-all;
+    -webkit-font-smoothing: antialiased;
+    transition: background 240ms var(--ease), color 240ms var(--ease);
+    overflow-x: hidden;
   }
-  @media (max-width:520px){
-    .wrap{padding:0 18px}
-    .plan-grid,.finale ol{grid-template-columns:1fr}
-    .ask{font-size:14.5px;padding-left:14px}
-    .wave{gap:3px}.wave i{width:4px}
-    .btn{padding:12px 22px}
+  a { color: inherit; text-decoration: none; }
+  h1, h2, h3, h4, p { margin: 0; }
+  .wrap { max-width: 1140px; margin: 0 auto; padding: 0 24px; }
+
+  /* Top Scroll Progress Hairline */
+  .scroll-progress {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 2px;
+    z-index: 60;
+    background: linear-gradient(90deg, var(--yogi), #c4b5fd 60%, var(--done));
+    transform-origin: left center;
+    transform: scaleX(0);
+    pointer-events: none;
   }
-  @media (prefers-reduced-motion:reduce){
-    html{scroll-behavior:auto}
-    *,*::before,*::after{animation:none!important;transition:none!important}
-    .rise,.js .reveal,.w{opacity:1;transform:none;filter:none}
-    .ask .typed{border-right:0}
+
+  /* Signature Grok-Bot notched divider */
+  .gb-divider {
+    position: relative;
+    height: 1px;
+    background: var(--line);
+    margin: 0;
+  }
+  .gb-divider::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 20px;
+    height: 1px;
+    background: var(--ink);
+  }
+
+  /* Scroll-reveal choreography */
+  [data-reveal] {
+    opacity: 0;
+    transform: translateY(28px);
+    filter: blur(4px);
+    transition: opacity 640ms var(--ease), transform 640ms var(--ease), filter 640ms var(--ease);
+  }
+  [data-reveal="visible"] {
+    opacity: 1;
+    transform: translateY(0);
+    filter: blur(0);
+  }
+
+  /* Pill Buttons */
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    height: 44px;
+    padding: 0 22px;
+    border-radius: 9999px;
+    border: 1px solid transparent;
+    font: inherit;
+    font-size: 14.5px;
+    font-weight: 600;
+    letter-spacing: -0.015em;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: transform 180ms var(--ease), background 180ms var(--ease), border-color 180ms var(--ease);
+  }
+  .btn:active { transform: scale(0.975); }
+  .btn-primary { background: var(--btn-bg); color: var(--btn-fg); }
+  .btn-primary:hover { background: var(--btn-hover); transform: translateY(-1px); }
+  .btn-secondary { background: var(--elevated); color: var(--ink); border-color: var(--line-strong); }
+  .btn-secondary:hover { background: var(--stage); }
+  .btn-sm { height: 34px; padding: 0 15px; font-size: 13px; }
+  .icon-btn {
+    width: 34px;
+    height: 34px;
+    border-radius: 9999px;
+    border: 1px solid var(--line-strong);
+    background: var(--elevated);
+    color: var(--ink);
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+    transition: background 160ms ease;
+  }
+  .icon-btn:hover { background: var(--stage); }
+
+  /* 1. Sticky Glass Header */
+  .nav {
+    position: sticky;
+    top: 0;
+    z-index: 40;
+    backdrop-filter: blur(22px) saturate(165%);
+    -webkit-backdrop-filter: blur(22px) saturate(165%);
+    background: color-mix(in srgb, var(--bg) 82%, transparent);
+    border-bottom: 1px solid var(--border);
+  }
+  .nav-inner {
+    height: 62px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  .brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    font-size: 17px;
+    font-weight: 700;
+    letter-spacing: -0.03em;
+  }
+  .nav-links {
+    display: flex;
+    align-items: center;
+    gap: 24px;
+    font-size: 14px;
+    color: var(--muted);
+    font-weight: 500;
+  }
+  .nav-links a:hover { color: var(--ink); }
+  .nav-actions { display: flex; align-items: center; gap: 8px; }
+  .lang-link {
+    font-size: 13px;
+    font-weight: 550;
+    color: var(--muted);
+    padding: 6px 12px;
+    border-radius: 9999px;
+    border: 1px solid var(--line-strong);
+  }
+  .lang-link:hover { color: var(--ink); background: var(--surface); }
+
+  /* 2. Asymmetric Split Hero */
+  .hero { padding: 72px 0 44px; }
+  .hero-split {
+    display: grid;
+    grid-template-columns: 1.2fr 0.8fr;
+    gap: 48px;
+    align-items: end;
+  }
+  .kicker {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 11.5px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 18px;
+  }
+  .kicker-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--yogi); box-shadow: 0 0 10px var(--yogi); }
+  .hero h1 {
+    font-size: clamp(40px, 5.4vw, 68px);
+    font-weight: 750;
+    line-height: 1.04;
+    letter-spacing: -0.045em;
+    max-width: 12ch;
+  }
+  .hero-cta {
+    margin-top: 28px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+  }
+  .hero-note {
+    margin-top: 14px;
+    font-size: 12.5px;
+    color: var(--dim);
+  }
+  .hero-editorial {
+    font-size: clamp(17px, 1.65vw, 20px);
+    line-height: 1.55;
+    letter-spacing: -0.02em;
+    padding-bottom: 10px;
+  }
+  .hero-editorial-strong {
+    color: var(--ink);
+    font-weight: 550;
+  }
+  .hero-editorial-muted {
+    color: var(--muted);
+  }
+
+  /* 3. Interactive baby-yogi-bot Live App Stage */
+  .stage-shell {
+    margin-top: 46px;
+    border-radius: 28px;
+    background: var(--stage);
+    border: 1px solid var(--border);
+    box-shadow: var(--shadow-stage);
+    overflow: hidden;
+  }
+  .stage-topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 18px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+  }
+  .chrome-dots { display: flex; gap: 7px; }
+  .chrome-dots i { width: 10px; height: 10px; border-radius: 50%; background: var(--line-strong); display: block; }
+  .chrome-url {
+    flex: 1;
+    max-width: 460px;
+    margin: 0 auto;
+    text-align: center;
+    padding: 5px 16px;
+    border-radius: 9999px;
+    background: var(--elevated);
+    border: 1px solid var(--border);
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .live-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--ink);
+    padding: 4px 11px;
+    border-radius: 9999px;
+    background: var(--elevated);
+    border: 1px solid var(--border);
+  }
+  .live-badge i { width: 6px; height: 6px; border-radius: 50%; background: var(--done); display: inline-block; }
+
+  .stage-workspace {
+    display: grid;
+    grid-template-columns: 248px 1fr;
+    min-height: 460px;
+  }
+  .stage-sidebar {
+    background: var(--surface);
+    border-right: 1px solid var(--border);
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .stage-tab {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    width: 100%;
+    padding: 11px 12px;
+    border-radius: 16px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--muted);
+    font: inherit;
+    font-size: 13.5px;
+    font-weight: 600;
+    text-align: left;
+    cursor: pointer;
+    transition: background 180ms var(--ease), color 180ms var(--ease), border-color 180ms var(--ease);
+  }
+  .stage-tab:hover {
+    background: var(--elevated);
+    color: var(--ink);
+  }
+  .stage-tab[aria-selected="true"] {
+    background: var(--elevated);
+    border-color: var(--line-strong);
+    color: var(--ink);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.16);
+  }
+  .stage-tab-meta {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+  .stage-tab-sub {
+    font-size: 11.5px;
+    font-weight: 500;
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .stage-main {
+    padding: 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .stage-thread-bar {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 18px;
+    padding: 14px 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+  }
+  .stage-thread-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+  }
+  .stage-thread-title {
+    font-size: 14px;
+    font-weight: 650;
+    color: var(--ink);
+  }
+  .stage-thread-desc {
+    font-size: 13px;
+    color: var(--muted);
+  }
+  .stage-thread-badge {
+    flex: none;
+    padding: 4px 11px;
+    border-radius: 9999px;
+    background: var(--yogi-soft);
+    color: #c4b5fd;
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  [data-theme="light"] .stage-thread-badge { color: var(--yogi); }
+
+  .video-frame {
+    position: relative;
+    border-radius: 18px;
+    overflow: hidden;
+    background: #0a0a0a;
+    border: 1px solid var(--border);
+    aspect-ratio: 16 / 9;
+  }
+  .video-frame video {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+  .video-caption {
+    padding: 2px 4px 0;
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    font-size: 12.5px;
+    color: var(--muted);
+  }
+
+  /* 4. Living 8-Pet Parade */
+  section.block { padding: 88px 0; }
+  .sec-head { max-width: 640px; margin-bottom: 40px; }
+  .sec-eyebrow {
+    font-size: 11.5px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 10px;
+  }
+  .sec-head h2 {
+    font-size: clamp(28px, 4vw, 44px);
+    font-weight: 750;
+    line-height: 1.12;
+    letter-spacing: -0.04em;
+  }
+  .sec-head p {
+    margin-top: 12px;
+    font-size: 16px;
+    color: var(--muted);
+  }
+  .parade-stage {
+    position: relative;
+    border-radius: 28px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    padding: 42px 24px 38px;
+    overflow: hidden;
+  }
+  .parade-track {
+    display: grid;
+    grid-template-columns: repeat(8, minmax(78px, 1fr));
+    gap: 16px;
+    align-items: center;
+    justify-items: center;
+    will-change: transform;
+  }
+  .parade-pet {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    background: transparent;
+    border: 0;
+    padding: 8px;
+    cursor: pointer;
+    color: inherit;
+    transition: transform 280ms var(--ease);
+  }
+  .parade-pet:nth-child(even) { transform: translateY(14px); }
+  .parade-pet:nth-child(odd) { transform: translateY(-10px); }
+  .parade-pet:hover { transform: translateY(-18px) scale(1.09); }
+  .parade-pet[data-bounced="true"] {
+    animation: lp-spring-pop 460ms var(--ease);
+  }
+  .parade-shadow {
+    width: 48px;
+    height: 9px;
+    border-radius: 50%;
+    background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.36) 0%, rgba(0, 0, 0, 0) 72%);
+  }
+
+  @keyframes lp-spring-pop {
+    0% { transform: scale(1); }
+    35% { transform: translateY(-20px) scale(1.16, 0.9); }
+    70% { transform: translateY(4px) scale(0.95, 1.06); }
+    100% { transform: scale(1); }
+  }
+
+  /* 5. Bento Showcase */
+  .bento {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 18px;
+  }
+  .bento-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 24px;
+    padding: 28px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .bento-inner {
+    background: var(--elevated);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 16px;
+    box-shadow: var(--shadow-card);
+    margin-top: auto;
+  }
+  .bento-card h3 {
+    font-size: 20px;
+    font-weight: 700;
+    letter-spacing: -0.025em;
+  }
+  .bento-card p {
+    font-size: 14.5px;
+    color: var(--muted);
+    line-height: 1.58;
+  }
+  .check-list { display: flex; flex-direction: column; gap: 9px; }
+  .check-row {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    font-size: 13.5px;
+    color: var(--body);
+  }
+  .check-icon {
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: var(--done);
+    color: #fff;
+    display: grid;
+    place-items: center;
+    flex: none;
+    font-size: 11px;
+    font-weight: 700;
+  }
+  .mini-mock-url { font-size: 11.5px; color: var(--dim); margin-bottom: 8px; }
+  .mini-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: 9999px;
+    background: var(--yogi-soft);
+    color: #c4b5fd;
+    font-size: 12px;
+    font-weight: 600;
+  }
+  [data-theme="light"] .mini-pill { color: var(--yogi); }
+
+  .bento-live-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+  .control-dot-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 4px 10px;
+    border-radius: 9999px;
+    background: var(--done-soft);
+    color: var(--done);
+  }
+  .control-dot-badge::before {
+    content: '';
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--done);
+  }
+  .mini-wave {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    height: 22px;
+  }
+  .mini-wave i {
+    width: 3px;
+    height: 16px;
+    border-radius: 3px;
+    background: var(--yogi);
+    animation: lp-wave 1.1s ease-in-out infinite;
+  }
+  .mini-wave i:nth-child(2) { animation-delay: 0.14s; height: 22px; }
+  .mini-wave i:nth-child(3) { animation-delay: 0.28s; height: 12px; }
+  .mini-wave i:nth-child(4) { animation-delay: 0.42s; height: 20px; }
+  .mini-wave i:nth-child(5) { animation-delay: 0.56s; height: 14px; }
+  @keyframes lp-wave {
+    0%, 100% { transform: scaleY(0.35); }
+    50% { transform: scaleY(1); }
+  }
+
+  /* 6. Stacked Editorial Before/After Case Cards */
+  .cases-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+  }
+  .case-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 26px;
+    padding: 30px;
+    display: grid;
+    grid-template-columns: 1.05fr 0.95fr;
+    gap: 28px;
+    align-items: center;
+  }
+  .case-left h3 {
+    font-size: 24px;
+    font-weight: 700;
+    letter-spacing: -0.03em;
+    margin: 8px 0 18px;
+  }
+  .ba-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+  .ba-box {
+    padding: 13px 15px;
+    border-radius: 16px;
+    background: var(--elevated);
+    border: 1px solid var(--border);
+  }
+  .ba-label {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--dim);
+    margin-bottom: 4px;
+  }
+  .ba-box.after .ba-label { color: var(--done); }
+  .ba-text { font-size: 13px; color: var(--body); line-height: 1.45; }
+
+  .case-right {
+    background: var(--elevated);
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    padding: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .case-pet-bubble {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 14px;
+    border-radius: 16px;
+    background: var(--stage);
+    border: 1px solid var(--border);
+    font-size: 13px;
+    font-weight: 550;
+    color: var(--ink);
+  }
+
+  /* 7. Interactive Dots Character Studio (6 shapes) */
+  .studio-shell {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 28px;
+    padding: 32px;
+    display: grid;
+    grid-template-columns: 320px 1fr;
+    gap: 32px;
+    align-items: center;
+  }
+  .studio-stage {
+    background: var(--elevated);
+    border: 1px solid var(--border);
+    border-radius: 22px;
+    padding: 32px 24px;
+    box-shadow: var(--shadow-card);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 14px;
+    text-align: center;
+  }
+  .studio-orb {
+    width: 124px;
+    height: 124px;
+    border-radius: 32px;
+    background: var(--stage);
+    border: 1px solid var(--border);
+    display: grid;
+    place-items: center;
+  }
+  .studio-controls { display: flex; flex-direction: column; gap: 18px; }
+  .ctrl-group-label {
+    font-size: 12.5px;
+    font-weight: 650;
+    color: var(--muted);
+    margin-bottom: 8px;
+  }
+  .opt-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .opt-btn {
+    height: 34px;
+    padding: 0 14px;
+    border-radius: 9999px;
+    border: 1px solid var(--line-strong);
+    background: var(--elevated);
+    color: var(--ink);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 550;
+    cursor: pointer;
+    transition: background 150ms ease, color 150ms ease;
+  }
+  .opt-btn[aria-pressed="true"] {
+    background: var(--btn-bg);
+    color: var(--btn-fg);
+    border-color: var(--btn-bg);
+  }
+  .swatch-btn {
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    border: 2px solid transparent;
+    cursor: pointer;
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16);
+  }
+  .swatch-btn[aria-pressed="true"] {
+    outline: 2px solid var(--ink);
+    outline-offset: 2px;
+  }
+  .pets-callout {
+    padding: 14px 16px;
+    border-radius: 16px;
+    background: var(--elevated);
+    border: 1px solid var(--border);
+    font-size: 13.5px;
+    color: var(--body);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  /* 8. Dual KRW/USD Pricing with 2-Months-Free Visuals */
+  .pricing-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 24px;
+  }
+  .seg {
+    display: inline-flex;
+    padding: 4px;
+    border-radius: 9999px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    gap: 3px;
+  }
+  .seg button {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    height: 36px;
+    padding: 0 15px;
+    border-radius: 9999px;
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .seg button[aria-pressed="true"] {
+    background: var(--elevated);
+    color: var(--ink);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+  }
+  .save-glow-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 9px;
+    border-radius: 9999px;
+    background: var(--done-soft);
+    color: var(--done);
+    font-size: 11px;
+    font-weight: 700;
+    box-shadow: 0 0 12px rgba(0, 200, 83, 0.25);
+  }
+  .price-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 16px;
+  }
+  .price-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 24px;
+    padding: 28px 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .price-card.featured {
+    background: var(--elevated);
+    border: 1px solid var(--yogi);
+    box-shadow: var(--shadow-stage);
+  }
+  .price-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .price-name { font-size: 18px; font-weight: 700; }
+  .price-val {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 8px;
+    font-size: 30px;
+    font-weight: 750;
+    letter-spacing: -0.035em;
+  }
+  .price-orig {
+    font-size: 15px;
+    font-weight: 500;
+    color: var(--dim);
+    text-decoration: line-through;
+  }
+  .price-savings {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--done);
+    min-height: 18px;
+  }
+  .price-sub { font-size: 13px; color: var(--muted); }
+  .price-list {
+    list-style: none;
+    padding: 12px 0 0;
+    margin: 4px 0 auto;
+    border-top: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    font-size: 14px;
+    color: var(--body);
+  }
+  .price-list li::before { content: '✓ '; color: var(--done); font-weight: 700; }
+  .price-note {
+    margin-top: 18px;
+    font-size: 13.5px;
+    color: var(--muted);
+    text-align: center;
+  }
+
+  /* Footer */
+  footer {
+    border-top: 1px solid var(--border);
+    padding: 36px 0 48px;
+    font-size: 13.5px;
+    color: var(--muted);
+  }
+  .foot-inner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  .foot-links { display: flex; flex-wrap: wrap; gap: 20px; }
+  .foot-links a:hover { color: var(--ink); }
+
+  @media (max-width: 920px) {
+    .nav-links { display: none; }
+    .hero-split,
+    .stage-workspace,
+    .bento,
+    .case-card,
+    .price-grid,
+    .studio-shell { grid-template-columns: 1fr; }
+    .stage-sidebar {
+      flex-direction: row;
+      overflow-x: auto;
+      border-right: 0;
+      border-bottom: 1px solid var(--border);
+    }
+    .stage-tab { width: auto; flex: none; }
+    .parade-track { grid-template-columns: repeat(4, minmax(68px, 1fr)); }
+    .ba-grid { grid-template-columns: 1fr; }
+    .hero { padding: 48px 0 36px; }
+    section.block { padding: 60px 0; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    [data-reveal] {
+      opacity: 1 !important;
+      transform: none !important;
+      filter: none !important;
+      transition: none !important;
+    }
+    .mini-wave i,
+    .parade-pet {
+      animation: none !important;
+      transition: none !important;
+    }
   }
 </style>
-<link rel="stylesheet" href="install-demo.css">
-<link rel="alternate" hreflang="en" href="https://yogi-yogi.vercel.app/?lang=en">
-<link rel="alternate" hreflang="ko" href="https://yogi-yogi.vercel.app/?lang=ko">
-<style>.lang-nav{display:flex;gap:1rem;align-items:center}[data-language-link]{font:600 14px/1.5 system-ui;color:inherit;text-decoration:underline;text-underline-offset:.22em}</style>
 </head>
 <body>
-<a class="skip" href="#s-task">본문으로 건너뛰기</a>
-<div class="progress" aria-hidden="true"></div>
+  <div class="scroll-progress" id="scrollProgress" aria-hidden="true"></div>
 
-<nav>
-  <div class="wrap">
-    <a class="brand" href="#top"><img src="assets/logo.png" alt="">요기</a>
-    <div class="lang-nav"><a href="?lang=en" lang="en" hreflang="en" data-language-link>English</a>
-    <a class="feedbackLink" href="/feedback" target="_blank" rel="noopener noreferrer" aria-label="개선 의견 보내기 (새 탭에서 열림)">개선 의견 보내기 <span aria-hidden="true">↗</span></a>
-    <a class="btn small" href="#install">설치하기</a></div>
-  </div>
-</nav>
+  <!-- 1. Sticky Glass Header -->
+  <header class="nav">
+    <div class="wrap nav-inner">
+      <a class="brand" href="#">
+        <svg width="24" height="24" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+          <path d="M5 4L27 13L17.2 17.2L13 27L5 4Z" fill="#885CF5"/>
+          <rect x="10.2" y="10.2" width="2.4" height="4.5" rx="1.2" fill="#FFFFFF"/>
+          <rect x="14.4" y="10.2" width="2.4" height="4.5" rx="1.2" fill="#FFFFFF"/>
+        </svg>
+        <span>요기</span>
+      </a>
 
-<header class="hero" id="top">
-  <div class="bgfx" aria-hidden="true">
-    <div class="orb a"></div><div class="orb b"></div><div class="orb c"></div>
-    <div class="dots"></div>
-    <div class="spot"></div>
-    <div class="drifters">
-      <span style="--l:6%;--z:.9;--dl:-4s">한 화면 아래로 스크롤해줘</span>
-      <span style="--l:70%;--z:.6;--dl:-11s">도움말 어디 있어?</span>
-      <span style="--l:24%;--z:.3;--dl:-17s">이 셀에 for문을 써줘</span>
-      <span style="--l:82%;--z:1;--dl:-1s">맨 위로 올려줘</span>
-      <span style="--l:46%;--z:.45;--dl:-8s">검색칸이 어디야?</span>
-      <span style="--l:12%;--z:.55;--dl:-22s">y=ax² 그래프를 그려줘</span>
-      <span style="--l:60%;--z:.25;--dl:-14s">이 칸에 인사말 초안을 써줘</span>
-    </div>
-    <svg class="floater" viewBox="0 0 24 24"><path d="M3.2 2.4 21 9.6l-7.6 2.9-3 7.9z" fill="#8062E8" stroke="#1a1a1a" stroke-width="1" stroke-linejoin="round"/></svg>
-  </div>
-  <div class="hero-in">
-    <p class="name rise"><img src="assets/logo.png" alt="">요기</p>
-    <h1><span class="w" style="--w:0">웹에서</span> <span class="w" style="--w:1">할</span> <span class="w" style="--w:2">일,</span><br><span class="w" style="--w:3">말만</span> <span class="w" style="--w:4">하세요.</span></h1>
-    <p class="lead rise" style="--d:2">시작 주소를 몰라도 괜찮아요. 한 번 부탁하면 요기가 필요한 페이지를 찾아가고, 선택이 필요할 때 물어봐요.</p>
-    <div class="rise" style="--d:3">
-      <div class="ask" aria-label="요기에게 입력하는 예시">
-        <span class="typed">고래를 검색해서 고래 문서를 열어줘</span>
-        <span class="ask-actions" aria-hidden="true"><span class="plus">＋</span>안전한 조작 자동<span class="send">↑</span></span>
+      <nav class="nav-links" aria-label="Primary">
+        <a href="#parade">팀메이트</a>
+        <a href="#features">기능</a>
+        <a href="#character">캐릭터</a>
+        <a href="#pricing">요금</a>
+        <a href="privacy.html">개인정보</a>
+      </nav>
+
+      <div class="nav-actions">
+        <a class="lang-link" data-language-link href="?lang=en">English</a>
+        <button type="button" class="icon-btn" id="themeToggle" title="테마 전환" aria-label="테마 전환">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+        </button>
+        <a class="btn btn-primary btn-sm" href="https://chromewebstore.google.com/detail/klhgppkgfeldolidgodhgfnchoakdbol" target="_blank" rel="noopener noreferrer">Chrome에 추가</a>
       </div>
     </div>
-    <div class="cta rise" style="--d:4">
-      <a class="btn" href="https://chromewebstore.google.com/detail/%EC%9A%94%EA%B8%B0/klhgppkgfeldolidgodhgfnchoakdbol">Chrome 웹 스토어에서 설치</a>
-      <a class="btn ghost" href="https://github.com/HarryXDhoy/yogi/raw/refs/heads/main/extension.zip" data-download>요기 ZIP 내려받기</a>
-      <a class="btn ghost" href="#s-task">어떻게 동작하나요</a>
-    </div>
-  </div>
-  <div class="scrollhint" aria-hidden="true">스크롤<i></i></div>
-</header>
+  </header>
 
-<main>
+  <main>
+    <!-- 2. Asymmetric Split Hero + 3. Interactive baby-yogi-bot Live App Stage -->
+    <section class="hero">
+      <div class="wrap">
+        <div class="hero-split">
+          <div>
+            <div class="kicker">
+              <span class="kicker-dot"></span>
+              <span>YOGI V2.2 | 크롬 브라우저 AI 동반자</span>
+            </div>
+            <h1>말로 부탁하면, 요기가 크롬에서 직접 해결해요.</h1>
+            <div class="hero-cta">
+              <a class="btn btn-primary" href="https://chromewebstore.google.com/detail/klhgppkgfeldolidgodhgfnchoakdbol" target="_blank" rel="noopener noreferrer">Chrome에 무료로 추가 · 7일 Pro 체험</a>
+              <a class="btn btn-secondary" href="#pricing">요금제 보기</a>
+            </div>
+            <p class="hero-note">Google 로그인만으로 월 10건 무료 · 결제·전송·삭제·비밀번호는 항상 먼저 물어봅니다.</p>
+          </div>
 
-<!-- Scene 1: one request, step by step -->
-<section class="scene" id="s-task" data-step="-1" style="--n:3">
-  <div class="pin">
-    <div class="wrap">
-      <div>
-        <p class="eyebrow">맡기기</p>
-        <h2>목표를 말하면,<br>요기가 직접<br>움직여요.</h2>
-        <p class="lead">요기가 검색칸에 고래를 입력하면 추천 목록이 열립니다. 새로 나타난 항목을 골라 문서를 열고, 원문에서 내용을 확인합니다.</p>
-        <ul class="chips">
-          <li><button type="button">검색칸에 ‘고래’ 입력</button></li>
-          <li><button type="button">바뀐 화면 다시 읽기</button></li>
-          <li><button type="button">고래 문서 도착</button></li>
-        </ul>
-        <div class="rail" aria-hidden="true"><i></i></div>
-        <p class="count" aria-hidden="true"><b>01</b><span>/ 03</span></p>
-      </div>
-      <div class="stagebox">
-        <div class="screen" role="img" aria-label="예시 화면: 요기 커서가 검색칸에 고래를 입력하고, 추천 목록에서 고래를 고른 뒤, 고래 문서가 열립니다.">
-          <div class="mock" aria-hidden="true">
-            <div class="mbar"><i></i><i></i><i></i><span><b class="url-home" style="font-weight:500">encyclopedia.example</b><b class="url-art" style="font-weight:500">encyclopedia.example/whale</b></span></div>
-            <div class="view">
-              <div class="pg home">
-                <div class="site"><i></i>모두의 백과</div>
-                <div class="q"><span class="ph">백과 검색</span><span class="tx">고래</span></div>
-                <div class="tiles"><div></div><div></div><div></div></div>
-                <div class="dd">
-                  <div><b>고래</b><small>고래하목에 속하는 포유류의 총칭</small></div>
-                  <div><b>고래상어</b><small>상어의 일종</small></div>
-                  <div><b>고래자리</b><small>남쪽 하늘의 별자리</small></div>
+          <p class="hero-editorial">
+            <span class="hero-editorial-strong">복잡한 웹사이트에서 버튼을 찾고, 표를 마크다운으로 정리하고, 캔버스에 그래프를 그립니다.</span>
+            <span class="hero-editorial-muted">여러 탭을 동시에 실행하면서도 결제·전송·삭제 앞에서는 항상 멈춰 확인을 기다리는 차분한 브라우저 동반자입니다.</span>
+          </p>
+        </div>
+
+        <!-- 3. Interactive baby-yogi-bot Live App Stage -->
+        <div class="stage-shell" id="babyYogiStage">
+          <div class="stage-topbar">
+            <span class="chrome-dots"><i></i><i></i><i></i></span>
+            <span class="chrome-url">encyclopedia.example · 실제 Chrome E2E 실행 화면</span>
+            <span class="live-badge"><i></i>실제 확장 구동 녹화</span>
+          </div>
+
+          <div class="stage-workspace">
+            <aside class="stage-sidebar" role="tablist" aria-label="Yogi Modes">
+              <button type="button" class="stage-tab" role="tab" data-stage-tab="research" aria-selected="true">
+                <svg class="stage-pet-svg" width="32" height="32" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+                  <circle cx="16" cy="16" r="12" fill="#885CF5"/>
+                  <g data-track-eyes><rect x="11.5" y="13.5" width="2.4" height="4.8" rx="1.2" fill="#FFFFFF"/><rect x="18.1" y="13.5" width="2.4" height="4.8" rx="1.2" fill="#FFFFFF"/></g>
+                </svg>
+                <span class="stage-tab-meta">
+                  <span>리서치 요기</span>
+                  <span class="stage-tab-sub">Markdown · History</span>
+                </span>
+              </button>
+
+              <button type="button" class="stage-tab" role="tab" data-stage-tab="canvas" aria-selected="false">
+                <svg class="stage-pet-svg" width="32" height="32" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+                  <path d="M16 4C20 4 22.5 6.8 22.5 9.8C25.5 9.8 28 12.2 28 16C28 19.8 25.5 22.2 22.5 22.2C22.5 25.2 20 28 16 28C12 28 9.5 25.2 9.5 22.2C6.5 22.2 4 19.8 4 16C4 12.2 6.5 9.8 9.5 9.8C9.5 6.8 12 4 16 4Z" fill="#4FBBA8"/>
+                  <g data-track-eyes><rect x="11.5" y="13.5" width="2.4" height="4.8" rx="1.2" fill="#131211"/><rect x="18.1" y="13.5" width="2.4" height="4.8" rx="1.2" fill="#131211"/></g>
+                </svg>
+                <span class="stage-tab-meta">
+                  <span>캔버스 요기</span>
+                  <span class="stage-tab-sub">draw_canvas · annotate</span>
+                </span>
+              </button>
+
+              <button type="button" class="stage-tab" role="tab" data-stage-tab="multitab" aria-selected="false">
+                <svg class="stage-pet-svg" width="32" height="32" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+                  <rect x="4.5" y="4.5" width="23" height="23" rx="8.5" fill="#4080FF"/>
+                  <g data-track-eyes><rect x="11.5" y="13.5" width="2.4" height="4.8" rx="1.2" fill="#131211"/><rect x="18.1" y="13.5" width="2.4" height="4.8" rx="1.2" fill="#131211"/></g>
+                </svg>
+                <span class="stage-tab-meta">
+                  <span>멀티탭 요기</span>
+                  <span class="stage-tab-sub">2–6 Parallel Tabs</span>
+                </span>
+              </button>
+
+              <button type="button" class="stage-tab" role="tab" data-stage-tab="voice" aria-selected="false">
+                <svg class="stage-pet-svg" width="32" height="32" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+                  <path d="M5 18C5 10.2 9.8 5 16 5C22.2 5 27 10.2 27 18V23.5C27 25.4 25.4 27 23.5 27H8.5C6.6 27 5 25.4 5 23.5V18Z" fill="#F97316"/>
+                  <g data-track-eyes><rect x="11.5" y="13.5" width="2.4" height="4.8" rx="1.2" fill="#131211"/><rect x="18.1" y="13.5" width="2.4" height="4.8" rx="1.2" fill="#131211"/></g>
+                </svg>
+                <span class="stage-tab-meta">
+                  <span>음성 요기</span>
+                  <span class="stage-tab-sub">Alt+Shift+V Live</span>
+                </span>
+              </button>
+            </aside>
+
+            <div class="stage-main">
+              <div class="stage-thread-bar" id="stageThreadPreview">
+                <div class="stage-thread-copy">
+                  <span class="stage-thread-title" id="stageThreadTitle"></span>
+                  <span class="stage-thread-desc" id="stageThreadDesc"></span>
                 </div>
+                <span class="stage-thread-badge" id="stageThreadBadge"></span>
               </div>
-              <div class="pg art">
-                <div class="site"><i></i>모두의 백과</div>
-                <h4 style="margin-top:.6em">고래</h4>
-                <div class="cols">
-                  <div>
-                    <p><span class="hl">고래는 고래하목에 속하는 포유류의 총칭이다.</span></p>
-                    <div class="sk" style="width:94%"></div>
-                    <div class="sk" style="width:86%"></div>
-                    <div class="sk" style="width:72%"></div>
-                  </div>
-                  <div class="box"></div>
-                </div>
+
+              <div class="video-frame">
+                <video autoplay muted loop playsinline controls poster="assets/yogi-e2e-demo-poster.png">
+                  <source src="assets/yogi-e2e-demo.mp4" type="video/mp4">
+                </video>
               </div>
-              <div class="banner">요기가 조작 중 · 잠시 마우스와 키보드를 사용하지 마세요</div>
-              <div class="ycur"><svg viewBox="0 0 24 24"><path d="M3.2 2.4 21 9.6l-7.6 2.9-3 7.9z" fill="#8062E8" stroke="#2c2150" stroke-width="1.1" stroke-linejoin="round"/></svg></div>
-              <div class="ypanel">
-                <div class="t"><img src="assets/logo.png" alt="">요기</div>
-                <div class="f"><span>고래를 검색해서 고래 문서를 열어줘</span><b>↑</b></div>
-                <div class="st">
-                  <span data-s="-1">이 페이지에서 무엇을 할까요?</span>
-                  <span data-s="0">백과 검색 · 입력하는 중</span>
-                  <span data-s="1">새로 나타난 목록을 읽고 ‘고래’를 골랐어요</span>
-                  <span data-s="2">완료 · “고래는 고래하목에 속하는 포유류의 총칭이다.”</span>
-                </div>
+              <div class="video-caption">
+                <span>이해를 돕기 위한 예시 화면(모두의 백과 &amp; 수학 캔버스)에서 실제 요기 v2.2 확장이 구동되는 녹화입니다.</span>
+                <span>HD 1280×720</span>
               </div>
             </div>
           </div>
         </div>
-        <p class="caption">이해를 돕기 위한 예시 화면입니다.</p>
       </div>
-    </div>
-  </div>
-</section>
+    </section>
 
-<!-- Scene 2: approval modes -->
-<section class="scene" id="s-mode" data-step="0" style="--n:4">
-  <div class="pin">
-    <div class="wrap">
-      <div>
-        <p class="eyebrow">승인 방식</p>
-        <h2>어디까지 맡길지는<br>내가 정해요.</h2>
-        <p class="lead">질문창 아래에서 네 가지 중 하나를 고르면 됩니다. 선택은 Chrome을 다시 열어도 그대로예요.</p>
-        <ul class="chips">
-          <li><button type="button">항상 확인</button></li>
-          <li><button type="button">안전한 조작 자동 · 기본</button></li>
-          <li><button type="button">브라우저 자동 조작</button></li>
-          <li><button type="button">안내만</button></li>
-        </ul>
-        <div class="rail" aria-hidden="true"><i></i></div>
-        <p class="count" aria-hidden="true"><b>01</b><span>/ 04</span></p>
+    <div class="wrap"><div class="gb-divider"></div></div>
+
+    <!-- 4. Living 8-Pet Parade (Scroll Parallax + 16-Eye Tracking + Spring Bounce) -->
+    <section class="block" id="parade">
+      <div class="wrap">
+        <div class="sec-head" data-reveal>
+          <div class="sec-eyebrow">Work with Yogi like a teammate</div>
+          <h2>여덟 빛깔 요기 팀메이트가 화면 위에서 살아 움직여요.</h2>
+          <p>마우스를 따라 눈이 움직이고, 클릭하면 통통 튀어 오르는 살아 있는 동반자와 함께 웹 작업을 끝내세요.</p>
+        </div>
+
+        <div class="parade-stage" data-reveal>
+          <div class="parade-track" id="petParadeTrack">
+            <!-- 1. Terracotta Cursor -->
+            <button type="button" class="parade-pet" aria-label="Terracotta Cursor Yogi">
+              <svg width="64" height="64" viewBox="0 0 32 32" fill="none">
+                <path d="M5 4L27 13L17.2 17.2L13 27L5 4Z" fill="#E06D53"/>
+                <g data-track-eyes><rect x="10.8" y="10.6" width="2.3" height="4.6" rx="1.15" fill="#131211"/><rect x="14.9" y="10.6" width="2.3" height="4.6" rx="1.15" fill="#131211"/></g>
+              </svg>
+              <span class="parade-shadow"></span>
+            </button>
+            <!-- 2. Coral Orb -->
+            <button type="button" class="parade-pet" aria-label="Coral Orb Yogi">
+              <svg width="64" height="64" viewBox="0 0 32 32" fill="none">
+                <circle cx="16" cy="16" r="12" fill="#EF4444"/>
+                <g data-track-eyes><rect x="11.5" y="13.5" width="2.4" height="4.8" rx="1.2" fill="#131211"/><rect x="18.1" y="13.5" width="2.4" height="4.8" rx="1.2" fill="#131211"/></g>
+              </svg>
+              <span class="parade-shadow"></span>
+            </button>
+            <!-- 3. Tangerine Bean -->
+            <button type="button" class="parade-pet" aria-label="Tangerine Bean Yogi">
+              <svg width="64" height="64" viewBox="0 0 32 32" fill="none">
+                <g transform="rotate(-14 16 16)">
+                  <rect x="6" y="4.5" width="20" height="23" rx="10" fill="#F97316"/>
+                  <g data-track-eyes><rect x="11.6" y="13.3" width="2.3" height="4.6" rx="1.15" fill="#131211"/><rect x="18.1" y="13.3" width="2.3" height="4.6" rx="1.15" fill="#131211"/></g>
+                </g>
+              </svg>
+              <span class="parade-shadow"></span>
+            </button>
+            <!-- 4. Gold Dome -->
+            <button type="button" class="parade-pet" aria-label="Gold Dome Yogi">
+              <svg width="64" height="64" viewBox="0 0 32 32" fill="none">
+                <path d="M5 18C5 10.2 9.8 5 16 5C22.2 5 27 10.2 27 18V23.5C27 25.4 25.4 27 23.5 27H8.5C6.6 27 5 25.4 5 23.5V18Z" fill="#F59E0B"/>
+                <g data-track-eyes><rect x="11.5" y="13.6" width="2.4" height="4.8" rx="1.2" fill="#131211"/><rect x="18.1" y="13.6" width="2.4" height="4.8" rx="1.2" fill="#131211"/></g>
+              </svg>
+              <span class="parade-shadow"></span>
+            </button>
+            <!-- 5. Mint Bean -->
+            <button type="button" class="parade-pet" aria-label="Mint Bean Yogi">
+              <svg width="64" height="64" viewBox="0 0 32 32" fill="none">
+                <g transform="rotate(12 16 16)">
+                  <rect x="6" y="4.5" width="20" height="23" rx="10" fill="#52C47C"/>
+                  <g data-track-eyes><rect x="11.6" y="13.3" width="2.3" height="4.6" rx="1.15" fill="#131211"/><rect x="18.1" y="13.3" width="2.3" height="4.6" rx="1.15" fill="#131211"/></g>
+                </g>
+              </svg>
+              <span class="parade-shadow"></span>
+            </button>
+            <!-- 6. Seafoam Clover -->
+            <button type="button" class="parade-pet" aria-label="Seafoam Clover Yogi">
+              <svg width="64" height="64" viewBox="0 0 32 32" fill="none">
+                <path d="M16 4C20 4 22.5 6.8 22.5 9.8C25.5 9.8 28 12.2 28 16C28 19.8 25.5 22.2 22.5 22.2C22.5 25.2 20 28 16 28C12 28 9.5 25.2 9.5 22.2C6.5 22.2 4 19.8 4 16C4 12.2 6.5 9.8 9.5 9.8C9.5 6.8 12 4 16 4Z" fill="#4FBBA8"/>
+                <g data-track-eyes><rect x="11.5" y="13.6" width="2.4" height="4.8" rx="1.2" fill="#131211"/><rect x="18.1" y="13.6" width="2.4" height="4.8" rx="1.2" fill="#131211"/></g>
+              </svg>
+              <span class="parade-shadow"></span>
+            </button>
+            <!-- 7. Cobalt Squircle -->
+            <button type="button" class="parade-pet" aria-label="Cobalt Squircle Yogi">
+              <svg width="64" height="64" viewBox="0 0 32 32" fill="none">
+                <rect x="4.5" y="4.5" width="23" height="23" rx="8.5" fill="#4080FF"/>
+                <g data-track-eyes><rect x="11.5" y="13.5" width="2.4" height="4.8" rx="1.2" fill="#131211"/><rect x="18.1" y="13.5" width="2.4" height="4.8" rx="1.2" fill="#131211"/></g>
+              </svg>
+              <span class="parade-shadow"></span>
+            </button>
+            <!-- 8. Violet Orb -->
+            <button type="button" class="parade-pet" aria-label="Violet Orb Yogi">
+              <svg width="64" height="64" viewBox="0 0 32 32" fill="none">
+                <circle cx="16" cy="16" r="12" fill="#885CF5"/>
+                <g data-track-eyes><rect x="11.5" y="13.5" width="2.4" height="4.8" rx="1.2" fill="#FFFFFF"/><rect x="18.1" y="13.5" width="2.4" height="4.8" rx="1.2" fill="#FFFFFF"/></g>
+              </svg>
+              <span class="parade-shadow"></span>
+            </button>
+          </div>
+        </div>
       </div>
-      <div class="stagebox">
-        <div class="screen" role="img" aria-label="예시 화면: 선택한 승인 방식에 따라 요기가 승인을 기다리거나, 직접 누르거나, 기존 글을 고치거나, 위치만 가리킵니다.">
-          <div class="mock" aria-hidden="true">
-            <div class="mbar"><i></i><i></i><i></i><span>team.example/notice</span></div>
-            <div class="view">
-              <div class="pg form">
-                <div class="site"><i></i>공지 편집</div>
-                <label>공지 내용</label>
-                <div class="field"><span class="old">회의는 3시에 시작합니다.</span><span class="new">회의는 4시로 변경되었습니다.</span></div>
-                <div class="hbtn">도움말 열기</div>
-                <div class="help">공지는 저장 전까지 나에게만 보여요.</div>
+    </section>
+
+    <div class="wrap"><div class="gb-divider"></div></div>
+
+    <!-- 5. Interactive 2-Column Scroll-Reveal Bento Showcase -->
+    <section class="block" id="features">
+      <div class="wrap">
+        <div class="sec-head" data-reveal>
+          <div class="sec-eyebrow">What Yogi can do</div>
+          <h2>단순한 챗봇이 아닌, 화면 위에서 직접 움직이는 실행 하네스.</h2>
+          <p>사이드 패널에서 깔끔하게 대화하고, 웹페이지 위에서는 60fps 커서·자막·손그림으로 정확히 보여 줍니다.</p>
+        </div>
+
+        <div class="bento">
+          <article class="bento-card" data-reveal>
+            <h3>1–2초 고속 브라우저 실행 · 정확한 입력</h3>
+            <p>검색창과 리치 에디터까지 놓치지 않고 1–2초 내로 정확하게 입력하며, Esc 또는 마우스 움직임으로 언제든 즉시 제어권을 가져올 수 있어요.</p>
+            <div class="bento-inner">
+              <div class="bento-live-bar">
+                <span class="control-dot-badge">내가 제어 중</span>
+                <span class="mini-pill">1–2s / step</span>
               </div>
-              <div class="banner">요기가 조작 중 · 잠시 마우스와 키보드를 사용하지 마세요</div>
-              <div class="ycur"><svg viewBox="0 0 24 24"><path d="M3.2 2.4 21 9.6l-7.6 2.9-3 7.9z" fill="#8062E8" stroke="#2c2150" stroke-width="1.1" stroke-linejoin="round"/></svg></div>
-              <div class="bubble">여기를 누르면 돼요</div>
-              <div class="ypanel">
-                <div class="t"><img src="assets/logo.png" alt="">요기</div>
-                <div class="mode">
-                  <span data-s="0">◇ 항상 확인</span><span data-s="1">◇ 안전한 조작 자동</span>
-                  <span data-s="2">◇ 브라우저 자동 조작</span><span data-s="3">◇ 안내만</span>
+              <div class="check-list">
+                <div class="check-row"><span class="check-icon">✓</span><span>검색칸·리치 에디터까지 정확한 직접 입력</span></div>
+                <div class="check-row"><span class="check-icon">✓</span><span>60fps 물리 곡선 커서 · 부드러운 클릭 리플</span></div>
+              </div>
+            </div>
+          </article>
+
+          <article class="bento-card" data-reveal>
+            <h3>마크다운 요약 · 진행 체크리스트 · 대화 기록</h3>
+            <p>긴 페이지와 비교표를 표·굵기·코드 복사 버튼이 담긴 마크다운으로 정리하고, 이전 대화를 검색해 언제든 이어갈 수 있어요.</p>
+            <div class="bento-inner">
+              <div class="mini-mock-url">encyclopedia.example · 모두의 백과</div>
+              <div class="check-list">
+                <div class="check-row"><span class="check-icon">✓</span><span>검색칸 입력 및 비교표 핵심 항목 추출</span></div>
+                <div class="check-row"><span class="check-icon">✓</span><span>마크다운 표 + 복사 버튼으로 요약 완료</span></div>
+                <div class="check-row"><span class="check-icon">✓</span><span>대화 기록 자동 저장 · 검색 및 이어하기</span></div>
+              </div>
+            </div>
+          </article>
+
+          <article class="bento-card" data-reveal>
+            <h3>캔버스 자유 손그림 · 화면 주석 · 선명한 자막</h3>
+            <p>지오지브라·화이트보드 같은 캔버스 위에서 직접 함수 곡선과 도형을 그리고, 화면 어디든 박스·원·화살표와 하단 자막으로 짚어 줘요.</p>
+            <div class="bento-inner">
+              <span class="mini-pill">draw_canvas · annotate</span>
+              <p style="margin-top:10px;font-size:13.5px;color:var(--body)">“여기가 극댓값 (-1, 2)이에요! 삼차함수 곡선과 핵심 포인트를 화면에 바로 표시해 드릴게요.”</p>
+            </div>
+          </article>
+
+          <article class="bento-card" data-reveal>
+            <h3>끊김 없는 실시간 음성 · 최대 6개 탭 동시 실행</h3>
+            <p>Alt+Shift+V로 어느 탭에서나 즉시 말하고 중간에 끼어들 수 있어요. Pro는 2개 탭, Max는 최대 6개 탭을 동시에 실행합니다.</p>
+            <div class="bento-inner">
+              <div class="bento-live-bar">
+                <span class="mini-wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+                <span class="mini-pill">Alt+Shift+V</span>
+              </div>
+              <div class="check-list">
+                <div class="check-row"><span class="check-icon">✓</span><span>어느 탭에서나 Alt+Shift+V 실시간 양방향 음성</span></div>
+                <div class="check-row"><span class="check-icon">✓</span><span>Pro 동시 2탭 · Max 동시 6탭 병렬 작업 전환</span></div>
+              </div>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <div class="wrap"><div class="gb-divider"></div></div>
+
+    <!-- 6. Stacked Editorial Before/After Case Cards -->
+    <section class="block" id="cases">
+      <div class="wrap">
+        <div class="sec-head" data-reveal>
+          <div class="sec-eyebrow">Real Workflows</div>
+          <h2>실제 작업 흐름이 이렇게 달라집니다.</h2>
+          <p>복잡한 비교 조사부터 수학 그래프 작도, 다중 탭 반복 업무까지 요기가 차분하게 끝냅니다.</p>
+        </div>
+
+        <div class="cases-stack">
+          <article class="case-card" data-reveal>
+            <div class="case-left">
+              <span class="mini-pill">리서치 · 비교 요약</span>
+              <h3>여러 페이지를 일일이 열어 복사·정리하던 조사를 한 번에.</h3>
+              <div class="ba-grid">
+                <div class="ba-box">
+                  <div class="ba-label">Before</div>
+                  <div class="ba-text">탭 8개 오가며 수동 복사 · 18분 소요</div>
                 </div>
-                <div class="st">
-                  <span data-s="0">‘도움말 열기’를 눌러도 될까요?<br><i class="ok" style="font-style:normal">이번 클릭 허용</i></span>
-                  <span data-s="1">도움말을 열었어요. 승인 없이 이어서 진행해요.</span>
-                  <span data-s="2">기존 내용을 다시 확인하고 요청대로 고쳤어요.</span>
-                  <span data-s="3">위치만 알려 드려요. 클릭은 직접 하세요.</span>
+                <div class="ba-box after">
+                  <div class="ba-label">After</div>
+                  <div class="ba-text">검색·비교표·출처 링크 자동 정리 · 42초 완료</div>
                 </div>
               </div>
             </div>
+            <div class="case-right">
+              <div class="check-list">
+                <div class="check-row"><span class="check-icon">✓</span><span>검색 결과 핵심 항목 자동 추출</span></div>
+                <div class="check-row"><span class="check-icon">✓</span><span>마크다운 비교표 + 1클릭 복사 제공</span></div>
+              </div>
+              <div class="case-pet-bubble">
+                <svg width="26" height="26" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+                  <circle cx="16" cy="16" r="12" fill="#885CF5"/>
+                  <g data-track-eyes><rect x="11.5" y="13.5" width="2.4" height="4.8" rx="1.2" fill="#FFFFFF"/><rect x="18.1" y="13.5" width="2.4" height="4.8" rx="1.2" fill="#FFFFFF"/></g>
+                </svg>
+                <span>“비교표를 마크다운으로 정리해 두었어요!”</span>
+              </div>
+            </div>
+          </article>
+
+          <article class="case-card" data-reveal>
+            <div class="case-left">
+              <span class="mini-pill">학습 · 지오지브라 캔버스</span>
+              <h3>눈으로만 보던 설명 대신 캔버스 위에 직접 그려 줍니다.</h3>
+              <div class="ba-grid">
+                <div class="ba-box">
+                  <div class="ba-label">Before</div>
+                  <div class="ba-text">수식 입력과 그래프 해석에 막혀 시간 소요</div>
+                </div>
+                <div class="ba-box after">
+                  <div class="ba-label">After</div>
+                  <div class="ba-text">캔버스 직접 곡선 작도 + 극댓값 자막 안내</div>
+                </div>
+              </div>
+            </div>
+            <div class="case-right">
+              <div class="check-list">
+                <div class="check-row"><span class="check-icon">✓</span><span>캔버스 좌표 계산 후 부드러운 곡선 작도</span></div>
+                <div class="check-row"><span class="check-icon">✓</span><span>코랄 박스·화살표·하단 자막으로 핵심 포인트 강조</span></div>
+              </div>
+              <div class="case-pet-bubble">
+                <svg width="26" height="26" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+                  <path d="M16 4C20 4 22.5 6.8 22.5 9.8C25.5 9.8 28 12.2 28 16C28 19.8 25.5 22.2 22.5 22.2C22.5 25.2 20 28 16 28C12 28 9.5 25.2 9.5 22.2C6.5 22.2 4 19.8 4 16C4 12.2 6.5 9.8 9.5 9.8C9.5 6.8 12 4 16 4Z" fill="#4FBBA8"/>
+                  <g data-track-eyes><rect x="11.5" y="13.5" width="2.4" height="4.8" rx="1.2" fill="#131211"/><rect x="18.1" y="13.5" width="2.4" height="4.8" rx="1.2" fill="#131211"/></g>
+                </svg>
+                <span>“(-1, 2) 극댓값 위치를 화면에 동그라미로 짚었어요!”</span>
+              </div>
+            </div>
+          </article>
+
+          <article class="case-card" data-reveal>
+            <div class="case-left">
+              <span class="mini-pill">멀티탭 반복 업무 · 안전 확인</span>
+              <h3>속도는 빠르게, 결제·전송·삭제 앞에서는 항상 멈춤.</h3>
+              <div class="ba-grid">
+                <div class="ba-box">
+                  <div class="ba-label">Before</div>
+                  <div class="ba-text">한 번에 1창씩 수동 반복 입력</div>
+                </div>
+                <div class="ba-box after">
+                  <div class="ba-label">After</div>
+                  <div class="ba-text">최대 6탭 동시 실행 · 민감 작업 전 자동 일시정지</div>
+                </div>
+              </div>
+            </div>
+            <div class="case-right">
+              <div class="check-list">
+                <div class="check-row"><span class="check-icon">✓</span><span>결제·전송·삭제·비밀번호 입력 시 확인 카드 대기</span></div>
+                <div class="check-row"><span class="check-icon">✓</span><span>질문 카드 안 직접 타이핑 답변 후 즉시 재개</span></div>
+              </div>
+              <div class="case-pet-bubble">
+                <svg width="26" height="26" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+                  <rect x="4.5" y="4.5" width="23" height="23" rx="8.5" fill="#4080FF"/>
+                  <g data-track-eyes><rect x="11.5" y="13.5" width="2.4" height="4.8" rx="1.2" fill="#131211"/><rect x="18.1" y="13.5" width="2.4" height="4.8" rx="1.2" fill="#131211"/></g>
+                </svg>
+                <span>“전송 전에 사용자 확인을 기다리고 있어요.”</span>
+              </div>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <div class="wrap"><div class="gb-divider"></div></div>
+
+    <!-- 7. Interactive 6-Shape Dots Character Studio -->
+    <section class="block" id="character">
+      <div class="wrap">
+        <div class="sec-head" data-reveal>
+          <div class="sec-eyebrow">Character Studio</div>
+          <h2>나만의 살아 있는 요기, 그리고 커스텀 펫까지.</h2>
+          <p>6가지 오가닉 형태·색상·눈 표정·액세서리를 조합해 보세요. 마우스를 따라 눈이 움직여요.</p>
+        </div>
+
+        <div class="studio-shell" data-reveal>
+          <div class="studio-stage">
+            <div class="studio-orb" id="landingCharPreview"></div>
+            <strong id="landingCharLabel" style="font-size:16px"></strong>
+            <span style="font-size:12.5px;color:var(--muted)">사이드 패널 · 모서리 펫 · 실시간 커서에 모두 반영돼요</span>
+          </div>
+
+          <div class="studio-controls">
+            <div>
+              <div class="ctrl-group-label">형태</div>
+              <div class="opt-row" id="lShapeRow">
+                <button type="button" class="opt-btn" data-l-shape="cursor" aria-pressed="true">요기 커서</button>
+                <button type="button" class="opt-btn" data-l-shape="orb" aria-pressed="false">오브</button>
+                <button type="button" class="opt-btn" data-l-shape="clover" aria-pressed="false">클로버</button>
+                <button type="button" class="opt-btn" data-l-shape="bean" aria-pressed="false">빈</button>
+                <button type="button" class="opt-btn" data-l-shape="squircle" aria-pressed="false">라운드 배지</button>
+                <button type="button" class="opt-btn" data-l-shape="dome" aria-pressed="false">돔</button>
+              </div>
+            </div>
+
+            <div>
+              <div class="ctrl-group-label">색상 팔레트</div>
+              <div class="opt-row" id="lColorRow">
+                <button type="button" class="swatch-btn" data-l-color="#885cf5" style="background:#885cf5" aria-pressed="true" aria-label="Yogi Violet"></button>
+                <button type="button" class="swatch-btn" data-l-color="#52c47c" style="background:#52c47c" aria-pressed="false" aria-label="Mint"></button>
+                <button type="button" class="swatch-btn" data-l-color="#4080ff" style="background:#4080ff" aria-pressed="false" aria-label="Cobalt"></button>
+                <button type="button" class="swatch-btn" data-l-color="#1b1a18" style="background:#1b1a18" aria-pressed="false" aria-label="Obsidian"></button>
+                <button type="button" class="swatch-btn" data-l-color="#f97316" style="background:#f97316" aria-pressed="false" aria-label="Tangerine"></button>
+                <button type="button" class="swatch-btn" data-l-color="#ef4444" style="background:#ef4444" aria-pressed="false" aria-label="Coral"></button>
+                <button type="button" class="swatch-btn" data-l-color="#4fbba8" style="background:#4fbba8" aria-pressed="false" aria-label="Seafoam"></button>
+                <button type="button" class="swatch-btn" data-l-color="#f59e0b" style="background:#f59e0b" aria-pressed="false" aria-label="Gold"></button>
+              </div>
+            </div>
+
+            <div>
+              <div class="ctrl-group-label">눈 표정</div>
+              <div class="opt-row" id="lEyesRow">
+                <button type="button" class="opt-btn" data-l-eyes="classic" aria-pressed="true">기본 눈</button>
+                <button type="button" class="opt-btn" data-l-eyes="happy" aria-pressed="false">미소</button>
+                <button type="button" class="opt-btn" data-l-eyes="wink" aria-pressed="false">윙크</button>
+                <button type="button" class="opt-btn" data-l-eyes="star" aria-pressed="false">반짝</button>
+                <button type="button" class="opt-btn" data-l-eyes="dot" aria-pressed="false">도트</button>
+              </div>
+            </div>
+
+            <div>
+              <div class="ctrl-group-label">액세서리</div>
+              <div class="opt-row" id="lAccRow">
+                <button type="button" class="opt-btn" data-l-acc="glasses" aria-pressed="false">안경</button>
+                <button type="button" class="opt-btn" data-l-acc="halo" aria-pressed="false">링</button>
+                <button type="button" class="opt-btn" data-l-acc="cap" aria-pressed="false">모자</button>
+                <button type="button" class="opt-btn" data-l-acc="sparkles" aria-pressed="false">반짝이</button>
+              </div>
+            </div>
+
+            <div class="pets-callout">
+              <span><strong>Pro · Max 전용:</strong> ChatGPT Pets 규격(.codex-pet.zip) 및 투명 PNG/WEBP/GIF 커스텀 펫을 올려 요기 커서로 움직일 수 있어요.</span>
+              <span class="mini-pill">Pro · Max</span>
+            </div>
           </div>
         </div>
-        <p class="caption">이해를 돕기 위한 예시 화면입니다.</p>
+      </div>
+    </section>
+
+    <div class="wrap"><div class="gb-divider"></div></div>
+
+    <!-- 8. Dual KRW/USD Pricing with 2-Months-Free Annual Discount -->
+    <section class="block" id="pricing">
+      <div class="wrap">
+        <div class="sec-head" data-reveal>
+          <div class="sec-eyebrow">Pricing</div>
+          <h2>$20 구독의 절반 이하 가격, 추가 요금 0원.</h2>
+          <p>한국(KRW)과 해외(USD) 모두 투명한 정액 예산으로 보호되며, 연간 선택 시 2개월 무료 혜택과 7일 무료 Pro 체험을 제공합니다.</p>
+        </div>
+
+        <div class="pricing-bar" data-reveal>
+          <div class="seg" role="group" aria-label="Currency">
+            <button type="button" data-p-curr="KRW" aria-pressed="true">한국 원화 (₩)</button>
+            <button type="button" data-p-curr="USD" aria-pressed="false">Global USD ($)</button>
+          </div>
+          <div class="seg" role="group" aria-label="Billing Interval">
+            <button type="button" data-p-int="12" aria-pressed="true">
+              <span>연간</span>
+              <span class="save-glow-pill">2개월 무료 · 17% 할인</span>
+            </button>
+            <button type="button" data-p-int="1" aria-pressed="false">월간</button>
+          </div>
+        </div>
+
+        <div class="price-grid" data-reveal>
+          <article class="price-card">
+            <div class="price-head">
+              <span class="price-name">Free</span>
+              <span class="mini-pill" style="background:var(--elevated);color:var(--muted)">무료 시작</span>
+            </div>
+            <div class="price-val" id="lpFree">0원</div>
+            <div class="price-savings" id="lpFreeSave"></div>
+            <div class="price-sub">0원 · 월 10건 · 매달 1일 초기화</div>
+            <ul class="price-list">
+              <li>월 10건 브라우저 작업 · 동시 1탭</li>
+              <li>마크다운 요약 · 캔버스 그리기 · 대화 기록</li>
+              <li>기본 도트 캐릭터 (4색 + 안경)</li>
+              <li>7일 무료 Pro 체험 1회 제공</li>
+            </ul>
+            <a class="btn btn-secondary" href="https://chromewebstore.google.com/detail/klhgppkgfeldolidgodhgfnchoakdbol" target="_blank" rel="noopener noreferrer">무료로 시작하기</a>
+          </article>
+
+          <article class="price-card featured">
+            <div class="price-head">
+              <span class="price-name">Yogi Pro</span>
+              <span class="mini-pill">추천 · 7일 무료 체험</span>
+            </div>
+            <div class="price-val" id="lpPro"></div>
+            <div class="price-savings" id="lpProSave"></div>
+            <div class="price-sub" id="lpProSub">월 9,900원 · 연 99,000원 (USD $7.99 / $79.90)</div>
+            <ul class="price-list">
+              <li>월 AI 예산 8,900원 (매월 결제일 초기화 · 초과 과금 없음)</li>
+              <li>최대 2개 탭 동시 자동 실행</li>
+              <li>최대 256단계 긴 작업 · 음성 한도 2배 확대</li>
+              <li>전체 6종 캐릭터 + 커스텀 펫(.codex-pet.zip) 업로드</li>
+            </ul>
+            <a class="btn btn-primary" href="https://chromewebstore.google.com/detail/klhgppkgfeldolidgodhgfnchoakdbol" target="_blank" rel="noopener noreferrer">7일 무료로 Pro 체험하기</a>
+          </article>
+
+          <article class="price-card">
+            <div class="price-head">
+              <span class="price-name">Yogi Max</span>
+              <span class="mini-pill">파워 유저 · 6탭</span>
+            </div>
+            <div class="price-val" id="lpMax"></div>
+            <div class="price-savings" id="lpMaxSave"></div>
+            <div class="price-sub" id="lpMaxSub">월 19,900원 · 연 199,000원 (USD $15.99 / $159.90)</div>
+            <ul class="price-list">
+              <li>월 AI 예산 18,900원 (매월 결제일 초기화 · 초과 과금 없음)</li>
+              <li>최대 6개 탭 동시 병렬 실행</li>
+              <li>최대 512단계 초장기 작업 · 실시간 음성 한도 6배</li>
+              <li>전체 스튜디오 + 커스텀 펫 업로드 무제한</li>
+            </ul>
+            <a class="btn btn-secondary" href="https://chromewebstore.google.com/detail/klhgppkgfeldolidgodhgfnchoakdbol" target="_blank" rel="noopener noreferrer">Max 시작하기</a>
+          </article>
+        </div>
+
+        <p class="price-note">기존 그로블 구독자분들은 기존 계약 조건 그대로 끊김 없이 유지됩니다. 체험 종료 2일 전 알림으로 원치 않으면 클릭 한 번으로 무료로 돌아갈 수 있어요.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap foot-inner">
+      <span>© Yogi · 크롬 AI 브라우저 동반자</span>
+      <div class="foot-links">
+        <a href="https://chromewebstore.google.com/detail/klhgppkgfeldolidgodhgfnchoakdbol" target="_blank" rel="noopener noreferrer">Chrome 웹 스토어</a>
+        <a href="privacy.html">개인정보처리방침</a>
+        <a href="/feedback" target="_blank" rel="noopener noreferrer">개선 의견</a>
+        <a href="https://github.com/HarryXDhoy/yogi" target="_blank" rel="noopener noreferrer">GitHub</a>
       </div>
     </div>
-  </div>
-</section>
+  </footer>
 
-<!-- Example requests -->
-<section class="band" aria-label="요기에게 맡길 수 있는 일 예시">
-  <div class="row" style="--dir:-1"><div class="track">
-    <span>고래를 검색해서 고래 문서를 열어줘</span><span>한 화면 아래로 스크롤해줘</span><span>도움말 어디 있어?</span><span>y=ax² 그래프를 그려줘</span><span>맨 위로 올려줘</span>
-  </div></div>
-  <div class="row" style="--dir:1"><div class="track">
-    <span>이 셀에 1부터 3까지 출력하는 for문을 써줘</span><span>검색칸이 어디야?</span><span>이 칸에 인사말 초안을 써줘</span><span>페이지 맨 아래로 내려줘</span><span>a 슬라이더를 음수로 조절해줘</span>
-  </div></div>
-</section>
+  <script src="english.js"></script>
+  <script src="language.js"></script>
+  <script>
+    (() => {
+      const root = document.documentElement;
+      const isEn = () => root.lang === 'en';
+      const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-<!-- Voice -->
-<section class="block voice">
-  <div class="wrap">
-    <p class="eyebrow reveal">목소리</p>
-    <h2 class="reveal">“요기야”라고<br>부르면 돼요.</h2>
-    <p class="lead reveal">음성 호출을 켜면 말로 부탁하고, 안내도 선택한 언어로 들을 수 있어요. 탭을 떠나거나 패널을 닫으면 마이크는 꺼집니다.</p>
-    <div class="wave reveal" aria-hidden="true"></div>
-    <p class="heard reveal" aria-hidden="true"><span></span></p>
-    <div class="says reveal">
-      <span>“요기야, 도움말 어디 있어?”</span>
-      <span>“요기야, 맨 아래로 내려줘.”</span>
-      <span>“요기야, 고래를 검색해줘.”</span>
-    </div>
-  </div>
-</section>
-
-<!-- Plans -->
-<section class="block" id="models">
-  <div class="wrap">
-    <div class="head">
-      <p class="eyebrow reveal">이용 요금</p>
-      <h2 class="reveal">무료로 시작하세요</h2>
-      <p class="lead reveal">Google로 로그인하면 요기에서 AI를 쓸 수 있어요. 이용권에서 남은 사용량과 갱신일을 확인하세요.</p>
-    </div>
-    <div class="plan-grid">
-      <div class="glass reveal"><small>0원 · 월 10건</small><h3>무료</h3><p>매달 웹 작업 10건을 맡길 수 있어요. 한 가지 부탁에 여러 단계가 필요해도 한 건이에요.</p></div>
-      <div class="glass reveal"><small>월 4,900원 · 연 53,900원</small><h3>요기 Pro</h3><p>월간 4,900원 또는 연간 53,900원. 부가세 포함이며 매달 AI 예산 4,500원을 받아요. 추가 요금 없이 예산 안에서 멈춰요.</p></div>
-      <div class="glass reveal"><small>긴 작업 · 확장 옵션</small><h3>요기 Max</h3><p>더 넉넉한 월간 AI 예산으로 긴 조사와 여러 탭 작업을 끊김 없이 이어갈 수 있어요. 지금 이용 가능한 조건은 설정에서 확인하세요.</p></div>
-    </div>
-  </div>
-</section>
-
-<!-- Safety -->
-<section class="block safe" id="trust">
-  <div class="wrap">
-    <div class="head">
-      <p class="eyebrow reveal">안전</p>
-      <h2 class="reveal"><em>결제·전송·삭제</em>는<br>요기가 누르지 않아요.</h2>
-      <p class="lead reveal">어느 승인 방식에서든 결과가 남는 일과 코드 실행은 사용자가 직접 합니다.</p>
-    </div>
-    <div class="grid3">
-      <div class="glass reveal"><h3>필요한 화면 정보만 보내요</h3><p>질문과 지금 화면에 보이는 글, 버튼·입력칸의 이름과 상태를 모델에 보냅니다. 입력칸에 이미 적힌 글과 코드, 대화창의 내용은 보내지 않아요.</p></div>
-      <div class="glass reveal"><h3>언제든 멈출 수 있어요</h3><p>상태 표시줄에서 요기가 지금 하는 일을 볼 수 있어요. <kbd>Esc</kbd>를 누르면 바로 멈춰요. Pro와 Max는 긴 작업에서 진행 상황이 확인되면 다음 단계로 이어갑니다.</p></div>
-      <div class="glass reveal"><h3>부른 탭에서만 시작해요</h3><p>아이콘이나 단축키로 호출한 탭에서 시작하고, 다른 사이트는 Chrome에서 접근을 허용했을 때만 이어갑니다.</p></div>
-    </div>
-  </div>
-</section>
-
-<!-- Finale / install -->
-<section class="block finale" id="install">
-  <div class="risers" aria-hidden="true">
-    <svg style="--l:8%;--s:26px;--t:15s;--dl:-3s" viewBox="0 0 24 24"><path d="M3.2 2.4 21 9.6l-7.6 2.9-3 7.9z" fill="#8062E8"/></svg>
-    <svg style="--l:24%;--s:16px;--t:21s;--dl:-12s" viewBox="0 0 24 24"><path d="M3.2 2.4 21 9.6l-7.6 2.9-3 7.9z" fill="#54DAB8"/></svg>
-    <svg style="--l:43%;--s:34px;--t:18s;--dl:-8s" viewBox="0 0 24 24"><path d="M3.2 2.4 21 9.6l-7.6 2.9-3 7.9z" fill="#b7a2ff"/></svg>
-    <svg style="--l:63%;--s:20px;--t:24s;--dl:-17s" viewBox="0 0 24 24"><path d="M3.2 2.4 21 9.6l-7.6 2.9-3 7.9z" fill="#FF8A72"/></svg>
-    <svg style="--l:79%;--s:28px;--t:16s;--dl:-1s" viewBox="0 0 24 24"><path d="M3.2 2.4 21 9.6l-7.6 2.9-3 7.9z" fill="#8062E8"/></svg>
-    <svg style="--l:92%;--s:18px;--t:22s;--dl:-10s" viewBox="0 0 24 24"><path d="M3.2 2.4 21 9.6l-7.6 2.9-3 7.9z" fill="#538AE3"/></svg>
-  </div>
-  <div class="wrap">
-    <h2 class="reveal">오늘 하던 일부터<br>맡겨 보세요.</h2>
-    <p class="lead reveal">Chrome 웹 스토어에서 바로 추가하거나, 아래 순서대로 ZIP을 설치할 수 있어요.</p>
-    <div class="idemo reveal" data-step="0" aria-hidden="true">
-      <div class="istage">
-        <div class="ibar"><i></i><i></i><i></i>
-          <div class="iaddr"><span class="a-zip">다운로드</span><span class="a-ext">chrome://extensions</span><span class="a-web">https://example.com</span></div>
-          <div class="ipuz"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M20.5 11H19V7a2 2 0 0 0-2-2h-4V3.5a2.5 2.5 0 0 0-5 0V5H4a2 2 0 0 0-2 2v3.8h1.5a2.7 2.7 0 0 1 0 5.4H2V20a2 2 0 0 0 2 2h3.8v-1.5a2.7 2.7 0 0 1 5.4 0V22H17a2 2 0 0 0 2-2v-4h1.5a2.5 2.5 0 0 0 0-5z"/></svg></div>
-        </div>
-        <div class="iframe f-zip">
-          <div class="ifile zip"><svg viewBox="0 0 24 24"><path d="M5 2.5h9.5L19 7v13c0 .8-.7 1.5-1.5 1.5h-11C5.700 21.500 5 20.800 5 20z" fill="#fff" stroke="#b9aad6"/><path d="M14.500 2.500V7H19" fill="#efe9fb" stroke="#b9aad6"/><path d="M9 4h1.500v1.500H9zM10.500 5.500H12V7h-1.500zM9 7h1.500v1.500H9zM10.500 8.500H12V10h-1.500zM9 10h3v3.500H9z" fill="#8062E8"/></svg>extension.zip</div>
-          <svg class="iarrow" viewBox="0 0 52 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 7h46M42 2l6 5-6 5"/></svg>
-          <div class="ifile dir"><svg viewBox="0 0 24 24"><path d="M2.5 6.2c0-1 .8-1.7 1.7-1.7h5l2 2.3h8.6c1 0 1.7.8 1.7 1.7v9.3c0 1-.8 1.7-1.7 1.7H4.2c-1 0-1.7-.8-1.7-1.7z" fill="#8062E8"/><path d="M2.5 9.6h19v8.2c0 1-.8 1.7-1.7 1.7H4.2c-1 0-1.7-.8-1.7-1.7z" fill="#A48BF5"/></svg>extension</div>
-          <p class="inote">압축을 풀면 나오는 폴더를 계속 보관하세요</p>
-        </div>
-        <div class="iframe f-ext">
-          <div class="ihead"><b>확장 프로그램</b><span>개발자 모드<i class="itog"></i></span></div>
-          <div class="itools"><span>압축해제된 확장 프로그램을 로드합니다</span><span>확장 프로그램 패키징</span><span>업데이트</span></div>
-          <div class="icards">
-            <div class="icard ph"><i></i><i></i><i></i></div>
-            <div class="icard yogi"><div class="t"><img src="assets/logo.png" alt="">요기</div><p>웹페이지에서 할 일을 맡기는 확장</p><i class="itog" style="display:block"></i></div>
-          </div>
-          <div class="ishade"></div>
-          <div class="ipick"><b>확장 프로그램 폴더 선택</b>
-            <div class="row other"><svg viewBox="0 0 24 24"><path d="M2.5 6.2c0-1 .8-1.7 1.7-1.7h5l2 2.3h8.6c1 0 1.7.8 1.7 1.7v9.3c0 1-.8 1.7-1.7 1.7H4.2c-1 0-1.7-.8-1.7-1.7z" fill="#8062E8"/><path d="M2.5 9.6h19v8.2c0 1-.8 1.7-1.7 1.7H4.2c-1 0-1.7-.8-1.7-1.7z" fill="#A48BF5"/></svg>사진</div>
-            <div class="row pick"><svg viewBox="0 0 24 24"><path d="M2.5 6.2c0-1 .8-1.7 1.7-1.7h5l2 2.3h8.6c1 0 1.7.8 1.7 1.7v9.3c0 1-.8 1.7-1.7 1.7H4.2c-1 0-1.7-.8-1.7-1.7z" fill="#8062E8"/><path d="M2.5 9.6h19v8.2c0 1-.8 1.7-1.7 1.7H4.2c-1 0-1.7-.8-1.7-1.7z" fill="#A48BF5"/></svg>extension</div>
-            <div class="acts"><span>취소</span><span>선택</span></div>
-          </div>
-        </div>
-        <div class="iframe f-web">
-          <div class="hero-ph"></div><div class="line" style="width:52%"></div><div class="line" style="width:40%"></div><div class="line" style="width:46%"></div>
-          <div class="imenu"><small>확장 프로그램</small><div><img src="assets/logo.png" alt="">요기</div></div>
-          <div class="iyogi"><div class="t"><img src="assets/logo.png" alt="">요기</div><div class="f">이 페이지에서 무엇을 할까요?<b>↑</b></div></div>
-        </div>
-        <div class="iptr"><svg viewBox="0 0 24 24"><path d="M5 2.500v17l4.300-4 2.700 6.200 2.900-1.300-2.700-6H18z" fill="#17131f" stroke="#fff" stroke-width="1.400" stroke-linejoin="round"/></svg></div>
-      </div>
-    </div>
-    <button class="ictl" type="button">❚❚ 잠시 멈춤</button>
-    <ol>
-      <li class="reveal" style="--t:4.8s"><button type="button">폴더 준비</button>받은 ZIP의 압축을 풀고 <code>extension</code> 폴더를 계속 보관할 위치에 둡니다.</li>
-      <li class="reveal" style="--t:5.2s"><button type="button">개발자 모드</button>주소창에 <code>chrome://extensions</code>를 입력하고 개발자 모드를 켭니다.</li>
-      <li class="reveal" style="--t:6.8s"><button type="button">확장 로드</button>‘압축해제된 확장 프로그램을 로드합니다’를 누르고 <code>extension</code> 폴더를 고릅니다.</li>
-      <li class="reveal" style="--t:6s"><button type="button">요기 열기</button>웹페이지에서 퍼즐 메뉴의 요기를 누르거나 단축키를 누릅니다.</li>
-    </ol>
-    <div class="cta reveal">
-      <a class="btn" href="https://chromewebstore.google.com/detail/%EC%9A%94%EA%B8%B0/klhgppkgfeldolidgodhgfnchoakdbol">Chrome 웹 스토어에서 설치</a>
-      <a class="btn ghost" href="https://github.com/HarryXDhoy/yogi/raw/refs/heads/main/extension.zip" data-download>요기 ZIP 내려받기</a>
-    </div>
-    <div class="cta reveal" style="margin-top:26px">
-      <span><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>Y</kbd></span>
-      <span style="color:var(--dim)">macOS</span>
-      <span><kbd>⌥</kbd> <kbd>⇧</kbd> <kbd>Y</kbd></span>
-    </div>
-    <p class="req reveal">Windows · macOS · Linux의 데스크톱 Google Chrome 116 이상 · 단축키는 <code>chrome://extensions/shortcuts</code>에서 바꿀 수 있어요.</p>
-    <p class="limits reveal">Chrome 내부 페이지, 닫힌 Shadow DOM과 다른 출처의 iframe 안에 있는 조작 요소, 그림으로만 표현된 버튼은 아직 지원 범위가 제한됩니다.</p>
-  </div>
-</section>
-
-</main>
-
-<footer>
-  <div class="wrap">
-    <a class="brand" href="#top"><img src="assets/logo.png" alt="">요기</a>
-    <div class="meta">
-      <a class="feedbackLink" href="/feedback" target="_blank" rel="noopener noreferrer" aria-label="개선 의견 보내기 (새 탭에서 열림)">개선 의견 보내기 <span aria-hidden="true">↗</span></a>
-      <a href="#trust">안전과 개인정보</a>
-      <a href="https://github.com/HarryXDhoy/yogi/blob/main/PRIVACY.md">개인정보처리방침 · Privacy</a>
-      <span>요기 · Google Chrome 116 이상</span>
-      <span>© 2026 Yogi. All rights reserved.</span>
-    </div>
-  </div>
-</footer>
-
-<script src="english.js"></script>
-<script src="language.js"></script>
-<script>
-(() => {
-  const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
-  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const root = document.documentElement;
-  const hero = document.querySelector('.hero');
-  const band = document.querySelector('.band');
-
-  // Voice waveform bars
-  const wave = document.querySelector('.wave');
-  for (let k = 0; k < 44; k++) {
-    const bar = document.createElement('i');
-    const h = Math.round(100 * Math.abs(Math.sin(k * 0.42)) * (0.35 + 0.65 * Math.sin((k / 43) * Math.PI)));
-    bar.style.setProperty('--h', h);
-    bar.style.setProperty('--k', k);
-    wave.append(bar);
-  }
-
-  // Pinned scenes: scroll position picks the step
-  const nav = document.querySelector('nav');
-  const scenes = [...document.querySelectorAll('.scene')].map((el) => {
-    const chips = [...el.querySelectorAll('.chips button')];
-    const idle = el.dataset.step === '-1';
-    chips.forEach((chip, i) => chip.addEventListener('click', () => {
-      const span = el.offsetHeight - innerHeight;
-      scrollTo({ top: el.offsetTop + ((i + 0.5) / chips.length) * span });
-    }));
-    return { el, chips, idle, count: el.querySelector('.count b') };
-  });
-  let ticking = false;
-  function update() {
-    ticking = false;
-    nav.classList.toggle('scrolled', scrollY > 8);
-    if (!still) {
-      root.style.setProperty('--page', clamp(scrollY / (root.scrollHeight - innerHeight), 0, 1).toFixed(4));
-      if (scrollY < innerHeight * 1.2) hero.style.setProperty('--hp', clamp(scrollY / (innerHeight * 0.8), 0, 1).toFixed(3));
-      band.style.setProperty('--ms', (band.getBoundingClientRect().top * 0.12).toFixed(1));
-    }
-    for (const { el, chips, idle, count } of scenes) {
-      const top = el.getBoundingClientRect().top;
-      const span = el.offsetHeight - innerHeight;
-      const n = chips.length;
-      if (!still && top < innerHeight * 1.2 && top > -el.offsetHeight) {
-        const enter = clamp(1 - top / innerHeight, 0, 1);
-        el.style.setProperty('--in', (1 - Math.pow(1 - enter, 3)).toFixed(3));
-        el.style.setProperty('--p', clamp(-top / span, 0, 1).toFixed(4));
-      }
-      let step = clamp(Math.floor(clamp(-top / span, 0, 0.9999) * n), 0, n - 1);
-      if (idle && top > innerHeight * 0.3) step = -1;
-      if (el.dataset.step !== String(step)) {
-        el.dataset.step = step;
-        chips.forEach((chip, i) => chip.setAttribute('aria-current', i === step));
-        count.textContent = String(Math.max(step, 0) + 1).padStart(2, '0');
-        if (!still) count.animate([{ transform: 'translateY(100%)', opacity: 0 }, { transform: 'none', opacity: 1 }],
-          { duration: 450, easing: 'cubic-bezier(.2,.78,.22,1)' });
-      }
-    }
-  }
-  addEventListener('scroll', () => { if (!ticking) { ticking = true; requestAnimationFrame(update); } }, { passive: true });
-  addEventListener('resize', update);
-  scenes.forEach(({ el }) => { el.dataset.step = 'init'; });
-  update();
-
-  // Example-request band: duplicate each row so the loop is seamless
-  for (const track of document.querySelectorAll('.band .track'))
-    for (const chip of [...track.children]) {
-      const copy = chip.cloneNode(true);
-      copy.setAttribute('aria-hidden', 'true');
-      track.append(copy);
-    }
-
-  // Voice: type out each example phrase in turn and light up its chip
-  const heard = document.querySelector('.heard span');
-  const says = [...document.querySelectorAll('.says span')];
-  if (still) heard.textContent = says[0].textContent;
-  else {
-    let which = 0, at = 0, hold = 0;
-    setInterval(() => {
-      const text = says[which].textContent;
-      if (at <= text.length) {
-        if (at === 0) says.forEach((chip, i) => chip.classList.toggle('on', i === which));
-        heard.textContent = text.slice(0, at++);
-      } else if (++hold > 22) { hold = 0; at = 0; which = (which + 1) % says.length; }
-    }, 70);
-  }
-
-  // Pointer light in the hero, and cards that tilt toward the pointer
-  if (!still && matchMedia('(hover: hover)').matches) {
-    hero.addEventListener('pointermove', (e) => {
-      const r = hero.getBoundingClientRect();
-      hero.style.setProperty('--mx', e.clientX - r.left + 'px');
-      hero.style.setProperty('--my', e.clientY - r.top + 'px');
-    });
-    for (const card of document.querySelectorAll('.glass')) {
-      card.addEventListener('pointerenter', () => card.classList.add('live'));
-      card.addEventListener('pointermove', (e) => {
-        const r = card.getBoundingClientRect();
-        const x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
-        card.style.setProperty('--gx', x * 100 + '%');
-        card.style.setProperty('--gy', y * 100 + '%');
-        card.style.setProperty('--ry', (x - 0.5) * 7 + 'deg');
-        card.style.setProperty('--rx', (0.5 - y) * 7 + 'deg');
+      // Dark-first default + Light warm-ivory toggle
+      const savedTheme = (() => { try { return localStorage.getItem('yogi.theme'); } catch { return null; } })();
+      root.dataset.theme = (savedTheme === 'dark' || savedTheme === 'light') ? savedTheme : 'dark';
+      document.getElementById('themeToggle').addEventListener('click', () => {
+        const next = root.dataset.theme === 'dark' ? 'light' : 'dark';
+        root.dataset.theme = next;
+        try { localStorage.setItem('yogi.theme', next); } catch {}
       });
-      card.addEventListener('pointerleave', () => { card.style.setProperty('--rx', '0deg'); card.style.setProperty('--ry', '0deg'); });
-    }
-  }
 
-  // Install buttons start the zip download, then show the install steps
-  for (const link of document.querySelectorAll('[data-download]'))
-    link.addEventListener('click', () => setTimeout(() => document.querySelector('#install').scrollIntoView(), 400));
+      // Scroll progress hairline + 8-pet parade parallax
+      const progressBar = document.getElementById('scrollProgress');
+      const paradeTrack = document.getElementById('petParadeTrack');
+      let scrollRaf = false;
 
-  // Reveal on scroll
-  if (!('IntersectionObserver' in window)) return;
-  document.documentElement.classList.add('js');
-  const items = document.querySelectorAll('.reveal');
-  const seen = new Map();
-  for (const el of items) {
-    const n = seen.get(el.parentElement) || 0;
-    seen.set(el.parentElement, n + 1);
-    el.style.setProperty('--i', n % 5);
-  }
-  const io = new IntersectionObserver((entries) => {
-    for (const e of entries) if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); }
-  }, { threshold: 0.12, rootMargin: '0px 0px -6% 0px' });
-  items.forEach((el) => io.observe(el));
-})();
-</script>
-<script src="install-demo.js"></script>
-<script defer src="analytics.js"></script>
+      function updateScrollEffects() {
+        scrollRaf = false;
+        const maxScroll = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
+        const ratio = Math.max(0, Math.min(1, window.scrollY / maxScroll));
+        if (progressBar) {
+          progressBar.style.transform = `scaleX(${ratio.toFixed(4)})`;
+        }
+        if (paradeTrack && !reduceMotion) {
+          const rect = paradeTrack.getBoundingClientRect();
+          const vh = window.innerHeight || 800;
+          if (rect.top < vh && rect.bottom > 0) {
+            const p = (rect.top / vh) - 0.4;
+            paradeTrack.style.transform = `translate3d(${(p * -28).toFixed(1)}px, 0, 0)`;
+          }
+        }
+      }
+
+      window.addEventListener('scroll', () => {
+        if (!scrollRaf) {
+          scrollRaf = true;
+          requestAnimationFrame(updateScrollEffects);
+        }
+      }, { passive: true });
+      updateScrollEffects();
+
+      // IntersectionObserver scroll-reveal
+      const revealEls = [...document.querySelectorAll('[data-reveal]')];
+      if (!reduceMotion && 'IntersectionObserver' in window) {
+        const obs = new IntersectionObserver((entries) => {
+          for (const entry of entries) {
+            if (entry.isIntersecting) {
+              entry.target.dataset.reveal = 'visible';
+              obs.unobserve(entry.target);
+            }
+          }
+        }, { threshold: 0.12, rootMargin: '0px 0px -30px 0px' });
+        revealEls.forEach((el) => obs.observe(el));
+      } else {
+        revealEls.forEach((el) => { el.dataset.reveal = 'visible'; });
+      }
+
+      // Interactive baby-yogi-bot Live App Stage tabs
+      const STAGE_THREADS = {
+        research: {
+          ko: {
+            title: '리서치 요기 · 모두의 백과 비교표 요약',
+            desc: '검색 입력 → 비교표 추출 → 마크다운 표와 복사 버튼을 4초 만에 정리했어요.',
+            badge: '완료 · 1.4s / step',
+          },
+          en: {
+            title: 'Research Yogi · Open Encyclopedia Summary',
+            desc: 'Searched, extracted key traits, and rendered a clean Markdown table with 1-click Copy.',
+            badge: 'Done · 1.4s / step',
+          },
+        },
+        canvas: {
+          ko: {
+            title: '캔버스 요기 · 지오지브라 삼차함수 곡선 작도',
+            desc: '캔버스 위에서 부드러운 함수 곡선을 직접 그리고 극댓값 (-1, 2)을 코랄 원으로 짚었어요.',
+            badge: 'draw_canvas · annotate',
+          },
+          en: {
+            title: 'Canvas Yogi · Direct Math Curve Plotting',
+            desc: 'Plotted the smooth cubic curve directly on <canvas> and circled the local max (-1, 2).',
+            badge: 'draw_canvas · annotate',
+          },
+        },
+        multitab: {
+          ko: {
+            title: '멀티탭 요기 · 최대 6탭 병렬 작업 + 안전 일시정지',
+            desc: '여러 탭에서 동시에 자료를 모으고, 결제·전송·삭제 앞에서는 항상 확인 카드를 띄워요.',
+            badge: '2–6 Tabs · Safety Guard',
+          },
+          en: {
+            title: 'Multi-Tab Yogi · Up to 6 Parallel Tabs + Safety Guard',
+            desc: 'Runs parallel tabs cleanly while pausing before payments, sends, or deletions.',
+            badge: '2–6 Tabs · Safety Guard',
+          },
+        },
+        voice: {
+          ko: {
+            title: '음성 요기 · 어느 탭에서나 Alt+Shift+V 실시간 음성',
+            desc: '새 탭이나 웹페이지 어디서든 말로 지시하고, 말하는 중간에 자연스럽게 끼어들 수 있어요.',
+            badge: 'Alt+Shift+V · Live',
+          },
+          en: {
+            title: 'Voice Yogi · Cross-Tab Live Voice via Alt+Shift+V',
+            desc: 'Speak naturally from any tab or New Tab and interrupt Yogi anytime mid-sentence.',
+            badge: 'Alt+Shift+V · Live',
+          },
+        },
+      };
+
+      const stageTabs = [...document.querySelectorAll('[data-stage-tab]')];
+      const stageThreadTitle = document.getElementById('stageThreadTitle');
+      const stageThreadDesc = document.getElementById('stageThreadDesc');
+      const stageThreadBadge = document.getElementById('stageThreadBadge');
+
+      function selectStageTab(tabKey) {
+        const entry = (STAGE_THREADS[tabKey] || STAGE_THREADS.research)[isEn() ? 'en' : 'ko'];
+        stageThreadTitle.textContent = entry.title;
+        stageThreadDesc.textContent = entry.desc;
+        stageThreadBadge.textContent = entry.badge;
+        stageTabs.forEach((t) => t.setAttribute('aria-selected', String(t.dataset.stageTab === tabKey)));
+      }
+      stageTabs.forEach((btn) => btn.addEventListener('click', () => selectStageTab(btn.dataset.stageTab)));
+      selectStageTab('research');
+
+      // 8-Pet Parade hover/click spring bounce
+      document.querySelectorAll('.parade-pet').forEach((pet) => {
+        pet.addEventListener('click', () => {
+          pet.dataset.bounced = 'false';
+          void pet.offsetWidth;
+          pet.dataset.bounced = 'true';
+        });
+      });
+
+      // Living Eye Tracking + Natural Blinking across ALL [data-track-eyes] groups (16+ eyes!)
+      function updateAllEyes(clientX, clientY) {
+        if (reduceMotion) return;
+        const groups = document.querySelectorAll('[data-track-eyes]');
+        for (const g of groups) {
+          const svg = g.ownerSVGElement;
+          if (!svg) continue;
+          const r = svg.getBoundingClientRect();
+          if (r.width === 0 || r.bottom < -40 || r.top > window.innerHeight + 40) continue;
+          const cx = r.left + r.width * 0.5;
+          const cy = r.top + r.height * 0.5;
+          const dx = clientX - cx;
+          const dy = clientY - cy;
+          const dist = Math.hypot(dx, dy) || 1;
+          const scale = Math.min(1, dist / 180);
+          const ox = (dx / dist) * 2.2 * scale;
+          const oy = (dy / dist) * 1.8 * scale;
+          g.style.transform = `translate(${ox.toFixed(2)}px, ${oy.toFixed(2)}px)`;
+        }
+      }
+
+      let eyeRaf = false;
+      let lastMouse = { x: window.innerWidth * 0.5, y: window.innerHeight * 0.4 };
+      window.addEventListener('mousemove', (e) => {
+        lastMouse = { x: e.clientX, y: e.clientY };
+        if (!eyeRaf) {
+          eyeRaf = true;
+          requestAnimationFrame(() => {
+            eyeRaf = false;
+            updateAllEyes(lastMouse.x, lastMouse.y);
+          });
+        }
+      }, { passive: true });
+
+      setInterval(() => {
+        if (reduceMotion || document.hidden) return;
+        const groups = [...document.querySelectorAll('[data-track-eyes]')];
+        if (!groups.length) return;
+        const pick = groups[Math.floor(Math.random() * groups.length)];
+        pick.style.transformOrigin = 'center';
+        pick.style.transition = 'transform 90ms ease';
+        const prev = pick.style.transform || '';
+        pick.style.transform = `${prev} scaleY(0.12)`;
+        setTimeout(() => {
+          pick.style.transform = prev;
+        }, 125);
+      }, 1700);
+
+      // Interactive 6-Shape Dots Character Preview
+      const charState = { shape: 'cursor', color: '#885cf5', eyes: 'classic', acc: 'none' };
+      const previewEl = document.getElementById('landingCharPreview');
+      const labelEl = document.getElementById('landingCharLabel');
+
+      function isBrightHex(hex) {
+        const clean = String(hex || '#885cf5').replace('#', '');
+        const r = parseInt(clean.slice(0, 2), 16) || 0;
+        const g = parseInt(clean.slice(2, 4), 16) || 0;
+        const b = parseInt(clean.slice(4, 6), 16) || 0;
+        return (0.299 * r + 0.587 * g + 0.114 * b) / 255 >= 0.34;
+      }
+
+      function renderLandingChar() {
+        const col = charState.color;
+        const eyeFill = isBrightHex(col) ? '#131211' : '#ffffff';
+        let body = '';
+        if (charState.shape === 'orb' || charState.shape === 'dot') {
+          body = `<circle cx="16" cy="16" r="12" fill="${col}"/>`;
+        } else if (charState.shape === 'clover') {
+          body = `<path d="M16 4C20 4 22.5 6.8 22.5 9.8C25.5 9.8 28 12.2 28 16C28 19.8 25.5 22.2 22.5 22.2C22.5 25.2 20 28 16 28C12 28 9.5 25.2 9.5 22.2C6.5 22.2 4 19.8 4 16C4 12.2 6.5 9.8 9.5 9.8C9.5 6.8 12 4 16 4Z" fill="${col}"/>`;
+        } else if (charState.shape === 'bean') {
+          body = `<rect x="6" y="4.5" width="20" height="23" rx="10" transform="rotate(-12 16 16)" fill="${col}"/>`;
+        } else if (charState.shape === 'squircle') {
+          body = `<rect x="4.5" y="4.5" width="23" height="23" rx="8.5" fill="${col}"/>`;
+        } else if (charState.shape === 'dome') {
+          body = `<path d="M5 18C5 10.2 9.8 5 16 5C22.2 5 27 10.2 27 18V23.5C27 25.4 25.4 27 23.5 27H8.5C6.6 27 5 25.4 5 23.5V18Z" fill="${col}"/>`;
+        } else {
+          body = `<path d="M5 4L27 13L17.2 17.2L13 27L5 4Z" fill="${col}"/>`;
+        }
+
+        const cxL = charState.shape === 'cursor' ? 11.4 : 12.6;
+        const cxR = charState.shape === 'cursor' ? 15.6 : 19.4;
+        const cy = charState.shape === 'cursor' ? 12.5 : 16;
+        let eyes = `<rect x="${cxL - 1.15}" y="${cy - 2.3}" width="2.3" height="4.6" rx="1.15" fill="${eyeFill}"/><rect x="${cxR - 1.15}" y="${cy - 2.3}" width="2.3" height="4.6" rx="1.15" fill="${eyeFill}"/>`;
+        if (charState.eyes === 'happy') {
+          eyes = `<path d="M ${cxL - 2} ${cy + 0.8} Q ${cxL} ${cy - 2.3} ${cxL + 2} ${cy + 0.8}" stroke="${eyeFill}" stroke-width="1.9" stroke-linecap="round" fill="none"/><path d="M ${cxR - 2} ${cy + 0.8} Q ${cxR} ${cy - 2.3} ${cxR + 2} ${cy + 0.8}" stroke="${eyeFill}" stroke-width="1.9" stroke-linecap="round" fill="none"/>`;
+        } else if (charState.eyes === 'wink') {
+          eyes = `<rect x="${cxL - 1.1}" y="${cy - 2.2}" width="2.2" height="4.4" rx="1.1" fill="${eyeFill}"/><path d="M ${cxR - 2} ${cy + 0.3} Q ${cxR} ${cy - 1.8} ${cxR + 2} ${cy + 0.3}" stroke="${eyeFill}" stroke-width="1.9" stroke-linecap="round" fill="none"/>`;
+        } else if (charState.eyes === 'star') {
+          eyes = `<path d="M ${cxL} ${cy - 2.4} L ${cxL + 0.7} ${cy - 0.7} L ${cxL + 2.4} ${cy} L ${cxL + 0.7} ${cy + 0.7} L ${cxL} ${cy + 2.4} L ${cxL - 0.7} ${cy + 0.7} L ${cxL - 2.4} ${cy} L ${cxL - 0.7} ${cy - 0.7} Z" fill="${eyeFill}"/><path d="M ${cxR} ${cy - 2.4} L ${cxR + 0.7} ${cy - 0.7} L ${cxR + 2.4} ${cy} L ${cxR + 0.7} ${cy + 0.7} L ${cxR} ${cy + 2.4} L ${cxR - 0.7} ${cy + 0.7} L ${cxR - 2.4} ${cy} L ${cxR - 0.7} ${cy - 0.7} Z" fill="${eyeFill}"/>`;
+        } else if (charState.eyes === 'dot') {
+          eyes = `<circle cx="${cxL}" cy="${cy}" r="1.5" fill="${eyeFill}"/><circle cx="${cxR}" cy="${cy}" r="1.5" fill="${eyeFill}"/>`;
+        }
+
+        let acc = '';
+        if (charState.acc === 'glasses') {
+          acc = `<circle cx="${cxL}" cy="${cy}" r="2.7" stroke="#131211" stroke-width="1.35" fill="rgba(255,255,255,0.16)"/><circle cx="${cxR}" cy="${cy}" r="2.7" stroke="#131211" stroke-width="1.35" fill="rgba(255,255,255,0.16)"/><line x1="${cxL + 2.7}" y1="${cy}" x2="${cxR - 2.7}" y2="${cy}" stroke="#131211" stroke-width="1.35"/>`;
+        } else if (charState.acc === 'halo') {
+          acc = `<ellipse cx="${charState.shape === 'cursor' ? 13.5 : 16}" cy="${charState.shape === 'cursor' ? 4.4 : 4.2}" rx="6.2" ry="1.9" stroke="#f59e0b" stroke-width="1.7" fill="none"/>`;
+        } else if (charState.acc === 'cap') {
+          const x = charState.shape === 'cursor' ? 8 : 8.5;
+          const y = charState.shape === 'cursor' ? 6.5 : 5.5;
+          acc = `<path d="M ${x} ${y + 3} C ${x + 1.5} ${y - 2} ${x + 13} ${y - 2} ${x + 14.5} ${y + 3} Z" fill="#131211"/><path d="M ${x - 1} ${y + 3} L ${x + 17.5} ${y + 3}" stroke="#131211" stroke-width="2" stroke-linecap="round"/>`;
+        } else if (charState.acc === 'sparkles') {
+          acc = `<path d="M 25.5 4 L 26.3 6.2 L 28.5 7 L 26.3 7.8 L 25.5 10 L 24.7 7.8 L 22.5 7 L 24.7 6.2 Z" fill="#f59e0b"/><circle cx="5.5" cy="24.5" r="1.4" fill="#a98bff"/>`;
+        }
+
+        previewEl.innerHTML = `<svg width="78" height="78" viewBox="0 0 32 32" fill="none">${body}<g data-track-eyes>${eyes}</g>${acc}</svg>`;
+        const names = isEn()
+          ? { cursor: 'Yogi Cursor', orb: 'Orb', clover: 'Clover', bean: 'Bean', squircle: 'Squircle', dome: 'Dome' }
+          : { cursor: '요기 커서', orb: '오브', clover: '클로버', bean: '빈', squircle: '라운드 배지', dome: '돔' };
+        labelEl.textContent = `${isEn() ? 'Yogi' : '요기'} · ${names[charState.shape] || names.cursor}`;
+      }
+
+      document.querySelectorAll('[data-l-shape]').forEach((b) => b.addEventListener('click', () => {
+        charState.shape = b.dataset.lShape;
+        document.querySelectorAll('[data-l-shape]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+        renderLandingChar();
+      }));
+      document.querySelectorAll('[data-l-color]').forEach((b) => b.addEventListener('click', () => {
+        charState.color = b.dataset.lColor;
+        document.querySelectorAll('[data-l-color]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+        renderLandingChar();
+      }));
+      document.querySelectorAll('[data-l-eyes]').forEach((b) => b.addEventListener('click', () => {
+        charState.eyes = b.dataset.lEyes;
+        document.querySelectorAll('[data-l-eyes]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+        renderLandingChar();
+      }));
+      document.querySelectorAll('[data-l-acc]').forEach((b) => b.addEventListener('click', () => {
+        const next = charState.acc === b.dataset.lAcc ? 'none' : b.dataset.lAcc;
+        charState.acc = next;
+        document.querySelectorAll('[data-l-acc]').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.lAcc === next)));
+        renderLandingChar();
+      }));
+      renderLandingChar();
+
+      // Dual KRW/USD Pricing Toggle with 2-Months-Free Strikethrough & Savings Callout
+      let pCurr = isEn() ? 'USD' : 'KRW';
+      let pInt = 12;
+      const lpFree = document.getElementById('lpFree');
+      const lpPro = document.getElementById('lpPro');
+      const lpMax = document.getElementById('lpMax');
+      const lpProSave = document.getElementById('lpProSave');
+      const lpMaxSave = document.getElementById('lpMaxSave');
+
+      function renderPricing() {
+        document.querySelectorAll('[data-p-curr]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.pCurr === pCurr)));
+        document.querySelectorAll('[data-p-int]').forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.pInt) === pInt)));
+
+        const en = isEn();
+        if (pCurr === 'USD') {
+          lpFree.textContent = '$0';
+          if (pInt === 12) {
+            lpPro.innerHTML = `<s class="price-orig">$95.88</s><span>$79.90 / yr</span>`;
+            lpMax.innerHTML = `<s class="price-orig">$191.88</s><span>$159.90 / yr</span>`;
+            lpProSave.textContent = en ? '$6.66/mo · 2 months free (Save $15.98)' : '월 $6.66 꼴 · 2개월 무료 ($15.98 절약)';
+            lpMaxSave.textContent = en ? '$13.33/mo · 2 months free (Save $31.98)' : '월 $13.33 꼴 · 2개월 무료 ($31.98 절약)';
+          } else {
+            lpPro.textContent = '$7.99 / mo';
+            lpMax.textContent = '$15.99 / mo';
+            lpProSave.textContent = '';
+            lpMaxSave.textContent = '';
+          }
+        } else {
+          lpFree.textContent = en ? '₩0' : '0원';
+          if (pInt === 12) {
+            lpPro.innerHTML = `<s class="price-orig">₩118,800</s><span>${en ? '₩99,000 / yr' : '연 99,000원'}</span>`;
+            lpMax.innerHTML = `<s class="price-orig">₩238,800</s><span>${en ? '₩199,000 / yr' : '연 199,000원'}</span>`;
+            lpProSave.textContent = en ? '₩8,250/mo · 2 months free (Save ₩19,800)' : '월 8,250원 꼴 · 19,800원 절약 (2개월 무료)';
+            lpMaxSave.textContent = en ? '₩16,583/mo · 2 months free (Save ₩39,800)' : '월 16,583원 꼴 · 39,800원 절약 (2개월 무료)';
+          } else {
+            lpPro.textContent = en ? '₩9,900 / mo' : '월 9,900원';
+            lpMax.textContent = en ? '₩19,900 / mo' : '월 19,900원';
+            lpProSave.textContent = '';
+            lpMaxSave.textContent = '';
+          }
+        }
+      }
+      document.querySelectorAll('[data-p-curr]').forEach((b) => b.addEventListener('click', () => { pCurr = b.dataset.pCurr; renderPricing(); }));
+      document.querySelectorAll('[data-p-int]').forEach((b) => b.addEventListener('click', () => { pInt = Number(b.dataset.pInt); renderPricing(); }));
+      renderPricing();
+    })();
+  </script>
 </body>
 </html>

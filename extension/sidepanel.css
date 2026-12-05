@@ -298,3 +298,160 @@ html, body {
   flex-direction: column;
   gap: 10px;
 }
+
+/* Custom Character Avatar Badge in Header */
+.sp-avatar-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 0.5px solid var(--gb-border-hairline);
+  background: var(--gb-accent-yogi-soft);
+  padding: 0;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  overflow: hidden;
+  flex: none;
+  transition: transform 160ms var(--gb-ease);
+}
+
+.sp-avatar-btn:hover {
+  transform: scale(1.06);
+}
+
+.sp-plan-pill[data-tier="max"] {
+  border-color: var(--gb-ink-primary);
+  background: var(--gb-btn-primary-bg);
+  color: var(--gb-btn-primary-fg);
+}
+
+/* Grok Bot History Drawer */
+.sp-shell {
+  position: relative;
+}
+
+.sp-history-drawer {
+  position: absolute;
+  inset: 50px 0 0 0;
+  z-index: 40;
+  background: var(--gb-bg-canvas);
+  display: flex;
+  flex-direction: column;
+  border-top: 0.5px solid var(--gb-border-hairline);
+}
+
+.sp-history-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 14px 8px;
+  font-size: 14px;
+}
+
+.sp-history-search-wrap {
+  padding: 0 12px 10px;
+  border-bottom: 0.5px solid var(--gb-border-hairline);
+}
+
+.sp-history-search {
+  width: 100%;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: var(--gb-radius-pill);
+  border: 0.5px solid var(--gb-border-control);
+  background: var(--gb-bg-ivory);
+  color: var(--gb-ink-primary);
+  font-family: inherit;
+  font-size: 13px;
+  outline: 0;
+}
+
+.sp-history-search:focus {
+  border-color: var(--gb-ink-primary);
+}
+
+.sp-history-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 10px 12px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sp-history-group {
+  font-size: 11px;
+  font-weight: 650;
+  color: var(--gb-ink-secondary);
+  margin: 6px 4px 2px;
+}
+
+.sp-history-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 11px;
+  border-radius: 12px;
+  border: 0.5px solid var(--gb-border-hairline);
+  background: var(--gb-bg-ivory);
+  cursor: pointer;
+  transition: background 150ms ease, border-color 150ms ease;
+}
+
+.sp-history-item:hover {
+  background: var(--gb-bg-hover);
+  border-color: var(--gb-border-strong);
+}
+
+.sp-history-meta {
+  flex: 1;
+  min-width: 0;
+}
+
+.sp-history-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--gb-ink-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sp-history-sub {
+  font-size: 11.5px;
+  color: var(--gb-ink-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin-top: 2px;
+}
+
+.sp-history-item-acts {
+  display: flex;
+  gap: 2px;
+  opacity: 0.7;
+}
+
+.sp-history-item:hover .sp-history-item-acts {
+  opacity: 1;
+}
+
+.sp-empty-pet {
+  width: 60px;
+  height: 60px;
+  border-radius: 18px;
+  background: var(--gb-bg-ivory);
+  border: 0.5px solid var(--gb-border-hairline);
+  display: grid;
+  place-items: center;
+  margin-bottom: 2px;
+  flex: none;
+}
+
+.sp-history-empty {
+  padding: 28px 14px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--gb-ink-secondary);
+  line-height: 1.5;
+}

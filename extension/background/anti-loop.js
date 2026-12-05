@@ -32,7 +32,9 @@ export function buildActionFingerprint(url, action) {
   const ref = args.ref ? String(args.ref) : '';
   const point = (tool === 'click_point' && Number.isFinite(args.x) && Number.isFinite(args.y))
     ? `${Math.round(args.x / 10) * 10},${Math.round(args.y / 10) * 10}`
-    : '';
+    : (tool === 'draw_canvas' && Array.isArray(args.strokes))
+      ? `strokes:${args.strokes.length}`
+      : '';
   const text = typeof args.text === 'string'
     ? args.text.trim().toLowerCase().slice(0, 48)
     : typeof args.query === 'string'

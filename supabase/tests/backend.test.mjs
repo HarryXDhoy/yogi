@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 
 import {
   PRESERVED_PRICING,
+  V22_PRICING,
   actualCostMicro,
   buildOfferCatalog,
   pricingSchedule,
@@ -14,7 +15,9 @@ import {
   resolveOpenAIConfig,
 } from '../functions/yogi-api/billing.mjs';
 import { createHandler } from '../functions/yogi-api/handler.mjs';
+import { AGENT_TOOLS, buildAgentInstructions } from '../functions/yogi-api/tools.mjs';
 import { createWebhook } from '../functions/groble-webhook/webhook.mjs';
+import { createPolarWebhook } from '../functions/polar-webhook/webhook.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const EXT_ORIGIN = 'chrome-extension://pkdhonmhnimkehmfdklgkgjieaeiiolc';
@@ -106,8 +109,9 @@ test('builds preserved Monthly (4,900 KRW) & Annual (53,900 KRW) Groble offer ca
   assert.equal(annual.monthlyBudget, 4500);
 });
 
-test('yogi-api agent_step runs OpenAI Responses API, counts tokens, settles actual cost, and returns tool action', async () => {
+test('yogi-api agent_step runs OpenAI Responses API with fast-path token-bound bypass, settles actual cost, and returns tool action', async () => {
   const rpcCalls = [];
+  let inputTokenCalls = 0;
   const fakeFetch = async (url, init) => {
     const href = String(url);
     if (href.endsWith('/auth/v1/user')) {
@@ -138,6 +142,7 @@ test('yogi-api agent_step runs OpenAI Responses API, counts tokens, settles actu
       if (fn === 'yogi_rollback_step') return Response.json(true);
     }
     if (href === 'https://api.openai.com/v1/responses/input_tokens') {
+      inputTokenCalls += 1;
       return Response.json({ object: 'response.input_tokens', input_tokens: 1500 });
     }
     if (href === 'https://api.openai.com/v1/responses') {
@@ -190,9 +195,212 @@ test('yogi-api agent_step runs OpenAI Responses API, counts tokens, settles actu
   const data = await res.json();
   assert.equal(data.action.tool, 'click');
   assert.equal(data.action.args.ref, 'e4');
+  assert.equal(inputTokenCalls, 0, 'Abundant 4.5B micro-KRW budget MUST bypass /responses/input_tokens');
   assert.deepEqual(rpcCalls.map((c) => c.fn), ['yogi_reserve_step', 'yogi_bound_step', 'yogi_settle_step']);
   // 1000*2800 + 500*140 + 120*14000 = 2,800,000 + 70,000 + 1,680,000 = 4,550,000
   assert.equal(rpcCalls[2].args.p_actual_micro_krw, 4_550_000);
+});
+
+test('yogi-api agent_step falls back to /responses/input_tokens on tight budget and bounds maxOutputTokens for zero overage', async () => {
+  const tightBudgetMicroKrw = 60_000_000;
+  const rpcCalls = [];
+  let inputTokenCalls = 0;
+  let capturedResponsesBody = null;
+
+  const fakeFetch = async (url, init) => {
+    const href = String(url);
+    if (href.endsWith('/auth/v1/user')) {
+      return Response.json({ id: USER_ID, email: 'tight@example.com', identities: [{ provider: 'google' }] });
+    }
+    if (href.includes('/rest/v1/rpc/')) {
+      const fn = href.split('/rest/v1/rpc/')[1];
+      const args = JSON.parse(init.body);
+      rpcCalls.push({ fn, args });
+      if (fn === 'yogi_reserve_step') {
+        return Response.json({
+          allowed: true,
+          plan: 'pro',
+          unit: 'krw',
+          windowKey: 'paid/m_1',
+          reservedMicroKrw: tightBudgetMicroKrw,
+          maxSteps: 256,
+          maxModelCalls: 515,
+        });
+      }
+      if (fn === 'yogi_bound_step') return Response.json({ allowed: true, reservedMicroKrw: args.p_bound_micro_krw });
+      if (fn === 'yogi_settle_step') return Response.json(true);
+    }
+    if (href === 'https://api.openai.com/v1/responses/input_tokens') {
+      inputTokenCalls += 1;
+      return Response.json({ object: 'response.input_tokens', input_tokens: 2000 });
+    }
+    if (href === 'https://api.openai.com/v1/responses') {
+      capturedResponsesBody = JSON.parse(init.body);
+      return Response.json({
+        id: 'resp_tight_1',
+        status: 'completed',
+        model: 'gpt-6.2-sol',
+        usage: { input_tokens: 2000, input_tokens_details: { cached_tokens: 0 }, output_tokens: 150 },
+        output: [
+          {
+            type: 'function_call',
+            call_id: 'call_tight_1',
+            name: 'click',
+            arguments: JSON.stringify({ ref: 'e1', reason: '버튼 클릭' }),
+          },
+        ],
+      });
+    }
+    throw new Error('Unexpected fetch: ' + href);
+  };
+
+  const handler = createHandler(makeEnv(), fakeFetch);
+  const res = await handler(new Request('https://zozcmydtvlqinyvevigs.supabase.co/functions/v1/yogi-api', {
+    method: 'POST',
+    headers: { origin: EXT_ORIGIN, authorization: 'Bearer valid.jwt', 'content-type': 'application/json' },
+    body: JSON.stringify({
+      action: 'agent_step',
+      taskId: TASK_ID,
+      observationId: OBS_ID,
+      observation: {
+        goal: '고래 검색해줘',
+        locale: 'ko',
+        mode: 'auto',
+        url: 'https://encyclopedia.example',
+        title: '모두의 백과',
+        elements: [
+          { ref: 'e1', role: 'button', label: '검색' },
+          { ref: 'e2', role: 'textbox', label: '검색어' },
+          { ref: 'e3', role: 'link', label: '홈' },
+          { ref: 'e4', role: 'link', label: '소개' },
+        ],
+      },
+    }),
+  }));
+
+  assert.equal(res.status, 200);
+  assert.equal(inputTokenCalls, 1, 'Tight 60M micro-KRW budget MUST invoke /responses/input_tokens once');
+  const maxOut = capturedResponsesBody.max_output_tokens;
+  assert.ok(maxOut >= PRESERVED_PRICING.MIN_OUTPUT_TOKENS && maxOut < PRESERVED_PRICING.MAX_OUTPUT_TOKENS);
+  const env = makeEnv();
+  assert.ok(reserveCostMicro(env, 'gpt-6.2-sol', 2000, maxOut) <= tightBudgetMicroKrw);
+  assert.ok(reserveCostMicro(env, 'gpt-6.2-sol', 2000, maxOut + 1) > tightBudgetMicroKrw);
+  const boundCall = rpcCalls.find((c) => c.fn === 'yogi_bound_step');
+  assert.ok(boundCall && boundCall.args.p_bound_micro_krw <= tightBudgetMicroKrw);
+});
+
+test('yogi-api adaptive low reasoning/vision, 5-step batch_actions, and inline planStepUpdate extraction', async () => {
+  const capturedBodies = [];
+  const fakeFetch = async (url, init) => {
+    const href = String(url);
+    if (href.endsWith('/auth/v1/user')) {
+      return Response.json({ id: USER_ID, email: 'fast@example.com', identities: [{ provider: 'google' }] });
+    }
+    if (href.includes('/rest/v1/rpc/')) {
+      const fn = href.split('/rest/v1/rpc/')[1];
+      if (fn === 'yogi_reserve_step') {
+        return Response.json({
+          allowed: true,
+          plan: 'pro',
+          unit: 'krw',
+          windowKey: 'paid/m_1',
+          reservedMicroKrw: 4_500_000_000,
+          maxSteps: 256,
+          maxModelCalls: 515,
+        });
+      }
+      if (fn === 'yogi_bound_step') return Response.json({ allowed: true, reservedMicroKrw: JSON.parse(init.body).p_bound_micro_krw });
+      return Response.json(true);
+    }
+    if (href === 'https://api.openai.com/v1/responses') {
+      capturedBodies.push(JSON.parse(init.body));
+      return Response.json({
+        id: 'resp_fast_1',
+        status: 'completed',
+        model: 'gpt-6.2-sol',
+        usage: { input_tokens: 1200, input_tokens_details: { cached_tokens: 0 }, output_tokens: 80 },
+        output: [
+          {
+            type: 'function_call',
+            call_id: 'call_fast_1',
+            name: 'click',
+            arguments: JSON.stringify({
+              ref: 'e1',
+              reason: '바로 검색 클릭',
+              planStepUpdate: {
+                steps: [
+                  { title: '검색 실행', status: 'active' },
+                  { title: '결과 정리', status: 'pending' },
+                ],
+              },
+            }),
+          },
+        ],
+      });
+    }
+    throw new Error('Unexpected fetch: ' + href);
+  };
+
+  const batchTool = AGENT_TOOLS.find((t) => t.name === 'batch_actions');
+  assert.equal(batchTool.parameters.properties.steps.maxItems, 5);
+  const clickTool = AGENT_TOOLS.find((t) => t.name === 'click');
+  assert.ok(clickTool.parameters.properties.planStepUpdate, 'Action tools must accept optional planStepUpdate');
+
+  const handler = createHandler(makeEnv(), fakeFetch);
+  const fourElements = [
+    { ref: 'e1', role: 'button', label: '검색' },
+    { ref: 'e2', role: 'textbox', label: '검색어' },
+    { ref: 'e3', role: 'link', label: '홈' },
+    { ref: 'e4', role: 'link', label: '문의' },
+  ];
+
+  // Routine step with >= 4 elements & !hasCanvas -> reasoning.effort = 'low', input_image.detail = 'low'
+  const routineRes = await handler(new Request('https://zozcmydtvlqinyvevigs.supabase.co/functions/v1/yogi-api', {
+    method: 'POST',
+    headers: { origin: EXT_ORIGIN, authorization: 'Bearer valid.jwt', 'content-type': 'application/json' },
+    body: JSON.stringify({
+      action: 'agent_step',
+      taskId: TASK_ID,
+      observationId: OBS_ID,
+      screenshot: 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAA==',
+      observation: {
+        goal: '고래 검색해줘',
+        locale: 'ko',
+        mode: 'auto',
+        hasCanvas: false,
+        elements: fourElements,
+      },
+    }),
+  }));
+  assert.equal(routineRes.status, 200);
+  const routineData = await routineRes.json();
+  assert.equal(routineData.action.tool, 'click');
+  assert.equal(routineData.action.args.planStepUpdate, undefined, 'planStepUpdate must be stripped from tool args');
+  assert.equal(routineData.action.planStepUpdate.steps.length, 2);
+  assert.equal(capturedBodies[0].reasoning.effort, 'low');
+  assert.equal(capturedBodies[0].input[0].content.find((p) => p.type === 'input_image')?.detail, 'low');
+
+  // Canvas step -> escalates to reasoning.effort = 'medium', input_image.detail = 'high'
+  const canvasRes = await handler(new Request('https://zozcmydtvlqinyvevigs.supabase.co/functions/v1/yogi-api', {
+    method: 'POST',
+    headers: { origin: EXT_ORIGIN, authorization: 'Bearer valid.jwt', 'content-type': 'application/json' },
+    body: JSON.stringify({
+      action: 'agent_step',
+      taskId: TASK_ID,
+      observationId: OBS_ID,
+      screenshot: 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAA==',
+      observation: {
+        goal: '그래프 그려줘',
+        locale: 'ko',
+        mode: 'auto',
+        hasCanvas: true,
+        elements: fourElements,
+      },
+    }),
+  }));
+  assert.equal(canvasRes.status, 200);
+  assert.equal(capturedBodies[1].reasoning.effort, 'medium');
+  assert.equal(capturedBodies[1].input[0].content.find((p) => p.type === 'input_image')?.detail, 'high');
 });
 
 test('yogi-api agent_step rolls back reservation on verified OpenAI 5xx error', async () => {
@@ -530,4 +738,297 @@ test('yogi-api enforces concurrency_limit 429 and groble-webhook handles legacy 
   assert.equal(wRes.status, 204);
   assert.equal(capturedArgs.p_product_id, 'UiUmxn');
   assert.equal(capturedArgs.p_buyer_email, 'forestmoon1977@gmail.com');
+});
+
+test('v2.2 dual KRW + USD offer catalog, default 7-day trial, and Polar.sh checkout creation', async () => {
+  const v22Env = makeEnv({
+    GROBLE_PRO_MONTHLY_CHECKOUT_URL: 'https://www.groble.im/products/pro_m_v22',
+    GROBLE_PRO_MONTHLY_PRODUCT_ID: 'pro_m_v22',
+    GROBLE_PRO_MONTHLY_PRICE_KRW: '9900',
+    GROBLE_PRO_ANNUAL_CHECKOUT_URL: 'https://www.groble.im/products/pro_y_v22',
+    GROBLE_PRO_ANNUAL_PRODUCT_ID: 'pro_y_v22',
+    GROBLE_PRO_ANNUAL_PRICE_KRW: '99000',
+    GROBLE_MAX_MONTHLY_CHECKOUT_URL: 'https://www.groble.im/products/max_m_v22',
+    GROBLE_MAX_MONTHLY_PRODUCT_ID: 'max_m_v22',
+    GROBLE_MAX_MONTHLY_PRICE_KRW: '19900',
+    GROBLE_MAX_ANNUAL_CHECKOUT_URL: 'https://www.groble.im/products/max_y_v22',
+    GROBLE_MAX_ANNUAL_PRODUCT_ID: 'max_y_v22',
+    GROBLE_MAX_ANNUAL_PRICE_KRW: '199000',
+    POLAR_ACCESS_TOKEN: 'polar_oat_test_token',
+    POLAR_WEBHOOK_SECRET: 'polar_whs_test_secret_123456',
+    POLAR_PRO_MONTHLY_PRODUCT_ID: 'prod_polar_pro_m',
+    POLAR_PRO_ANNUAL_PRODUCT_ID: 'prod_polar_pro_y',
+    POLAR_MAX_MONTHLY_PRODUCT_ID: 'prod_polar_max_m',
+    POLAR_MAX_ANNUAL_PRODUCT_ID: 'prod_polar_max_y',
+    POLAR_EXIT_DISCOUNT_ID: 'disc_exit_20pct',
+  });
+
+  const catalog = buildOfferCatalog(v22Env);
+  assert.equal(catalog.sales.length, 8);
+  assert.equal(catalog.trials.length, 1);
+  assert.deepEqual(catalog.trials[0], { tier: 'pro', days: 7, tasks: 30 });
+
+  const krwPro = catalog.sales.find((s) => s.currency === 'KRW' && s.tier === 'pro' && s.months === 1);
+  const krwProAnnual = catalog.sales.find((s) => s.currency === 'KRW' && s.tier === 'pro' && s.months === 12);
+  const krwMax = catalog.sales.find((s) => s.currency === 'KRW' && s.tier === 'max' && s.months === 1);
+  const krwMaxAnnual = catalog.sales.find((s) => s.currency === 'KRW' && s.tier === 'max' && s.months === 12);
+  const usdPro = catalog.sales.find((s) => s.currency === 'USD' && s.tier === 'pro' && s.months === 1);
+  const usdProAnnual = catalog.sales.find((s) => s.currency === 'USD' && s.tier === 'pro' && s.months === 12);
+  const usdMax = catalog.sales.find((s) => s.currency === 'USD' && s.tier === 'max' && s.months === 12);
+  assert.equal(krwPro.amount, 9900);
+  assert.equal(krwProAnnual.amount, 99000);
+  assert.equal(krwPro.monthlyBudget, 8900);
+  assert.equal(krwMax.amount, 19900);
+  assert.equal(krwMaxAnnual.amount, 199000);
+  assert.equal(krwMax.monthlyBudget, 18900);
+  assert.equal(usdPro.priceMinor, 799);
+  assert.equal(usdProAnnual.priceMinor, 7990);
+  assert.equal(usdPro.monthlyBudget, 8900);
+  assert.equal(usdMax.priceMinor, 15990);
+  assert.equal(usdMax.monthlyBudget, 18900);
+
+  // Test USD checkout routing through Polar API with exit offer discount_id
+  let capturedPolarBody = null;
+  const fakeFetch = async (url, init) => {
+    const href = String(url);
+    if (href.endsWith('/auth/v1/user')) {
+      return Response.json({ id: USER_ID, email: 'global@example.com', identities: [{ provider: 'google' }] });
+    }
+    if (href.endsWith('/rest/v1/rpc/yogi_create_checkout')) {
+      const rpcArgs = JSON.parse(init.body);
+      assert.equal(rpcArgs.p_provider, 'polar');
+      assert.equal(rpcArgs.p_currency, 'USD');
+      assert.equal(rpcArgs.p_price_minor, 799);
+      return Response.json({ ref: ORDER_REF });
+    }
+    if (href === 'https://api.polar.sh/v1/checkouts/') {
+      capturedPolarBody = JSON.parse(init.body);
+      return Response.json({ id: 'chk_123', url: 'https://buy.polar.sh/polar_cl_test_123' });
+    }
+    throw new Error('Unexpected fetch: ' + href);
+  };
+
+  const handler = createHandler(v22Env, fakeFetch);
+  const res = await handler(new Request('https://zozcmydtvlqinyvevigs.supabase.co/functions/v1/yogi-api', {
+    method: 'POST',
+    headers: { origin: EXT_ORIGIN, authorization: 'Bearer valid.jwt', 'content-type': 'application/json' },
+    body: JSON.stringify({
+      action: 'checkout',
+      tier: 'pro',
+      months: 1,
+      currency: 'USD',
+      applyExitOffer: true,
+    }),
+  }));
+  assert.equal(res.status, 200);
+  const data = await res.json();
+  assert.equal(data.url, 'https://buy.polar.sh/polar_cl_test_123');
+  assert.deepEqual(capturedPolarBody.products, ['prod_polar_pro_m']);
+  assert.equal(capturedPolarBody.discount_id, 'disc_exit_20pct');
+  assert.equal(capturedPolarBody.metadata.yogi_order_ref, ORDER_REF);
+});
+
+test('polar-webhook verifies Standard Webhooks HMAC-SHA256 signature and applies events idempotently', async () => {
+  const secret = 'polar_whs_test_secret_123456';
+  const nowSec = Math.floor(Date.now() / 1000);
+  const seen = new Set();
+  const applied = [];
+
+  const webhook = createPolarWebhook({
+    env: makeEnv({
+      POLAR_WEBHOOK_SECRET: secret,
+      POLAR_PRO_MONTHLY_PRODUCT_ID: 'prod_polar_pro_m',
+      POLAR_PRO_ANNUAL_PRODUCT_ID: 'prod_polar_pro_y',
+      POLAR_MAX_MONTHLY_PRODUCT_ID: 'prod_polar_max_m',
+      POLAR_MAX_ANNUAL_PRODUCT_ID: 'prod_polar_max_y',
+    }),
+    apply: async (args) => {
+      if (seen.has(args.p_event_id)) return 'duplicate';
+      seen.add(args.p_event_id);
+      applied.push(args);
+      return 'applied';
+    },
+    now: () => nowSec * 1000,
+  });
+
+  const msgId = 'msg_polar_001';
+  const payload = JSON.stringify({
+    type: 'subscription.active',
+    timestamp: '2026-12-05T10:00:00Z',
+    data: {
+      id: 'sub_polar_999',
+      product_id: 'prod_polar_max_m',
+      recurring_interval: 'month',
+      amount: 1599,
+      current_period_start: '2026-12-05T10:00:00Z',
+      current_period_end: '2027-01-05T10:00:00Z',
+      cancel_at_period_end: false,
+      customer: { email: 'maxuser@example.com', external_id: USER_ID },
+      metadata: { yogi_order_ref: ORDER_REF, yogi_user_id: USER_ID },
+    },
+  });
+
+  const validSig = 'v1,' + crypto.createHmac('sha256', secret).update(`${msgId}.${nowSec}.${payload}`).digest('base64');
+
+  // Bad signature rejected with 401
+  const badRes = await webhook(new Request('https://example.com/polar-webhook', {
+    method: 'POST',
+    headers: {
+      'webhook-id': msgId,
+      'webhook-timestamp': String(nowSec),
+      'webhook-signature': 'v1,AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=',
+    },
+    body: payload,
+  }));
+  assert.equal(badRes.status, 401);
+
+  // Valid signature applied with 204
+  const okRes = await webhook(new Request('https://example.com/polar-webhook', {
+    method: 'POST',
+    headers: {
+      'webhook-id': msgId,
+      'webhook-timestamp': String(nowSec),
+      'webhook-signature': validSig,
+    },
+    body: payload,
+  }));
+  assert.equal(okRes.status, 204);
+  assert.equal(applied.length, 1);
+  assert.equal(applied[0].p_plan_tier, 'max');
+  assert.equal(applied[0].p_monthly_budget_krw, 18900);
+  assert.equal(applied[0].p_price_minor, 1599);
+
+  // Duplicate delivery returns 204 idempotently
+  const dupRes = await webhook(new Request('https://example.com/polar-webhook', {
+    method: 'POST',
+    headers: {
+      'webhook-id': msgId,
+      'webhook-timestamp': String(nowSec),
+      'webhook-signature': validSig,
+    },
+    body: payload,
+  }));
+  assert.equal(dupRes.status, 204);
+  assert.equal(applied.length, 1);
+
+  // Annual Pro ($79.90 = 7990 cents) & Max ($159.90 = 15990 cents) 2-months-free mapping
+  for (const [msgIdAnn, prodId, expectedMinor, expectedTier, expectedBudget] of [
+    ['msg_polar_pro_ann', 'prod_polar_pro_y', 7990, 'pro', 8900],
+    ['msg_polar_max_ann', 'prod_polar_max_y', 15990, 'max', 18900],
+  ]) {
+    const annPayload = JSON.stringify({
+      type: 'subscription.active',
+      timestamp: '2026-12-05T10:00:00Z',
+      data: {
+        id: `sub_${msgIdAnn}`,
+        product_id: prodId,
+        recurring_interval: 'year',
+        current_period_start: '2026-12-05T10:00:00Z',
+        current_period_end: '2027-12-05T10:00:00Z',
+        cancel_at_period_end: false,
+        customer: { email: 'annual@example.com', external_id: USER_ID },
+        metadata: { yogi_order_ref: ORDER_REF, yogi_user_id: USER_ID },
+      },
+    });
+    const annSig = 'v1,' + crypto.createHmac('sha256', secret).update(`${msgIdAnn}.${nowSec}.${annPayload}`).digest('base64');
+    const annRes = await webhook(new Request('https://example.com/polar-webhook', {
+      method: 'POST',
+      headers: {
+        'webhook-id': msgIdAnn,
+        'webhook-timestamp': String(nowSec),
+        'webhook-signature': annSig,
+      },
+      body: annPayload,
+    }));
+    assert.equal(annRes.status, 204);
+    const last = applied.at(-1);
+    assert.equal(last.p_billing_months, 12);
+    assert.equal(last.p_plan_tier, expectedTier);
+    assert.equal(last.p_price_minor, expectedMinor);
+    assert.equal(last.p_monthly_budget_krw, expectedBudget);
+  }
+});
+
+test('v2.2 history CRUD, profile_update, draw_canvas/annotate tools, character persona, and migration 0003', async () => {
+  const rpcCalls = [];
+  const fakeFetch = async (url, init) => {
+    const href = String(url);
+    if (href.endsWith('/auth/v1/user')) {
+      return Response.json({ id: USER_ID, email: 'u@example.com', identities: [{ provider: 'google' }] });
+    }
+    if (href.includes('/rest/v1/rpc/')) {
+      const fn = href.split('/rest/v1/rpc/')[1];
+      const args = JSON.parse(init.body);
+      rpcCalls.push({ fn, args });
+      if (fn === 'yogi_list_conversations') return Response.json([{ id: TASK_ID, title: '지오지브라 그래프', messages: [] }]);
+      if (fn === 'yogi_upsert_conversation') return Response.json({ ok: true, id: TASK_ID });
+      if (fn === 'yogi_delete_conversation') return Response.json(true);
+      if (fn === 'yogi_update_profile') return Response.json({ goalTag: 'study', completedTasksCount: 3 });
+    }
+    throw new Error('Unexpected fetch: ' + href);
+  };
+
+  const handler = createHandler(makeEnv(), fakeFetch);
+  const callApi = (body) => handler(new Request('https://zozcmydtvlqinyvevigs.supabase.co/functions/v1/yogi-api', {
+    method: 'POST',
+    headers: { origin: EXT_ORIGIN, authorization: 'Bearer valid.jwt', 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  }));
+
+  const saveRes = await callApi({
+    action: 'history_save',
+    id: TASK_ID,
+    title: '지오지브라 그래프',
+    messages: [{ role: 'user', text: '삼차함수 그려줘' }],
+  });
+  assert.equal(saveRes.status, 200);
+
+  const listRes = await callApi({ action: 'history_list', query: '지오지브라' });
+  assert.equal(listRes.status, 200);
+  const listData = await listRes.json();
+  assert.equal(listData.conversations.length, 1);
+
+  const delRes = await callApi({ action: 'history_delete', id: TASK_ID });
+  assert.equal(delRes.status, 200);
+
+  const profRes = await callApi({ action: 'profile_update', goalTag: 'study', incrementCompleted: true });
+  assert.equal(profRes.status, 200);
+  const profData = await profRes.json();
+  assert.equal(profData.profile.goalTag, 'study');
+
+  // Verify draw_canvas & upgraded annotate schemas + Dots character persona injection
+  const drawTool = AGENT_TOOLS.find((t) => t.name === 'draw_canvas');
+  assert.ok(drawTool);
+  assert.ok(drawTool.parameters.properties.strokes.items.properties.type.enum.includes('function_curve'));
+
+  const annTool = AGENT_TOOLS.find((t) => t.name === 'annotate');
+  assert.deepEqual(annTool.parameters.properties.style.enum, ['box', 'circle', 'underline', 'arrow', 'freehand', 'ring']);
+
+  const prompt = buildAgentInstructions('ko', 'auto', { name: '모찌', persona: 'friendly_casual', customBio: '수학 튜터처럼 설명해줘' });
+  assert.match(prompt, /모찌/);
+  assert.match(prompt, /반말/);
+  assert.match(prompt, /수학 튜터처럼/);
+
+  // Verify v2.2 migration SQL guarantees
+  const sql3 = fs.readFileSync(
+    path.join(__dirname, '../migrations/202612050003_yogi_v2_2_tiers_polar_history.sql'),
+    'utf8'
+  );
+  assert.match(sql3, /pro_max_concurrent_tasks = 2/);
+  assert.match(sql3, /max_max_concurrent_tasks = 6/);
+  assert.match(sql3, /max_max_steps = 512/);
+  assert.match(sql3, /max_max_model_calls = 1024/);
+  assert.match(sql3, /create table if not exists yogi\.conversations/);
+  assert.match(sql3, /create table if not exists yogi\.user_profiles/);
+  assert.match(sql3, /public\.yogi_apply_polar_event/);
+  assert.equal(V22_PRICING.PRO.monthlyPriceKrw, 9900);
+  assert.equal(V22_PRICING.PRO.annualPriceKrw, 99000);
+  assert.equal(V22_PRICING.PRO.monthlyPriceUsdCents, 799);
+  assert.equal(V22_PRICING.PRO.annualPriceUsdCents, 7990);
+  assert.equal(V22_PRICING.PRO.monthlyBudgetKrw, 8900);
+  assert.equal(V22_PRICING.MAX.monthlyPriceKrw, 19900);
+  assert.equal(V22_PRICING.MAX.annualPriceKrw, 199000);
+  assert.equal(V22_PRICING.MAX.monthlyPriceUsdCents, 1599);
+  assert.equal(V22_PRICING.MAX.annualPriceUsdCents, 15990);
+  assert.equal(V22_PRICING.MAX.monthlyBudgetKrw, 18900);
 });

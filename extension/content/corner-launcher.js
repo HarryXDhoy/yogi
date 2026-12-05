@@ -1,8 +1,14 @@
-// Always-On Frosted Monochrome Corner Yogi Launcher (Shadow DOM isolated).
-// Registered dynamically via chrome.scripting.registerContentScripts on http(s):// pages
-// when site access is granted and cornerLauncherEnabled !== false.
+// Frameless Living Corner Yogi Pet v2.2 (Shadow DOM isolated).
+// Zero pill border or opaque capsule; mounts YogiPetRenderer.mountAvatar(..., { size: 42, interactive: true }).
 (() => {
-  if (window.top !== window) return;
+  const isTopFrame = (() => {
+    try {
+      return window.top === window || window.top?.document === window.document;
+    } catch {
+      return false;
+    }
+  })();
+  if (!isTopFrame) return;
   if (globalThis.__yogiCornerLauncherMounted) return;
   globalThis.__yogiCornerLauncherMounted = true;
 
@@ -16,165 +22,268 @@
     const host = document.createElement('div');
     host.id = HOST_ID;
     host.setAttribute('data-theme', 'system');
-    host.style.cssText = 'all: initial; position: fixed; right: 20px; bottom: 20px; z-index: 2147483640; pointer-events: none;';
+    host.style.cssText = 'all: initial; position: fixed; right: 18px; bottom: 20px; z-index: 2147483640; pointer-events: none;';
     document.documentElement.appendChild(host);
 
     const shadow = host.attachShadow({ mode: 'open' });
     const style = document.createElement('style');
     style.textContent = `
       :host {
-        --yl-bg: rgba(251, 251, 251, 0.92);
-        --yl-ink: #0a0a0a;
-        --yl-muted: #7e7a74;
-        --yl-border: rgba(0, 0, 0, 0.10);
-        --yl-shadow: 0 10px 28px rgba(0, 0, 0, 0.14), 0 0 0 0.5px rgba(0, 0, 0, 0.08);
-        --yl-yogi-soft: rgba(136, 92, 245, 0.14);
-        --yl-hover: rgba(0, 0, 0, 0.06);
-        font-family: 'Pretendard Variable', 'Pretendard', -apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif;
+        --yl-tooltip-bg: rgba(19, 18, 17, 0.92);
+        --yl-tooltip-fg: #ffffff;
+        --yl-tooltip-border: rgba(255, 255, 255, 0.14);
+        --yl-dismiss-bg: rgba(19, 18, 17, 0.78);
+        --yl-dismiss-fg: #ffffff;
+        font-family: -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Pretendard Variable', 'Pretendard', 'Noto Sans KR', 'Segoe UI', sans-serif !important;
+        -webkit-font-smoothing: antialiased;
       }
-      @media (prefers-color-scheme: dark) {
-        :host([data-theme="system"]) {
-          --yl-bg: rgba(24, 24, 24, 0.90);
-          --yl-ink: #f2f2f2;
-          --yl-muted: #9c9891;
-          --yl-border: rgba(255, 255, 255, 0.12);
-          --yl-shadow: 0 12px 32px rgba(0, 0, 0, 0.50), 0 0 0 0.5px rgba(255, 255, 255, 0.12);
-          --yl-yogi-soft: rgba(169, 139, 255, 0.18);
-          --yl-hover: rgba(255, 255, 255, 0.09);
+      @keyframes yl-pet-float {
+        0%, 100% {
+          transform: translateY(0) scale(1, 1) rotate(0deg);
+        }
+        50% {
+          transform: translateY(-2.5px) scale(1.02, 0.985) rotate(1.2deg);
         }
       }
-      :host([data-theme="dark"]) {
-        --yl-bg: rgba(24, 24, 24, 0.90);
-        --yl-ink: #f2f2f2;
-        --yl-muted: #9c9891;
-        --yl-border: rgba(255, 255, 255, 0.12);
-        --yl-shadow: 0 12px 32px rgba(0, 0, 0, 0.50), 0 0 0 0.5px rgba(255, 255, 255, 0.12);
-        --yl-yogi-soft: rgba(169, 139, 255, 0.18);
-        --yl-hover: rgba(255, 255, 255, 0.09);
+      @keyframes yl-shadow-breathe {
+        0%, 100% {
+          transform: translateX(-50%) scaleX(1) scaleY(1);
+          opacity: 0.42;
+        }
+        50% {
+          transform: translateX(-50%) scaleX(0.86) scaleY(0.9);
+          opacity: 0.28;
+        }
       }
-      .pill {
+      @keyframes yl-hover-bounce {
+        0% { transform: translateY(0) scale(1, 1); }
+        35% { transform: translateY(-4px) scale(0.95, 1.07); }
+        70% { transform: translateY(1px) scale(1.05, 0.96); }
+        100% { transform: translateY(0) scale(1, 1); }
+      }
+      .launcher {
+        position: relative;
         pointer-events: auto;
-        display: inline-flex;
-        align-items: center;
-        gap: 7px;
-        height: 40px;
-        padding: 0 11px 0 6px;
-        border-radius: 9999px;
-        border: 0.5px solid var(--yl-border);
-        background: var(--yl-bg);
-        color: var(--yl-ink);
-        backdrop-filter: blur(22px) saturate(165%);
-        -webkit-backdrop-filter: blur(22px) saturate(165%);
-        box-shadow: var(--yl-shadow);
+        width: 48px;
+        height: 48px;
+        display: grid;
+        place-items: center;
+        background: transparent;
+        border: 0;
+        padding: 0;
         cursor: pointer;
         user-select: none;
         touch-action: none;
-        transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease, padding 180ms ease;
+        outline: none;
+        transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease;
       }
-      .pill:hover {
-        transform: translateY(-2px);
+      .launcher:hover {
+        transform: translateY(-3px) scale(1.05);
       }
-      .pill:active {
-        transform: scale(0.97);
+      .launcher:active {
+        transform: scale(0.93);
       }
-      .pill[data-hidden="true"] {
+      .launcher:focus-visible .pet-stage {
+        outline: 2px solid #885cf5;
+        outline-offset: 3px;
+        border-radius: 50%;
+      }
+      .launcher[data-hidden="true"] {
         opacity: 0;
         pointer-events: none;
-        transform: translateY(8px) scale(0.94);
+        transform: translateY(10px) scale(0.88);
       }
-      .avatar {
-        width: 28px;
-        height: 28px;
+      .pet-shadow {
+        position: absolute;
+        left: 50%;
+        bottom: 1px;
+        width: 30px;
+        height: 7px;
         border-radius: 50%;
-        background: var(--yl-yogi-soft);
+        background: radial-gradient(ellipse at center, rgba(19, 18, 17, 0.34) 0%, rgba(19, 18, 17, 0) 72%);
+        pointer-events: none;
+        animation: yl-shadow-breathe 3.2s ease-in-out infinite;
+      }
+      .pet-stage {
+        position: relative;
+        width: 42px;
+        height: 42px;
         display: grid;
         place-items: center;
-        flex: none;
+        filter: drop-shadow(0 5px 12px rgba(19, 18, 17, 0.22));
       }
-      .label {
-        font-size: 12.5px;
-        font-weight: 600;
-        letter-spacing: -0.015em;
+      .yogi-pet-living {
+        animation: yl-pet-float 3.2s ease-in-out infinite;
+        transform-origin: center bottom;
+      }
+      .yogi-pet-living[data-hover-bounce="true"] {
+        animation: yl-hover-bounce 420ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+      }
+      .tooltip {
+        position: absolute;
+        right: 54px;
+        top: 50%;
+        transform: translateY(-50%) translateX(4px);
+        padding: 5px 10px;
+        border-radius: 9999px;
+        background: var(--yl-tooltip-bg);
+        color: var(--yl-tooltip-fg);
+        border: 0.5px solid var(--yl-tooltip-border);
+        box-shadow: 0 8px 22px rgba(0, 0, 0, 0.28);
+        font-size: 12px;
+        font-weight: 550;
+        letter-spacing: -0.01em;
+        line-height: 1.2;
         white-space: nowrap;
+        max-width: 150px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        pointer-events: none;
+        opacity: 0;
+        transition: opacity 150ms ease, transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
+      }
+      .launcher:hover .tooltip,
+      .launcher:focus-visible .tooltip {
+        opacity: 1;
+        transform: translateY(-50%) translateX(0);
       }
       .hide-btn {
-        width: 18px;
-        height: 18px;
+        position: absolute;
+        top: -2px;
+        right: -2px;
+        width: 17px;
+        height: 17px;
         border-radius: 50%;
-        border: 0;
-        background: transparent;
-        color: var(--yl-muted);
+        border: 0.5px solid rgba(255, 255, 255, 0.2);
+        background: var(--yl-dismiss-bg);
+        color: var(--yl-dismiss-fg);
         display: grid;
         place-items: center;
         padding: 0;
-        margin-left: 1px;
         cursor: pointer;
         opacity: 0;
-        transition: opacity 150ms ease, background 150ms ease, color 150ms ease;
+        transform: scale(0.85);
+        box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+        transition: opacity 150ms ease, transform 150ms ease, background 150ms ease;
       }
-      .pill:hover .hide-btn,
+      .launcher:hover .hide-btn,
+      .launcher:focus-visible .hide-btn,
       .hide-btn:focus-visible {
         opacity: 1;
+        transform: scale(1);
       }
       .hide-btn:hover {
-        background: var(--yl-hover);
-        color: var(--yl-ink);
+        background: #131211;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .pet-shadow,
+        .yogi-pet-living {
+          animation: none !important;
+        }
       }
     `;
 
-    const pill = document.createElement('div');
-    pill.className = 'pill';
-    pill.setAttribute('role', 'button');
-    pill.setAttribute('tabindex', '0');
-    pill.setAttribute('aria-label', 'Open Yogi');
-    pill.innerHTML = `
-      <span class="avatar" aria-hidden="true">
-        <svg width="17" height="17" viewBox="0 0 32 32" fill="none">
-          <path d="M5 4L27 13L17 17L13 27L5 4Z" fill="#885CF5" stroke="#241748" stroke-width="2.1" stroke-linejoin="round"/>
-          <rect x="10.5" y="10.5" width="2.1" height="4" rx="1" fill="#18122B"/>
-          <rect x="14.3" y="10.5" width="2.1" height="4" rx="1" fill="#18122B"/>
+    const launcher = document.createElement('div');
+    launcher.className = 'launcher';
+    launcher.setAttribute('role', 'button');
+    launcher.setAttribute('tabindex', '0');
+    launcher.setAttribute('aria-label', 'Open Yogi');
+    launcher.innerHTML = `
+      <span class="pet-shadow" aria-hidden="true"></span>
+      <span class="pet-stage" aria-hidden="true">
+        <svg width="42" height="42" viewBox="0 0 32 32" fill="none">
+          <path d="M 6.2 5.0 C 5.2 4.6 4.4 5.4 4.8 6.4 L 11.4 26.2 C 11.9 27.5 13.7 27.6 14.4 26.4 L 17.6 19.8 C 18.0 19.0 18.7 18.4 19.6 18.0 L 26.4 14.9 C 27.7 14.3 27.6 12.4 26.3 11.9 Z" fill="#885cf5"/>
+          <rect x="10.45" y="10.7" width="2.3" height="4.6" rx="1.15" fill="#ffffff"/>
+          <rect x="14.65" y="10.7" width="2.3" height="4.6" rx="1.15" fill="#ffffff"/>
         </svg>
       </span>
-      <span class="label">요기</span>
-      <button type="button" class="hide-btn" title="이 사이트에서 숨기기" aria-label="Hide">
-        <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+      <span class="tooltip" role="tooltip">요기 열기</span>
+      <button type="button" class="hide-btn" title="이 사이트에서 잠시 숨기기" aria-label="Hide">
+        <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
       </button>
     `;
 
-    shadow.append(style, pill);
+    shadow.append(style, launcher);
 
-    const labelEl = pill.querySelector('.label');
-    const hideBtn = pill.querySelector('.hide-btn');
+    const petStageEl = launcher.querySelector('.pet-stage');
+    const tooltipEl = launcher.querySelector('.tooltip');
+    const hideBtn = launcher.querySelector('.hide-btn');
     let dismissedForSite = false;
     let enabled = true;
+    let locale = 'ko';
+    let character = null;
+    let customPet = null;
+    let isProOrMax = false;
+    let avatarCtrl = null;
     let dragStartY = null;
     let dragStartBottom = 20;
     let didDrag = false;
+    let observedCompHost = null;
 
     function syncVisibility() {
-      const hasFullCompanion = Boolean(document.getElementById(COMP_HOST_ID));
-      pill.dataset.hidden = String(!enabled || dismissedForSite || hasFullCompanion);
+      const compHost = document.getElementById(COMP_HOST_ID);
+      const isDriving = compHost?.getAttribute('data-yogi-driving') === 'true';
+      const isPanelVisible = compHost?.getAttribute('data-yogi-panel-visible') === 'true';
+      launcher.dataset.hidden = String(!enabled || dismissedForSite || isDriving || isPanelVisible);
+    }
+
+    const compAttrObserver = new MutationObserver(syncVisibility);
+
+    function ensureCompHostObserved() {
+      const compHost = document.getElementById(COMP_HOST_ID);
+      if (compHost !== observedCompHost) {
+        compAttrObserver.disconnect();
+        observedCompHost = compHost;
+        if (compHost) {
+          compAttrObserver.observe(compHost, {
+            attributes: true,
+            attributeFilter: ['data-yogi-driving', 'data-yogi-panel-visible'],
+          });
+        }
+      }
+      syncVisibility();
+    }
+
+    function renderCharacter() {
+      const isEn = locale === 'en';
+      const customName = typeof character?.name === 'string' && character.name.trim() ? character.name.trim() : '';
+      const openPrompt = isEn ? 'Open Yogi' : '요기 열기';
+      tooltipEl.textContent = customName ? `${customName} · ${openPrompt}` : openPrompt;
+      launcher.setAttribute('aria-label', customName ? `${customName} · ${openPrompt}` : openPrompt);
+      hideBtn.title = isEn ? 'Hide on this site for now' : '이 사이트에서 잠시 숨기기';
+
+      if (globalThis.YogiPetRenderer) {
+        avatarCtrl?.destroy();
+        avatarCtrl = globalThis.YogiPetRenderer.mountAvatar(petStageEl, {
+          character: character || {},
+          customPet,
+          size: 42,
+          state: 'idle',
+          isProOrMax,
+          interactive: true,
+        });
+      }
     }
 
     function applyPrefs(prefs = {}) {
-      if (prefs.theme) host.setAttribute('data-theme', prefs.theme);
-      const isEn = prefs.locale === 'en';
-      labelEl.textContent = isEn ? 'Yogi' : '요기';
-      hideBtn.title = isEn ? 'Hide on this site for now' : '이 사이트에서 잠시 숨기기';
-      enabled = prefs.cornerLauncherEnabled !== false;
+      if (prefs.theme !== undefined) host.setAttribute('data-theme', prefs.theme || 'system');
+      if (prefs.locale !== undefined) locale = prefs.locale === 'en' ? 'en' : 'ko';
+      if (prefs.cornerLauncherEnabled !== undefined) enabled = prefs.cornerLauncherEnabled !== false;
+      if (prefs.yogiCharacter !== undefined) character = prefs.yogiCharacter;
+      renderCharacter();
       syncVisibility();
     }
 
     // Smooth vertical dragging
-    pill.addEventListener('pointerdown', (e) => {
+    launcher.addEventListener('pointerdown', (e) => {
       if (e.target.closest('.hide-btn') || e.button !== 0) return;
       dragStartY = e.clientY;
       dragStartBottom = parseInt(host.style.bottom || '20', 10) || 20;
       didDrag = false;
-      pill.setPointerCapture?.(e.pointerId);
+      launcher.setPointerCapture?.(e.pointerId);
     });
 
-    pill.addEventListener('pointermove', (e) => {
+    launcher.addEventListener('pointermove', (e) => {
       if (dragStartY === null) return;
       const dy = dragStartY - e.clientY;
       if (Math.abs(dy) > 6) didDrag = true;
@@ -183,7 +292,7 @@
       host.style.bottom = `${Math.round(nextBottom)}px`;
     });
 
-    pill.addEventListener('pointerup', () => {
+    launcher.addEventListener('pointerup', () => {
       if (dragStartY === null) return;
       dragStartY = null;
       if (didDrag) {
@@ -196,7 +305,7 @@
       chrome.runtime.sendMessage({ type: 'YOGI_OPEN_FROM_CORNER' }).catch(() => {});
     }
 
-    pill.addEventListener('click', (e) => {
+    launcher.addEventListener('click', (e) => {
       if (e.target.closest('.hide-btn')) return;
       if (didDrag) {
         didDrag = false;
@@ -205,7 +314,7 @@
       openYogi();
     });
 
-    pill.addEventListener('keydown', (e) => {
+    launcher.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
         openYogi();
@@ -218,29 +327,36 @@
       syncVisibility();
     });
 
-    // Keep visibility synced if full companion overlay mounts/unmounts
-    const obs = new MutationObserver(syncVisibility);
-    obs.observe(document.documentElement, { childList: true });
+    const docObserver = new MutationObserver(ensureCompHostObserved);
+    docObserver.observe(document.documentElement, { childList: true });
+    ensureCompHostObserved();
 
-    // Load saved theme, locale, vertical position, and toggle preference
-    chrome.storage?.sync?.get(['theme', 'locale', 'cornerLauncherEnabled']).then((prefs) => {
-      applyPrefs(prefs || {});
-    }).catch(() => {});
-
-    chrome.storage?.local?.get(['yogiCornerBottom']).then((res) => {
-      const b = Number(res?.yogiCornerBottom);
+    Promise.all([
+      chrome.storage?.sync?.get(['theme', 'locale', 'cornerLauncherEnabled', 'yogiCharacter']).catch(() => ({})),
+      chrome.storage?.local?.get(['yogiCornerBottom', 'yogiActiveCustomPet', 'yogiPlanIsPaid']).catch(() => ({})),
+    ]).then(([syncPrefs, localPrefs]) => {
+      customPet = localPrefs?.yogiActiveCustomPet || null;
+      isProOrMax = Boolean(localPrefs?.yogiPlanIsPaid);
+      const b = Number(localPrefs?.yogiCornerBottom);
       if (Number.isFinite(b) && b >= 16 && b <= window.innerHeight - 64) {
         host.style.bottom = `${Math.round(b)}px`;
       }
-    }).catch(() => {});
+      applyPrefs(syncPrefs || {});
+    });
 
     chrome.storage?.onChanged?.addListener((changes, area) => {
-      if (area !== 'sync') return;
-      const next = {};
-      if (changes.theme) next.theme = changes.theme.newValue;
-      if (changes.locale) next.locale = changes.locale.newValue;
-      if (changes.cornerLauncherEnabled) next.cornerLauncherEnabled = changes.cornerLauncherEnabled.newValue;
-      applyPrefs(next);
+      if (area === 'sync') {
+        const next = {};
+        if (changes.theme) next.theme = changes.theme.newValue;
+        if (changes.locale) next.locale = changes.locale.newValue;
+        if (changes.cornerLauncherEnabled) next.cornerLauncherEnabled = changes.cornerLauncherEnabled.newValue;
+        if (changes.yogiCharacter) next.yogiCharacter = changes.yogiCharacter.newValue;
+        applyPrefs(next);
+      } else if (area === 'local') {
+        if (changes.yogiActiveCustomPet) customPet = changes.yogiActiveCustomPet.newValue || null;
+        if (changes.yogiPlanIsPaid) isProOrMax = Boolean(changes.yogiPlanIsPaid.newValue);
+        if (changes.yogiActiveCustomPet || changes.yogiPlanIsPaid) renderCharacter();
+      }
     });
   }
 

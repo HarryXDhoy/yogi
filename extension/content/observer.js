@@ -14,6 +14,8 @@ globalThis.YogiContent.Observer = (() => {
     'textarea',
     'select',
     '[contenteditable="true"]',
+    '[contenteditable=""]',
+    '[contenteditable="plaintext-only"]',
     '[role="button"]',
     '[role="link"]',
     '[role="textbox"]',
@@ -25,9 +27,16 @@ globalThis.YogiContent.Observer = (() => {
     '[role="checkbox"]',
     '[role="radio"]',
     '[role="switch"]',
+    '[role="spinbutton"]',
+    '[role="slider"]',
+    'label[for]',
     'summary',
     '[tabindex]:not([tabindex="-1"])',
   ].join(',');
+  const SKIP_POINTER_TAGS = new Set([
+    'html', 'body', 'head', 'script', 'style', 'noscript', 'meta', 'link',
+    'br', 'hr', 'svg', 'path', 'circle', 'rect', 'line', 'polyline', 'polygon', 'g',
+  ]);
 
   // ref -> { weak: WeakRef<Element>, frameOffset: { left, top }, num: number }
   let refMap = new Map();
@@ -60,22 +69,26 @@ globalThis.YogiContent.Observer = (() => {
     };
   }
 
+  function getComputedStyleSafe(el, win) {
+    try {
+      return (win || window).getComputedStyle(el);
+    } catch {
+      return null;
+    }
+  }
+
   function isVisible(el, win, frameOffset = { left: 0, top: 0 }) {
     if (!el || !el.isConnected) return false;
     if (isInsideYogiHost(el)) return false;
-    let style;
-    try {
-      style = (win || window).getComputedStyle(el);
-    } catch {
-      return false;
-    }
+    const style = getComputedStyleSafe(el, win);
+    if (!style) return false;
     if (style.display === 'none' || style.visibility === 'hidden' || Number(style.opacity) === 0) return false;
     const rect = getGlobalRect(el, frameOffset);
     if (rect.width < 2 || rect.height < 2) return false;
     const vh = window.innerHeight || 900;
     const vw = window.innerWidth || 1200;
     if (rect.bottom < -220 || rect.top > vh + 560 || rect.right < -100 || rect.left > vw + 220) return false;
-    return true;
+    return { rect, style };
   }
 
   function getAccessibleLabel(el, doc) {
@@ -115,9 +128,9 @@ globalThis.YogiContent.Observer = (() => {
     return cleanText(imgAlt || el.title || el.getAttribute('name') || '');
   }
 
-  function isSensitiveField(el, label) {
+  function isSensitiveField(el, label, role = '') {
     const tag = el.tagName.toLowerCase();
-    if (tag !== 'input' && tag !== 'textarea' && !el.isContentEditable) return false;
+    if (tag !== 'input' && tag !== 'textarea' && !el.isContentEditable && !['textbox', 'searchbox'].includes(role)) return false;
     const type = (el.getAttribute('type') || '').toLowerCase();
     if (type === 'password') return true;
     const meta = [label, el.getAttribute('name'), el.getAttribute('placeholder'), el.getAttribute('autocomplete')].filter(Boolean).join(' ');
@@ -166,8 +179,8 @@ globalThis.YogiContent.Observer = (() => {
     return null;
   }
 
-  // Recursively collect interactive elements across document + open Shadow DOM roots
-  function collectInteractiveInRoot(rootNode, results, seen, maxCount) {
+  // Recursively collect interactive elements + visible cursor:pointer triggers across document + open Shadow DOM roots
+  function collectInteractiveInRoot(rootNode, results, seen, maxCount, win) {
     if (!rootNode || results.length >= maxCount) return;
     let matched = [];
     try {
@@ -179,15 +192,35 @@ globalThis.YogiContent.Observer = (() => {
       seen.add(el);
       results.push(el);
     }
-    // Traverse open shadow roots
     let allEls = [];
     try {
       allEls = rootNode.querySelectorAll('*');
     } catch {}
     for (const el of allEls) {
       if (results.length >= maxCount) break;
+      if (!seen.has(el) && !isInsideYogiHost(el)) {
+        const tag = el.tagName?.toLowerCase?.() || '';
+        if (!SKIP_POINTER_TAGS.has(tag)) {
+          const st = getComputedStyleSafe(el, win);
+          if (st?.cursor === 'pointer' && st.display !== 'none' && st.visibility !== 'hidden') {
+            let overlapsInteractive = false;
+            try {
+              overlapsInteractive = Boolean(el.closest?.(INTERACTIVE_SELECTOR) || el.querySelector?.(INTERACTIVE_SELECTOR));
+            } catch {}
+            if (!overlapsInteractive) {
+              const directTxt = cleanText(el.innerText ?? el.textContent ?? '', 120);
+              const hasTriggerVisual = (directTxt.length > 0 && directTxt.length <= 80) ||
+                Boolean(el.getAttribute?.('aria-label') || el.getAttribute?.('title') || el.querySelector?.('svg, img'));
+              if (hasTriggerVisual) {
+                seen.add(el);
+                results.push(el);
+              }
+            }
+          }
+        }
+      }
       if (el.shadowRoot && !isInsideYogiHost(el)) {
-        collectInteractiveInRoot(el.shadowRoot, results, seen, maxCount);
+        collectInteractiveInRoot(el.shadowRoot, results, seen, maxCount, win);
       }
     }
   }
@@ -198,7 +231,7 @@ globalThis.YogiContent.Observer = (() => {
         const parent = node.parentElement;
         if (!parent) return NodeFilter.FILTER_REJECT;
         if (isInsideYogiHost(parent)) return NodeFilter.FILTER_REJECT;
-        if (parent.closest('script, style, noscript, template, input, textarea, [contenteditable="true"]')) {
+        if (parent.closest('script, style, noscript, template, input, textarea, [contenteditable="true"], [contenteditable=""], [contenteditable="plaintext-only"]')) {
           return NodeFilter.FILTER_REJECT;
         }
         const t = node.nodeValue?.trim();
@@ -220,52 +253,126 @@ globalThis.YogiContent.Observer = (() => {
     return parts.join(' ').slice(0, 5400);
   }
 
+  function resolveElementKind(tag, role, inputType, isContentEditable) {
+    if (tag === 'textarea') return 'textarea';
+    if (isContentEditable) return 'contenteditable';
+    if (tag === 'select' || role === 'combobox') return 'select';
+    if (tag === 'input') {
+      if (inputType === 'checkbox') return 'checkbox';
+      if (inputType === 'radio') return 'radio';
+      if (['button', 'submit', 'reset'].includes(inputType)) return 'button';
+      return 'input';
+    }
+    if (tag === 'a' || role === 'link') return 'link';
+    if (tag === 'button' || role === 'button') return 'button';
+    if (role === 'checkbox' || role === 'switch') return 'checkbox';
+    if (role === 'radio') return 'radio';
+    if (role === 'tab') return 'tab';
+    if (role === 'menuitem') return 'menuitem';
+    if (['textbox', 'searchbox'].includes(role)) return 'input';
+    return 'control';
+  }
+
+  function isElementFocused(el, doc) {
+    try {
+      if (doc.activeElement === el) return true;
+      const root = el.getRootNode?.();
+      if (root && root !== doc && root.activeElement === el) return true;
+    } catch {}
+    return false;
+  }
+
   function observe() {
     refMap = new Map();
     lastObservedItems = [];
-    const elements = [];
+    const candidatePool = [];
+    const MAX_POOL = 360;
     const seen = new Set();
 
     // 1. Main document + open Shadow DOM
     const mainCandidates = [];
-    collectInteractiveInRoot(document, mainCandidates, seen, 260);
+    collectInteractiveInRoot(document, mainCandidates, seen, MAX_POOL, window);
+    for (const el of mainCandidates) {
+      candidatePool.push({ el, doc: document, win: window, frameOffset: { left: 0, top: 0 }, frameIdx: 0 });
+    }
 
-    let mainCounter = 1;
-    let somIndex = 1;
+    // 2. Same-origin iframes (refs prefixed f1e1.., f2e1..)
+    const iframes = [...document.querySelectorAll('iframe')].slice(0, 6);
+    let frameIdx = 0;
+    for (const iframe of iframes) {
+      if (candidatePool.length >= MAX_POOL) break;
+      if (!isVisible(iframe, window)) continue;
+      try {
+        const fDoc = iframe.contentDocument;
+        const fWin = iframe.contentWindow;
+        if (!fDoc || !fWin) continue;
+        frameIdx += 1;
+        const fRect = iframe.getBoundingClientRect();
+        const fOffset = { left: fRect.left, top: fRect.top };
+        const frameCandidates = [];
+        const fSeen = new Set();
+        collectInteractiveInRoot(fDoc, frameCandidates, fSeen, Math.min(80, MAX_POOL - candidatePool.length), fWin);
+        for (const el of frameCandidates) {
+          candidatePool.push({ el, doc: fDoc, win: fWin, frameOffset: fOffset, frameIdx });
+        }
+      } catch {
+        // Cross-origin iframe safely skipped
+      }
+    }
 
-    function processCandidate(el, doc, win, frameOffset, refPrefix, frameIdx) {
-      if (elements.length >= 140) return;
-      if (!isVisible(el, win, frameOffset)) return;
+    const vh = window.innerHeight || 900;
+    const vw = window.innerWidth || 1200;
+    const scoredCandidates = [];
 
-      const rect = getGlobalRect(el, frameOffset);
+    for (let idx = 0; idx < candidatePool.length; idx++) {
+      const { el, doc, win, frameOffset, frameIdx: fIdx } = candidatePool[idx];
+      const vis = isVisible(el, win, frameOffset);
+      if (!vis) continue;
+      const { rect, style } = vis;
+
       const tag = el.tagName.toLowerCase();
+      const inputType = tag === 'input' ? (el.type || 'text').toLowerCase() : '';
       const role = el.getAttribute('role') || (
         tag === 'a' ? 'link'
           : tag === 'button' ? 'button'
           : tag === 'select' ? 'select'
           : tag === 'textarea' ? 'textbox'
-          : tag === 'input' ? (el.type || 'text')
+          : el.isContentEditable ? 'textbox'
+          : tag === 'input' ? (inputType || 'text')
           : 'control'
       );
-      const label = getAccessibleLabel(el, doc);
-      if (!label && !['input', 'textarea', 'select'].includes(tag)) return;
 
-      const sensitive = isSensitiveField(el, label);
-      const ref = refPrefix ? `${refPrefix}e${mainCounter++}` : `e${mainCounter++}`;
-      const num = somIndex++;
-      refMap.set(ref, { weak: new WeakRef(el), frameOffset, num });
+      const isEditableControl = ['input', 'textarea', 'select'].includes(tag) ||
+        Boolean(el.isContentEditable) ||
+        ['textbox', 'searchbox', 'combobox'].includes(role);
+      const hasIconOrAria = Boolean(el.getAttribute('aria-label') || el.getAttribute('title') || el.querySelector?.('svg, img'));
+      const rawLabel = getAccessibleLabel(el, doc);
+
+      if (!rawLabel && !isEditableControl && !hasIconOrAria && style.cursor !== 'pointer') continue;
+
+      const section = getSectionContext(el);
+      const label = rawLabel || (section && !isEditableControl ? section : '') || (hasIconOrAria ? `${tag}-icon` : role);
+      const sensitive = isSensitiveField(el, label, role);
+      const editable = isEditableControl && !['button', 'submit', 'reset', 'checkbox', 'radio'].includes(inputType);
+      const focused = isElementFocused(el, doc);
+      const inViewport = rect.bottom > 0 && rect.top < vh && rect.right > 0 && rect.left < vw;
+      const kind = resolveElementKind(tag, role, inputType, Boolean(el.isContentEditable));
 
       const item = {
-        ref,
-        num,
+        ref: '',
+        num: 0,
         tag,
         role,
-        label: label || role,
+        kind,
+        label,
+        inViewport,
         rect: [Math.round(rect.left), Math.round(rect.top), Math.round(rect.width), Math.round(rect.height)],
       };
 
-      if (frameIdx > 0) item.frame = frameIdx;
-      if (tag === 'input') item.inputType = (el.type || 'text').toLowerCase();
+      if (editable) item.editable = true;
+      if (focused) item.focused = true;
+      if (fIdx > 0) item.frame = fIdx;
+      if (tag === 'input') item.inputType = inputType || 'text';
       if (el.getAttribute('name')) item.name = cleanText(el.getAttribute('name'), 40);
       if (el.getAttribute('placeholder')) item.placeholder = cleanText(el.getAttribute('placeholder'), 60);
       if (el.getAttribute('autocomplete')) item.autocomplete = cleanText(el.getAttribute('autocomplete'), 32);
@@ -276,7 +383,7 @@ globalThis.YogiContent.Observer = (() => {
         if (href) item.href = href;
       }
       const isSubmit = (tag === 'button' && ((el.type || 'submit').toLowerCase() === 'submit') && Boolean(el.form)) ||
-        (tag === 'input' && (el.type || '').toLowerCase() === 'submit');
+        (tag === 'input' && inputType === 'submit');
       if (isSubmit) {
         item.isSubmit = true;
         if (el.form?.getAttribute('action')) {
@@ -291,52 +398,67 @@ globalThis.YogiContent.Observer = (() => {
       if (el.checked || el.getAttribute('aria-checked') === 'true') item.checked = true;
       if (el.disabled || el.getAttribute('aria-disabled') === 'true') item.disabled = true;
 
-      const section = getSectionContext(el);
       if (section && section !== item.label) item.section = section;
+      const titleAttr = el.getAttribute('title') ? cleanText(el.getAttribute('title'), 60) : '';
+      const hint = (item.placeholder && item.placeholder !== item.label)
+        ? item.placeholder
+        : (titleAttr && titleAttr !== item.label ? titleAttr : (section && section !== item.label ? section : ''));
+      if (hint) item.hint = hint;
 
       if (sensitive) {
         item.sensitive = true;
       } else if (tag === 'select') {
         item.options = [...el.options].slice(0, 15).map((o) => cleanText(o.text, 40));
         if (el.selectedOptions?.[0]?.text) item.value = cleanText(el.selectedOptions[0].text, 60);
-      } else if ((tag === 'input' || tag === 'textarea') && !['button', 'submit', 'reset', 'checkbox', 'radio'].includes((el.type || '').toLowerCase())) {
+      } else if ((tag === 'input' || tag === 'textarea') && !['button', 'submit', 'reset', 'checkbox', 'radio'].includes(inputType)) {
         if (el.value) item.value = cleanText(el.value, 100);
       } else if (el.isContentEditable) {
         const txt = cleanText(el.textContent, 100);
         if (txt) item.value = txt;
       }
 
-      elements.push(item);
-      lastObservedItems.push({ ref, num, rect });
-    }
-
-    for (const el of mainCandidates) {
-      processCandidate(el, document, window, { left: 0, top: 0 }, '', 0);
-    }
-
-    // 2. Same-origin iframes (refs prefixed f1e1.., f2e1..)
-    const iframes = [...document.querySelectorAll('iframe')].slice(0, 6);
-    let frameIdx = 0;
-    for (const iframe of iframes) {
-      if (elements.length >= 140) break;
-      if (!isVisible(iframe, window)) continue;
+      let inModal = false;
       try {
-        const fDoc = iframe.contentDocument;
-        const fWin = iframe.contentWindow;
-        if (!fDoc || !fWin) continue;
-        frameIdx += 1;
-        const fRect = iframe.getBoundingClientRect();
-        const fOffset = { left: fRect.left, top: fRect.top };
-        const frameCandidates = [];
-        const fSeen = new Set();
-        collectInteractiveInRoot(fDoc, frameCandidates, fSeen, 60);
-        mainCounter = 1;
-        for (const el of frameCandidates) {
-          processCandidate(el, fDoc, fWin, fOffset, `f${frameIdx}`, frameIdx);
-        }
-      } catch {
-        // Cross-origin iframe safely skipped
-      }
+        inModal = Boolean(el.closest?.('[role="dialog"], dialog[open], [aria-modal="true"]'));
+      } catch {}
+      const isPrimaryControl = Boolean(
+        isSubmit ||
+        role === 'searchbox' ||
+        (kind === 'button' && /primary|cta|submit/i.test(String(el.className || '')))
+      );
+      const score = (inViewport ? 100 : 0) +
+        (editable ? 60 : 0) +
+        (focused ? 50 : 0) +
+        (inModal ? 70 : 0) +
+        (isPrimaryControl ? 30 : 0);
+
+      scoredCandidates.push({
+        el,
+        frameOffset,
+        frameIdx: fIdx,
+        rect,
+        item,
+        score,
+        domOrder: idx,
+      });
+    }
+
+    scoredCandidates.sort((a, b) => (b.score - a.score) || (a.domOrder - b.domOrder));
+    const selected = scoredCandidates.slice(0, 140);
+    const elements = [];
+    const frameCounters = new Map();
+
+    for (let i = 0; i < selected.length; i++) {
+      const c = selected[i];
+      const count = (frameCounters.get(c.frameIdx) || 0) + 1;
+      frameCounters.set(c.frameIdx, count);
+      const ref = c.frameIdx > 0 ? `f${c.frameIdx}e${count}` : `e${count}`;
+      const num = i + 1;
+      c.item.ref = ref;
+      c.item.num = num;
+      refMap.set(ref, { weak: new WeakRef(c.el), frameOffset: c.frameOffset, num });
+      lastObservedItems.push({ ref, num, rect: c.rect });
+      elements.push(c.item);
     }
 
     const modalEl = document.querySelector('[role="dialog"]:not([aria-hidden="true"]), dialog[open], [aria-modal="true"]');

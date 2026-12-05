@@ -9,3 +9,5 @@ dist/
 !.env.example
 *.restore.json
 .yogi-restore*.json
+.vercel
+.env.local
