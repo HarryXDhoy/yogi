@@ -992,3 +992,179 @@ test('Corner Launcher mounts frameless 48x48 living corner pet with zero .pill b
   await new Promise((r) => setTimeout(r, 10));
   assert.equal(launcher.dataset.hidden, 'true', 'Corner pet hides when data-yogi-panel-visible="true"');
 });
+
+test('Regression: Executor ignores <label for> pointing to hidden/disabled <input> and YogiPetRenderer handles non-string color safely', async () => {
+  const { sandbox, doc } = createBrowserSandbox();
+  vm.runInNewContext(fs.readFileSync(path.join(rootDir, 'extension/content/pet-renderer.js'), 'utf8'), sandbox);
+  vm.runInNewContext(fs.readFileSync(path.join(rootDir, 'extension/content/observer.js'), 'utf8'), sandbox);
+  sandbox.YogiContent.Overlay = {
+    moveCursor() {},
+    highlightRect() {},
+    pulseClick() {},
+    showCaption() {},
+    showAnnotation() {},
+  };
+  vm.runInNewContext(fs.readFileSync(path.join(rootDir, 'extension/content/executor.js'), 'utf8'), sandbox);
+  const { YogiPetRenderer, YogiContent: { Observer, Executor } } = sandbox;
+
+  // 1. Non-string array color must not throw TypeError in normalizeCharacter
+  const normArr = YogiPetRenderer.normalizeCharacter({ color: ['#ff0000'] }, { isProOrMax: true });
+  assert.equal(normArr.color, '#885cf5');
+
+  // 2. <label for> pointing to hidden / display:none / disabled <input> must NOT mutate hidden input and false-positive 'changed'
+  const lblHid = doc.createElement('label');
+  lblHid.setAttribute('for', 'hid-token');
+  lblHid.textContent = '숨김 토큰 라벨';
+  lblHid._rect = { left: 20, top: 20, width: 160, height: 30 };
+  doc.body.appendChild(lblHid);
+
+  const hidInput = doc.createElement('input');
+  hidInput.id = 'hid-token';
+  hidInput.type = 'hidden';
+  hidInput._rect = { left: 0, top: 0, width: 0, height: 0 };
+  doc.body.appendChild(hidInput);
+
+  const lblDisp = doc.createElement('label');
+  lblDisp.setAttribute('for', 'disp-none-inp');
+  lblDisp.textContent = '숨겨진 입력 라벨';
+  lblDisp._rect = { left: 20, top: 60, width: 160, height: 30 };
+  doc.body.appendChild(lblDisp);
+
+  const dispInput = doc.createElement('input');
+  dispInput.id = 'disp-none-inp';
+  dispInput.type = 'text';
+  dispInput._computed = { display: 'none', visibility: 'visible', opacity: '1', cursor: 'auto' };
+  dispInput._rect = { left: 0, top: 0, width: 0, height: 0 };
+  doc.body.appendChild(dispInput);
+
+  const lblDis = doc.createElement('label');
+  lblDis.setAttribute('for', 'disabled-inp');
+  lblDis.textContent = '비활성 라벨';
+  lblDis._rect = { left: 20, top: 100, width: 160, height: 30 };
+  doc.body.appendChild(lblDis);
+
+  const disInput = doc.createElement('input');
+  disInput.id = 'disabled-inp';
+  disInput.type = 'text';
+  disInput.disabled = true;
+  disInput._rect = { left: 20, top: 135, width: 160, height: 30 };
+  doc.body.appendChild(disInput);
+
+  const obs = Observer.observe();
+  const refHid = obs.elements.find((e) => e.label === '숨김 토큰 라벨').ref;
+  const refDisp = obs.elements.find((e) => e.label === '숨겨진 입력 라벨').ref;
+  const refDis = obs.elements.find((e) => e.label === '비활성 라벨').ref;
+
+  const r1 = await Executor.execute({ tool: 'type', args: { ref: refHid, text: 'hello' } });
+  assert.notEqual(r1.outcome, 'changed', 'Must NOT write to type="hidden" input via <label for>');
+  assert.equal(hidInput.value, '');
+
+  const r2 = await Executor.execute({ tool: 'type', args: { ref: refDisp, text: 'hello' } });
+  assert.notEqual(r2.outcome, 'changed', 'Must NOT write to display:none input via <label for>');
+  assert.equal(dispInput.value, '');
+
+  const r3 = await Executor.execute({ tool: 'type', args: { ref: refDis, text: 'hello' } });
+  assert.notEqual(r3.outcome, 'changed', 'Must NOT write to disabled input via <label for>');
+  assert.equal(disInput.value, '');
+});
+
+test('Regression: background toggle-voice triple-tap race must not close newer voice session offscreen doc', async () => {
+  const prevChrome = globalThis.chrome;
+  const prevFetch = globalThis.fetch;
+  let commandListener = null;
+  let messageListener = null;
+  let offscreenCloses = 0;
+  let createCount = 0;
+  let create1Resolve = null;
+  let create3Resolve = null;
+
+  globalThis.chrome = {
+    runtime: {
+      getURL: (p) => `chrome-extension://test/${p}`,
+      getContexts: async () => [],
+      sendMessage: async () => ({ ok: true }),
+      onStartup: { addListener() {} },
+      onInstalled: { addListener() {} },
+      onMessage: { addListener(fn) { messageListener = fn; } },
+      openOptionsPage() {},
+    },
+    sidePanel: { setPanelBehavior: async () => {}, open: async () => {} },
+    scripting: {
+      registerContentScripts: async () => {},
+      unregisterContentScripts: async () => {},
+      getRegisteredContentScripts: async () => [],
+    },
+    permissions: { contains: async () => false, onAdded: { addListener() {} }, onRemoved: { addListener() {} } },
+    storage: {
+      local: {
+        get: async () => ({
+          yogiV2Session: {
+            origin: globalThis.YogiAccountConfig?.supabaseUrl || 'https://zozcmydtvlqinyvevigs.supabase.co',
+            userId: '11111111-1111-4111-8111-111111111111',
+            email: 'a@b.com',
+            accessToken: 'tok_123',
+            refreshToken: 'ref_123',
+            expiresAt: Date.now() + 3600_000,
+          },
+        }),
+        set: async () => {},
+        remove: async () => {},
+      },
+      sync: { get: async () => ({ locale: 'ko', voiceStyle: 'gentle' }), set: async () => {} },
+      session: { get: async () => ({}), set: async () => {} },
+    },
+    i18n: { getUILanguage: () => 'ko' },
+    commands: { onCommand: { addListener(fn) { commandListener = fn; } } },
+    offscreen: {
+      createDocument: async () => {
+        createCount += 1;
+        if (createCount === 1) return new Promise((r) => { create1Resolve = r; });
+        return new Promise((r) => { create3Resolve = r; });
+      },
+      closeDocument: async () => { offscreenCloses += 1; },
+    },
+    tabs: {
+      get: async (id) => ({ id, windowId: 1, url: 'https://example.com/', title: 'Example', active: true }),
+      query: async () => [{ id: 20, windowId: 1, url: 'https://example.com/', title: 'Example', active: true }],
+      sendMessage: async () => ({ ok: true }),
+      onCreated: { addListener() {} },
+      onUpdated: { addListener() {}, removeListener() {} },
+      onRemoved: { addListener() {} },
+    },
+    webNavigation: { onCompleted: { addListener() {} }, onHistoryStateUpdated: { addListener() {} } },
+  };
+  globalThis.fetch = async () => Response.json({
+    clientSecret: 'ek_123',
+    model: 'gpt-realtime-2.1-mini',
+    voice: 'marin',
+    webrtcUrl: 'https://api.openai.com/v1/realtime/calls',
+  });
+
+  try {
+    await import('../../extension/background/index.js');
+    const tick = (ms = 20) => new Promise((r) => setTimeout(r, ms));
+    const callMsg = (msg) => new Promise((resolve) => messageListener(msg, {}, resolve));
+
+    commandListener('toggle-voice', { id: 20, windowId: 1, url: 'https://example.com/' });
+    await tick();
+    commandListener('toggle-voice', { id: 20, windowId: 1, url: 'https://example.com/' });
+    commandListener('toggle-voice', { id: 20, windowId: 1, url: 'https://example.com/' });
+    await tick();
+
+    const closesBeforeLateResolve = offscreenCloses;
+    create1Resolve?.();
+    await tick();
+    assert.equal(
+      offscreenCloses,
+      closesBeforeLateResolve,
+      'Cancelled older startVoiceSessionForTab MUST NOT close offscreen doc while newer session is active'
+    );
+    create3Resolve?.();
+    await tick();
+    const stateRes = await callMsg({ type: 'YOGI_GET_VOICE_STATE' });
+    assert.equal(stateRes.data.state, 'listening');
+  } finally {
+    globalThis.chrome = prevChrome;
+    globalThis.fetch = prevFetch;
+  }
+});

@@ -129,6 +129,9 @@ function parsePolarEvent(event, kind, webhookId, env) {
 
   const catalog = resolvePolarProductCatalog(env);
   const spec = catalog.get(productId);
+  if (catalog.size > 0 && !spec) {
+    return null;
+  }
   const interval = String(data.recurring_interval || sub.recurring_interval || '').toLowerCase();
   const tier = spec?.tier || (String(meta.yogi_tier || '').toLowerCase() === 'max' ? 'max' : 'pro');
   const months = spec?.months || (interval === 'year' ? 12 : 1);
@@ -151,10 +154,11 @@ function parsePolarEvent(event, kind, webhookId, env) {
   const fallbackEnd = new Date(Date.parse(activatedAt) + months * 31 * 86400_000).toISOString();
   const endsAt = safeIso(sub.current_period_end || sub.ends_at || sub.ended_at, fallbackEnd);
 
+  const fallbackPriceMinor = spec?.priceMinor ?? (months === 12 ? (tier === 'max' ? 15990 : 7990) : (tier === 'max' ? 1599 : 799));
   const rawAmountMinor = kind === 'refund'
-    ? Number(data.refunded_amount ?? data.total_amount ?? data.amount ?? spec?.priceMinor ?? 0)
-    : Number(data.total_amount ?? data.amount ?? spec?.priceMinor ?? (months === 12 ? (tier === 'max' ? 15990 : 7990) : (tier === 'max' ? 1599 : 799)));
-  const priceMinor = Number.isFinite(rawAmountMinor) && rawAmountMinor > 0 ? Math.round(rawAmountMinor) : (spec?.priceMinor || 799);
+    ? Number(data.refunded_amount ?? data.total_amount ?? data.amount ?? fallbackPriceMinor)
+    : Number(data.total_amount ?? data.amount ?? fallbackPriceMinor);
+  const priceMinor = Number.isFinite(rawAmountMinor) && rawAmountMinor > 0 ? Math.round(rawAmountMinor) : fallbackPriceMinor;
   const priceKrw = Math.max(Math.round((priceMinor / 100) * KRW_PER_USD), kind === 'refund' ? 1 : monthlyBudgetKrw);
 
   const externalSubId = String(data.subscription_id || (event.type.startsWith('subscription.') ? data.id : '') || sub.id || '').trim() || null;
@@ -213,6 +217,7 @@ export function createPolarWebhook({ env, apply, now = Date.now }) {
     } catch {
       return new Response('Invalid Polar event payload', { status: 400 });
     }
+    if (!args) return new Response(null, { status: 204 });
 
     try {
       const result = await apply(args);

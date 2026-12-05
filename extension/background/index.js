@@ -184,7 +184,7 @@ async function startVoiceSessionForTab(tabId) {
 
     await ensureOffscreenVoiceDoc();
     if (seq !== voiceSessionSeq) {
-      await closeOffscreenVoiceDoc();
+      if (voiceSessionState === 'idle') await closeOffscreenVoiceDoc();
       return { cancelled: true };
     }
 
@@ -195,8 +195,10 @@ async function startVoiceSessionForTab(tabId) {
       locale,
     });
     if (seq !== voiceSessionSeq) {
-      await chrome.runtime.sendMessage({ target: 'offscreen', type: 'OFFSCREEN_VOICE_DISCONNECT' }).catch(() => {});
-      await closeOffscreenVoiceDoc();
+      if (voiceSessionState === 'idle') {
+        await chrome.runtime.sendMessage({ target: 'offscreen', type: 'OFFSCREEN_VOICE_DISCONNECT' }).catch(() => {});
+        await closeOffscreenVoiceDoc();
+      }
       return { cancelled: true };
     }
 
@@ -211,7 +213,7 @@ async function startVoiceSessionForTab(tabId) {
     return { ok: true };
   } catch (err) {
     if (seq !== voiceSessionSeq) {
-      await closeOffscreenVoiceDoc();
+      if (voiceSessionState === 'idle') await closeOffscreenVoiceDoc();
       return { cancelled: true };
     }
     const errorMsg = err?.message || '마이크 연결을 시작하지 못했어요.';
@@ -226,7 +228,7 @@ async function startVoiceSessionForTab(tabId) {
 }
 
 async function stopVoiceSession() {
-  voiceSessionSeq += 1;
+  const stopSeq = ++voiceSessionSeq;
   const prevTabId = voiceActiveTabId;
   voiceSessionState = 'idle';
   voiceMuted = false;
@@ -234,7 +236,9 @@ async function stopVoiceSession() {
   voiceActiveTabId = null;
   void notifyVoiceListeners({ state: 'ended' }, prevTabId);
   await chrome.runtime.sendMessage({ target: 'offscreen', type: 'OFFSCREEN_VOICE_DISCONNECT' }).catch(() => {});
-  await closeOffscreenVoiceDoc();
+  if (stopSeq === voiceSessionSeq && voiceSessionState === 'idle') {
+    await closeOffscreenVoiceDoc();
+  }
 }
 
 chrome.tabs.onRemoved.addListener((tabId) => {

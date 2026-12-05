@@ -33,10 +33,25 @@ globalThis.YogiContent.Executor = (() => {
     return cur || null;
   }
 
+  function isUsableEditable(el) {
+    if (!el) return false;
+    if (el.disabled || el.readOnly) return false;
+    if (el.tagName === 'INPUT' && String(el.type || '').toLowerCase() === 'hidden') return false;
+    const win = el.ownerDocument?.defaultView || window;
+    const style = win.getComputedStyle?.(el);
+    if (style && (style.display === 'none' || style.visibility === 'hidden' || Number(style.opacity) === 0)) {
+      return false;
+    }
+    const r = el.getBoundingClientRect?.();
+    if (r && (r.width < 2 || r.height < 2)) return false;
+    return true;
+  }
+
   function isDirectEditable(el) {
     return Boolean(
       el &&
-      (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)
+      (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable) &&
+      isUsableEditable(el)
     );
   }
 
@@ -55,7 +70,7 @@ globalThis.YogiContent.Executor = (() => {
     const inner = el.querySelector?.(
       'input:not([type="hidden"]):not([disabled]), textarea:not([disabled]), [contenteditable="true"], [contenteditable=""], [contenteditable="plaintext-only"], [role="textbox"], [role="searchbox"]'
     );
-    return inner || null;
+    return inner && isUsableEditable(inner) ? inner : null;
   }
 
   async function resolveEditableTarget(el, doc, { allowClick = true } = {}) {

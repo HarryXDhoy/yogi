@@ -1032,3 +1032,71 @@ test('v2.2 history CRUD, profile_update, draw_canvas/annotate tools, character p
   assert.equal(V22_PRICING.MAX.annualPriceUsdCents, 15990);
   assert.equal(V22_PRICING.MAX.monthlyBudgetKrw, 18900);
 });
+
+test('Regression: polar-webhook ignores unknown product_id when catalog is configured and preserves annual priceMinor fallback', async () => {
+  const secret = 'polar_whs_test_secret_123456';
+  const nowSec = Math.floor(Date.now() / 1000);
+  const applied = [];
+
+  const webhook = createPolarWebhook({
+    env: makeEnv({
+      POLAR_WEBHOOK_SECRET: secret,
+      POLAR_PRO_MONTHLY_PRODUCT_ID: 'prod_polar_pro_m',
+      POLAR_PRO_ANNUAL_PRODUCT_ID: 'prod_polar_pro_y',
+      POLAR_MAX_MONTHLY_PRODUCT_ID: 'prod_polar_max_m',
+      POLAR_MAX_ANNUAL_PRODUCT_ID: 'prod_polar_max_y',
+    }),
+    apply: async (args) => {
+      applied.push(args);
+      return 'applied';
+    },
+    now: () => nowSec * 1000,
+  });
+
+  // 1. Unknown product_id when Polar catalog is configured must be ignored (204) without calling apply()
+  const unkPayload = JSON.stringify({
+    type: 'subscription.active',
+    data: {
+      id: 'sub_unknown_1',
+      product_id: 'prod_unrelated_freebie',
+      customer: { email: 'attacker@example.com', external_id: USER_ID },
+    },
+  });
+  const unkSig = 'v1,' + crypto.createHmac('sha256', secret).update(`msg_unk_1.${nowSec}.${unkPayload}`).digest('base64');
+  const unkRes = await webhook(new Request('https://example.com/polar-webhook', {
+    method: 'POST',
+    headers: { 'webhook-id': 'msg_unk_1', 'webhook-timestamp': String(nowSec), 'webhook-signature': unkSig },
+    body: unkPayload,
+  }));
+  assert.equal(unkRes.status, 204);
+  assert.equal(applied.length, 0, 'Unknown Polar product_id MUST NOT grant Pro entitlement when catalog is configured');
+
+  // 2. When catalog is unconfigured and total_amount is 0 on annual subscription, fallback priceMinor must reflect annual tier (7990 / 15990), not 799
+  const unconfWebhook = createPolarWebhook({
+    env: makeEnv({ POLAR_WEBHOOK_SECRET: secret }),
+    apply: async (args) => {
+      applied.push(args);
+      return 'applied';
+    },
+    now: () => nowSec * 1000,
+  });
+  const annZeroPayload = JSON.stringify({
+    type: 'subscription.active',
+    data: {
+      id: 'sub_ann_zero',
+      product_id: 'prod_polar_max_y',
+      recurring_interval: 'year',
+      total_amount: 0,
+      customer: { email: 'max@example.com', external_id: USER_ID },
+      metadata: { yogi_tier: 'max' },
+    },
+  });
+  const annZeroSig = 'v1,' + crypto.createHmac('sha256', secret).update(`msg_ann_zero.${nowSec}.${annZeroPayload}`).digest('base64');
+  const annZeroRes = await unconfWebhook(new Request('https://example.com/polar-webhook', {
+    method: 'POST',
+    headers: { 'webhook-id': 'msg_ann_zero', 'webhook-timestamp': String(nowSec), 'webhook-signature': annZeroSig },
+    body: annZeroPayload,
+  }));
+  assert.equal(annZeroRes.status, 204);
+  assert.equal(applied.at(-1)?.p_price_minor, 15990);
+});

@@ -41,7 +41,7 @@
     const eyes = VALID_EYES.has(src.eyes) ? src.eyes : 'classic';
     const persona = VALID_PERSONAS.has(src.persona) ? src.persona : 'warm_polite';
 
-    let color = HEX_RE.test(src.color || '') ? src.color.toLowerCase() : '#885cf5';
+    let color = typeof src.color === 'string' && HEX_RE.test(src.color) ? src.color.toLowerCase() : '#885cf5';
     if (Object.hasOwn(LEGACY_FREE_COLOR_MAP, color)) {
       color = LEGACY_FREE_COLOR_MAP[color];
     }
@@ -76,7 +76,7 @@
   }
 
   function hexToRgb(hex) {
-    const clean = HEX_RE.test(hex || '') ? hex : '#885cf5';
+    const clean = typeof hex === 'string' && HEX_RE.test(hex) ? hex : '#885cf5';
     return {
       r: parseInt(clean.slice(1, 3), 16),
       g: parseInt(clean.slice(3, 5), 16),
