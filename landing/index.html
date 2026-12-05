@@ -161,6 +161,28 @@
 
   /* scene 1 states */
   #s-task{--halo:#ebe5ff}
+  #s-task .screen{--x:70%;--y:60%}
+  #s-task[data-step="0"] .screen{--x:33%;--y:34%}
+  #s-task[data-step="1"] .screen{--x:28%;--y:51%}
+  #s-task[data-step="2"] .screen{--x:64%;--y:52%}
+  #s-task .mbar .url-art{display:none}
+  #s-task[data-step="2"] .mbar .url-home{display:none}
+  #s-task[data-step="2"] .mbar .url-art{display:inline}
+  #s-task .pg.home{opacity:1;transform:none}
+  #s-task .pg.art{opacity:0;transform:translateY(1.2em);pointer-events:none}
+  #s-task[data-step="0"] .q,#s-task[data-step="1"] .q{border-color:var(--violet);box-shadow:0 0 0 .28em #8062e829}
+  #s-task[data-step="0"] .q .ph,#s-task[data-step="1"] .q .ph{display:none}
+  #s-task[data-step="0"] .q .tx,#s-task[data-step="1"] .q .tx{display:inline}
+  #s-task[data-step="0"] .banner,#s-task[data-step="1"] .banner{transform:translate(-50%,0)}
+  #s-task[data-step="1"] .dd{opacity:1;transform:none}
+  #s-task[data-step="1"] .dd div:first-child{background:#f1edfc}
+  #s-task[data-step="2"] .pg.home{opacity:0;transform:translateY(-.9em);pointer-events:none}
+  #s-task[data-step="2"] .pg.art{opacity:1;transform:none}
+  #s-task .art .hl{background:linear-gradient(#e9e0ff,#e9e0ff) 0 85%/0 45% no-repeat;transition:background-size .75s var(--ease) .35s;padding:0 .15em;border-radius:.2em}
+  #s-task[data-step="2"] .art .hl{background-size:100% 45%}
+  #s-task .ypanel .f{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #s-task .ypanel .f span{overflow:hidden;text-overflow:ellipsis}
+  #s-task .ypanel .done-pill{display:inline-flex;align-items:center;gap:.3em;margin-top:.3em;background:#e6f5ef;color:#0f6d52;border-radius:99em;padding:.12em .65em;font-weight:700;font-size:.9em}
   /* scene 2 states */
   #s-mode{--halo:#d9f3ea}
   #s-mode .screen{--x:70%;--y:58%}
@@ -200,10 +222,6 @@
 
   /* models + safety */
   .head{max-width:38em;margin-bottom:48px}
-  .task-captures{overflow:hidden;border:1px solid var(--line);border-radius:16px;box-shadow:0 12px 40px #27202e20}
-  .task-captures img{display:none;width:100%;height:auto}
-  #s-task:is([data-step="-1"],[data-step="0"]) .task-captures img:first-child,
-  #s-task[data-step="1"] .task-captures img:nth-child(2),#s-task[data-step="2"] .task-captures img:nth-child(3){display:block}
   .plan-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
   .glass{background:var(--tint,var(--bg2));border:1px solid transparent;border-radius:22px;padding:30px;
     transition:transform .35s var(--ease),border-color .3s,background .3s,box-shadow .3s}
@@ -454,12 +472,49 @@
         <p class="count" aria-hidden="true"><b>01</b><span>/ 03</span></p>
       </div>
       <div class="stagebox">
-        <div class="task-captures">
-          <img src="assets/step-type.png" width="1600" height="1000" alt="요기가 위키백과의 검색칸에 고래를 입력하는 화면">
-          <img loading="lazy" src="assets/step-results.png" width="1600" height="1000" alt="고래를 입력한 뒤 나타난 위키백과 검색 결과">
-          <img loading="lazy" src="assets/step-article.png" width="1600" height="1000" alt="검색 결과를 선택해 열린 위키백과 고래 문서">
+        <div class="screen" role="img" aria-label="예시 화면: 요기 커서가 검색칸에 고래를 입력하고, 추천 목록에서 고래를 고른 뒤, 고래 문서가 열립니다.">
+          <div class="mock" aria-hidden="true">
+            <div class="mbar"><i></i><i></i><i></i><span><b class="url-home" style="font-weight:500">encyclopedia.example</b><b class="url-art" style="font-weight:500">encyclopedia.example/whale</b></span></div>
+            <div class="view">
+              <div class="pg home">
+                <div class="site"><i></i>모두의 백과</div>
+                <div class="q"><span class="ph">백과 검색</span><span class="tx">고래</span></div>
+                <div class="tiles"><div></div><div></div><div></div></div>
+                <div class="dd">
+                  <div><b>고래</b><small>고래하목에 속하는 포유류의 총칭</small></div>
+                  <div><b>고래상어</b><small>상어의 일종</small></div>
+                  <div><b>고래자리</b><small>남쪽 하늘의 별자리</small></div>
+                </div>
+              </div>
+              <div class="pg art">
+                <div class="site"><i></i>모두의 백과</div>
+                <h4 style="margin-top:.6em">고래</h4>
+                <div class="cols">
+                  <div>
+                    <p><span class="hl">고래는 고래하목에 속하는 포유류의 총칭이다.</span></p>
+                    <div class="sk" style="width:94%"></div>
+                    <div class="sk" style="width:86%"></div>
+                    <div class="sk" style="width:72%"></div>
+                  </div>
+                  <div class="box"></div>
+                </div>
+              </div>
+              <div class="banner">요기가 조작 중 · 잠시 마우스와 키보드를 사용하지 마세요</div>
+              <div class="ycur"><svg viewBox="0 0 24 24"><path d="M3.2 2.4 21 9.6l-7.6 2.9-3 7.9z" fill="#8062E8" stroke="#2c2150" stroke-width="1.1" stroke-linejoin="round"/></svg></div>
+              <div class="ypanel">
+                <div class="t"><img src="assets/logo.png" alt="">요기</div>
+                <div class="f"><span>고래를 검색해서 고래 문서를 열어줘</span><b>↑</b></div>
+                <div class="st">
+                  <span data-s="-1">이 페이지에서 무엇을 할까요?</span>
+                  <span data-s="0">백과 검색 · 입력하는 중</span>
+                  <span data-s="1">새로 나타난 목록을 읽고 ‘고래’를 골랐어요</span>
+                  <span data-s="2">완료 · “고래는 고래하목에 속하는 포유류의 총칭이다.”</span>
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
-        <p class="caption">Chrome에서 요기가 위키백과를 검색한 실제 화면</p>
+        <p class="caption">이해를 돕기 위한 예시 화면입니다.</p>
       </div>
     </div>
   </div>
@@ -554,9 +609,9 @@
       <p class="lead reveal">Google로 로그인하면 요기에서 AI를 쓸 수 있어요. 이용권에서 남은 사용량과 갱신일을 확인하세요.</p>
     </div>
     <div class="plan-grid">
-      <div class="glass reveal"><h3>무료</h3><p>무료 사용량 안에서 안내를 받고 웹 작업과 예약 루틴을 실행할 수 있어요.</p></div>
-      <div class="glass reveal"><h3>요기 Pro</h3><p>긴 작업에 더 많은 사용량을 쓰고 연결한 앱과 MCP의 자료를 함께 활용할 수 있어요.</p></div>
-      <div class="glass reveal"><h3>요기 Max</h3><p>여러 작업과 예약 루틴을 함께 실행하고, 다음 날에도 프로젝트를 이어갈 수 있어요.</p></div>
+      <div class="glass reveal"><small>0원 · 월 10건</small><h3>무료</h3><p>매달 웹 작업 10건을 맡길 수 있어요. 한 가지 부탁에 여러 단계가 필요해도 한 건이에요.</p></div>
+      <div class="glass reveal"><small>월 4,900원 · 연 53,900원</small><h3>요기 Pro</h3><p>월간 4,900원 또는 연간 53,900원. 부가세 포함이며 매달 AI 예산 4,500원을 받아요. 추가 요금 없이 예산 안에서 멈춰요.</p></div>
+      <div class="glass reveal"><small>긴 작업 · 확장 옵션</small><h3>요기 Max</h3><p>더 넉넉한 월간 AI 예산으로 긴 조사와 여러 탭 작업을 끊김 없이 이어갈 수 있어요. 지금 이용 가능한 조건은 설정에서 확인하세요.</p></div>
     </div>
   </div>
 </section>

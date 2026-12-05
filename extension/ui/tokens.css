@@ -1,0 +1,187 @@
+/* Grok Bot Design System tokens for Yogi v2 (Light + Dark).
+ * Strictly applies to onboarding, popup, floating companion, overlays, voice UI, and settings.
+ * Never imported by landing/. */
+
+:root,
+:host,
+[data-theme="light"] {
+  color-scheme: light;
+
+  /* Surfaces */
+  --gb-bg-canvas: #ffffff;
+  --gb-bg-ivory: #f9f8f5;
+  --gb-bg-muted: #f9f8f7;
+  --gb-bg-editor: #fcfcfc;
+  --gb-bg-chrome: #fbfbfb;
+  --gb-bg-elevated: #fefefc;
+  --gb-bg-glass: rgba(252, 252, 252, 0.84);
+  --gb-bg-glass-strong: rgba(251, 251, 251, 0.92);
+  --gb-bg-card-subtle: rgba(0, 0, 0, 0.04);
+  --gb-bg-hover: rgba(0, 0, 0, 0.05);
+
+  /* Ink / Text */
+  --gb-ink-primary: #0a0a0a;
+  --gb-ink-body: #2c2c2b;
+  --gb-ink-secondary: #7e7a74;
+  --gb-ink-tertiary: #a29e98;
+  --gb-ink-inverse: #ffffff;
+
+  /* Borders & Hairlines */
+  --gb-border-hairline: rgba(0, 0, 0, 0.08);
+  --gb-border-default: #e6e5e3;
+  --gb-border-control: #d4d3cf;
+  --gb-border-strong: rgba(10, 10, 10, 0.16);
+  --gb-ring-card: rgba(28, 28, 28, 0.12);
+
+  /* Interactive & Chat Bubbles */
+  --gb-btn-primary-bg: #0a0a0a;
+  --gb-btn-primary-fg: #ffffff;
+  --gb-btn-primary-hover: #252525;
+  --gb-bubble-user-bg: #111110;
+  --gb-bubble-user-fg: #ffffff;
+  --gb-bubble-agent-bg: rgba(16, 16, 0, 0.04);
+  --gb-bubble-agent-fg: #0a0a0a;
+
+  /* Brand & Semantic Accents */
+  --gb-accent-blue: #1084fe;
+  --gb-accent-blue-hover: #0475e6;
+  --gb-accent-orange: #ff6008;
+  --gb-accent-yogi: #885cf5;
+  --gb-accent-yogi-soft: rgba(136, 92, 245, 0.12);
+  --gb-success: #00854a;
+  --gb-success-soft: rgba(0, 133, 74, 0.10);
+  --gb-warning: #b26a00;
+  --gb-warning-soft: rgba(178, 106, 0, 0.10);
+  --gb-danger: #c0362c;
+  --gb-danger-soft: rgba(192, 54, 44, 0.10);
+
+  /* Typography */
+  --gb-font-sans: 'Pretendard Variable', 'Pretendard', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', sans-serif;
+  --gb-font-mono: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Radii */
+  --gb-radius-stage: 26px;
+  --gb-radius-shell: 20px;
+  --gb-radius-card: 16px;
+  --gb-radius-row: 10px;
+  --gb-radius-pill: 9999px;
+
+  /* Elevation & Blur */
+  --gb-shadow-window: 0 14px 40px rgba(0, 0, 0, 0.16), 0 0 0 0.5px var(--gb-border-hairline);
+  --gb-shadow-card: 0 0 0 0.5px var(--gb-ring-card), 0 2px 8px rgba(15, 13, 10, 0.06);
+  --gb-shadow-composer: 0 2px 6px rgba(0, 0, 0, 0.04), 0 8px 16px rgba(0, 0, 0, 0.06);
+  --gb-blur-glass: blur(28px) saturate(165%);
+  --gb-blur-composer: blur(20px) saturate(160%);
+
+  /* Motion */
+  --gb-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --gb-dur-micro: 160ms;
+  --gb-dur-enter: 280ms;
+  --gb-dur-cursor: 360ms;
+}
+
+[data-theme="dark"],
+:host([data-theme="dark"]) {
+  color-scheme: dark;
+
+  --gb-bg-canvas: #0a0a0a;
+  --gb-bg-ivory: #171717;
+  --gb-bg-muted: #1a1a1a;
+  --gb-bg-editor: #1c1c1c;
+  --gb-bg-chrome: #141414;
+  --gb-bg-elevated: #262626;
+  --gb-bg-glass: rgba(28, 28, 28, 0.84);
+  --gb-bg-glass-strong: rgba(20, 20, 20, 0.92);
+  --gb-bg-card-subtle: rgba(255, 255, 255, 0.06);
+  --gb-bg-hover: rgba(255, 255, 255, 0.08);
+
+  --gb-ink-primary: #f2f2f2;
+  --gb-ink-body: #dedede;
+  --gb-ink-secondary: #9c9891;
+  --gb-ink-tertiary: #6e6b66;
+  --gb-ink-inverse: #141414;
+
+  --gb-border-hairline: rgba(255, 255, 255, 0.09);
+  --gb-border-default: #2b2b2b;
+  --gb-border-control: #3a3a38;
+  --gb-border-strong: rgba(255, 255, 255, 0.18);
+  --gb-ring-card: rgba(255, 255, 255, 0.14);
+
+  --gb-btn-primary-bg: #f2f2f2;
+  --gb-btn-primary-fg: #141414;
+  --gb-btn-primary-hover: #ffffff;
+  --gb-bubble-user-bg: #ecece8;
+  --gb-bubble-user-fg: #141414;
+  --gb-bubble-agent-bg: rgba(255, 255, 255, 0.07);
+  --gb-bubble-agent-fg: #f2f2f2;
+
+  --gb-accent-blue: #64b5ff;
+  --gb-accent-blue-hover: #8ac8ff;
+  --gb-accent-orange: #ff7a2f;
+  --gb-accent-yogi: #a98bff;
+  --gb-accent-yogi-soft: rgba(169, 139, 255, 0.16);
+  --gb-success: #34d399;
+  --gb-success-soft: rgba(52, 211, 153, 0.14);
+  --gb-warning: #fbbf24;
+  --gb-warning-soft: rgba(251, 191, 36, 0.14);
+  --gb-danger: #f87171;
+  --gb-danger-soft: rgba(248, 113, 113, 0.14);
+
+  --gb-shadow-window: 0 18px 48px rgba(0, 0, 0, 0.52), 0 0 0 0.5px var(--gb-border-hairline);
+  --gb-shadow-card: 0 0 0 0.5px var(--gb-ring-card), 0 4px 14px rgba(0, 0, 0, 0.32);
+  --gb-shadow-composer: 0 2px 8px rgba(0, 0, 0, 0.25), 0 10px 22px rgba(0, 0, 0, 0.36);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="system"],
+  :host([data-theme="system"]) {
+    color-scheme: dark;
+
+    --gb-bg-canvas: #0a0a0a;
+    --gb-bg-ivory: #171717;
+    --gb-bg-muted: #1a1a1a;
+    --gb-bg-editor: #1c1c1c;
+    --gb-bg-chrome: #141414;
+    --gb-bg-elevated: #262626;
+    --gb-bg-glass: rgba(28, 28, 28, 0.84);
+    --gb-bg-glass-strong: rgba(20, 20, 20, 0.92);
+    --gb-bg-card-subtle: rgba(255, 255, 255, 0.06);
+    --gb-bg-hover: rgba(255, 255, 255, 0.08);
+
+    --gb-ink-primary: #f2f2f2;
+    --gb-ink-body: #dedede;
+    --gb-ink-secondary: #9c9891;
+    --gb-ink-tertiary: #6e6b66;
+    --gb-ink-inverse: #141414;
+
+    --gb-border-hairline: rgba(255, 255, 255, 0.09);
+    --gb-border-default: #2b2b2b;
+    --gb-border-control: #3a3a38;
+    --gb-border-strong: rgba(255, 255, 255, 0.18);
+    --gb-ring-card: rgba(255, 255, 255, 0.14);
+
+    --gb-btn-primary-bg: #f2f2f2;
+    --gb-btn-primary-fg: #141414;
+    --gb-btn-primary-hover: #ffffff;
+    --gb-bubble-user-bg: #ecece8;
+    --gb-bubble-user-fg: #141414;
+    --gb-bubble-agent-bg: rgba(255, 255, 255, 0.07);
+    --gb-bubble-agent-fg: #f2f2f2;
+
+    --gb-accent-blue: #64b5ff;
+    --gb-accent-blue-hover: #8ac8ff;
+    --gb-accent-orange: #ff7a2f;
+    --gb-accent-yogi: #a98bff;
+    --gb-accent-yogi-soft: rgba(169, 139, 255, 0.16);
+    --gb-success: #34d399;
+    --gb-success-soft: rgba(52, 211, 153, 0.14);
+    --gb-warning: #fbbf24;
+    --gb-warning-soft: rgba(251, 191, 36, 0.14);
+    --gb-danger: #f87171;
+    --gb-danger-soft: rgba(248, 113, 113, 0.14);
+
+    --gb-shadow-window: 0 18px 48px rgba(0, 0, 0, 0.52), 0 0 0 0.5px var(--gb-border-hairline);
+    --gb-shadow-card: 0 0 0 0.5px var(--gb-ring-card), 0 4px 14px rgba(0, 0, 0, 0.32);
+    --gb-shadow-composer: 0 2px 8px rgba(0, 0, 0, 0.25), 0 10px 22px rgba(0, 0, 0, 0.36);
+  }
+}

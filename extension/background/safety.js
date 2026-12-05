@@ -1,0 +1,121 @@
+// Hard client-side safety guard for Yogi v2.
+// NEVER auto-clicks payments, purchases, final sends/posts, or deletions.
+// NEVER auto-fills passwords, OTPs, credit card details, or national IDs.
+
+const SENSITIVE_FIELD_RE = /(?:pass(?:word|wd|code)?|비밀번호|암호|pin\b|otp|인증번호|보안코드|card[\s_-]?num|카드번호|cvv|cvc|cc-number|cc-csc|cc-exp|유효기간|주민등록|ssn|계좌번호|bank[\s_-]?account)/i;
+
+const CONSEQUENTIAL_ACTION_RE = /(?:결제|구매(?:하기|확정)?|주문(?:\s*완료|\s*확정|\s*하기)?|송금|이체|충전|pay\s*now|place\s*order|complete\s*purchase|confirm\s*payment|buy\s*now|checkout|전송|발송|보내기|게시(?:하기)?|발행|댓글\s*등록|작성\s*완료|send\s*message|send\s*email|publish|submit\s*order|삭제|영구\s*삭제|탈퇴|해지|초기화|delete|remove\s*account|cancel\s*subscription|terminate)/i;
+
+const SAFE_EXEMPT_RE = /(?:장바구니|cart|검색|search|필터|filter|정렬|sort|미리보기|preview|닫기|close|취소|cancel(?!\s*subscription)|이전|back|다음|next)/i;
+
+export function isSensitiveElement(el) {
+  if (!el || typeof el !== 'object') return false;
+  if (String(el.inputType || '').toLowerCase() === 'password') return true;
+  if (el.sensitive === true) return true;
+  const hay = [el.label, el.name, el.placeholder, el.autocomplete, el.ariaLabel].filter(Boolean).join(' ');
+  return SENSITIVE_FIELD_RE.test(hay);
+}
+
+export function isConsequentialElement(el) {
+  if (!el || typeof el !== 'object') return false;
+  const text = [el.label, el.ariaLabel, el.name, el.context].filter(Boolean).join(' ');
+  if (!text.trim()) return false;
+  if (SAFE_EXEMPT_RE.test(text) && !CONSEQUENTIAL_ACTION_RE.test(text)) return false;
+  return CONSEQUENTIAL_ACTION_RE.test(text);
+}
+
+export function isSafeHttpUrl(raw) {
+  try {
+    const u = new URL(raw);
+    return u.protocol === 'https:' || u.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
+export function evaluateActionSafety(action, observation, mode = 'auto', locale = 'ko') {
+  const isKo = locale !== 'en';
+  const tool = action?.tool;
+  const args = action?.args || {};
+  const elements = Array.isArray(observation?.elements) ? observation.elements : [];
+  const target = args.ref ? elements.find((e) => e.ref === args.ref) : null;
+
+  // Read-only / passive tools always allowed
+  if (['finish', 'ask_user', 'highlight', 'wait', 'scroll'].includes(tool)) {
+    return { allowed: true };
+  }
+
+  // Validate navigation URLs strictly
+  if ((tool === 'navigate' || tool === 'open_tab') && !isSafeHttpUrl(args.url)) {
+    return {
+      allowed: false,
+      kind: 'handoff',
+      question: isKo
+        ? '안전한 웹 주소(http/https)만 열 수 있어요. 원하시는 페이지로 직접 이동한 뒤 이어서 알려 주세요.'
+        : 'Yogi can only open standard http/https web addresses. Please open the page directly and click Resume.',
+    };
+  }
+
+  // Guide-only mode never clicks/types/navigates
+  if (mode === 'guide') {
+    if (args.ref && target) {
+      return {
+        allowed: true,
+        rewrittenAction: {
+          tool: 'highlight',
+          args: {
+            ref: args.ref,
+            note: args.reason || (isKo ? `'${target.label || '여기'}'를 눌러 보세요.` : `Click "${target.label || 'here'}".`),
+          },
+        },
+      };
+    }
+    return {
+      allowed: false,
+      kind: 'handoff',
+      question: args.reason || (isKo ? '안내만 모드예요. 직접 진행하신 뒤 알려 주세요.' : 'Guide Only mode is active. Please take this step yourself.'),
+    };
+  }
+
+  // Hard guard: sensitive input fields (password, OTP, credit card)
+  if (tool === 'type' && isSensitiveElement(target)) {
+    return {
+      allowed: false,
+      kind: 'handoff',
+      reasonCode: 'sensitive_field',
+      question: isKo
+        ? `비밀번호·인증번호·결제 정보 입력칸('${target?.label || '민감한 입력칸'}')은 안전을 위해 직접 입력해 주세요.`
+        : `For your safety, please enter sensitive information ("${target?.label || 'protected field'}") yourself, then click Done.`,
+    };
+  }
+
+  // Hard guard: consequential clicks / submits (payment, final send/post, deletion)
+  const submitOnConsequential = (tool === 'click' || (tool === 'type' && args.submit)) &&
+    (isConsequentialElement(target) || CONSEQUENTIAL_ACTION_RE.test(args.reason || ''));
+  if (submitOnConsequential) {
+    const label = target?.label || args.reason || (isKo ? '이 작업' : 'this action');
+    return {
+      allowed: false,
+      kind: 'approval',
+      reasonCode: 'consequential_action',
+      question: isKo
+        ? `‘${label}’을(를) 진행할까요? 결제·전송·삭제처럼 결과가 남는 작업은 확인 후 진행해요.`
+        : `Should Yogi proceed with "${label}"? Payments, sending, and deletions always require your OK.`,
+    };
+  }
+
+  // Ask-first mode pauses before every click/type/select/key/navigate
+  if (mode === 'ask') {
+    const summary = args.reason || (target?.label
+      ? (isKo ? `'${target.label}' 조작` : `Interact with "${target.label}"`)
+      : tool);
+    return {
+      allowed: false,
+      kind: 'approval',
+      reasonCode: 'ask_mode',
+      question: isKo ? `${summary} — 진행할까요?` : `${summary} — proceed?`,
+    };
+  }
+
+  return { allowed: true };
+}

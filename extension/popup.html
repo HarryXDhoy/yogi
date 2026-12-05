@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="ko" data-theme="system">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>요기</title>
+  <link rel="stylesheet" href="ui/tokens.css">
+  <link rel="stylesheet" href="ui/motion.css">
+  <link rel="stylesheet" href="ui/components.css">
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body class="gb-root">
+  <main class="popup-shell">
+    <header class="popup-head">
+      <div class="popup-brand">
+        <img src="icons/icon-48.png" alt="Yogi" width="24" height="24">
+        <span data-i18n="brand">요기</span>
+      </div>
+      <span class="gb-chip" id="planChip"><span class="gb-chip-dot"></span><span id="planText">...</span></span>
+    </header>
+
+    <div id="signedOutBox" class="popup-signin" hidden>
+      <p data-i18n="signInRequired">Google로 로그인하면 바로 시작할 수 있어요.</p>
+      <button type="button" id="popupSignInBtn" class="gb-btn gb-btn-primary popup-full" data-i18n="signInCta">Google로 시작하기</button>
+    </div>
+
+    <div id="mainActions" class="popup-actions">
+      <button type="button" id="openCompanionBtn" class="gb-btn gb-btn-primary popup-full">
+        <span data-i18n="popupOpenCompanion">이 페이지에서 요기 열기</span>
+      </button>
+      <button type="button" id="openVoiceBtn" class="gb-btn gb-btn-secondary popup-full">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>
+        <span data-i18n="popupStartVoice">실시간 음성으로 말하기</span>
+      </button>
+    </div>
+
+    <p id="popupNotice" class="popup-notice" hidden></p>
+
+    <div class="gb-divider"></div>
+
+    <footer class="popup-foot">
+      <button type="button" id="openWelcomeBtn" class="gb-btn gb-btn-sm gb-btn-ghost" data-i18n="popupOpenWelcome">처음 안내 다시 보기</button>
+      <button type="button" id="openSettingsBtn" class="gb-btn gb-btn-sm gb-btn-ghost" data-i18n="popupOpenSettings">설정 및 이용권</button>
+    </footer>
+  </main>
+
+  <script src="i18n/ko.js"></script>
+  <script src="i18n/en.js"></script>
+  <script src="i18n/index.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>

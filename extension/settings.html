@@ -1,195 +1,177 @@
 <!doctype html>
-<html lang="ko">
-  <head>
-    <script src="english.js"></script>
-    <script src="i18n.js"></script>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="color-scheme" content="light dark" />
-    <title>요기 · 설정</title>
-    <link rel="stylesheet" href="settings.css" />
-    <script src="theme.js"></script>
-    <script src="theme-page.js"></script>
-  </head>
-  <body>
-    <main>
-      <header class="mast">
-        <div class="brand">
-          <img src="icons/icon-48.png" width="28" height="28" alt="" /><strong>요기</strong><span aria-hidden="true">/</span> 설정
+<html lang="ko" data-theme="system">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>요기 설정</title>
+  <link rel="stylesheet" href="ui/tokens.css">
+  <link rel="stylesheet" href="ui/motion.css">
+  <link rel="stylesheet" href="ui/components.css">
+  <link rel="stylesheet" href="settings.css">
+</head>
+<body class="gb-root">
+  <div class="settings-shell">
+    <header class="settings-header">
+      <div class="settings-brand">
+        <img src="icons/icon-48.png" alt="Yogi" width="32" height="32">
+        <div>
+          <h1 data-i18n="settingsTitle">요기 설정</h1>
+          <p data-i18n="settingsSubtitle">어려운 설정 없이 꼭 필요한 항목만 모았어요.</p>
         </div>
-        <a class="feedbackLink" href="https://yogi-yogi.vercel.app/feedback" target="_blank" rel="noopener noreferrer" aria-label="개선 의견 보내기 (새 탭에서 열림)">개선 의견 보내기 <span aria-hidden="true">↗</span></a>
-      </header>
-      <h1>설정</h1>
-      <nav class="sections" aria-label="설정 바로가기">
-        <a href="#plans">이용권</a><a href="#connections">앱 연결</a><a href="#theme-title">화면</a><a href="#reading-title">읽기</a><a href="#color-title">커서</a><a href="#tab-access-title">탭 접근</a><a href="#logo-title">로고 위치</a>
-      </nav>
-      <section class="appearance" aria-labelledby="language-title">
-        <h2 id="language-title"><label for="language">언어 / Language</label></h2>
-        <select id="language" disabled>
-          <option value="ko" translate="no">한국어</option><option value="en" translate="no">English</option>
-          <option value="auto">Chrome 언어에 맞춤</option>
-        </select>
-        <p id="language-note" role="status"></p>
-      </section>
-      <section class="appearance" aria-labelledby="search-title">
-        <h2 id="search-title">웹 검색 시작 페이지</h2>
-        <form id="search-home-form">
-          <label for="search-preference">검색 홈페이지 주소 (선택)</label>
-          <input id="search-preference" type="text" inputmode="url" maxlength="512" autocomplete="off" spellcheck="false" aria-describedby="search-hint">
-          <button type="submit" class="light">저장</button>
-          <p id="search-hint">비워 두면 Google에서 검색을 시작해요.</p>
-          <p id="search-saved" role="status"></p>
-        </form>
-      </section>
-      <section aria-labelledby="account-title">
-        <h2 id="account-title">요기 이용권</h2>
-        <div class="planSummary" id="plan-summary" role="group" aria-label="남은 사용량" hidden></div>
-        <div id="account-controls" aria-label="계정 및 결제"></div>
-        <p id="settings-error" role="alert" hidden></p>
-      </section>
-      <section id="plans" aria-labelledby="plans-heading">
-        <h2 id="plans-heading">이용권 비교</h2>
-        <label for="plan-purpose">요기를 어디에 쓰고 싶으세요?</label>
-        <select id="plan-purpose"><option value="browser">브라우저 작업</option><option value="apps">메일·문서·일정</option><option value="project">반복 작업과 프로젝트</option></select>
-        <p id="purpose-copy"></p>
-        <div class="plan-period" role="group" aria-label="결제 주기"><button type="button" data-months="1" aria-pressed="true">월간</button><button type="button" data-months="12" aria-pressed="false">연간</button></div>
-        <div id="plan-cards"></div>
-        <div id="plan-trials" hidden><label for="trial-choice">무료 체험 선택</label> <select id="trial-choice"></select> <button type="button" id="start-trial">무료 체험 시작</button></div>
-        <p id="plan-followup" hidden></p><p id="plan-feedback" role="status"></p>
-      </section>
-      <section id="connections" aria-labelledby="connections-heading">
-        <h2 id="connections-heading">앱 연결</h2>
-        <p id="connect-info"></p>
-        <div id="connect-controls" hidden>
-          <label for="connect-app">앱 또는 서버</label>
-          <select id="connect-app"><option value="gmail">Gmail</option><option value="docs">Google Docs</option><option value="calendar">Google Calendar</option><option value="mcp">MCP</option></select>
-          <div id="mcp-fields" hidden>
-            <label for="mcp-name">서버 이름</label><input id="mcp-name" maxlength="80">
-            <label for="mcp-url">HTTPS 엔드포인트</label><input id="mcp-url" type="url" placeholder="https://example.org/mcp" autocomplete="off">
-            <label for="mcp-token">액세스 토큰 (선택)</label><input id="mcp-token" type="password" autocomplete="off" maxlength="4096">
+      </div>
+      <span id="savedToast" class="gb-chip" data-state="listening" hidden><span class="gb-chip-dot"></span><span data-i18n="savedToast">저장했어요</span></span>
+    </header>
+
+    <main class="settings-grid">
+      <!-- Card 1: Account & Plan -->
+      <section class="settings-card">
+        <div class="card-head">
+          <h2 data-i18n="cardAccountTitle">계정 및 이용권</h2>
+          <button type="button" id="refreshStatusBtn" class="gb-btn gb-btn-sm gb-btn-ghost" data-i18n="refreshStatus">상태 새로고침</button>
+        </div>
+        <div class="gb-divider"></div>
+
+        <div id="signedOutCard" class="account-signed-out" hidden>
+          <p data-i18n="cardAccountSignedOut">Google 계정으로 로그인하면 매달 10건의 무료 작업을 바로 쓸 수 있어요.</p>
+          <button type="button" id="settingsSignInBtn" class="gb-btn gb-btn-primary" data-i18n="signInCta">Google로 시작하기</button>
+        </div>
+
+        <div id="signedInCard" hidden>
+          <div class="profile-row">
+            <div class="profile-meta">
+              <strong id="accountName">Google</strong>
+              <span id="accountEmail"></span>
+            </div>
+            <button type="button" id="signOutBtn" class="gb-btn gb-btn-sm gb-btn-secondary" data-i18n="signOut">로그아웃</button>
           </div>
-          <button type="button" id="connect-add">연결하기</button>
-          <div id="resource-browser" hidden>
-            <label for="resource-source">연결한 소스</label><select id="resource-source"></select>
-            <button type="button" id="connect-remove">연결 해제</button>
-            <label for="resource-query">검색어</label><input id="resource-query" type="search">
-            <button type="button" id="resource-list">자료 불러오기</button>
-            <ul id="resource-items"></ul><button type="button" id="resource-more" hidden>다음 페이지</button>
-            <div id="resource-preview" hidden><pre id="resource-body"></pre><button type="button" id="resource-attach">현재 작업에 첨부</button></div>
+
+          <div class="allowance-box">
+            <div class="allowance-top">
+              <span class="allowance-plan" id="activePlanLabel">무료</span>
+              <span class="allowance-numbers" id="allowanceNumbers">0 / 10</span>
+            </div>
+            <div class="allowance-bar"><div class="allowance-fill" id="allowanceFill" style="width: 0%"></div></div>
+            <p class="allowance-reset" id="allowanceReset"></p>
+          </div>
+
+          <div class="plans-compare" id="plansCompare">
+            <div class="plan-box">
+              <div class="plan-title" data-i18n="planFreeName">무료</div>
+              <div class="plan-price" data-i18n="planFreePrice">0원 / 월 10건</div>
+              <p class="plan-desc" data-i18n="planFreeDesc">매달 1일(한국시간) 초기화 · 한 요청에 여러 단계가 필요해도 1건</p>
+            </div>
+            <div class="plan-box plan-box-pro">
+              <div class="plan-title" data-i18n="planProMonthlyName">요기 Pro 월간</div>
+              <div class="plan-price" data-i18n="planProMonthlyPrice">월 4,900원</div>
+              <p class="plan-desc" data-i18n="planProDesc">부가세 포함 · 매월 AI 예산 4,500원 · 추가 요금 없음</p>
+              <button type="button" id="upgradeMonthlyBtn" class="gb-btn gb-btn-sm gb-btn-primary" data-i18n="upgradeMonthlyBtn">Pro 월간 시작 (4,900원)</button>
+            </div>
+            <div class="plan-box plan-box-pro">
+              <div class="plan-title" data-i18n="planProAnnualName">요기 Pro 연간</div>
+              <div class="plan-price" data-i18n="planProAnnualPrice">연 53,900원 (1개월 무료)</div>
+              <p class="plan-desc" data-i18n="planProDesc">부가세 포함 · 매월 AI 예산 4,500원 · 추가 요금 없음</p>
+              <button type="button" id="upgradeAnnualBtn" class="gb-btn gb-btn-sm gb-btn-secondary" data-i18n="upgradeAnnualBtn">Pro 연간 시작 (53,900원)</button>
+            </div>
           </div>
         </div>
-        <p id="connect-feedback" role="status"></p>
+        <p id="billingError" class="settings-error" hidden></p>
       </section>
-      <section aria-labelledby="work-title">
-        <details id="saved-work">
-          <summary><h2 id="work-title">루틴과 프로젝트</h2></summary>
-          <p>“매일 오전 9시에 공지를 확인해 줘”라고 예약하세요. 제시간에 실행하려면 Chrome을 켜 두세요. 놓친 루틴은 다음에 열 때 실행해요.</p>
-          <form id="work-form">
-            <label for="work-goal">반복할 일과 시간 또는 Max 프로젝트</label>
-            <input id="work-goal" maxlength="1000" required placeholder="프로젝트: 이번 주 발표 자료 찾기">
-            <button type="submit" class="light">저장</button>
-          </form>
-          <p id="work-note" role="status"></p>
-          <div id="work-list"></div>
-        </details>
+
+      <!-- Card 2: How Yogi Acts (3-way selector) -->
+      <section class="settings-card">
+        <div class="card-head">
+          <h2 data-i18n="cardModeTitle">작업 방식</h2>
+        </div>
+        <div class="gb-divider"></div>
+        <div class="mode-list" role="radiogroup" aria-label="How Yogi acts">
+          <label class="mode-option">
+            <input type="radio" name="actionMode" value="auto">
+            <div>
+              <strong data-i18n="modeAutoTitle">자동으로 진행 (기본)</strong>
+              <p data-i18n="modeAutoDesc">검색·이동·스크롤·초안 작성은 바로 진행하고, 결제·전송·삭제·비밀번호만 먼저 물어봐요.</p>
+            </div>
+          </label>
+          <label class="mode-option">
+            <input type="radio" name="actionMode" value="ask">
+            <div>
+              <strong data-i18n="modeAskTitle">매번 확인</strong>
+              <p data-i18n="modeAskDesc">클릭하거나 입력하기 전에 항상 확인 카드를 보여줘요.</p>
+            </div>
+          </label>
+          <label class="mode-option">
+            <input type="radio" name="actionMode" value="guide">
+            <div>
+              <strong data-i18n="modeGuideTitle">안내만</strong>
+              <p data-i18n="modeGuideDesc">직접 누르지 않고 어디를 누르면 되는지 커서와 링으로 가리켜만 줘요.</p>
+            </div>
+          </label>
+        </div>
       </section>
-      <section aria-labelledby="history-title">
-        <details id="chat-history">
-          <summary><h2 id="history-title">대화 기록</h2></summary>
-          <p>새 대화는 내 요기 계정에 저장돼요. 다른 기기에서도 같은 계정으로 로그인해 대화를 이어갈 수 있어요.</p>
-          <p id="history-note" role="status"></p>
-          <div id="history-import" hidden>
-            <p id="history-import-note"></p>
-            <button id="history-import-button" class="light" type="button">이전 대화도 동기화</button>
+
+      <!-- Card 3: Voice & Appearance -->
+      <section class="settings-card">
+        <div class="card-head">
+          <h2 data-i18n="cardVoiceThemeTitle">음성 및 화면</h2>
+        </div>
+        <div class="gb-divider"></div>
+
+        <div class="pref-row">
+          <label for="voiceSelect" data-i18n="voiceStyleLabel">실시간 음성 목소리</label>
+          <select id="voiceSelect" class="gb-select">
+            <option value="gentle" data-i18n="voiceGentle">차분하고 부드러운 목소리</option>
+            <option value="calm" data-i18n="voiceCalm">안정적인 낮은 목소리</option>
+            <option value="bright" data-i18n="voiceBright">밝고 또렷한 목소리</option>
+            <option value="warm" data-i18n="voiceWarm">따뜻한 대화형 목소리</option>
+          </select>
+        </div>
+
+        <div class="pref-row">
+          <span data-i18n="themeLabel">화면 테마</span>
+          <div class="seg-group" id="themeGroup">
+            <button type="button" class="seg-btn" data-theme-val="system" data-i18n="themeSystem">시스템 자동</button>
+            <button type="button" class="seg-btn" data-theme-val="light" data-i18n="themeLight">라이트</button>
+            <button type="button" class="seg-btn" data-theme-val="dark" data-i18n="themeDark">다크</button>
           </div>
-          <div id="history-list"></div>
-        </details>
-      </section>
-      <section class="appearance theme-section" aria-labelledby="theme-title">
-        <h2 id="theme-title"><label for="theme">화면 테마</label></h2>
-        <select id="theme" disabled>
-          <option value="system">시스템 설정 따르기</option>
-          <option value="light">라이트 모드</option>
-          <option value="dark">다크 모드</option>
-        </select>
-        <p id="theme-note" role="status"></p>
-      </section>
-      <section class="appearance" aria-labelledby="reading-title">
-        <h2 id="reading-title">안내 읽기</h2>
-        <div class="reading-row">
-          <label for="guideTextSize">안내 글자 크기</label>
-          <select id="guideTextSize"><option value="18">크게</option><option value="22">더 크게</option></select>
         </div>
-        <div class="reading-row narration-row">
-          <label for="narrationVoice">안내 목소리</label>
-          <div class="narration-controls">
-            <select id="narrationVoice" aria-describedby="narration-hint" disabled><option value="">자동 선택</option></select>
-            <button type="button" id="narration-preview" class="light" disabled>미리 듣기</button>
+
+        <div class="pref-row">
+          <span data-i18n="languageLabel">언어</span>
+          <div class="seg-group" id="langGroup">
+            <button type="button" class="seg-btn" data-lang-val="ko" data-i18n="langKo">한국어</button>
+            <button type="button" class="seg-btn" data-lang-val="en" data-i18n="langEn">English</button>
           </div>
         </div>
-        <p id="narration-hint"></p>
-        <p id="narration-feedback" role="status"></p>
-        <div class="reading-row">
-          <label for="speechRate">읽어주는 속도</label>
-          <select id="speechRate"><option value="0.8">천천히</option><option value="1">보통</option><option value="1.15">조금 빠르게</option></select>
+      </section>
+
+      <!-- Card 4: Help & Shortcuts -->
+      <section class="settings-card">
+        <div class="card-head">
+          <h2 data-i18n="cardHelpTitle">도움말 및 단축키</h2>
         </div>
-        <label class="logo-option"><input type="checkbox" id="readAloud">안내를 소리로 듣기</label>
-        <label class="logo-option"><input type="checkbox" id="showSuggestions">답변 아래에 관련 항목 제안 표시</label>
-        <p id="reading-note" role="status" hidden></p>
-      </section>
-      <section class="appearance" aria-labelledby="decision-screen-title">
-        <h2 id="decision-screen-title">화면을 보고 판단하기</h2>
-        <label class="logo-option"><input type="checkbox" id="computerControl">그림판과 슬라이더에서 클릭·드래그 허용</label>
-        <p>자동 조작 중 작업 탭의 그림과 조작 버튼 이미지를 요기 서버와 AI 제공자에게 보내요. 그림에 개인 정보가 있으면 끄세요. Esc를 누르면 작업이 멈춰요.</p>
-      </section>
-      <section class="appearance" aria-labelledby="color-title">
-        <h2 id="color-title">커서 색상</h2>
-        <div class="row colors">
-          <div id="presets" role="group" aria-label="기본 색상"></div>
-          <label class="picker" title="색상 선택기" aria-label="색상 선택기"
-            ><input id="picker" type="color" value="#8062e8" /><span aria-hidden="true">＋</span></label
-          ><input
-            id="hex"
-            maxlength="7"
-            spellcheck="false"
-            aria-label="HEX 색상"
-            placeholder="#8062E8"
-          />
+        <div class="gb-divider"></div>
+
+        <div class="help-row">
+          <span data-i18n="shortcutOpenLabel">요기 열기 / 닫기</span>
+          <span class="shortcut-keys"><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>Y</kbd></span>
         </div>
-        <p id="color-error" role="status" hidden>HEX 색상을 여섯 자리로 입력해 주세요.</p>
-        <div class="preview" aria-label="커서 미리보기">
-          <span id="start"></span><button id="sample" type="button">샘플 버튼</button>
+        <div class="help-row">
+          <span data-i18n="shortcutVoiceLabel">실시간 음성 시작</span>
+          <span class="shortcut-keys"><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>V</kbd></span>
         </div>
-        <button id="move" class="light">↗ &nbsp;움직여 보기</button>
+
+        <div class="help-links">
+          <button type="button" id="changeShortcutBtn" class="gb-btn gb-btn-sm gb-btn-secondary" data-i18n="changeShortcutBtn">단축키 변경</button>
+          <button type="button" id="openWelcomeBtn" class="gb-btn gb-btn-sm gb-btn-secondary" data-i18n="openWelcomeBtn">온보딩 체험 다시 보기</button>
+          <a href="https://yogi-yogi.vercel.app/feedback" target="_blank" rel="noopener noreferrer" class="gb-btn gb-btn-sm gb-btn-ghost" data-i18n="feedbackBtn">개선 의견 보내기</a>
+          <a href="https://yogi-yogi.vercel.app/privacy.html" target="_blank" rel="noopener noreferrer" class="gb-btn gb-btn-sm gb-btn-ghost" data-i18n="privacyBtn">개인정보처리방침</a>
+        </div>
       </section>
-      <section class="appearance" aria-labelledby="tab-access-title">
-        <h2 id="tab-access-title">페이지가 바뀌어도 작업 이어가기</h2>
-        <label class="logo-option"><input type="checkbox" id="tab-access" />다른 사이트와 새 탭의 접근을 미리 허용</label>
-        <p id="tab-access-note" role="status">작업을 보고 있을 때 요기가 새 탭을 열면 그 탭으로 이동해요. 다른 탭을 보고 있으면 요기가 작업 탭에서 계속해요. 미리 허용하면 처음 방문하는 사이트에서도 작업을 이어가요.</p>
-      </section>
-      <section class="appearance" aria-labelledby="logo-title">
-        <h2 id="logo-title">요기 로고</h2>
-        <label for="logo-corner">로고 위치</label>
-        <select id="logo-corner">
-          <option value="top-left">왼쪽 위</option><option value="top-right">오른쪽 위</option>
-          <option value="bottom-left">왼쪽 아래</option><option value="bottom-right" selected>오른쪽 아래</option>
-        </select>
-        <label class="logo-option"><input type="checkbox" id="logo-everywhere" />새 사이트에도 로고 표시</label>
-        <p id="logo-note" role="status">페이지에서 접힌 로고를 끌어 위치를 바꿀 수 있어요.</p>
-      </section>
-      <p><a href="welcome.html">처음 안내 다시 보기</a></p>
-      <p><a href="https://docs.google.com/forms/d/e/1FAIpQLSe7oJUaZhT3rH0RNQ01X8_Q776CA8P889arVkCNYdBq4UZE9Q/viewform" target="_blank" rel="noopener noreferrer">삭제 이유 남기기</a></p>
-      <p><a href="https://github.com/HarryXDhoy/yogi/blob/main/PRIVACY.md" target="_blank" rel="noopener noreferrer">요기 개인정보 처리방침</a></p>
     </main>
-    <script src="language-page.js"></script>
-    <script src="config.js"></script>
-    <script src="cursor.js"></script>
-    <script src="account-ui.js"></script>
-    <script src="history-view.js"></script>
-    <script src="narration.js"></script>
-    <script src="work-settings.js"></script>
-    <script src="plan-settings.js"></script>
-    <script src="destinations.js"></script>
-    <script src="settings.js"></script>
-  </body>
+  </div>
+
+  <script src="i18n/ko.js"></script>
+  <script src="i18n/en.js"></script>
+  <script src="i18n/index.js"></script>
+  <script src="settings.js"></script>
+</body>
 </html>

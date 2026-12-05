@@ -15,7 +15,7 @@
 
 낯선 웹사이트에서 어디를 눌러야 할지 모르겠다면 요기에 하고 싶은 일을 말하거나 적어 보세요. ‘안내만’을 고르면 색을 고른 AI 커서가 실제 버튼이나 입력칸을 가리킵니다. 자동 조작을 선택하면 요기가 화면을 읽고, 클릭한 뒤 무엇이 바뀌었는지 확인하며 다음 단계로 넘어갑니다. 같은 사이트에서 페이지가 바뀌어도 하던 일을 이어가며, 다른 사이트와 새 탭에서는 허용한 사이트 접근 범위에서 작동합니다.
 
-Google 계정으로 로그인하면 무료 사용량 안에서 브라우저 작업과 예약 루틴을 이용할 수 있습니다. Pro는 긴 작업과 연결 앱을, Max는 동시 작업과 프로젝트를 지원합니다. 남은 사용량과 갱신일, 이용 가능한 체험 및 구독 조건은 요기 설정에서 확인할 수 있습니다.
+Google 계정으로 로그인하면 무료 사용량(월 10건) 안에서 브라우저 작업을 바로 이용할 수 있습니다. Pro는 월 4,900원 또는 연 53,900원으로 매달 AI 예산 4,500원을 제공해 긴 작업을 여유롭게 이어갈 수 있습니다. 남은 사용량과 갱신일, 이용 가능한 구독 조건은 요기 설정에서 확인할 수 있습니다.
 
 작업 중에는 요기 서버와 OpenAI가 질문, 화면의 버튼 이름과 상태, 주변 문구, 조작 요약, 필요한 경우 번호가 붙은 화면 도식을 처리합니다. 같은 대화의 후속 요청에는 이전 질문·답변과 요기가 작성한 초안 일부도 포함됩니다. 새 대화를 시작하면 이전 대화는 전송하지 않습니다. 음성은 마이크 버튼을 눌러 켜며 Chrome 음성 서비스가 호출 대기 중의 소리도 처리할 수 있습니다.
 
@@ -33,7 +33,7 @@ Open Yogi on a webpage and tell it what you want to do in English or Korean. If 
 
 For tasks with several steps, Yogi reads the controls on the page, takes an allowed action, and checks what changed before continuing. You choose how much it can do. Press Esc to stop. Payments, sending messages, and deletion stay in your hands.
 
-You can type a request or speak it, hear guidance aloud, and adjust the cursor color, text size, and voice speed. Sign in with Google to run browser tasks and schedule routines within your free allowance. Pro supports longer tasks and connected apps. Max adds concurrent work and projects. Settings shows your remaining allowance, reset time, and available trial and subscription terms.
+You can type a request or talk to Yogi in real-time voice mode in English or Korean. Sign in with Google to run 10 browser tasks per month for free. Pro (KRW 4,900/month or KRW 53,900/year) provides a monthly KRW 4,500 AI budget for longer multi-step tasks with zero overage billing. Settings shows your remaining allowance, reset time, and subscription options.
 
 To carry out a request, Yogi sends the request and relevant page content to the Yogi service and its AI provider. When you enable visual control, this can include cropped controls or drawings from the task tab. Your conversation history syncs to your Yogi account.
 

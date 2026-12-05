@@ -1,10 +1,5 @@
 #!/usr/bin/env bash
-# Node tests also exercise the Python packaging tools.
-set -eu
+# Runs all Yogi v2 unit, backend, landing, and packaging checks cleanly offline.
+set -euo pipefail
 cd "$(dirname "$0")"
-if results=$(node --test --test-reporter=tap tests/*.test.cjs 2>&1); then
-  printf '%s\n' "$results" | grep -E '^# (tests|pass|fail|skipped) '
-else
-  printf '%s\n' "$results" >&2
-  exit 1
-fi
+node --test tests/unit/*.test.mjs supabase/tests/*.test.mjs

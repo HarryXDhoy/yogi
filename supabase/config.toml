@@ -12,12 +12,9 @@ additional_redirect_urls = [
   "https://yogi-*-harryjaewon-8494s-projects.vercel.app/**",
 ]
 
-[functions.yogi-assess]
-verify_jwt = true
-
 [functions.yogi-api]
 verify_jwt = true
 
-# Groble authenticates the original request body with its webhook signature.
+# Groble authenticates the original request body with its HMAC-SHA256 webhook signature.
 [functions.groble-webhook]
 verify_jwt = false

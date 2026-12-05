@@ -252,23 +252,24 @@ def check_local_settings(folder, env_file, archive):
 
 
 def release_files(folder, configured):
-    pending = ["manifest.json"]
     files = {}
-    while pending:
-        name = pending.pop()
-        if name in files:
+    for path in sorted(folder.rglob("*")):
+        if not path.is_file() or path.name.startswith(".") or path.suffix == ".map":
             continue
-        content = configured[name] if name in configured else read_file(folder, name)
-        files[name] = content
-        if name == "manifest.json" and json.loads(content).get("default_locale"):
-            pending.extend(("_locales/ko/messages.json", "_locales/en/messages.json"))
-        if not name.endswith(".png"):
+        rel = path.relative_to(folder).as_posix()
+        if any(part.startswith(".") for part in path.relative_to(folder).parts):
+            continue
+        content = configured[rel] if rel in configured else read_file(folder, rel)
+        if not rel.endswith(".png"):
             if (PRIVATE_KEY.search(content) or
                     any(claims(p.decode()).get("role") == "service_role" for p in JWT.findall(content))):
-                raise ValueError(f"Remove private credential from extension asset: {name}")
-            pending.extend(ref.decode() for ref in ASSET_REFERENCE.findall(content))
-    if "account-config.js" not in files:
-        raise ValueError("Extension does not load its public account config")
+                raise ValueError(f"Remove private credential from extension asset: {rel}")
+        files[rel] = content
+    if "manifest.json" not in files or "account-config.js" not in files:
+        raise ValueError("Extension must include manifest.json and account-config.js")
+    manifest = json.loads(files["manifest.json"])
+    if "alarms" in manifest.get("permissions", []):
+        raise ValueError("Scheduled alarms permission is forbidden in Yogi v2")
     return files
 
 

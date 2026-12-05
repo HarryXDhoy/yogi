@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "__MSG_name__",
-  "version": "0.32.0",
+  "version": "2.0.0",
   "description": "__MSG_description__",
   "minimum_chrome_version": "116",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA9QtVtHhA5RysGEUVcNdP6PnosGL2/n/vD4LQ8o//uQn2Tn5rrxNXPNsamSVHDZpy3YQrEoc4w+EsYKzVxGecNf323+ubQQd6x2H8AaGAdd80I3c/5YtRAlvYUNg+qD3kv08NAgjXf81e/wa7Mvny7dsHGtP7+7bpAlUe+K3HVLY8UYLK08GZm4U5v5OelSX9Oybu2zMAkIND0/dxEBNfIbwfewNyjWEHd0dH7P3Ot+g5MltwV++NH/vGbg3EIAs4fPTagnYEcmTOlTaxqS5sIJpcViN8gL0opH/WT/kxbDhHbFvAUfJkHXsqwpJXEk+w59JIHRutPVChAcbJrNZiLQIDAQAB",
@@ -9,7 +9,6 @@
     "activeTab",
     "webNavigation",
     "debugger",
-    "alarms",
     "offscreen",
     "scripting",
     "storage",
@@ -22,8 +21,13 @@
     "https://*/*",
     "http://*/*"
   ],
+  "host_permissions": [
+    "https://zozcmydtvlqinyvevigs.supabase.co/*",
+    "https://api.openai.com/*"
+  ],
   "background": {
-    "service_worker": "background.js"
+    "service_worker": "background/index.js",
+    "type": "module"
   },
   "icons": {
     "16": "icons/icon-16.png",
@@ -32,7 +36,7 @@
     "128": "icons/icon-128.png"
   },
   "action": {
-    "default_popup": "start.html",
+    "default_popup": "popup.html",
     "default_icon": {
       "16": "icons/icon-16.png",
       "32": "icons/icon-32.png",
@@ -49,10 +53,30 @@
         "mac": "Alt+Shift+Y"
       },
       "description": "__MSG_commandOpen__"
+    },
+    "toggle-voice": {
+      "suggested_key": {
+        "default": "Alt+Shift+V",
+        "mac": "Alt+Shift+V"
+      },
+      "description": "Start or stop Yogi live voice"
     }
   },
-  "host_permissions": [
-    "https://zozcmydtvlqinyvevigs.supabase.co/*"
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "ui/tokens.css",
+        "ui/components.css",
+        "ui/motion.css",
+        "icons/icon-16.png",
+        "icons/icon-32.png",
+        "icons/icon-48.png",
+        "icons/icon-128.png"
+      ],
+      "matches": [
+        "<all_urls>"
+      ]
+    }
   ],
   "default_locale": "ko"
 }

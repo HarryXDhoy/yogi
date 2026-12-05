@@ -1,0 +1,60 @@
+body {
+  margin: 0;
+  width: 320px;
+  background: var(--gb-bg-editor);
+  color: var(--gb-ink-primary);
+}
+
+.popup-shell {
+  padding: 16px;
+}
+
+.popup-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.popup-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.popup-actions,
+.popup-signin {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.popup-signin p {
+  margin: 0 0 4px;
+  font-size: 13px;
+  color: var(--gb-ink-secondary);
+}
+
+.popup-full {
+  width: 100%;
+}
+
+.popup-notice {
+  margin: 10px 0 0;
+  padding: 9px 11px;
+  border-radius: 12px;
+  background: var(--gb-warning-soft);
+  color: var(--gb-warning);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.popup-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
