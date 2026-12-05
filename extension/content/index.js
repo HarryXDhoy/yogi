@@ -482,6 +482,7 @@
         ? Boolean(planFlags.isProOrMax)
         : Boolean(local?.yogiPlanIsPaid);
       Overlay.setSubtitlesEnabled(sync?.subtitlesEnabled !== false);
+      CompanionPanel.applyPrefs({ isProOrMax });
       if (!teammateOverrideActive) {
         Overlay.setCharacter({
           character: sync?.yogiCharacter || null,

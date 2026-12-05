@@ -225,6 +225,13 @@ export async function authenticatedPost(path, body, { signal, timeout = 30_000 }
     const message = result.data?.message || '요기 서버 요청을 처리하지 못했어요.';
     const err = makeError(code, message);
     if (result.data?.quotaState) err.quotaState = result.data.quotaState;
+    if (result.data?.feature) err.feature = result.data.feature;
+    if (result.data?.requiresUpgrade !== undefined) err.requiresUpgrade = Boolean(result.data.requiresUpgrade);
+    if (result.data?.plan) err.plan = result.data.plan;
+    if (result.data?.reason) err.reason = result.data.reason;
+    if (result.data?.used !== undefined) err.used = result.data.used;
+    if (result.data?.limit !== undefined) err.limit = result.data.limit;
+    err.status = result.response.status;
     throw err;
   }
   return result.data;

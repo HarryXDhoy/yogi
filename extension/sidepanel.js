@@ -525,8 +525,10 @@
     return fallback;
   }
 
+  let cachedPlanIsPaid = false;
+
   function buildTeammateRenderSpec(tm) {
-    const isProOrMax = isPaidMultiTabPlan();
+    const isProOrMax = isPaidMultiTabPlan() || (accountStatus?.state !== 'signed_in' && cachedPlanIsPaid);
     if (!tm || tm.isDefault) {
       return {
         charObj: {
@@ -616,7 +618,8 @@
       } else {
         avatarCtrl?.setState?.(status);
       }
-      const primaryKey = JSON.stringify({ character, customPet, paid: isPaidMultiTabPlan() });
+      const primaryPaid = isPaidMultiTabPlan() || (accountStatus?.state !== 'signed_in' && cachedPlanIsPaid);
+      const primaryKey = JSON.stringify({ character, customPet, paid: primaryPaid });
       if (signInOrb && (primaryKey !== lastSignInAvatarKey || !signInAvatarCtrl)) {
         lastSignInAvatarKey = primaryKey;
         signInAvatarCtrl?.destroy?.();
@@ -625,7 +628,7 @@
           customPet,
           size: 52,
           state: 'idle',
-          isProOrMax: isPaidMultiTabPlan(),
+          isProOrMax: primaryPaid,
           interactive: true,
         });
       }
@@ -1200,6 +1203,11 @@
       const resp = await chrome.runtime.sendMessage({ type: 'YOGI_TEAMMATES_LIST' });
       if (resp?.ok && resp.data && Array.isArray(resp.data.teammates)) {
         teammates = resp.data.teammates;
+        if (resp.data.plan === 'pro' || resp.data.plan === 'max') {
+          cachedPlanIsPaid = true;
+        } else if (accountStatus?.state === 'signed_in' && resp.data.plan === 'free') {
+          cachedPlanIsPaid = false;
+        }
         if (Number.isInteger(resp.data.cap) && resp.data.cap > 0) {
           teammatesCap = resp.data.cap;
         }
@@ -2431,6 +2439,16 @@
       });
       return;
     }
+    if (msg.type === 'YOGI_NOTIFICATION_CLICKED') {
+      if (msg.teammateId && getEffectiveTeammates().some((tm) => tm.id === msg.teammateId)) {
+        selectedTeammateId = msg.teammateId;
+      }
+      if (msg.taskId && tasksById[msg.taskId]) {
+        selectedTaskId = msg.taskId;
+      }
+      render();
+      return;
+    }
     if (msg.type === 'YOGI_TEAMMATES_UPDATED' && Array.isArray(msg.teammates)) {
       teammates = msg.teammates;
       if (Number.isInteger(msg.cap) && msg.cap > 0) teammatesCap = msg.cap;
@@ -2509,6 +2527,10 @@
         customPet = changes.yogiActiveCustomPet.newValue || null;
         render();
       }
+      if (changes.yogiPlanIsPaid) {
+        cachedPlanIsPaid = Boolean(changes.yogiPlanIsPaid.newValue);
+        render();
+      }
       if (changes.yogiLegacyProBannerDismissed) {
         legacyUpgradeDismissed = Boolean(changes.yogiLegacyProBannerDismissed.newValue);
         render();
@@ -2532,12 +2554,13 @@
     try {
       const [sync, local] = await Promise.all([
         chrome.storage.sync.get(['theme', 'yogiCharacter']),
-        chrome.storage.local.get(['yogiActiveCustomPet', 'yogiLegacyProBannerDismissed']),
+        chrome.storage.local.get(['yogiActiveCustomPet', 'yogiLegacyProBannerDismissed', 'yogiPlanIsPaid']),
       ]);
       document.documentElement.dataset.theme = sync?.theme || 'system';
       character = sync?.yogiCharacter || null;
       customPet = local?.yogiActiveCustomPet || null;
       legacyUpgradeDismissed = Boolean(local?.yogiLegacyProBannerDismissed);
+      cachedPlanIsPaid = Boolean(local?.yogiPlanIsPaid);
     } catch {}
     renderHeaderCharacter('idle');
     await Promise.all([

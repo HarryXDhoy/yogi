@@ -76,13 +76,18 @@ globalThis.YogiContent.CompanionPanel = (() => {
 
   async function loadCharacterPrefs() {
     try {
-      const [sync, local] = await Promise.all([
+      const [sync, local, planFlags] = await Promise.all([
         chrome.storage?.sync?.get(['yogiCharacter']),
         chrome.storage?.local?.get(['yogiActiveCustomPet', 'yogiPlanIsPaid']),
+        Promise.resolve().then(() => chrome.runtime?.sendMessage?.({ type: 'YOGI_GET_PLAN_FLAGS' })).catch(() => null),
       ]);
       if (sync?.yogiCharacter !== undefined) character = sync.yogiCharacter || null;
       if (local?.yogiActiveCustomPet !== undefined) customPet = local.yogiActiveCustomPet || null;
-      if (local?.yogiPlanIsPaid !== undefined) isProOrMax = Boolean(local.yogiPlanIsPaid);
+      if (planFlags?.ok && planFlags.isProOrMax !== undefined) {
+        isProOrMax = Boolean(planFlags.isProOrMax);
+      } else if (local?.yogiPlanIsPaid !== undefined) {
+        isProOrMax = Boolean(local.yogiPlanIsPaid);
+      }
       render();
     } catch {}
   }

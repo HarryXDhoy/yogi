@@ -83,6 +83,23 @@ test('landing page uses grok.com/product/bot dark-first warm obsidian & light iv
   assert.doesNotMatch(html, /class="price-sub"/);
   assert.doesNotMatch(html, /class="price-note"/);
   assert.doesNotMatch(html, /HD 1280×720/);
+
+  // v2.4 Polar checkout success banner, gaze glasses, promo caption, and fresh media assets
+  assert.match(html, /id="checkoutSuccessBanner"/);
+  assert.match(html, /data-yogi-gaze/);
+  assert.match(html, /요기 프로모 필름/);
+
+  const mp4Stat = fs.statSync(path.join(assetsDir, 'yogi-e2e-demo.mp4'));
+  assert.ok(mp4Stat.size > 100_000 && mp4Stat.size < 2_500_000, `Promo MP4 size out of bounds: ${mp4Stat.size}`);
+  const mp4Head = fs.readFileSync(path.join(assetsDir, 'yogi-e2e-demo.mp4')).subarray(0, 16).toString('latin1');
+  assert.match(mp4Head, /ftyp/, 'Promo MP4 must start with valid ISO BMFF ftyp atom');
+
+  const ogBuf = fs.readFileSync(path.join(assetsDir, 'share-yogi-cursor-v1.png'));
+  assert.equal(ogBuf.readUInt32BE(16), 1200, 'OG share image width must be 1200px');
+  assert.equal(ogBuf.readUInt32BE(20), 630, 'OG share image height must be 630px');
+  const posterBuf = fs.readFileSync(path.join(assetsDir, 'yogi-e2e-demo-poster.png'));
+  assert.equal(posterBuf.readUInt32BE(16), 1280, 'Promo poster width must be 1280px');
+  assert.equal(posterBuf.readUInt32BE(20), 720, 'Promo poster height must be 720px');
 });
 
 test('landing/english.js has zero Wikipedia or routine strings and translates v2.2 2-months-free KRW/USD pricing', () => {

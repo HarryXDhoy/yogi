@@ -298,6 +298,19 @@ async function main() {
     const commands = await swClient.eval(`chrome.commands.getAll()`);
     const voiceCmd = commands.find((c) => c.name === 'toggle-voice');
     assert.ok(voiceCmd, 'toggle-voice command must be registered in manifest');
+    const swManifestCheck = await swClient.eval(`(() => {
+      const m = chrome.runtime.getManifest();
+      return {
+        version: m.version,
+        hasNotifications: (m.permissions || []).includes('notifications'),
+        hasDownloads: (m.permissions || []).includes('downloads'),
+        hasAlarms: (m.permissions || []).includes('alarms'),
+      };
+    })()`);
+    assert.equal(swManifestCheck.version, '2.4.0');
+    assert.equal(swManifestCheck.hasNotifications, true);
+    assert.equal(swManifestCheck.hasDownloads, true);
+    assert.equal(swManifestCheck.hasAlarms, false);
 
     // Open restricted chrome://newtab/ and exercise toggle-voice / voice state lifecycle cleanly
     const newTabPage = await openPage(cdpPort, 'chrome://newtab/');
@@ -456,7 +469,14 @@ async function main() {
       document.querySelector('.sw-head button').click();
       await new Promise(r => setTimeout(r, 120));
       const hasExitOffer = Boolean(document.querySelector('.sw-exit-card'));
-      return { s1, s2, s3Plans, krwModalText, usdModalText, hasExitOffer };
+      // Verify Legacy ₩4,900 Pro Next-Cycle Upgrade Banner renders cleanly in Settings
+      const legacyRendered = window.YogiPaywall.renderLegacyProUpgradeBanner(
+        document.getElementById('legacyProUpgradeBanner'),
+        { state: 'signed_in', plan: 'pro', trial: false, legacyProUpgradeAvailable: true, usage: { unit: 'krw', limit: 4500, used: 1200 } },
+        'ko',
+        window.YogiI18n
+      );
+      return { s1, s2, s3Plans, krwModalText, usdModalText, hasExitOffer, legacyRendered };
     })()`);
     assert.equal(swModalCheck.s1, 4);
     assert.equal(swModalCheck.s2, 3);
@@ -467,9 +487,10 @@ async function main() {
     assert.match(swModalCheck.usdModalText, /\$79\.90/);
     assert.match(swModalCheck.usdModalText, /\$159\.90/);
     assert.equal(swModalCheck.hasExitOffer, true, 'Closing paywall first time MUST trigger Stage 2 Exit-Intent Save Card');
+    assert.equal(swModalCheck.legacyRendered, true, 'Settings must render Legacy ₩4,900 Pro Upgrade Banner');
     assert.equal(settingsPage.errors.length, 0);
     settingsPage.client.close();
-    console.log('✓ Gate C: Settings 6-shape Character Studio, Pets box, dual KRW/USD 2-months-free & Superwall 4-stage flow verified');
+    console.log('✓ Gate C: Settings 6-shape Character Studio, Pets box, dual KRW/USD 2-months-free, Legacy Pro notice & Superwall 4-stage flow verified');
 
     // Gate D: Side Panel v2.3 (Grok-Bot left teammate rail, Free '+' multi-tab paywall trigger, dynamic context suggestions,
     // frameless empty pet, Markdown, History Drawer, 48h trial banner, YOGI_GET_VOICE_STATE & corner close toggle)
@@ -504,10 +525,39 @@ async function main() {
       const canvasSugs = window.__yogiBuildContextSuggestions?.({ hasCanvas: true, url: 'https://www.geogebra.org/calculator' }, { url: 'https://www.geogebra.org/calculator' }, 'en') || [];
 
       // Clicking '+' multi-tab button as Free/signed-out user MUST immediately open the Superwall upgrade paywall modal!
+      await chrome.storage.local.remove('yogiExitOfferShownAt');
       multiTabBtn?.click();
       await new Promise(r => setTimeout(r, 120));
       const paywallOpenedFromMultiTab = Boolean(document.querySelector('.sw-overlay, .sw-modal, .sw-card'));
+      // Dismissing paywall triggers Stage 2 Exit-Intent Save Card
+      document.querySelector('.sw-head button')?.click();
+      await new Promise(r => setTimeout(r, 120));
+      const paywallExitCardShown = Boolean(document.querySelector('.sw-exit-card'));
       document.querySelector('.sw-overlay')?.remove();
+
+      // Verify v2.4 Persistent Teammates CRUD via background SW (Pro red cursor Slot 0 + distinct Mint Clover Slot 1!)
+      await chrome.storage.sync.set({
+        yogiCharacter: { name: '레드 요기', shape: 'cursor', color: '#ef4444', eyes: 'wink', accessory: 'glasses' },
+      });
+      await chrome.storage.local.set({ yogiPlanIsPaid: true });
+      const tmListBefore = await chrome.runtime.sendMessage({ type: 'YOGI_TEAMMATES_LIST' });
+      const createdTm = await chrome.runtime.sendMessage({
+        type: 'YOGI_TEAMMATES_CREATE',
+        name: '리서치 요기',
+        role: '웹 비교표 정리',
+      });
+      const tmListAfter = await chrome.runtime.sendMessage({ type: 'YOGI_TEAMMATES_LIST' });
+      const hasLegacySlot = Boolean(document.getElementById('spLegacyUpgradeSlot'));
+      const legacySpRendered = window.YogiPaywall.renderLegacyProUpgradeBanner(
+        document.getElementById('spLegacyUpgradeSlot'),
+        { state: 'signed_in', plan: 'pro', trial: false, legacyProUpgradeAvailable: true, usage: { unit: 'krw', limit: 4500, used: 1100 } },
+        'ko',
+        window.YogiI18n
+      );
+      const hasBgModeBtn = Boolean(document.getElementById('spBgModeBtn'));
+      const hasCreatorModal = Boolean(document.getElementById('spTeammateCreator'));
+      const railItemsCount = document.querySelectorAll('#spRailList .sp-rail-item').length;
+      const planFlagsResp = await chrome.runtime.sendMessage({ type: 'YOGI_GET_PLAN_FLAGS' });
 
       document.getElementById('spHistoryBtn').click();
       return {
@@ -524,6 +574,20 @@ async function main() {
         hasMultiTabBtn: Boolean(multiTabBtn),
         multiTabBadge,
         paywallOpenedFromMultiTab,
+        paywallExitCardShown,
+        tmBeforeCount: tmListBefore?.data?.teammates?.length || 0,
+        tmCreatedOk: Boolean(createdTm?.ok && createdTm?.data?.id),
+        tmAfterCount: tmListAfter?.data?.teammates?.length || 0,
+        tmDistinctFromSlot0: Boolean(
+          createdTm?.data &&
+          (createdTm.data.color + ':' + createdTm.data.shape) !== '#ef4444:cursor'
+        ),
+        hasLegacySlot,
+        legacySpRendered,
+        hasBgModeBtn,
+        hasCreatorModal,
+        railItemsCount,
+        planFlagsOk: Boolean(planFlagsResp?.ok && planFlagsResp?.isProOrMax === true),
         signInBg,
         signInBorder,
         ytSugCount: ytSugs.length,
@@ -544,15 +608,28 @@ async function main() {
     assert.ok(spCheck.railWidth >= 50 && spCheck.railWidth <= 68, `Expected ~58px left teammate rail, got ${spCheck.railWidth}`);
     assert.equal(spCheck.hasMultiTabBtn, true, 'Multi-tab + button must be visible in teammate rail');
     assert.equal(spCheck.paywallOpenedFromMultiTab, true, 'Clicking + multi-tab button as Free user MUST immediately open upgrade paywall');
+    assert.equal(spCheck.paywallExitCardShown, true, 'Dismissing paywall MUST trigger Exit-Intent discount save card');
+    assert.equal(spCheck.tmBeforeCount, 1, 'Initial persistent teammates list must have 1 default teammate');
+    assert.equal(spCheck.tmCreatedOk, true, 'Pro user must create persistent teammate cleanly');
+    assert.equal(spCheck.tmAfterCount, 2, 'Persistent teammates list must now contain 2 distinct teammates');
+    assert.equal(spCheck.tmDistinctFromSlot0, true, 'Created teammate must never duplicate Slot 0 red cursor');
+    assert.equal(spCheck.hasLegacySlot, true);
+    assert.equal(spCheck.legacySpRendered, true);
+    assert.equal(spCheck.hasBgModeBtn, true, 'Background mode toggle pill must exist in composer');
+    assert.equal(spCheck.hasCreatorModal, true, 'Persistent teammate creator modal must exist');
+    assert.equal(spCheck.planFlagsOk, true, 'YOGI_GET_PLAN_FLAGS must return accurate isProOrMax');
     assert.equal(spCheck.signInBg, 'rgba(0, 0, 0, 0)', 'Frameless sign-in orb must have transparent background');
     assert.equal(spCheck.signInBorder, '0px', 'Frameless sign-in orb must have 0px border');
     assert.equal(spCheck.ytSugCount, 3);
     assert.equal(spCheck.shopSugCount, 3);
     assert.equal(spCheck.canvasSugCount, 3);
     assert.equal(spCheck.sugsDistinct, true, 'Dynamic suggestions must adapt per page context');
+    await spPage.client.eval('document.getElementById("spHistoryCloseBtn")?.click()');
+    await sleep(120);
+    await spPage.client.screenshot('sidepanel-v24.png');
     assert.equal(spPage.errors.length, 0);
     spPage.client.close();
-    console.log('✓ Gate D: Side Panel v2.3 Grok-Bot teammate rail, Free multi-tab paywall, dynamic context suggestions, port tracking & frameless pet verified');
+    console.log('✓ Gate D: Side Panel v2.4 persistent teammates, Free paywall + exit discount, BG pill, Legacy Pro notice & dynamic suggestions verified');
 
     // Gate E: Hostile-CSS Web App -> Corner Launcher sans-serif font, <canvas> draw_canvas pixel delta,
     // freeform annotate (box + arrow + freehand layering), crisp subtitles & cursor label!
@@ -565,11 +642,22 @@ async function main() {
       window.chrome = window.chrome || {};
       window.chrome.runtime = {
         getURL: (p) => ${JSON.stringify(`chrome-extension://${EXPECTED_EXT_ID}/`)} + p,
-        sendMessage: async () => ({ ok: true }),
+        sendMessage: async (msg) => {
+          if (msg?.type === 'YOGI_GET_PLAN_FLAGS') return { ok: true, isProOrMax: true };
+          return { ok: true };
+        },
         onMessage: { addListener: (fn) => cornerMsgListeners.push(fn) },
       };
       window.chrome.storage = {
-        sync: { get: async () => ({ theme: 'light', locale: 'ko', cornerLauncherEnabled: true, subtitlesEnabled: true }) },
+        sync: {
+          get: async () => ({
+            theme: 'light',
+            locale: 'ko',
+            cornerLauncherEnabled: true,
+            subtitlesEnabled: true,
+            yogiCharacter: { shape: 'cursor', color: '#ef4444', eyes: 'wink', accessory: 'glasses' },
+          }),
+        },
         local: { get: async () => ({}), set: async () => {} },
         onChanged: { addListener: () => {} },
       };
@@ -593,6 +681,8 @@ async function main() {
       const openTip = tip.textContent.trim();
       window.__yogiDispatchCornerMsg({ type: 'YOGI_SIDEPANEL_STATE', open: false });
       const restoredTip = tip.textContent.trim();
+      const petSvgHtml = sr.querySelector('.pet-stage svg')?.outerHTML || '';
+      const gazeCircles = sr.querySelectorAll('.pet-stage svg [data-yogi-gaze] circle').length;
       return {
         hasLegacyPill,
         width: Math.round(rect.width),
@@ -600,6 +690,8 @@ async function main() {
         borderTopWidth: cs.borderTopWidth,
         tooltipFont: getComputedStyle(tip).fontFamily,
         hasLivingPetEyes: Boolean(sr.querySelector('.pet-stage svg [data-yogi-eyes]')),
+        hasProRedColor: /#ef4444/i.test(petSvgHtml),
+        gazeCircles,
         closedTip,
         openAttr,
         openHidden,
@@ -612,6 +704,8 @@ async function main() {
     assert.ok(cornerCheck.width >= 44 && cornerCheck.width <= 54 && cornerCheck.height >= 44 && cornerCheck.height <= 54, `Expected ~48x48 corner pet, got ${cornerCheck.width}x${cornerCheck.height}`);
     assert.doesNotMatch(cornerCheck.tooltipFont, /Comic Sans|Georgia/i, 'Hostile serif font leaked into corner launcher!');
     assert.equal(cornerCheck.hasLivingPetEyes, true, 'Corner launcher must mount living pet SVG with [data-yogi-eyes]');
+    assert.equal(cornerCheck.hasProRedColor, true, 'Corner pet MUST hydrate Pro #ef4444 via YOGI_GET_PLAN_FLAGS without clamping to purple');
+    assert.equal(cornerCheck.gazeCircles, 2, 'Corner pet glasses MUST sit inside [data-yogi-gaze]');
     assert.equal(cornerCheck.closedTip, '요기 열기');
     assert.equal(cornerCheck.openAttr, 'true');
     assert.notEqual(cornerCheck.openHidden, 'true', 'Corner pet MUST remain visible when Side Panel is open');
@@ -862,9 +956,71 @@ async function main() {
     assert.ok(annDom.pathCount >= 4, `Expected layered box + arrow(2) + freehand paths, got ${annDom.pathCount}`);
     assert.equal(annDom.captionVisible, 'true');
     assert.equal(annDom.cursorLabelHidden, false);
+
+    // 3. Verify v2.4 UX bugfixes in real Chromium:
+    //    (a) mousemove does NOT interrupt driving, Escape DOES interrupt
+    //    (b) unwrapped full-text multi-line cursor bubble (no ellipsis!)
+    //    (c) HeyClicky large bottom live voice subtitle pill (data-mode="voice")
+    const v24UxCheck = await appPage.client.eval(`(async () => {
+      const interrupts = [];
+      const origSend = window.chrome.runtime.sendMessage;
+      window.chrome.runtime.sendMessage = async (msg) => {
+        if (msg?.type === 'YOGI_PAUSE_TASK') interrupts.push(msg.reason || 'pause');
+        return origSend(msg);
+      };
+      window.YogiContent.Overlay.setDriving(true, '요기가 작업 중');
+      const longMsg = '이 상품의 가격과 배송 조건을 꼼꼼하게 비교하고 표로 정리하고 있어요. 긴 문장도 말줄임표 없이 전부 보여요!';
+      window.YogiContent.Overlay.moveCursor(380, 260, longMsg);
+      await new Promise(r => setTimeout(r, 80));
+
+      const sr = document.getElementById('yogi-v2-shadow-host').shadowRoot;
+      const lbl = sr.querySelector('.yogi-cursor-label');
+      const lblStyle = getComputedStyle(lbl);
+      const lblRect = lbl.getBoundingClientRect();
+
+      // Dispatch large mouse movement -> MUST NOT interrupt
+      for (let i = 0; i < 6; i++) {
+        window.dispatchEvent(new MouseEvent('mousemove', { clientX: 100 + i * 80, clientY: 100 + i * 50, bubbles: true }));
+      }
+      await new Promise(r => setTimeout(r, 60));
+      const interruptsAfterMouse = interrupts.length;
+
+      // Press Escape -> MUST interrupt
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      await new Promise(r => setTimeout(r, 60));
+      const interruptsAfterEsc = interrupts.length;
+
+      // Show HeyClicky large bottom live voice subtitle
+      window.YogiContent.Overlay.showVoiceSubtitle('안녕하세요! 화면을 보면서 바로 설명해 드릴게요. 궁금한 부분을 말씀해 주세요.', { speaking: true, done: false });
+      await new Promise(r => setTimeout(r, 60));
+      const cap = sr.querySelector('.yogi-caption-pill');
+      const capStyle = getComputedStyle(cap);
+      window.chrome.runtime.sendMessage = origSend;
+      return {
+        lblWhiteSpace: lblStyle.whiteSpace,
+        lblTextOverflow: lblStyle.textOverflow,
+        lblHeight: Math.round(lblRect.height),
+        lblTextFull: lbl.textContent === longMsg,
+        interruptsAfterMouse,
+        interruptsAfterEsc,
+        voiceMode: cap.dataset.mode,
+        voiceVisible: cap.dataset.visible,
+        voiceFontSize: parseFloat(capStyle.fontSize),
+      };
+    })()`);
+    assert.equal(v24UxCheck.lblWhiteSpace, 'normal', 'Cursor bubble must wrap multi-line');
+    assert.notEqual(v24UxCheck.lblTextOverflow, 'ellipsis', 'Cursor bubble must NEVER truncate with ellipsis');
+    assert.ok(v24UxCheck.lblHeight > 36, `Multi-line cursor bubble should wrap taller than single line, got ${v24UxCheck.lblHeight}px`);
+    assert.equal(v24UxCheck.lblTextFull, true);
+    assert.equal(v24UxCheck.interruptsAfterMouse, 0, 'Mouse movement must NEVER interrupt Yogi');
+    assert.ok(v24UxCheck.interruptsAfterEsc >= 1, 'Escape key MUST interrupt Yogi');
+    assert.equal(v24UxCheck.voiceMode, 'voice');
+    assert.equal(v24UxCheck.voiceVisible, 'true');
+    assert.ok(v24UxCheck.voiceFontSize >= 18, `HeyClicky live voice subtitle must be >= 18px, got ${v24UxCheck.voiceFontSize}`);
+    await appPage.client.screenshot('webapp-v24-voice-bubble.png');
     assert.equal(appPage.errors.length, 0);
     appPage.client.close();
-    console.log(`✓ Gate E: Hostile-CSS Corner Launcher font, draw_canvas (${afterPixels} painted px), layered annotations & crisp subtitles verified`);
+    console.log(`✓ Gate E: Hostile-CSS Pro #ef4444 corner pet + gaze glasses, no-mousemove/Esc interrupt, wrapped cursor bubble, HeyClicky live voice subtitles, draw_canvas (${afterPixels} px) & annotations verified`);
 
     // Gate F: Dark & Light grok.com/product/bot landing page (interactive baby-yogi-bot tabs, 8-pet parade, scroll-reveal, E2E video, 6-shape studio, KRW/USD 2-months-free)
     const landingPage = await openPage(cdpPort, `http://127.0.0.1:${port}/landing/index.html?lang=ko`);
@@ -938,24 +1094,46 @@ async function main() {
     assert.match(lpCheck.usdMaxPrice, /\$159\.90/);
     assert.match(lpCheck.krwPrice, /99,000/);
     await sleep(350);
-    await landingPage.client.screenshot(`landing-v23-${lpCheck.toggledTheme}.png`);
+    await landingPage.client.screenshot(`landing-v24-${lpCheck.toggledTheme}.png`);
     await landingPage.client.eval('document.getElementById("themeToggle").click()');
     await sleep(350);
-    await landingPage.client.screenshot(`landing-v23-${lpCheck.initialTheme}.png`);
+    await landingPage.client.screenshot(`landing-v24-${lpCheck.initialTheme}.png`);
     assert.equal(landingPage.errors.length, 0);
     landingPage.client.close();
 
-    // Verify EN landing translation cleanly too
-    const landingEn = await openPage(cdpPort, `http://127.0.0.1:${port}/landing/index.html?lang=en`);
-    const enH1 = await landingEn.client.eval('document.querySelector("h1").textContent');
-    assert.match(enH1, /Just ask/);
+    // Verify ?checkout=success Polar celebration banner in KO & EN
+    const landingSuccessKo = await openPage(cdpPort, `http://127.0.0.1:${port}/landing/index.html?lang=ko&checkout=success&checkout_id=chk_e2e`);
+    const successKo = await landingSuccessKo.client.eval(`({
+      visible: !document.getElementById('checkoutSuccessBanner')?.hidden,
+      text: document.getElementById('checkoutSuccessBanner')?.textContent || '',
+      caption: document.querySelector('.video-caption')?.textContent?.trim() || '',
+    })`);
+    assert.equal(successKo.visible, true, '?checkout=success MUST display celebration banner');
+    assert.match(successKo.text, /결제가 완료되었어요/);
+    assert.equal(successKo.caption, '요기 프로모 필름');
+    await landingSuccessKo.client.screenshot('landing-v24-checkout-success.png');
+    assert.equal(landingSuccessKo.errors.length, 0);
+    landingSuccessKo.client.close();
+
+    // Verify EN landing translation + ?checkout=success cleanly too
+    const landingEn = await openPage(cdpPort, `http://127.0.0.1:${port}/landing/index.html?lang=en&checkout=success`);
+    const enCheck = await landingEn.client.eval(`({
+      h1: document.querySelector('h1')?.textContent || '',
+      bannerVisible: !document.getElementById('checkoutSuccessBanner')?.hidden,
+      bannerText: document.getElementById('checkoutSuccessBanner')?.textContent || '',
+      caption: document.querySelector('.video-caption')?.textContent?.trim() || '',
+    })`);
+    assert.match(enCheck.h1, /Just ask/);
+    assert.equal(enCheck.bannerVisible, true);
+    assert.match(enCheck.bannerText, /Payment complete/);
+    assert.equal(enCheck.caption, 'Yogi Promo Film');
     assert.equal(landingEn.errors.length, 0);
     landingEn.client.close();
-    console.log('✓ Gate F: Dark & Light v2.3 trimmed Grok-Bot landing page verified');
+    console.log('✓ Gate F: Dark & Light v2.4 Grok-Bot landing page, ?checkout=success KO/EN banner & promo film verified');
 
     assert.equal(swErrors.length, 0, `Service worker errors: ${swErrors.join('; ')}`);
     swClient.close();
-    console.log('ALL YOGI v2.3 REAL CHROME E2E GATES PASSED! Shots:', shotsDir);
+    console.log('ALL YOGI v2.4 REAL CHROME E2E GATES PASSED! Shots:', shotsDir);
   } finally {
     chrome.kill('SIGTERM');
     await new Promise((r) => {

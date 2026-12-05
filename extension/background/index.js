@@ -699,6 +699,15 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           isProOrMax,
           locale: sync?.locale,
         });
+        const all = await listTeammates({ isProOrMax, locale: sync?.locale }).catch(() => null);
+        if (all) {
+          chrome.runtime.sendMessage({
+            type: 'YOGI_TEAMMATES_UPDATED',
+            teammates: all,
+            cap: getTeammateCapForPlan(plan),
+            plan,
+          }).catch(() => {});
+        }
         return { ok: true, data: teammate };
       }
 
@@ -712,11 +721,25 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           isProOrMax: Boolean(local?.yogiPlanIsPaid),
           locale: sync?.locale,
         });
+        const all = await listTeammates({ isProOrMax: Boolean(local?.yogiPlanIsPaid), locale: sync?.locale }).catch(() => null);
+        if (all) {
+          chrome.runtime.sendMessage({
+            type: 'YOGI_TEAMMATES_UPDATED',
+            teammates: all,
+          }).catch(() => {});
+        }
         return { ok: true, data: teammate };
       }
 
       case 'YOGI_TEAMMATES_DELETE': {
         const deleted = await deleteTeammate(msg.id);
+        const all = await listTeammates().catch(() => null);
+        if (all) {
+          chrome.runtime.sendMessage({
+            type: 'YOGI_TEAMMATES_UPDATED',
+            teammates: all,
+          }).catch(() => {});
+        }
         return { ok: true, data: { deleted } };
       }
 

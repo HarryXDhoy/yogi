@@ -18,6 +18,8 @@ export function validateExtensionManifest(dir = extDir) {
   if (!manifest.key) errors.push('manifest.json must retain stable public key');
   if ((manifest.permissions || []).includes('alarms')) errors.push('alarms permission must not be present');
   if (!(manifest.permissions || []).includes('sidePanel')) errors.push('sidePanel permission must be present');
+  if (!(manifest.permissions || []).includes('notifications')) errors.push('notifications permission must be present');
+  if (!(manifest.permissions || []).includes('downloads')) errors.push('downloads permission must be present');
   if (manifest.side_panel?.default_path !== 'sidepanel.html') {
     errors.push('side_panel.default_path must point to sidepanel.html');
   }
@@ -49,6 +51,8 @@ export function validateExtensionManifest(dir = extDir) {
     'background/api.js',
     'background/anti-loop.js',
     'background/history.js',
+    'background/teammates.js',
+    'background/icon-sync.js',
     'background/orchestrator.js',
     'background/debugger-input.js',
     'background/safety.js',
