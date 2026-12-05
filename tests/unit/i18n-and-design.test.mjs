@@ -34,15 +34,17 @@ test('Grok Bot design tokens include both light and dark modes and required toke
   assert.match(tokens, /--gb-ease:\s*cubic-bezier\(0\.22,\s*1,\s*0\.36,\s*1\)/);
 });
 
-test('manifest.json preserves stable public key, excludes alarms, and points to clean v2 modules', () => {
+test('manifest.json preserves stable public key, enables Side Panel, excludes alarms, and points to clean v2.1 modules', () => {
   const manifest = JSON.parse(fs.readFileSync(path.join(rootDir, 'extension/manifest.json'), 'utf8'));
   assert.equal(manifest.manifest_version, 3);
-  assert.equal(manifest.version, '2.0.0');
+  assert.equal(manifest.version, '2.1.0');
   assert.ok(manifest.key && manifest.key.length > 200);
   assert.ok(!manifest.permissions.includes('alarms'), 'Scheduled alarms permission must be removed');
+  assert.ok(manifest.permissions.includes('sidePanel'), 'sidePanel permission must be present');
+  assert.equal(manifest.side_panel?.default_path, 'sidepanel.html');
   assert.equal(manifest.background.service_worker, 'background/index.js');
   assert.equal(manifest.background.type, 'module');
-  assert.equal(manifest.action.default_popup, 'popup.html');
+  assert.equal(manifest.action.default_popup, undefined, 'Action omits default_popup so toolbar click opens Side Panel directly');
   assert.equal(manifest.options_page, 'settings.html');
 });
 

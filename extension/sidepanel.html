@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="ko" data-theme="system">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>요기</title>
+  <link rel="stylesheet" href="ui/tokens.css">
+  <link rel="stylesheet" href="ui/motion.css">
+  <link rel="stylesheet" href="ui/components.css">
+  <link rel="stylesheet" href="sidepanel.css">
+</head>
+<body class="gb-root">
+  <div class="sp-shell">
+    <header class="sp-header">
+      <div class="sp-brand">
+        <img src="icons/icon-48.png" alt="Yogi" width="22" height="22">
+        <span class="sp-title" data-i18n="brand">요기</span>
+        <span class="gb-chip" id="spStatusChip" data-state="idle">
+          <span class="gb-chip-dot"></span>
+          <span id="spStatusText" data-i18n="statusIdle">대기 중</span>
+        </span>
+      </div>
+      <div class="sp-actions">
+        <button type="button" class="sp-plan-pill" id="spPlanBtn" title="Settings & Plan">...</button>
+        <button type="button" class="gb-icon-btn" id="spNewTaskBtn" title="New task" aria-label="New task">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+        </button>
+        <button type="button" class="gb-icon-btn" id="spSettingsBtn" title="Settings" aria-label="Settings">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Grok Bot Multi-Task Switcher Strip (Pro runs up to 4 concurrent tasks across tabs) -->
+    <nav class="sp-task-strip" id="spTaskStrip" aria-label="Active tasks" hidden></nav>
+
+    <!-- Current Tab Context Bar -->
+    <div class="sp-context-bar" id="spContextBar">
+      <span class="sp-context-dot" id="spContextDot"></span>
+      <span class="sp-context-text" id="spContextText">...</span>
+    </div>
+
+    <!-- Signed-out card -->
+    <section class="sp-signin-wrap" id="spSignedOut" hidden>
+      <div class="sp-signin-card gb-enter">
+        <div class="sp-signin-orb">
+          <img src="icons/icon-128.png" alt="Yogi" width="44" height="44">
+        </div>
+        <h2 data-i18n="brand">요기</h2>
+        <p data-i18n="signInRequired">Google로 로그인하면 바로 시작할 수 있어요.</p>
+        <button type="button" id="spSignInBtn" class="gb-btn gb-btn-primary sp-full" data-i18n="signInCta">Google로 시작하기</button>
+        <p id="spSignInErr" class="yogi-bubble-error" hidden></p>
+      </div>
+    </section>
+
+    <!-- Main Timeline -->
+    <main class="sp-timeline" id="spTimeline"></main>
+
+    <!-- Live Voice Bar -->
+    <div class="yogi-voice-bar" id="spVoiceBar" hidden>
+      <div style="display:flex;align-items:center;gap:10px;min-width:0">
+        <span class="yogi-waveform" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+        <span id="spVoiceBarText" style="font-size:12.5px;color:var(--gb-ink-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span>
+      </div>
+      <button type="button" class="gb-btn gb-btn-sm gb-btn-danger" id="spStopVoiceBtn" data-i18n="voiceStop">음성 종료</button>
+    </div>
+
+    <!-- Pinned Composer -->
+    <form class="yogi-composer-wrap sp-composer-wrap" id="spForm">
+      <div class="yogi-composer">
+        <input type="text" id="spInput" autocomplete="off">
+        <button type="button" class="yogi-pill-mic" id="spVoiceBtn" aria-label="Voice">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>
+        </button>
+        <button type="submit" class="yogi-send-btn" id="spSendBtn" aria-label="Send">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+        </button>
+      </div>
+    </form>
+  </div>
+
+  <script src="i18n/ko.js"></script>
+  <script src="i18n/en.js"></script>
+  <script src="i18n/index.js"></script>
+  <script src="sidepanel.js"></script>
+</body>
+</html>

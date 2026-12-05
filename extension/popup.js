@@ -28,6 +28,14 @@
     popupNotice.hidden = true;
     try {
       const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+      if (chrome.sidePanel?.open && tab?.windowId) {
+        await chrome.sidePanel.open({ windowId: tab.windowId });
+        if (startVoice && tab?.id) {
+          chrome.runtime.sendMessage({ type: 'YOGI_VOICE_START', tabId: tab.id }).catch(() => {});
+        }
+        window.close();
+        return;
+      }
       if (!tab?.id || (tab.url && !/^https?:\/\//i.test(tab.url))) {
         showNotice(i18n.t(locale, 'popupCannotRun'));
         return;

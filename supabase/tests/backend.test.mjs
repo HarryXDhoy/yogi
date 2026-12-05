@@ -367,4 +367,167 @@ test('consolidated SQL migration preserves exact pricing/quota numbers and conta
   assert.match(sql, /row_val\.day_requests >= \(case when is_global then 120 else 20 end\)/);
   assert.match(sql, /row_val\.month_requests >= \(case when is_global then 2000 else 100 end\)/);
   assert.doesNotMatch(sql, /create table[^;]*(routine|schedule)/i);
+
+  const sql2 = fs.readFileSync(
+    path.join(__dirname, '../migrations/202612050002_yogi_v2_1_recovery_and_concurrency.sql'),
+    'utf8'
+  );
+  assert.match(sql2, /free_max_concurrent_tasks integer not null default 1/);
+  assert.match(sql2, /pro_max_concurrent_tasks integer not null default 4/);
+  assert.match(sql2, /public\.yogi_restore_v1_subscription/);
+  assert.match(sql2, /'UiUmxn'/);
+  assert.doesNotMatch(sql2, /create table[^;]*(routine|schedule)/i);
+});
+
+test('yogi-api web_search runs OpenAI Responses API web_search tool, extracts citations, and settles exact cost', async () => {
+  const rpcCalls = [];
+  const fakeFetch = async (url, init) => {
+    const href = String(url);
+    if (href.endsWith('/auth/v1/user')) {
+      return Response.json({ id: USER_ID, email: 'pro@example.com', identities: [{ provider: 'google' }] });
+    }
+    if (href.includes('/rest/v1/rpc/')) {
+      const fn = href.split('/rest/v1/rpc/')[1];
+      const args = JSON.parse(init.body);
+      rpcCalls.push({ fn, args });
+      if (fn === 'yogi_reserve_step') {
+        return Response.json({
+          allowed: true,
+          plan: 'pro',
+          unit: 'krw',
+          windowKey: 'paid/m_1',
+          reservedMicroKrw: 50_000_000,
+          maxSteps: 256,
+          maxModelCalls: 515,
+          maxConcurrentTasks: 4,
+        });
+      }
+      return Response.json(true);
+    }
+    if (href === 'https://api.openai.com/v1/responses') {
+      const body = JSON.parse(init.body);
+      assert.equal(body.tools[0].type, 'web_search');
+      return Response.json({
+        id: 'resp_ws_1',
+        status: 'completed',
+        usage: { input_tokens: 1000, input_tokens_details: { cached_tokens: 0 }, output_tokens: 200 },
+        output: [
+          {
+            type: 'message',
+            role: 'assistant',
+            content: [
+              {
+                type: 'output_text',
+                text: '요기 공식 홈페이지는 yogi-yogi.vercel.app 입니다.',
+                annotations: [
+                  { type: 'url_citation', title: 'Yogi Official', url: 'https://yogi-yogi.vercel.app/' },
+                ],
+              },
+            ],
+          },
+        ],
+      });
+    }
+    throw new Error('Unexpected fetch: ' + href);
+  };
+
+  const handler = createHandler(makeEnv(), fakeFetch);
+  const res = await handler(new Request('https://zozcmydtvlqinyvevigs.supabase.co/functions/v1/yogi-api', {
+    method: 'POST',
+    headers: { origin: EXT_ORIGIN, authorization: 'Bearer valid.jwt', 'content-type': 'application/json' },
+    body: JSON.stringify({
+      action: 'web_search',
+      taskId: TASK_ID,
+      observationId: OBS_ID,
+      goal: '요기 공식 홈페이지 찾아줘',
+      query: 'yogi chrome extension official site',
+      locale: 'ko',
+    }),
+  }));
+
+  assert.equal(res.status, 200);
+  const data = await res.json();
+  assert.match(data.summary, /yogi-yogi\.vercel\.app/);
+  assert.equal(data.sources.length, 1);
+  assert.equal(data.sources[0].url, 'https://yogi-yogi.vercel.app/');
+  assert.deepEqual(rpcCalls.map((c) => c.fn), ['yogi_reserve_step', 'yogi_settle_step']);
+  // 1000*2800 + 200*14000 = 2,800,000 + 2,800,000 = 5,600,000
+  assert.equal(rpcCalls[1].args.p_actual_micro_krw, 5_600_000);
+});
+
+test('yogi-api enforces concurrency_limit 429 and groble-webhook handles legacy UiUmxn with purchaser email', async () => {
+  const fakeFetch = async (url) => {
+    const href = String(url);
+    if (href.endsWith('/auth/v1/user')) {
+      return Response.json({ id: USER_ID, email: 'free@example.com', identities: [{ provider: 'google' }] });
+    }
+    if (href.endsWith('/rest/v1/rpc/yogi_reserve_step')) {
+      return Response.json({ allowed: false, reason: 'concurrency_limit', plan: 'free', maxConcurrentTasks: 1 });
+    }
+    throw new Error('Unexpected fetch: ' + href);
+  };
+
+  const handler = createHandler(makeEnv(), fakeFetch);
+  const res = await handler(new Request('https://zozcmydtvlqinyvevigs.supabase.co/functions/v1/yogi-api', {
+    method: 'POST',
+    headers: { origin: EXT_ORIGIN, authorization: 'Bearer valid.jwt', 'content-type': 'application/json' },
+    body: JSON.stringify({
+      action: 'agent_step',
+      taskId: TASK_ID,
+      observationId: OBS_ID,
+      observation: { goal: '동시 실행 테스트', locale: 'ko', mode: 'auto', elements: [] },
+    }),
+  }));
+  assert.equal(res.status, 429);
+  const errData = await res.json();
+  assert.equal(errData.code, 'concurrency_limit');
+
+  // Groble webhook accepts legacy UiUmxn and passes purchaser email for restored v1 rebinding
+  const secret = 'whsec_test_groble_secret';
+  const nowSec = Math.floor(Date.now() / 1000);
+  let capturedArgs = null;
+  const webhook = createWebhook({
+    env: makeEnv(),
+    knowsProduct: async () => false,
+    apply: async (args) => {
+      capturedArgs = args;
+      return 'applied';
+    },
+    now: () => nowSec * 1000,
+  });
+
+  const payload = JSON.stringify({
+    id: 'evt_legacy_renewal',
+    type: 'subscription_payment.completed',
+    occurredAt: '2026-12-29T00:00:05+09:00',
+    data: {
+      object: {
+        sellerReference: ORDER_REF,
+        merchantUid: '2026122900000012345',
+        purchaser: { email: 'ForestMoon1977@gmail.com' },
+        content: { id: 'UiUmxn', paymentType: 'SUBSCRIPTION' },
+        pricing: { currency: 'KRW', finalAmount: 9900 },
+        subscription: {
+          status: 'ACTIVE',
+          billingReason: 'RENEWAL',
+          billingCycleMonths: 1,
+          activatedAt: '2026-11-29T20:43:14+09:00',
+          nextBillingDate: '2027-01-29',
+        },
+      },
+    },
+  });
+  const sig = crypto.createHmac('sha256', secret).update(`${nowSec}.${payload}`).digest('hex');
+  const wRes = await webhook(new Request('https://example.com/groble-webhook', {
+    method: 'POST',
+    headers: {
+      'x-groble-timestamp': String(nowSec),
+      'x-groble-signature': sig,
+      'x-groble-idempotency-key': 'idem_legacy_1',
+    },
+    body: payload,
+  }));
+  assert.equal(wRes.status, 204);
+  assert.equal(capturedArgs.p_product_id, 'UiUmxn');
+  assert.equal(capturedArgs.p_buyer_email, 'forestmoon1977@gmail.com');
 });

@@ -234,6 +234,8 @@
       if (granted) {
         requestSitePermBtn.textContent = i18n.t(locale, 'welcomeSitePermDone');
         requestSitePermBtn.disabled = true;
+        await chrome.storage.sync.set({ cornerLauncherEnabled: true }).catch(() => {});
+        await chrome.runtime.sendMessage({ type: 'YOGI_SYNC_CORNER_LAUNCHER' }).catch(() => {});
       }
     } catch {}
   });

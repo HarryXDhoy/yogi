@@ -1,15 +1,31 @@
-// Persistent, Service-Worker-resilient Agentic Task Orchestrator.
-// Survives MV3 worker restarts, same-tab navigations, SPA transitions, and child tabs.
-import { requestAgentStep } from './api.js';
-import { cdpClick, cdpInsertText, cdpPressKey } from './debugger-input.js';
+// Persistent, Service-Worker-resilient Multi-Task Agentic Orchestrator v2.1.
+// Features:
+// - Pro concurrent multi-tasking (up to 4 simultaneous tabs; Free: 1 active task)
+// - Restricted page support (chrome://newtab, Chrome Web Store, PDFs -> web_search / navigate)
+// - Adaptive Set-of-Marks (SoM) vision capture (<80ms badge paint + capture + clear)
+// - Inline same-step CDP fallback (click, double_click, hover, drag, type, key)
+// - Hard Anti-Loop Breaker (Strike 1 diagnostic -> Strike 2 local block + high-detail SoM -> 3-step circuit breaker)
+// - Full OpenAI v2.1 tool suite (web_search, batch_actions, annotate, update_plan, extract_content, find_in_page, etc.)
+
+import { fetchAccountStatus, requestAgentStep, requestWebSearch } from './api.js';
+import {
+  buildActionFingerprint,
+  buildDiagnosticRecoveryHint,
+  checkDuplicateBeforeExecute,
+  evaluateCircuitBreaker,
+  evaluateConcurrencyAllowance,
+  isRestrictedUrl,
+} from './anti-loop.js';
+import { cdpClick, cdpDrag, cdpHover, cdpInsertText, cdpPressKey } from './debugger-input.js';
 import { evaluateActionSafety } from './safety.js';
 
-const STATE_KEY = 'yogiActiveTaskState';
+const STORE_KEY = 'yogiV21TasksStore';
 const CONTENT_FILES = [
   'i18n/ko.js',
   'i18n/en.js',
   'i18n/index.js',
   'content/observer.js',
+  'content/som-overlay.js',
   'content/overlay-cursor.js',
   'content/executor.js',
   'content/voice-client.js',
@@ -17,24 +33,69 @@ const CONTENT_FILES = [
   'content/index.js',
 ];
 
-let loopController = null;
-let runningLoopTaskId = null;
+const loopControllers = new Map(); // taskId -> AbortController
+const runningLoops = new Set(); // taskId
+let storeCache = null;
+let storeMutex = Promise.resolve();
+let cachedConcurrencyCap = { value: 1, plan: 'free', fetchedAt: 0 };
 
-async function loadState() {
-  try {
-    const res = await chrome.storage.session.get(STATE_KEY);
-    return res?.[STATE_KEY] || null;
-  } catch {
-    return null;
-  }
+function serializeStore(fn) {
+  const next = storeMutex.then(fn, fn);
+  storeMutex = next.catch(() => {});
+  return next;
 }
 
-async function saveState(state) {
+async function ensureStoreLoaded() {
+  if (storeCache) return storeCache;
   try {
-    if (!state) await chrome.storage.session.remove(STATE_KEY);
-    else await chrome.storage.session.set({ [STATE_KEY]: state });
+    const res = await chrome.storage.session.get(STORE_KEY);
+    const saved = res?.[STORE_KEY];
+    if (saved && typeof saved === 'object' && saved.tasksById) {
+      storeCache = saved;
+      return storeCache;
+    }
   } catch {}
-  return state;
+  storeCache = { tasksById: {}, tabToTaskId: {} };
+  return storeCache;
+}
+
+async function persistStore() {
+  if (!storeCache) return;
+  try {
+    await chrome.storage.session.set({ [STORE_KEY]: storeCache });
+  } catch {}
+}
+
+async function getTask(taskId) {
+  const store = await ensureStoreLoaded();
+  return store.tasksById[taskId] || null;
+}
+
+async function getTaskForTab(tabId) {
+  const store = await ensureStoreLoaded();
+  const id = store.tabToTaskId[String(tabId)];
+  if (id && store.tasksById[id]) return store.tasksById[id];
+  return Object.values(store.tasksById).find(
+    (t) => t.activeTabId === tabId || t.childTabIds?.includes(tabId)
+  ) || null;
+}
+
+async function mutateStore(mutator) {
+  return serializeStore(async () => {
+    const store = await ensureStoreLoaded();
+    const result = await mutator(store);
+    await persistStore();
+    return result;
+  });
+}
+
+async function broadcastTasks(focusTaskId = null) {
+  const store = await ensureStoreLoaded();
+  chrome.runtime.sendMessage({
+    type: 'YOGI_TASKS_UPDATED',
+    tasksById: store.tasksById,
+    focusTaskId,
+  }).catch(() => {});
 }
 
 async function getPrefs() {
@@ -52,7 +113,33 @@ async function getPrefs() {
   }
 }
 
-export async function ensureMounted(tabId, { expand = false, startVoice = false } = {}) {
+async function resolveAccountTierCap() {
+  const now = Date.now();
+  if (now - cachedConcurrencyCap.fetchedAt < 45_000) {
+    return cachedConcurrencyCap;
+  }
+  try {
+    const status = await fetchAccountStatus();
+    if (status?.state === 'signed_in') {
+      const cap = Number.isInteger(status.maxConcurrentTasks)
+        ? status.maxConcurrentTasks
+        : (status.plan === 'free' ? 1 : 4);
+      cachedConcurrencyCap = { value: cap, plan: status.plan || 'free', fetchedAt: now };
+      return cachedConcurrencyCap;
+    }
+  } catch {}
+  return cachedConcurrencyCap;
+}
+
+export function invalidateAccountCapCache() {
+  cachedConcurrencyCap.fetchedAt = 0;
+}
+
+export async function ensureMounted(tabId, { expand = false, startVoice = false, hidePanel = false } = {}) {
+  const tab = await chrome.tabs.get(tabId).catch(() => null);
+  if (!tab || isRestrictedUrl(tab.url)) {
+    return false;
+  }
   try {
     const ping = await chrome.tabs.sendMessage(tabId, { type: 'YOGI_PING' }).catch(() => null);
     if (!ping?.mounted) {
@@ -61,26 +148,32 @@ export async function ensureMounted(tabId, { expand = false, startVoice = false 
         files: CONTENT_FILES,
       });
     }
-    const state = await loadState();
+    const taskState = await getTaskForTab(tabId);
     const prefs = await getPrefs();
     await chrome.tabs.sendMessage(tabId, {
       type: 'YOGI_SYNC_UI',
       expand,
+      hidePanel,
       startVoice,
       prefs,
-      taskState: state && (state.activeTabId === tabId || state.childTabIds?.includes(tabId)) ? state : null,
+      taskState,
     }).catch(() => {});
     return true;
-  } catch (err) {
-    throw new Error(err?.message || '이 페이지에서는 요기를 열 수 없어요.');
+  } catch {
+    return false;
   }
 }
 
 async function pushStateToTab(state) {
-  if (!state?.activeTabId) return;
+  if (!state) return;
+  await broadcastTasks(state.taskId);
+  if (!state.activeTabId) return;
+  const tab = await chrome.tabs.get(state.activeTabId).catch(() => null);
+  if (!tab || isRestrictedUrl(tab.url)) return;
   const prefs = await getPrefs();
   await chrome.tabs.sendMessage(state.activeTabId, {
     type: 'YOGI_SYNC_UI',
+    hidePanel: state.hideOnPagePanel !== false,
     prefs,
     taskState: state,
   }).catch(() => {});
@@ -100,13 +193,28 @@ async function listOpenTabs(activeTabId) {
   }
 }
 
-async function captureViewportScreenshot(tabId) {
+// Captures viewport JPEG with crisp temporary Set-of-Marks badges (<80ms flicker-free).
+// Only captures if tabId is currently active in its window (so background Pro tabs never capture the wrong tab!).
+async function captureSomViewportScreenshot(tabId) {
   try {
     const tab = await chrome.tabs.get(tabId);
-    const dataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, { format: 'jpeg', quality: 62 });
-    if (typeof dataUrl === 'string' && dataUrl.length < 1_100_000) return dataUrl;
-  } catch {}
-  return null;
+    if (!tab || !tab.active || isRestrictedUrl(tab.url)) {
+      return { screenshot: null, somActive: false };
+    }
+    const somRes = await chrome.tabs.sendMessage(tabId, { type: 'YOGI_SOM_SHOW' }).catch(() => null);
+    try {
+      const dataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, { format: 'jpeg', quality: 66 });
+      if (typeof dataUrl === 'string' && dataUrl.length < 1_150_000) {
+        return { screenshot: dataUrl, somActive: Boolean(somRes?.count > 0) };
+      }
+      return { screenshot: null, somActive: false };
+    } finally {
+      await chrome.tabs.sendMessage(tabId, { type: 'YOGI_SOM_HIDE' }).catch(() => {});
+    }
+  } catch {
+    await chrome.tabs.sendMessage(tabId, { type: 'YOGI_SOM_HIDE' }).catch(() => {});
+    return { screenshot: null, somActive: false };
+  }
 }
 
 function waitForTabSettled(tabId, timeoutMs = 8000) {
@@ -127,17 +235,7 @@ function waitForTabSettled(tabId, timeoutMs = 8000) {
   });
 }
 
-function buildRecoveryHint(state, locale) {
-  const recent = state.stepHistory.slice(-2);
-  if (recent.length < 2) return null;
-  const bothStalled = recent.every((s) => s.outcome === 'no_change' || s.outcome === 'error');
-  if (!bothStalled) return null;
-  return locale === 'en'
-    ? 'The last 2 attempts produced no visible page change. Try a different approach: dismiss blocking popups, scroll to reveal controls, press Enter after typing, or click an alternative matching control.'
-    : '직전 2번의 시도에서 화면 변화가 없었어요. 막고 있는 팝업을 닫거나, 스크롤해서 다른 요소를 찾거나, 입력 후 Enter 키를 누르는 등 다른 방법을 시도하세요.';
-}
-
-async function executeActionOnTab(state, action) {
+async function executeActionOnTab(state, action, signal) {
   const tabId = state.activeTabId;
   const { tool, args = {} } = action;
 
@@ -147,34 +245,114 @@ async function executeActionOnTab(state, action) {
     return { outcome: 'changed', detail: `waited ${ms}ms` };
   }
 
+  if (tool === 'web_search') {
+    const res = await requestWebSearch({
+      taskId: state.taskId,
+      observationId: crypto.randomUUID(),
+      goal: state.goal,
+      query: args.query,
+      locale: state.locale,
+      signal,
+    });
+    const sourcesText = (res.sources || []).map((s) => `- ${s.title}: ${s.url}`).join('\n');
+    const combined = [res.summary || '', sourcesText ? `\nSources:\n${sourcesText}` : ''].join('\n').trim();
+    return {
+      outcome: 'changed',
+      detail: `web_search:${String(args.query || '').slice(0, 60)}`,
+      extractedData: combined,
+      webSources: res.sources || [],
+      webSummary: res.summary || '',
+    };
+  }
+
   if (tool === 'navigate') {
     await chrome.tabs.update(tabId, { url: args.url });
     await waitForTabSettled(tabId);
-    await ensureMounted(tabId, { expand: true }).catch(() => {});
+    await ensureMounted(tabId, { hidePanel: state.hideOnPagePanel !== false }).catch(() => {});
     return { outcome: 'navigated', detail: args.url };
+  }
+
+  if (tool === 'go_back') {
+    await chrome.tabs.goBack(tabId);
+    await waitForTabSettled(tabId, 5000);
+    await ensureMounted(tabId, { hidePanel: state.hideOnPagePanel !== false }).catch(() => {});
+    return { outcome: 'navigated', detail: 'go_back' };
   }
 
   if (tool === 'open_tab') {
     const created = await chrome.tabs.create({ url: args.url, active: true, openerTabId: tabId });
-    state.childTabIds = [...new Set([...(state.childTabIds || []), created.id])];
+    await mutateStore((store) => {
+      const s = store.tasksById[state.taskId];
+      if (!s) return;
+      s.childTabIds = [...new Set([...(s.childTabIds || []), created.id])];
+      s.activeTabId = created.id;
+      store.tabToTaskId[String(created.id)] = s.taskId;
+    });
     state.activeTabId = created.id;
-    await saveState(state);
     await waitForTabSettled(created.id);
-    await ensureMounted(created.id, { expand: true }).catch(() => {});
+    await ensureMounted(created.id, { hidePanel: state.hideOnPagePanel !== false }).catch(() => {});
     return { outcome: 'navigated', detail: `opened tab ${created.id}` };
   }
 
   if (tool === 'switch_tab') {
     const targetId = Number(args.tabId);
     await chrome.tabs.update(targetId, { active: true });
+    await mutateStore((store) => {
+      const s = store.tasksById[state.taskId];
+      if (!s) return;
+      s.activeTabId = targetId;
+      store.tabToTaskId[String(targetId)] = s.taskId;
+    });
     state.activeTabId = targetId;
-    await saveState(state);
-    await ensureMounted(targetId, { expand: true }).catch(() => {});
+    await ensureMounted(targetId, { hidePanel: state.hideOnPagePanel !== false }).catch(() => {});
     return { outcome: 'changed', detail: `switched to tab ${targetId}` };
   }
 
-  // Delegate DOM/cursor choreography to content executor (with CDP fallback when needed)
+  if (tool === 'close_tab') {
+    const targetId = Number(args.tabId) || tabId;
+    await chrome.tabs.remove(targetId).catch(() => {});
+    const [fallbackTab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    if (fallbackTab?.id && targetId === state.activeTabId) {
+      await mutateStore((store) => {
+        const s = store.tasksById[state.taskId];
+        if (!s) return;
+        s.activeTabId = fallbackTab.id;
+        store.tabToTaskId[String(fallbackTab.id)] = s.taskId;
+      });
+      state.activeTabId = fallbackTab.id;
+    }
+    return { outcome: 'changed', detail: `closed tab ${targetId}` };
+  }
+
+  if (tool === 'click_point') {
+    const x = Number(args.x);
+    const y = Number(args.y);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) {
+      return { outcome: 'error', detail: 'invalid_coordinates' };
+    }
+    await chrome.tabs.sendMessage(tabId, {
+      type: 'YOGI_MOVE_CURSOR',
+      x,
+      y,
+      label: args.reason || '',
+      pulse: true,
+    }).catch(() => {});
+    await new Promise((r) => setTimeout(r, 240));
+    const beforeTab = await chrome.tabs.get(tabId).catch(() => null);
+    await cdpClick(tabId, x, y, { button: 'left', clickCount: 1 });
+    await new Promise((r) => setTimeout(r, 260));
+    const afterTab = await chrome.tabs.get(tabId).catch(() => null);
+    if (beforeTab?.url && afterTab?.url && beforeTab.url !== afterTab.url) {
+      await waitForTabSettled(tabId, 5000);
+      await ensureMounted(tabId, { hidePanel: state.hideOnPagePanel !== false }).catch(() => {});
+      return { outcome: 'navigated', detail: afterTab.url };
+    }
+    return { outcome: 'changed', detail: `click_point(${Math.round(x)},${Math.round(y)})` };
+  }
+
+  // Delegate DOM/cursor choreography to content executor (with inline same-step CDP fallback!)
   let navigatedDuringExec = false;
+  const beforeTab = await chrome.tabs.get(tabId).catch(() => null);
   const result = await chrome.tabs.sendMessage(tabId, {
     type: 'YOGI_EXECUTE_ACTION',
     action,
@@ -188,28 +366,39 @@ async function executeActionOnTab(state, action) {
 
   if (navigatedDuringExec) {
     await waitForTabSettled(tabId, 6000);
-    await ensureMounted(tabId, { expand: true }).catch(() => {});
+    await ensureMounted(tabId, { hidePanel: state.hideOnPagePanel !== false }).catch(() => {});
     return { outcome: 'navigated', detail: 'navigation_during_action' };
   }
 
-  if (result?.needsCdp && result.point) {
+  // Inline Same-Step CDP Escalation (eliminates wasted LLM round-trips!)
+  if (result?.needsCdp) {
+    const cdpKind = result.cdpTool || tool;
     try {
-      if (tool === 'click') {
+      if (cdpKind === 'click' && result.point) {
+        await cdpClick(tabId, result.point.x, result.point.y, { button: result.button || 'left', clickCount: 1 });
+      } else if (cdpKind === 'double_click' && result.point) {
+        await cdpClick(tabId, result.point.x, result.point.y, { button: 'left', clickCount: 2 });
+      } else if (cdpKind === 'hover' && result.point) {
+        await cdpHover(tabId, result.point.x, result.point.y);
+      } else if (cdpKind === 'drag' && result.from && result.to) {
+        await cdpDrag(tabId, result.from.x, result.from.y, result.to.x, result.to.y);
+      } else if (cdpKind === 'type' && result.point) {
         await cdpClick(tabId, result.point.x, result.point.y);
-        return { outcome: 'changed', detail: 'cdp_click' };
+        await cdpInsertText(tabId, result.text ?? args.text ?? '');
+        if (result.submit || args.submit) await cdpPressKey(tabId, 'Enter');
+      } else if (cdpKind === 'key') {
+        await cdpPressKey(tabId, result.combo || args.combo || 'Enter');
       }
-      if (tool === 'type') {
-        await cdpClick(tabId, result.point.x, result.point.y);
-        await cdpInsertText(tabId, args.text || '');
-        if (args.submit) await cdpPressKey(tabId, 'Enter');
-        return { outcome: 'changed', detail: 'cdp_type' };
+      await new Promise((r) => setTimeout(r, 240));
+      const afterTab = await chrome.tabs.get(tabId).catch(() => null);
+      if (beforeTab?.url && afterTab?.url && beforeTab.url !== afterTab.url) {
+        await waitForTabSettled(tabId, 5000);
+        await ensureMounted(tabId, { hidePanel: state.hideOnPagePanel !== false }).catch(() => {});
+        return { outcome: 'navigated', detail: `cdp_${cdpKind}_navigated` };
       }
-      if (tool === 'key') {
-        await cdpPressKey(tabId, args.combo || 'Enter');
-        return { outcome: 'changed', detail: 'cdp_key' };
-      }
+      return { outcome: 'changed', detail: `cdp_${cdpKind}` };
     } catch (err) {
-      return { outcome: 'error', detail: 'cdp_failed: ' + (err?.message || '') };
+      return { outcome: 'error', detail: `cdp_failed:${err?.message || ''}` };
     }
   }
 
@@ -217,50 +406,116 @@ async function executeActionOnTab(state, action) {
 }
 
 async function runLoop(taskId) {
-  if (runningLoopTaskId === taskId) return;
-  runningLoopTaskId = taskId;
-  loopController = new AbortController();
-  const signal = loopController.signal;
+  if (runningLoops.has(taskId)) return;
+  runningLoops.add(taskId);
+  const controller = new AbortController();
+  loopControllers.set(taskId, controller);
+  const signal = controller.signal;
 
   try {
     while (!signal.aborted) {
-      let state = await loadState();
-      if (!state || state.taskId !== taskId || state.status !== 'running') break;
+      let state = await getTask(taskId);
+      if (!state || state.status !== 'running') break;
 
       if (state.stepsUsed >= state.maxSteps) {
-        state.status = 'done';
-        state.liveStatus = state.locale === 'en' ? 'Reached step limit' : '최대 단계 도달';
-        state.messages.push({
-          role: 'agent',
-          text: state.locale === 'en'
-            ? 'Reached the step limit for this task. Start a new request to continue from here.'
-            : '이 작업의 최대 단계에 도달했어요. 이어서 하실 일이 있으면 새 요청으로 맡겨 주세요.',
+        state = await mutateStore((store) => {
+          const s = store.tasksById[taskId];
+          if (!s) return null;
+          s.status = 'done';
+          s.updatedAt = Date.now();
+          s.liveStatus = s.locale === 'en' ? 'Reached step limit' : '최대 단계 도달';
+          s.messages.push({
+            role: 'agent',
+            text: s.locale === 'en'
+              ? 'Reached the step limit for this task. Start a new request to continue from here.'
+              : '이 작업의 최대 단계에 도달했어요. 이어서 하실 일이 있으면 새 요청으로 맡겨 주세요.',
+          });
+          return s;
         });
-        await saveState(state);
         await pushStateToTab(state);
         break;
       }
 
-      // Ensure overlay is mounted on the active tab (survives redirects/reloads)
-      await ensureMounted(state.activeTabId, { expand: true }).catch(() => {});
-
-      state.liveStatus = state.locale === 'en' ? 'Looking at the page...' : '화면을 살펴보는 중...';
-      await saveState(state);
-      await pushStateToTab(state);
-
-      // Observe grounded page DOM/ARIA
-      const snapshot = await chrome.tabs.sendMessage(state.activeTabId, {
-        type: 'YOGI_OBSERVE_PAGE',
-      }).catch(() => null);
-
-      if (!snapshot) {
-        await new Promise((r) => setTimeout(r, 600));
-        continue;
+      const activeTab = await chrome.tabs.get(state.activeTabId).catch(() => null);
+      if (!activeTab) {
+        state = await mutateStore((store) => {
+          const s = store.tasksById[taskId];
+          if (!s) return null;
+          s.status = 'paused';
+          s.updatedAt = Date.now();
+          s.error = s.locale === 'en' ? 'The tab for this task was closed.' : '작업하던 탭이 닫혔어요.';
+          return s;
+        });
+        await pushStateToTab(state);
+        break;
       }
 
-      const recoveryHint = buildRecoveryHint(state, state.locale);
-      const needsVisual = Boolean(recoveryHint || (snapshot.elements?.length || 0) < 3 || snapshot.hasCanvas);
-      const screenshot = needsVisual ? await captureViewportScreenshot(state.activeTabId) : null;
+      const restricted = isRestrictedUrl(activeTab.url);
+
+      state = await mutateStore((store) => {
+        const s = store.tasksById[taskId];
+        if (!s) return null;
+        s.tabTitle = String(activeTab.title || '').slice(0, 60) || s.tabTitle;
+        s.updatedAt = Date.now();
+        s.liveStatus = restricted
+          ? (s.locale === 'en' ? 'Planning next step...' : '어디서 찾을지 계획하는 중...')
+          : (s.locale === 'en' ? 'Looking at the page...' : '화면을 살펴보는 중...');
+        return s;
+      });
+      await pushStateToTab(state);
+
+      let snapshot = null;
+      let screenshot = null;
+      let somActive = false;
+      let screenshotDetail = 'auto';
+
+      if (restricted) {
+        snapshot = {
+          url: activeTab.url || 'chrome://newtab/',
+          title: activeTab.title || 'New Tab',
+          viewport: null,
+          scroll: null,
+          activeModal: null,
+          hasCanvas: false,
+          pageText: '',
+          elements: [],
+        };
+      } else {
+        await ensureMounted(state.activeTabId, { hidePanel: state.hideOnPagePanel !== false });
+        snapshot = await chrome.tabs.sendMessage(state.activeTabId, {
+          type: 'YOGI_OBSERVE_PAGE',
+        }).catch(() => null);
+
+        if (!snapshot) {
+          await new Promise((r) => setTimeout(r, 500));
+          continue;
+        }
+
+        // Adaptive Set-of-Marks Vision Grounding:
+        // Step 1, after every URL navigation/tab switch, modal/canvas/dense UI, or recovery step!
+        const recoveryHintCheck = buildDiagnosticRecoveryHint(state.stepHistory, state.locale);
+        const isFirstStep = state.stepsUsed === 0;
+        const urlChanged = state.lastScreenshotUrl !== snapshot.url;
+        const needsHighDetail = Boolean(state.forceHighDetailSom || state.pendingLoopWarning || recoveryHintCheck || snapshot.hasCanvas);
+        const shouldCaptureSom = isFirstStep || urlChanged || needsHighDetail || Boolean(snapshot.activeModal) || (snapshot.elements?.length || 0) < 4;
+
+        if (shouldCaptureSom) {
+          const cap = await captureSomViewportScreenshot(state.activeTabId);
+          screenshot = cap.screenshot;
+          somActive = cap.somActive;
+          screenshotDetail = needsHighDetail ? 'high' : 'auto';
+          if (screenshot) {
+            await mutateStore((store) => {
+              const s = store.tasksById[taskId];
+              if (!s) return;
+              s.lastScreenshotUrl = snapshot.url;
+              s.forceHighDetailSom = false;
+            });
+          }
+        }
+      }
+
+      const recoveryHint = buildDiagnosticRecoveryHint(state.stepHistory, state.locale);
       const openTabs = await listOpenTabs(state.activeTabId);
 
       const observation = {
@@ -269,14 +524,21 @@ async function runLoop(taskId) {
         mode: state.mode,
         url: snapshot.url,
         title: snapshot.title,
+        isRestrictedPage: restricted,
+        somActive,
+        screenshotDetail,
+        viewport: snapshot.viewport || null,
         scroll: snapshot.scroll,
         activeModal: snapshot.activeModal,
         pageText: snapshot.pageText,
         elements: snapshot.elements,
         openTabs,
+        plan: state.plan || null,
+        extractedData: state.lastExtractedData || null,
         stepHistory: state.stepHistory.slice(-12),
         userAnswers: state.userAnswers.slice(-6),
         recoveryHint,
+        loopWarning: state.pendingLoopWarning || null,
       };
 
       const stepResp = await requestAgentStep({
@@ -287,279 +549,554 @@ async function runLoop(taskId) {
         signal,
       });
 
-      // Re-check state in case user paused/stopped during network call
-      state = await loadState();
-      if (!state || state.taskId !== taskId || state.status !== 'running') break;
+      state = await getTask(taskId);
+      if (!state || state.status !== 'running') break;
 
-      if (stepResp.maxSteps) state.maxSteps = stepResp.maxSteps;
+      if (stepResp.maxSteps || stepResp.maxConcurrentTasks) {
+        await mutateStore((store) => {
+          const s = store.tasksById[taskId];
+          if (!s) return;
+          if (stepResp.maxSteps) s.maxSteps = stepResp.maxSteps;
+          s.pendingLoopWarning = null;
+        });
+        if (stepResp.maxConcurrentTasks) {
+          cachedConcurrencyCap = {
+            value: stepResp.maxConcurrentTasks,
+            plan: stepResp.plan || cachedConcurrencyCap.plan,
+            fetchedAt: Date.now(),
+          };
+        }
+      }
+
       let action = stepResp.action;
 
-      // Safety & approval check
+      // Grok Bot live plan update (does not trigger anti-loop or require DOM mutation)
+      if (action.tool === 'update_plan' && Array.isArray(action.args?.steps)) {
+        state = await mutateStore((store) => {
+          const s = store.tasksById[taskId];
+          if (!s) return null;
+          s.plan = action.args.steps.slice(0, 6).map((st) => ({
+            title: String(st.title || '').slice(0, 60),
+            status: ['pending', 'active', 'done'].includes(st.status) ? st.status : 'pending',
+          }));
+          if (action.args.reason) s.liveStatus = action.args.reason;
+          s.updatedAt = Date.now();
+          return s;
+        });
+        await pushStateToTab(state);
+        await new Promise((r) => setTimeout(r, 120));
+        continue;
+      }
+
+      // Hard Anti-Loop Breaker (Strike 2): block identical duplicate failing call locally!
+      const dupCheck = checkDuplicateBeforeExecute(state.stepHistory, snapshot.url, action, state.locale);
+      if (dupCheck.blocked) {
+        state = await mutateStore((store) => {
+          const s = store.tasksById[taskId];
+          if (!s) return null;
+          s.forceHighDetailSom = true;
+          s.pendingLoopWarning = dupCheck.loopWarning;
+          s.stepHistory.push({
+            step: s.stepsUsed,
+            url: snapshot.url,
+            tool: action.tool,
+            ref: action.args?.ref || null,
+            fingerprint: dupCheck.fingerprint,
+            outcome: 'blocked_loop',
+            detail: 'duplicate_blocked_locally',
+          });
+          s.updatedAt = Date.now();
+          return s;
+        });
+
+        const breaker = evaluateCircuitBreaker(state.stepHistory, snapshot.url, state.locale);
+        if (breaker.circuitOpen) {
+          state = await mutateStore((store) => {
+            const s = store.tasksById[taskId];
+            if (!s) return null;
+            s.status = 'awaiting_approval';
+            s.pendingApproval = {
+              kind: 'handoff',
+              question: breaker.pauseQuestion,
+              options: null,
+              pendingAction: null,
+            };
+            s.liveStatus = s.locale === 'en' ? 'Needs your hint' : '도움이 필요해요';
+            s.updatedAt = Date.now();
+            return s;
+          });
+          await pushStateToTab(state);
+          break;
+        }
+        await pushStateToTab(state);
+        continue;
+      }
+
+      // Hard client-side safety & approval check (checks every sub-step of batch_actions too!)
       const safety = evaluateActionSafety(action, observation, state.mode, state.locale);
       if (safety.rewrittenAction) action = safety.rewrittenAction;
 
       if (!safety.allowed) {
-        state.status = 'awaiting_approval';
-        state.pendingApproval = {
-          kind: safety.kind || 'approval',
-          question: safety.question,
-          options: null,
-          pendingAction: action,
-        };
-        state.liveStatus = state.locale === 'en' ? 'Needs your OK' : '확인이 필요해요';
-        await saveState(state);
+        state = await mutateStore((store) => {
+          const s = store.tasksById[taskId];
+          if (!s) return null;
+          s.status = 'awaiting_approval';
+          s.pendingApproval = {
+            kind: safety.kind || 'approval',
+            question: safety.question,
+            options: null,
+            pendingAction: action,
+          };
+          s.liveStatus = s.locale === 'en' ? 'Needs your OK' : '확인이 필요해요';
+          s.updatedAt = Date.now();
+          return s;
+        });
         await pushStateToTab(state);
         break;
       }
 
-      // Model-initiated ask_user
       if (action.tool === 'ask_user') {
-        state.status = 'awaiting_approval';
-        state.pendingApproval = {
-          kind: action.args.kind || 'choice',
-          question: action.args.question,
-          options: Array.isArray(action.args.options) ? action.args.options : null,
-          pendingAction: null,
-        };
-        state.liveStatus = state.locale === 'en' ? 'Needs your OK' : '확인이 필요해요';
-        await saveState(state);
+        state = await mutateStore((store) => {
+          const s = store.tasksById[taskId];
+          if (!s) return null;
+          s.status = 'awaiting_approval';
+          s.pendingApproval = {
+            kind: action.args.kind || 'choice',
+            question: action.args.question,
+            options: Array.isArray(action.args.options) ? action.args.options : null,
+            pendingAction: null,
+          };
+          s.liveStatus = s.locale === 'en' ? 'Needs your OK' : '확인이 필요해요';
+          s.updatedAt = Date.now();
+          return s;
+        });
         await pushStateToTab(state);
         break;
       }
 
-      // Honest completion check
       if (action.tool === 'finish') {
         const evidence = String(action.args.evidence || '').trim();
-        if (!evidence && state.stepsUsed < 2) {
-          state.stepHistory.push({
-            tool: 'finish',
-            outcome: 'no_change',
-            detail: 'Finish rejected: missing concrete evidence from current page observation.',
+        if (!evidence && state.stepsUsed < 2 && !state.lastExtractedData) {
+          await mutateStore((store) => {
+            const s = store.tasksById[taskId];
+            if (!s) return;
+            s.stepHistory.push({
+              tool: 'finish',
+              url: snapshot.url,
+              outcome: 'no_change',
+              detail: 'Finish rejected: missing concrete evidence from observation or web_search.',
+            });
           });
-          await saveState(state);
           continue;
         }
-        state.status = 'done';
-        state.liveStatus = state.locale === 'en' ? 'Done' : '완료';
-        state.messages.push({ role: 'agent', text: action.args.summary || (state.locale === 'en' ? 'Done!' : '완료했어요!') });
-        await saveState(state);
+        state = await mutateStore((store) => {
+          const s = store.tasksById[taskId];
+          if (!s) return null;
+          s.status = 'done';
+          s.updatedAt = Date.now();
+          s.liveStatus = s.locale === 'en' ? 'Done' : '완료';
+          if (Array.isArray(s.plan)) {
+            s.plan = s.plan.map((st) => ({ ...st, status: 'done' }));
+          }
+          s.messages.push({
+            role: 'agent',
+            text: action.args.summary || (s.locale === 'en' ? 'Done!' : '완료했어요!'),
+            ...(s.lastWebSources?.length ? { sources: s.lastWebSources } : {}),
+          });
+          return s;
+        });
         await pushStateToTab(state);
         break;
       }
 
       // Execute verified action on tab
-      state.liveStatus = action.args.reason || action.args.note || (state.locale === 'en' ? 'Working...' : '작업 중...');
-      await saveState(state);
+      state = await mutateStore((store) => {
+        const s = store.tasksById[taskId];
+        if (!s) return null;
+        s.liveStatus = action.tool === 'web_search'
+          ? (action.args.reason || (s.locale === 'en' ? 'Searching the web...' : '웹에서 찾는 중...'))
+          : (action.args.reason || action.args.caption || action.args.note || (s.locale === 'en' ? 'Working...' : '작업 중...'));
+        s.updatedAt = Date.now();
+        return s;
+      });
       await pushStateToTab(state);
 
-      const execRes = await executeActionOnTab(state, action);
-      state = (await loadState()) || state;
-      if (state.taskId !== taskId || state.status !== 'running') break;
+      const execRes = await executeActionOnTab(state, action, signal);
+      state = await getTask(taskId);
+      if (!state || state.status !== 'running') break;
 
-      state.stepsUsed += 1;
-      const targetEl = action.args.ref ? snapshot.elements?.find((e) => e.ref === action.args.ref) : null;
-      state.stepHistory.push({
-        step: state.stepsUsed,
-        url: snapshot.url,
-        tool: action.tool,
-        ref: action.args.ref || null,
-        refLabel: targetEl?.label || null,
-        reason: action.args.reason || action.args.note || '',
-        outcome: execRes.outcome || 'changed',
-        detail: execRes.detail || '',
+      const targetEl = action.args?.ref ? snapshot.elements?.find((e) => e.ref === action.args.ref) : null;
+      const fp = buildActionFingerprint(snapshot.url, action);
+
+      state = await mutateStore((store) => {
+        const s = store.tasksById[taskId];
+        if (!s) return null;
+        s.stepsUsed += 1;
+        s.updatedAt = Date.now();
+        if (execRes.extractedData) {
+          s.lastExtractedData = String(execRes.extractedData).slice(0, 5800);
+        }
+        if (execRes.webSources) {
+          s.lastWebSources = execRes.webSources;
+        }
+        if (execRes.outcome === 'no_change' || execRes.outcome === 'error') {
+          s.forceHighDetailSom = true;
+        }
+        s.stepHistory.push({
+          step: s.stepsUsed,
+          url: snapshot.url,
+          tool: action.tool,
+          ref: action.args?.ref || null,
+          refLabel: targetEl?.label || null,
+          fingerprint: fp,
+          reason: action.args?.reason || action.args?.caption || action.args?.note || '',
+          outcome: execRes.outcome || 'changed',
+          detail: execRes.detail || '',
+        });
+        return s;
       });
 
-      // In guide mode, highlight points out the element and finishes cleanly
-      if (action.tool === 'highlight' && state.mode === 'guide') {
-        state.status = 'done';
-        state.liveStatus = state.locale === 'en' ? 'Done' : '안내 완료';
-        state.messages.push({ role: 'agent', text: action.args.note || state.liveStatus });
-        await saveState(state);
+      // Global 3-step no-progress circuit breaker
+      const breaker = evaluateCircuitBreaker(state.stepHistory, snapshot.url, state.locale);
+      if (breaker.circuitOpen) {
+        state = await mutateStore((store) => {
+          const s = store.tasksById[taskId];
+          if (!s) return null;
+          s.status = 'awaiting_approval';
+          s.pendingApproval = {
+            kind: 'handoff',
+            question: breaker.pauseQuestion,
+            options: null,
+            pendingAction: null,
+          };
+          s.liveStatus = s.locale === 'en' ? 'Needs your hint' : '도움이 필요해요';
+          s.updatedAt = Date.now();
+          return s;
+        });
         await pushStateToTab(state);
         break;
       }
 
-      await saveState(state);
-      await new Promise((r) => setTimeout(r, 380));
+      // Guide mode finishes cleanly after pointing/annotating
+      if ((action.tool === 'highlight' || action.tool === 'annotate') && state.mode === 'guide') {
+        state = await mutateStore((store) => {
+          const s = store.tasksById[taskId];
+          if (!s) return null;
+          s.status = 'done';
+          s.liveStatus = s.locale === 'en' ? 'Done' : '안내 완료';
+          s.messages.push({ role: 'agent', text: action.args.caption || action.args.note || s.liveStatus });
+          s.updatedAt = Date.now();
+          return s;
+        });
+        await pushStateToTab(state);
+        break;
+      }
+
+      await pushStateToTab(state);
+      await new Promise((r) => setTimeout(r, 260));
     }
   } catch (err) {
     if (!signal.aborted) {
-      const state = await loadState();
-      if (state && state.taskId === taskId) {
-        state.status = 'error';
-        state.liveStatus = state.locale === 'en' ? 'Paused' : '멈춤';
-        state.error = err?.message || (state.locale === 'en' ? 'Something went wrong. Please try again.' : '작업 중 문제가 생겼어요. 다시 시도해 주세요.');
-        await saveState(state);
-        await pushStateToTab(state);
-      }
+      const state = await mutateStore((store) => {
+        const s = store.tasksById[taskId];
+        if (!s) return null;
+        s.status = 'error';
+        s.liveStatus = s.locale === 'en' ? 'Paused' : '멈춤';
+        s.error = err?.message || (s.locale === 'en' ? 'Something went wrong. Please try again.' : '작업 중 문제가 생겼어요. 다시 시도해 주세요.');
+        s.updatedAt = Date.now();
+        return s;
+      });
+      await pushStateToTab(state);
     }
   } finally {
-    if (runningLoopTaskId === taskId) {
-      runningLoopTaskId = null;
-      loopController = null;
+    runningLoops.delete(taskId);
+    if (loopControllers.get(taskId) === controller) {
+      loopControllers.delete(taskId);
     }
   }
 }
 
-export async function startTask({ tabId, goal }) {
+export async function startTask({ tabId, goal, hideOnPagePanel = true }) {
   const cleanGoal = String(goal || '').trim();
   if (!cleanGoal) throw new Error('요청 내용을 입력해 주세요.');
-  loopController?.abort();
 
   const prefs = await getPrefs();
-  const prev = await loadState();
-  const priorMessages = prev && prev.activeTabId === tabId ? (prev.messages || []).slice(-10) : [];
+  const tierCap = await resolveAccountTierCap();
+  const store = await ensureStoreLoaded();
 
+  const concurrency = evaluateConcurrencyAllowance({
+    tasksById: store.tasksById,
+    maxConcurrentTasks: tierCap.value,
+    targetTabId: tabId,
+  });
+
+  if (!concurrency.allowed) {
+    const isKo = prefs.locale !== 'en';
+    const msg = tierCap.plan === 'free'
+      ? (isKo
+        ? '현재 진행 중인 작업을 마친 뒤 실행하거나 Pro로 업그레이드하면 여러 탭에서 동시에 돌릴 수 있어요.'
+        : 'Finish the current task first, or upgrade to Pro to run up to 4 tasks simultaneously across tabs.')
+      : (isKo
+        ? `동시에 최대 ${tierCap.value}개 작업까지 실행할 수 있어요. 다른 작업이 끝난 뒤 이어서 실행해 주세요.`
+        : `Up to ${tierCap.value} tasks can run simultaneously. Wait for one to finish first.`);
+    throw Object.assign(new Error(msg), { code: 'concurrency_limit' });
+  }
+
+  // Stop any existing task bound to this same tab cleanly
+  const prevOnTab = await getTaskForTab(tabId);
+  if (prevOnTab) {
+    loopControllers.get(prevOnTab.taskId)?.abort();
+  }
+  const priorMessages = prevOnTab ? (prevOnTab.messages || []).slice(-10) : [];
+  const tabInfo = await chrome.tabs.get(tabId).catch(() => null);
+
+  const taskId = crypto.randomUUID();
   const state = {
-    taskId: crypto.randomUUID(),
+    taskId,
     goal: cleanGoal,
     status: 'running',
     activeTabId: tabId,
+    tabTitle: String(tabInfo?.title || cleanGoal).slice(0, 60),
     childTabIds: [],
+    hideOnPagePanel,
     mode: prefs.mode,
     locale: prefs.locale,
     liveStatus: prefs.locale === 'en' ? 'Looking at the page...' : '화면을 살펴보는 중...',
     stepsUsed: 0,
-    maxSteps: 30,
+    maxSteps: tierCap.plan === 'free' ? 30 : 256,
+    plan: null,
+    lastScreenshotUrl: null,
+    lastExtractedData: null,
+    lastWebSources: null,
+    forceHighDetailSom: false,
+    pendingLoopWarning: null,
     stepHistory: [],
     userAnswers: [],
     pendingApproval: null,
     error: null,
+    updatedAt: Date.now(),
     messages: [...priorMessages, { role: 'user', text: cleanGoal }],
   };
 
-  await saveState(state);
+  await mutateStore((st) => {
+    if (prevOnTab) delete st.tasksById[prevOnTab.taskId];
+    st.tasksById[taskId] = state;
+    st.tabToTaskId[String(tabId)] = taskId;
+  });
+
   await pushStateToTab(state);
-  runLoop(state.taskId);
+  runLoop(taskId);
   return state;
 }
 
-export async function pauseTask(reason = 'user') {
-  loopController?.abort();
-  const state = await loadState();
-  if (!state || !['running', 'awaiting_approval'].includes(state.status)) return state;
-  state.status = 'paused';
-  state.pendingApproval = null;
-  state.liveStatus = state.locale === 'en' ? 'Paused' : '잠시 멈춤';
-  state.pauseReason = reason;
-  await saveState(state);
-  await pushStateToTab(state);
-  return state;
-}
-
-export async function resumeTask() {
-  const state = await loadState();
-  if (!state || !['paused', 'error'].includes(state.status)) return state;
-  state.status = 'running';
-  state.error = null;
-  state.pendingApproval = null;
-  state.liveStatus = state.locale === 'en' ? 'Looking at the page...' : '화면을 살펴보는 중...';
-  await saveState(state);
-  await pushStateToTab(state);
-  runLoop(state.taskId);
-  return state;
-}
-
-export async function stopTask() {
-  loopController?.abort();
-  const state = await loadState();
-  if (!state) return null;
-  state.status = 'idle';
-  state.pendingApproval = null;
-  state.error = null;
-  state.liveStatus = '';
-  await saveState(state);
-  await pushStateToTab(state);
-  return state;
-}
-
-export async function clearConversation(tabId) {
-  loopController?.abort();
-  await saveState(null);
-  const prefs = await getPrefs();
+async function resolveTargetTaskId(taskId, tabId) {
+  if (taskId) return taskId;
   if (tabId) {
-    await chrome.tabs.sendMessage(tabId, { type: 'YOGI_SYNC_UI', prefs, taskState: null }).catch(() => {});
+    const t = await getTaskForTab(tabId);
+    if (t) return t.taskId;
+  }
+  const store = await ensureStoreLoaded();
+  const running = Object.values(store.tasksById).find((t) => t.status === 'running' || t.status === 'awaiting_approval');
+  if (running) return running.taskId;
+  const latest = Object.values(store.tasksById).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))[0];
+  return latest?.taskId || null;
+}
+
+export async function pauseTask({ taskId, tabId, reason = 'user' } = {}) {
+  const id = await resolveTargetTaskId(taskId, tabId);
+  if (!id) return null;
+  loopControllers.get(id)?.abort();
+  const state = await mutateStore((store) => {
+    const s = store.tasksById[id];
+    if (!s || !['running', 'awaiting_approval'].includes(s.status)) return s || null;
+    s.status = 'paused';
+    s.pendingApproval = null;
+    s.liveStatus = s.locale === 'en' ? 'Paused' : '잠시 멈춤';
+    s.pauseReason = reason;
+    s.updatedAt = Date.now();
+    return s;
+  });
+  await pushStateToTab(state);
+  return state;
+}
+
+export async function resumeTask({ taskId, tabId } = {}) {
+  const id = await resolveTargetTaskId(taskId, tabId);
+  if (!id) return null;
+  const state = await mutateStore((store) => {
+    const s = store.tasksById[id];
+    if (!s || !['paused', 'error'].includes(s.status)) return s || null;
+    s.status = 'running';
+    s.error = null;
+    s.pendingApproval = null;
+    s.liveStatus = s.locale === 'en' ? 'Looking at the page...' : '화면을 살펴보는 중...';
+    s.updatedAt = Date.now();
+    return s;
+  });
+  if (state?.status === 'running') {
+    await pushStateToTab(state);
+    runLoop(id);
+  }
+  return state;
+}
+
+export async function stopTask({ taskId, tabId } = {}) {
+  const id = await resolveTargetTaskId(taskId, tabId);
+  if (!id) return null;
+  loopControllers.get(id)?.abort();
+  const state = await mutateStore((store) => {
+    const s = store.tasksById[id];
+    if (!s) return null;
+    s.status = 'idle';
+    s.pendingApproval = null;
+    s.error = null;
+    s.liveStatus = '';
+    s.updatedAt = Date.now();
+    return s;
+  });
+  await pushStateToTab(state);
+  return state;
+}
+
+export async function clearConversation({ taskId, tabId } = {}) {
+  const id = await resolveTargetTaskId(taskId, tabId);
+  let clearedTabId = tabId;
+  if (id) {
+    loopControllers.get(id)?.abort();
+    await mutateStore((store) => {
+      const s = store.tasksById[id];
+      if (s) {
+        clearedTabId = clearedTabId || s.activeTabId;
+        delete store.tasksById[id];
+      }
+      for (const [k, v] of Object.entries(store.tabToTaskId)) {
+        if (v === id) delete store.tabToTaskId[k];
+      }
+    });
+  }
+  await broadcastTasks(null);
+  if (clearedTabId) {
+    const prefs = await getPrefs();
+    await chrome.tabs.sendMessage(clearedTabId, { type: 'YOGI_CLEAR_ANNOTATIONS' }).catch(() => {});
+    await chrome.tabs.sendMessage(clearedTabId, { type: 'YOGI_SYNC_UI', prefs, taskState: null }).catch(() => {});
   }
 }
 
-export async function resolveApproval({ decision, option }) {
-  const state = await loadState();
-  if (!state || state.status !== 'awaiting_approval' || !state.pendingApproval) return state;
+export async function resolveApproval({ taskId, tabId, decision, option } = {}) {
+  const id = await resolveTargetTaskId(taskId, tabId);
+  if (!id) return null;
+  let pending = null;
+  let state = await mutateStore((store) => {
+    const s = store.tasksById[id];
+    if (!s || s.status !== 'awaiting_approval' || !s.pendingApproval) return null;
+    pending = s.pendingApproval;
+    s.pendingApproval = null;
+    s.updatedAt = Date.now();
+    if (decision === 'decline') {
+      s.status = 'paused';
+      s.liveStatus = s.locale === 'en' ? 'Paused' : '잠시 멈춤';
+      s.userAnswers.push({ question: pending.question, answer: 'User declined / took over manually' });
+    } else {
+      s.status = 'running';
+    }
+    return s;
+  });
 
-  const pending = state.pendingApproval;
-  state.pendingApproval = null;
-
+  if (!state) return null;
   if (decision === 'decline') {
-    state.status = 'paused';
-    state.liveStatus = state.locale === 'en' ? 'Paused' : '잠시 멈춤';
-    state.userAnswers.push({ question: pending.question, answer: 'User declined / took over manually' });
-    await saveState(state);
     await pushStateToTab(state);
     return state;
   }
 
-  state.status = 'running';
   if (pending.pendingAction && decision === 'approve') {
-    await saveState(state);
     await pushStateToTab(state);
-    const execRes = await executeActionOnTab(state, pending.pendingAction);
-    state.stepsUsed += 1;
-    state.stepHistory.push({
-      step: state.stepsUsed,
-      tool: pending.pendingAction.tool,
-      reason: pending.pendingAction.args?.reason || '',
-      outcome: execRes.outcome || 'changed',
-      detail: 'user_approved: ' + (execRes.detail || ''),
+    const execRes = await executeActionOnTab(state, pending.pendingAction, new AbortController().signal);
+    await mutateStore((store) => {
+      const s = store.tasksById[id];
+      if (!s) return;
+      s.stepsUsed += 1;
+      s.stepHistory.push({
+        step: s.stepsUsed,
+        tool: pending.pendingAction.tool,
+        reason: pending.pendingAction.args?.reason || '',
+        outcome: execRes.outcome || 'changed',
+        detail: 'user_approved: ' + (execRes.detail || ''),
+      });
     });
-    await saveState(state);
   } else {
-    state.userAnswers.push({
-      question: pending.question,
-      answer: option || (decision === 'approve' ? 'Completed / approved by user' : String(decision)),
+    await mutateStore((store) => {
+      const s = store.tasksById[id];
+      if (!s) return;
+      s.userAnswers.push({
+        question: pending.question,
+        answer: option || (decision === 'approve' ? 'Completed / approved by user' : String(decision)),
+      });
     });
-    await saveState(state);
   }
 
-  runLoop(state.taskId);
-  return state;
+  runLoop(id);
+  return getTask(id);
 }
 
-export async function getActiveTaskState() {
-  return loadState();
+export async function getActiveTaskState(tabId) {
+  if (tabId) return getTaskForTab(tabId);
+  const store = await ensureStoreLoaded();
+  return Object.values(store.tasksById).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))[0] || null;
+}
+
+export async function getAllTasks() {
+  const store = await ensureStoreLoaded();
+  return store.tasksById;
 }
 
 export async function readCurrentPageSummary(tabId) {
-  await ensureMounted(tabId, { expand: true }).catch(() => {});
+  const tab = await chrome.tabs.get(tabId).catch(() => null);
+  if (!tab || isRestrictedUrl(tab.url)) {
+    return {
+      title: tab?.title || 'Chrome page',
+      url: tab?.url || '',
+      excerpt: 'Internal Chrome or restricted page. Use web_search or navigate to open a website.',
+      elementCount: 0,
+    };
+  }
+  await ensureMounted(tabId, { hidePanel: true }).catch(() => {});
   const snap = await chrome.tabs.sendMessage(tabId, { type: 'YOGI_OBSERVE_PAGE' }).catch(() => null);
   if (!snap) return { error: 'Could not read current tab.' };
   return {
     title: snap.title,
     url: snap.url,
-    excerpt: String(snap.pageText || '').slice(0, 1200),
+    excerpt: String(snap.pageText || '').slice(0, 1400),
     elementCount: snap.elements?.length || 0,
   };
 }
 
-// Navigation & child-tab continuity listeners (survives redirects, SPAs, target="_blank")
 export function registerNavigationListeners() {
   chrome.tabs.onCreated.addListener(async (tab) => {
-    const state = await loadState();
-    if (!state || state.status !== 'running') return;
-    if (tab.openerTabId && (tab.openerTabId === state.activeTabId || state.childTabIds?.includes(tab.openerTabId))) {
-      state.childTabIds = [...new Set([...(state.childTabIds || []), tab.id])];
-      state.activeTabId = tab.id;
-      await saveState(state);
-    }
+    if (!tab.openerTabId) return;
+    const store = await ensureStoreLoaded();
+    const matching = Object.values(store.tasksById).find(
+      (s) => s.status === 'running' && (s.activeTabId === tab.openerTabId || s.childTabIds?.includes(tab.openerTabId))
+    );
+    if (!matching) return;
+    await mutateStore((st) => {
+      const s = st.tasksById[matching.taskId];
+      if (!s) return;
+      s.childTabIds = [...new Set([...(s.childTabIds || []), tab.id])];
+      s.activeTabId = tab.id;
+      st.tabToTaskId[String(tab.id)] = s.taskId;
+      s.updatedAt = Date.now();
+    });
+    await broadcastTasks(matching.taskId);
   });
 
   const handleNavComplete = async (details) => {
     if (details.frameId !== 0) return;
-    const state = await loadState();
-    if (!state || state.activeTabId !== details.tabId) return;
-    if (['running', 'awaiting_approval', 'paused'].includes(state.status)) {
-      await ensureMounted(details.tabId, { expand: true }).catch(() => {});
-      if (state.status === 'running' && runningLoopTaskId !== state.taskId) {
-        runLoop(state.taskId);
+    const task = await getTaskForTab(details.tabId);
+    if (!task || task.activeTabId !== details.tabId) return;
+    if (['running', 'awaiting_approval', 'paused'].includes(task.status)) {
+      await ensureMounted(details.tabId, { hidePanel: task.hideOnPagePanel !== false }).catch(() => {});
+      if (task.status === 'running' && !runningLoops.has(task.taskId)) {
+        runLoop(task.taskId);
       }
     }
   };

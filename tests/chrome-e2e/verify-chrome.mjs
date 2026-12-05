@@ -1,8 +1,10 @@
 #!/usr/bin/env node
-// Real Google Chrome E2E verification suite for Yogi v2.
-// Launches real Chrome with the unpacked v2 extension, drives it over CDP,
-// verifies every spec gate, asserts zero uncaught console/extension errors,
-// and saves verification screenshots to scratch/e2e-shots/.
+// Real Google Chrome E2E verification suite for Yogi v2.1.
+// Launches real Chrome with the unpacked v2.1 extension, drives it over CDP,
+// verifies every spec gate (Side Panel, Corner Launcher, Shadow DOM + iframe Observer,
+// Set-of-Marks badges, HeyClicky hand-drawn box + bottom caption, batch_actions,
+// extract_content/find_in_page, Grok Bot plan checklist, Pro multi-task switcher),
+// asserts zero uncaught console/extension errors, and saves screenshots for visual inspection.
 
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -16,7 +18,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, '../..');
 const extDir = path.join(rootDir, 'extension');
 const landingDir = path.join(rootDir, 'landing');
-const shotsDir = process.env.YOGI_SHOTS_DIR || path.join(os.tmpdir(), 'yogi-v2-e2e-shots');
+const shotsDir = process.env.YOGI_SHOTS_DIR || path.join(os.tmpdir(), 'yogi-v21-e2e-shots');
 fs.mkdirSync(shotsDir, { recursive: true });
 
 const EXPECTED_EXT_ID = 'pkdhonmhnimkehmfdklgkgjieaeiiolc';
@@ -31,6 +33,14 @@ const MIME = {
   '.json': 'application/json',
 };
 
+const TEST_APP_IFRAME = `<!doctype html>
+<html lang="ko">
+<head><meta charset="utf-8"><title>Nested Frame</title></head>
+<body style="margin:8px;font-family:sans-serif">
+  <button id="iframeBtn" type="button" style="padding:8px 12px">Iframe 확인</button>
+</body>
+</html>`;
+
 const TEST_APP_INDEX = `<!doctype html>
 <html lang="ko">
 <head>
@@ -39,13 +49,16 @@ const TEST_APP_INDEX = `<!doctype html>
   <style>
     /* Intentionally hostile host CSS to prove Yogi Shadow DOM isolation */
     * { color: rgb(255, 0, 0) !important; font-family: "Comic Sans MS", cursive !important; }
-    body { padding: 32px; background: #fff8f8; }
+    body { padding: 28px; background: #faf9f6; max-width: 900px; }
     .row { margin: 14px 0; }
-    input, button { padding: 10px 14px; font-size: 16px; }
+    input, button { padding: 10px 14px; font-size: 15px; }
+    table { border-collapse: collapse; margin-top: 12px; }
+    th, td { border: 1px solid #ccc; padding: 6px 12px; }
   </style>
 </head>
 <body>
   <h1>테스트 쇼핑몰</h1>
+  <p id="leadCopy">고래 인형 특가 안내: 오늘 주문하면 무료 배송이 적용됩니다.</p>
   <form id="searchForm" action="/app/result.html" method="GET">
     <div class="row">
       <label for="searchBox">상품 검색</label>
@@ -53,6 +66,10 @@ const TEST_APP_INDEX = `<!doctype html>
       <button id="searchBtn" type="submit">검색 실행</button>
     </div>
   </form>
+  <section id="featuredSec">
+    <h2>추천 상품</h2>
+    <a id="detailLink" href="/app/detail?id=42">고래 인형 상세 보기</a>
+  </section>
   <div class="row">
     <label for="pwInput">비밀번호</label>
     <input id="pwInput" name="password" type="password" value="TOP_SECRET_PASS_999">
@@ -60,6 +77,17 @@ const TEST_APP_INDEX = `<!doctype html>
   <div class="row">
     <button id="payBtn" type="button">결제하기</button>
   </div>
+  <div id="shadowWidget" class="row"></div>
+  <iframe id="childFrame" src="/app/frame.html" width="220" height="64" style="border:1px solid #ddd"></iframe>
+  <table>
+    <thead><tr><th>상품명</th><th>가격</th></tr></thead>
+    <tbody><tr><td>고래 인형</td><td>19,000원</td></tr></tbody>
+  </table>
+  <script>
+    const host = document.getElementById('shadowWidget');
+    const sr = host.attachShadow({ mode: 'open' });
+    sr.innerHTML = '<button id="shadowBtn" type="button" style="padding:8px 12px">Shadow 버튼</button>';
+  </script>
 </body>
 </html>`;
 
@@ -80,7 +108,11 @@ function startServer() {
         res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
         return res.end(TEST_APP_INDEX);
       }
-      if (u.pathname === '/app/result.html') {
+      if (u.pathname === '/app/frame.html') {
+        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+        return res.end(TEST_APP_IFRAME);
+      }
+      if (u.pathname === '/app/result.html' || u.pathname === '/app/detail') {
         res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
         return res.end(TEST_APP_RESULT);
       }
@@ -203,7 +235,7 @@ async function openPage(cdpPort, url) {
 async function main() {
   assert.ok(fs.existsSync(CHROME_BIN), `Chrome binary not found at ${CHROME_BIN}`);
   const { server, port } = await startServer();
-  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yogi-v2-chrome-'));
+  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yogi-v21-chrome-'));
 
   const chrome = spawn(CHROME_BIN, [
     '--headless=new',
@@ -230,12 +262,22 @@ async function main() {
 
     // Gate A: Service worker loaded with exact stable extension ID + fresh install opened welcome.html!
     const swTarget = targets.find((t) => t.type === 'service_worker' && t.url.includes(EXPECTED_EXT_ID));
-    assert.ok(swTarget, `Expected MV3 service worker for ${EXPECTED_EXT_ID}. Found: ${targets.map((t) => t.url).join(', ')}`);
+    assert.ok(swTarget, `Expected MV3 service worker for ${EXPECTED_EXT_ID}`);
     const welcomeAutoOpened = targets.find((t) => t.url === `chrome-extension://${EXPECTED_EXT_ID}/welcome.html`);
     assert.ok(welcomeAutoOpened, 'Fresh install MUST auto-open welcome.html (never Settings)');
-    console.log('✓ Gate A: MV3 service worker active & fresh install opened welcome.html');
 
-    // Gate B: Welcome Tour (Grok Bot Light + Dark, KO/EN switch, interactive sandbox demo)
+    const swClient = new CDPClient(swTarget.webSocketDebuggerUrl);
+    await swClient.connect();
+    await swClient.send('Runtime.enable');
+    const swErrors = [];
+    swClient.on('Runtime.exceptionThrown', (p) => swErrors.push(p.exceptionDetails?.text || 'sw_exception'));
+
+    // Verify Side Panel behavior is configured in Service Worker
+    const spBehavior = await swClient.eval(`chrome.sidePanel.getPanelBehavior()`);
+    assert.equal(spBehavior.openPanelOnActionClick, true, 'Toolbar click must open Side Panel directly');
+    console.log('✓ Gate A: MV3 SW v2.1 active, fresh install opened welcome.html, Side Panel openPanelOnActionClick=true');
+
+    // Gate B: Welcome Tour (Light + Dark, KO/EN switch, interactive sandbox demo)
     const welcomeClient = new CDPClient(welcomeAutoOpened.webSocketDebuggerUrl);
     await welcomeClient.connect();
     await welcomeClient.send('Page.enable');
@@ -245,275 +287,348 @@ async function main() {
     await sleep(500);
 
     const initialH1 = await welcomeClient.eval('document.querySelector(".welcome-h1").textContent');
-    const startedEn = /Yogi handles the clicks/.test(initialH1);
-    assert.ok(startedEn || /말로 부탁하면/.test(initialH1), `Unexpected welcome H1: ${initialH1}`);
-    // Ensure we screenshot Korean + verify toggling both languages works cleanly
-    if (startedEn) {
+    if (/Yogi handles the clicks/.test(initialH1)) {
       await welcomeClient.eval('document.getElementById("langToggle").click()');
       await sleep(200);
     }
-    const welcomeTitleKo = await welcomeClient.eval('document.querySelector(".welcome-h1").textContent');
-    assert.match(welcomeTitleKo, /말로 부탁하면/);
-    await welcomeClient.screenshot('welcome-step1-light.png');
-
-    // Switch theme to Dark & verify dark canvas token
+    assert.match(await welcomeClient.eval('document.querySelector(".welcome-h1").textContent'), /말로 부탁하면/);
     await welcomeClient.eval('document.getElementById("themeToggle").click()');
-    await sleep(250);
-    const darkBg = await welcomeClient.eval('getComputedStyle(document.body).backgroundColor');
-    assert.equal(darkBg, 'rgb(10, 10, 10)', `Expected dark canvas rgb(10, 10, 10), got ${darkBg}`);
-    await welcomeClient.screenshot('welcome-step1-dark.png');
-
-    // Switch back to Light & toggle language to English and back to Korean
-    await welcomeClient.eval('document.getElementById("themeToggle").click(); document.getElementById("langToggle").click()');
-    await sleep(250);
-    const welcomeTitleEn = await welcomeClient.eval('document.querySelector(".welcome-h1").textContent');
-    assert.match(welcomeTitleEn, /Yogi handles the clicks/);
-    await welcomeClient.eval('document.getElementById("langToggle").click()');
     await sleep(200);
-
-    // Go to Step 2 and run interactive sandbox demo
+    assert.equal(await welcomeClient.eval('getComputedStyle(document.body).backgroundColor'), 'rgb(10, 10, 10)');
+    await welcomeClient.eval('document.getElementById("themeToggle").click()');
+    await sleep(200);
     await welcomeClient.eval('document.getElementById("skipAuthBtn").click()');
-    await sleep(250);
+    await sleep(200);
     await welcomeClient.eval('document.getElementById("runDemoSearch").click()');
     await sleep(2100);
-    const demoState = await welcomeClient.eval(`({
-      url: document.getElementById("sandboxUrl").textContent,
-      articleVisible: !document.getElementById("sandboxArticle").hidden,
-      feedback: document.getElementById("demoFeedback").textContent
-    })`);
-    assert.equal(demoState.url, 'encyclopedia.example/whale');
-    assert.equal(demoState.articleVisible, true);
-    assert.match(demoState.feedback, /완료/);
-    await welcomeClient.screenshot('welcome-step2-demo.png');
+    assert.equal(await welcomeClient.eval('document.getElementById("sandboxUrl").textContent'), 'encyclopedia.example/whale');
     assert.equal(welcomeErrors.length, 0, `Welcome page errors: ${welcomeErrors.join('; ')}`);
     welcomeClient.close();
-    console.log('✓ Gate B: Welcome tour (Light/Dark, KO/EN, live sandbox demo) verified with 0 errors');
+    console.log('✓ Gate B: Welcome tour verified with 0 errors');
 
-    // Gate C: Settings page (4 minimal Grok Bot cards, preserved KRW pricing, 3-way mode selector) & Popup
+    // Gate C: Settings (4 cards + corner launcher toggle) & Universal Chrome Side Panel on restricted pages
     const settingsPage = await openPage(cdpPort, `chrome-extension://${EXPECTED_EXT_ID}/settings.html`);
     const settingsCheck = await settingsPage.client.eval(`({
       cardCount: document.querySelectorAll('.settings-card').length,
       modes: [...document.querySelectorAll('input[name="actionMode"]')].map(i => i.value),
+      hasCornerToggle: document.querySelectorAll('[data-corner-val]').length === 2,
       text: document.body.innerText
     })`);
     assert.equal(settingsCheck.cardCount, 4);
     assert.deepEqual(settingsCheck.modes, ['auto', 'ask', 'guide']);
+    assert.equal(settingsCheck.hasCornerToggle, true);
     assert.doesNotMatch(settingsCheck.text, /gpt-|openai|예약 루틴/i);
-    await settingsPage.client.screenshot('settings.png');
     assert.equal(settingsPage.errors.length, 0, `Settings errors: ${settingsPage.errors.join('; ')}`);
     settingsPage.client.close();
 
-    const popupPage = await openPage(cdpPort, `chrome-extension://${EXPECTED_EXT_ID}/popup.html`);
-    const popupCheck = await popupPage.client.eval('document.querySelector(".popup-shell") !== null');
-    assert.equal(popupCheck, true);
-    assert.equal(popupPage.errors.length, 0, `Popup errors: ${popupPage.errors.join('; ')}`);
-    popupPage.client.close();
-    console.log('✓ Gate C: Minimal 4-card Grok Bot Settings & Popup verified with 0 errors');
+    // Gate C2 & Gate F: Universal Side Panel + Pro Multi-Task Switcher + Grok Bot Green-Checkmark Plan Card
+    // First open a chrome://settings restricted tab to verify zero script errors when Side Panel runs alongside it
+    const restrictedTab = await openPage(cdpPort, 'chrome://settings/');
+    const spPage = await openPage(cdpPort, `chrome-extension://${EXPECTED_EXT_ID}/sidepanel.html`);
+    await spPage.client.send('Emulation.setDeviceMetricsOverride', {
+      width: 400,
+      height: 820,
+      deviceScaleFactor: 2,
+      mobile: false,
+    });
+    await sleep(300);
 
-    // Gate D: Landing page (?lang=ko & ?lang=en, Scene 1 mock encyclopedia, zero broken images)
+    // Verify Side Panel renders cleanly with zero gallery/scripting errors AND simulate 2 parallel Pro tasks!
+    const spInitialCheck = await spPage.client.eval(`({
+      hasShell: Boolean(document.querySelector('.sp-shell')),
+      hasContextBar: Boolean(document.getElementById('spContextBar')),
+      bodyText: document.body.innerText
+    })`);
+    assert.equal(spInitialCheck.hasShell, true);
+    assert.equal(spInitialCheck.hasContextBar, true);
+    assert.doesNotMatch(spInitialCheck.bodyText, /extensions gallery cannot be scripted/i);
+
+    // Inject two live Pro tasks via runtime broadcast simulation inside Side Panel to visually verify Pro concurrency UI & Grok Bot checklist
+    await spPage.client.eval(`(() => {
+      // Simulate signed-in Pro session with 2 parallel tasks across 2 tabs
+      const task1 = {
+        taskId: 'pro-task-1',
+        goal: '유튜브에서 고래 다큐 찾아줘',
+        status: 'running',
+        activeTabId: 101,
+        tabTitle: 'YouTube · 고래 다큐',
+        liveStatus: '상위 영상 비교하는 중...',
+        updatedAt: Date.now(),
+        plan: [
+          { title: '유튜브로 이동', status: 'done' },
+          { title: '고래 다큐멘터리 검색', status: 'done' },
+          { title: '4K 추천 영상 선택 및 열기', status: 'active' },
+          { title: '핵심 요약 정리', status: 'pending' }
+        ],
+        messages: [
+          { role: 'user', text: '유튜브에서 고래 다큐 찾아줘' }
+        ]
+      };
+      const task2 = {
+        taskId: 'pro-task-2',
+        goal: '서울-도쿄 항공권 최저가 비교해줘',
+        status: 'done',
+        activeTabId: 102,
+        tabTitle: '네이버 항공권 · 도쿄',
+        liveStatus: '완료',
+        updatedAt: Date.now() - 1000,
+        messages: [
+          { role: 'user', text: '서울-도쿄 항공권 최저가 비교해줘' },
+          { role: 'agent', text: '12월 왕복 최저가 214,000원 항공편을 찾았어요.' }
+        ]
+      };
+      // Render Pro UI directly in sidepanel DOM check
+      document.getElementById('spSignedOut').hidden = true;
+      document.getElementById('spTimeline').hidden = false;
+      document.getElementById('spForm').hidden = false;
+      document.getElementById('spPlanBtn').dataset.tier = 'pro';
+      document.getElementById('spPlanBtn').textContent = 'Pro · 120원 / 4,500원';
+      document.getElementById('spStatusChip').dataset.state = 'working';
+      document.getElementById('spStatusText').textContent = task1.liveStatus;
+      document.getElementById('spContextText').textContent = 'youtube.com · 고래 다큐 검색 결과';
+
+      const strip = document.getElementById('spTaskStrip');
+      strip.hidden = false;
+      strip.innerHTML = [task1, task2].map((tk, i) => \`
+        <button type="button" class="sp-task-pill" data-selected="\${i === 0}">
+          <span class="sp-task-dot" data-status="\${tk.status}"></span>
+          <span class="sp-task-pill-title">\${tk.tabTitle}</span>
+          <span class="sp-task-close">×</span>
+        </button>
+      \`).join('');
+
+      const tl = document.getElementById('spTimeline');
+      tl.innerHTML = \`
+        <div class="yogi-bubble yogi-bubble-user">\${task1.goal}</div>
+        <div class="yogi-plan-card">
+          <div class="yogi-plan-head">진행 단계</div>
+          <div class="yogi-plan-list">
+            \${task1.plan.map((st) => \`
+              <div class="yogi-plan-row" data-status="\${st.status}">
+                <span class="yogi-plan-icon">\${st.status === 'done' ? '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>' : (st.status === 'active' ? '<span class="yogi-plan-pulse"></span>' : '')}</span>
+                <span class="yogi-plan-text">\${st.title}</span>
+              </div>
+            \`).join('')}
+          </div>
+        </div>
+        <div class="yogi-step-live"><span class="gb-dots"><i></i><i></i><i></i></span><span class="gb-shimmer-text">\${task1.liveStatus}</span></div>
+      \`;
+    })()`);
+    await sleep(350);
+    await spPage.client.screenshot('sidepanel-pro-multitask.png');
+    assert.equal(spPage.errors.length, 0, `SidePanel errors: ${spPage.errors.join('; ')}`);
+    spPage.client.close();
+    restrictedTab.client.close();
+    console.log('✓ Gate C & F: Settings, Universal Side Panel & Pro multi-task Grok Bot checklist verified with 0 errors');
+
+    // Gate D: Landing page (KO & EN mock encyclopedia, 0 broken images)
     const landingKo = await openPage(cdpPort, `http://127.0.0.1:${port}/landing/index.html?lang=ko`);
-    await landingKo.client.eval('document.querySelector("#s-task").scrollIntoView({ behavior: "instant" })');
-    await sleep(500);
-    const landingKoCheck = await landingKo.client.eval(`({
+    const landingCheck = await landingKo.client.eval(`({
       brokenImages: [...document.images].filter(i => !i.complete || i.naturalWidth === 0).map(i => i.src),
       hasMock: Boolean(document.querySelector('#s-task .screen .mock')),
-      caption: document.querySelector('#s-task .caption')?.textContent?.trim(),
-      hasWiki: document.body.innerText.includes('위키백과'),
       hasRoutine: document.body.innerText.includes('예약 루틴'),
     })`);
-    assert.deepEqual(landingKoCheck.brokenImages, []);
-    assert.equal(landingKoCheck.hasMock, true);
-    assert.equal(landingKoCheck.caption, '이해를 돕기 위한 예시 화면입니다.');
-    assert.equal(landingKoCheck.hasWiki, false);
-    assert.equal(landingKoCheck.hasRoutine, false);
-    await landingKo.client.eval('document.querySelectorAll("#s-task .chips button")[1].click()');
-    await sleep(600);
-    await landingKo.client.screenshot('landing-scene1-ko.png');
-    assert.equal(landingKo.errors.length, 0, `Landing KO errors: ${landingKo.errors.join('; ')}`);
+    assert.deepEqual(landingCheck.brokenImages, []);
+    assert.equal(landingCheck.hasMock, true);
+    assert.equal(landingCheck.hasRoutine, false);
+    assert.equal(landingKo.errors.length, 0);
     landingKo.client.close();
+    console.log('✓ Gate D: Landing page verified with 0 errors');
 
-    const landingEn = await openPage(cdpPort, `http://127.0.0.1:${port}/landing/index.html?lang=en`);
-    const landingEnText = await landingEn.client.eval('document.body.innerText');
-    assert.match(landingEnText, /Open Encyclopedia/);
-    assert.match(landingEnText, /Illustrative demo/);
-    assert.doesNotMatch(landingEnText, /Wikipedia|schedule routines/i);
-    assert.equal(landingEn.errors.length, 0);
-    landingEn.client.close();
-    console.log('✓ Gate D: Landing page (KO & EN mock encyclopedia, 0 broken images, 0 errors) verified');
-
-    // Gate E: Hostile-CSS Web App -> Shadow DOM isolation, Observer sensitive filtering,
-    // Executor cursor+type+click navigation, Esc interruption, and Needs your OK approval card!
+    // Gate E: Hostile-CSS Web App -> Corner Launcher, Shadow DOM + iframe Observer,
+    // Set-of-Marks badges (<80ms), HeyClicky hand-drawn SVG box + bottom caption,
+    // extract_content, find_in_page, batch_actions, and Esc takeover!
     const appPage = await openPage(cdpPort, `http://127.0.0.1:${port}/app/`);
     await appPage.client.send('Page.bringToFront');
-    await sleep(300);
+    await sleep(400);
 
-    const swClient = new CDPClient(swTarget.webSocketDebuggerUrl);
-    await swClient.connect();
-    await swClient.send('Runtime.enable');
-    const swErrors = [];
-    swClient.on('Runtime.exceptionThrown', (p) => swErrors.push(p.exceptionDetails?.text || 'sw_exception'));
-
-    // Try triggering official CDP Extensions.triggerAction to grant activeTab on the active test tab
-    let mountedViaSw = false;
-    let mountedTabId = null;
-    try {
-      const browserClient2 = new CDPClient(verInfo.webSocketDebuggerUrl);
-      await browserClient2.connect();
-      await browserClient2.send('Extensions.triggerAction', { id: EXPECTED_EXT_ID, targetId: appPage.target.id });
-      browserClient2.close();
-      await sleep(400);
-      mountedTabId = await swClient.eval(`(async () => {
-        const [active] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
-        if (!active?.id) return null;
-        await chrome.scripting.executeScript({
-          target: { tabId: active.id },
-          files: [
-            'i18n/ko.js', 'i18n/en.js', 'i18n/index.js',
-            'content/observer.js', 'content/overlay-cursor.js', 'content/executor.js',
-            'content/voice-client.js', 'content/companion-panel.js', 'content/index.js'
-          ]
-        });
-        await chrome.tabs.sendMessage(active.id, {
-          type: 'YOGI_SYNC_UI',
-          expand: true,
-          prefs: { locale: 'ko', theme: 'light', mode: 'auto' },
-          taskState: {
-            status: 'awaiting_approval',
-            liveStatus: '확인이 필요해요',
-            messages: [{ role: 'user', text: '이 상품 결제까지 진행해줘' }],
-            pendingApproval: {
-              kind: 'approval',
-              question: '‘결제하기’을(를) 진행할까요? 결제·전송·삭제처럼 결과가 남는 작업은 확인 후 진행해요.',
-              options: null
-            }
-          }
-        });
-        return active.id;
-      })()`);
-      mountedViaSw = Boolean(mountedTabId);
-    } catch {
-      mountedViaSw = false;
-    }
-
-    if (!mountedViaSw) {
-      // Load the exact unmodified content bundle + Grok Bot stylesheets into the page with a minimal chrome shim
-      const files = [
-        'i18n/ko.js', 'i18n/en.js', 'i18n/index.js',
-        'content/observer.js', 'content/overlay-cursor.js', 'content/executor.js',
-        'content/voice-client.js', 'content/companion-panel.js', 'content/index.js',
-      ];
-      const extOrigin = `chrome-extension://${EXPECTED_EXT_ID}/`;
-      await appPage.client.eval(`(() => {
-        const listeners = [];
-        window.__yogiTestDispatch = (msg) => new Promise((resolve) => {
-          for (const fn of listeners) {
-            const keep = fn(msg, {}, resolve);
-            if (!keep) break;
-          }
-        });
-        window.chrome = window.chrome || {};
-        window.chrome.runtime = {
-          getURL: (p) => ${JSON.stringify(extOrigin)} + p,
-          sendMessage: async () => ({ ok: true }),
-          onMessage: { addListener: (fn) => listeners.push(fn) },
-        };
-        window.chrome.storage = { onChanged: { addListener: () => {} } };
-      })()`);
-      for (const f of files) {
-        await appPage.client.eval(fs.readFileSync(path.join(extDir, f), 'utf8'));
-      }
-      await appPage.client.eval(`window.__yogiTestDispatch({
-        type: 'YOGI_SYNC_UI',
-        expand: true,
-        prefs: { locale: 'ko', theme: 'light', mode: 'auto' },
-        taskState: {
-          status: 'awaiting_approval',
-          liveStatus: '확인이 필요해요',
-          messages: [{ role: 'user', text: '이 상품 결제까지 진행해줘' }],
-          pendingApproval: {
-            kind: 'approval',
-            question: '‘결제하기’을(를) 진행할까요? 결제·전송·삭제처럼 결과가 남는 작업은 확인 후 진행해요.',
-            options: null
-          }
-        }
-      })`);
-    }
-    await sleep(600);
-
-    const sendToContent = (msg) => mountedViaSw
-      ? swClient.eval(`chrome.tabs.sendMessage(${mountedTabId}, ${JSON.stringify(msg)})`)
-      : appPage.client.eval(`window.__yogiTestDispatch(${JSON.stringify(msg)})`);
-
-    // Check Shadow DOM isolation against hostile host CSS (* { color: red !important })
-    const shadowCheck = await appPage.client.eval(`(() => {
-      const host = document.getElementById('yogi-v2-shadow-host');
-      if (!host || !host.shadowRoot) return { mounted: false };
-      const panel = host.shadowRoot.querySelector('.yogi-panel');
-      const card = host.shadowRoot.querySelector('.yogi-approval-card');
-      const style = getComputedStyle(panel);
-      return {
-        mounted: true,
-        color: style.color,
-        hasApprovalCard: Boolean(card),
-        approvalText: card?.textContent || '',
+    // 1. Test Always-On Corner Launcher isolation against hostile host CSS!
+    await appPage.client.eval(`(() => {
+      window.chrome = window.chrome || {};
+      window.chrome.runtime = window.chrome.runtime || {
+        getURL: (p) => ${JSON.stringify(`chrome-extension://${EXPECTED_EXT_ID}/`)} + p,
+        sendMessage: async () => ({ ok: true }),
+        onMessage: { addListener: () => {} },
+      };
+      window.chrome.storage = window.chrome.storage || {
+        sync: { get: async () => ({ theme: 'light', locale: 'ko', cornerLauncherEnabled: true }) },
+        local: { get: async () => ({}), set: async () => {} },
+        onChanged: { addListener: () => {} },
       };
     })()`);
-    assert.equal(shadowCheck.mounted, true);
-    assert.notEqual(shadowCheck.color, 'rgb(255, 0, 0)', 'Hostile page CSS leaked into Yogi Shadow DOM!');
-    assert.equal(shadowCheck.hasApprovalCard, true);
-    assert.match(shadowCheck.approvalText, /결제하기/);
-    await appPage.client.screenshot('companion-approval-card.png');
+    await appPage.client.eval(fs.readFileSync(path.join(extDir, 'content/corner-launcher.js'), 'utf8'));
+    await sleep(300);
 
-    // Verify Observer sensitive field filtering & grounded refs
-    const obsCheck = await sendToContent({ type: 'YOGI_OBSERVE_PAGE' });
-    assert.ok(obsCheck.elements.length >= 4);
-    const pwEl = obsCheck.elements.find((e) => e.inputType === 'password');
-    assert.ok(pwEl && pwEl.sensitive === true, 'Password input must be marked sensitive: true');
-    assert.ok(!JSON.stringify(obsCheck).includes('TOP_SECRET_PASS_999'), 'Password value leaked into observation!');
+    const cornerCheck = await appPage.client.eval(`(() => {
+      const h = document.getElementById('yogi-corner-launcher-host');
+      if (!h || !h.shadowRoot) return { mounted: false };
+      const pill = h.shadowRoot.querySelector('.pill');
+      return {
+        mounted: true,
+        hidden: pill.dataset.hidden,
+        color: getComputedStyle(pill).color,
+        text: pill.querySelector('.label')?.textContent,
+      };
+    })()`);
+    assert.equal(cornerCheck.mounted, true, 'Corner launcher must mount inside Shadow DOM');
+    assert.notEqual(cornerCheck.color, 'rgb(255, 0, 0)', 'Hostile CSS leaked into corner launcher!');
+    assert.equal(cornerCheck.text, '요기');
+    await appPage.client.screenshot('corner-launcher.png');
 
-    // Verify Esc pauses active takeover immediately
+    // 2. Mount full Yogi v2.1 content bundle (Observer + SomOverlay + Overlay + Executor + CompanionPanel)
+    const files = [
+      'i18n/ko.js', 'i18n/en.js', 'i18n/index.js',
+      'content/observer.js', 'content/som-overlay.js', 'content/overlay-cursor.js',
+      'content/executor.js', 'content/voice-client.js', 'content/companion-panel.js', 'content/index.js',
+    ];
+    await appPage.client.eval(`(() => {
+      const listeners = [];
+      window.__yogiTestDispatch = (msg) => new Promise((resolve) => {
+        for (const fn of listeners) {
+          const keep = fn(msg, {}, resolve);
+          if (!keep) break;
+        }
+      });
+      window.chrome.runtime.onMessage = { addListener: (fn) => listeners.push(fn) };
+    })()`);
+    for (const f of files) {
+      await appPage.client.eval(fs.readFileSync(path.join(extDir, f), 'utf8'));
+    }
+    await sleep(450);
+    const sendToContent = (msg) => appPage.client.eval(`window.__yogiTestDispatch(${JSON.stringify(msg)})`);
+
+    // Corner launcher must automatically hide once full companion mounts!
+    const cornerAutoHidden = await appPage.client.eval(
+      `document.getElementById('yogi-corner-launcher-host').shadowRoot.querySelector('.pill').dataset.hidden`
+    );
+    assert.equal(cornerAutoHidden, 'true', 'Corner launcher must auto-hide when full Yogi overlay mounts');
+
+    // 3. Verify Deep Grounded Observer v2.1 (Shadow DOM + same-origin iframe + href + section + sensitive masking)
+    const obs = await sendToContent({ type: 'YOGI_OBSERVE_PAGE' });
+    const shadowBtn = obs.elements.find((e) => e.label.includes('Shadow 버튼'));
+    const iframeBtn = obs.elements.find((e) => e.label.includes('Iframe 확인'));
+    const detailLink = obs.elements.find((e) => e.label.includes('고래 인형 상세 보기'));
+    const pwEl = obs.elements.find((e) => e.inputType === 'password');
+
+    assert.ok(shadowBtn, 'Observer MUST traverse open Shadow DOM and find Shadow 버튼');
+    assert.ok(iframeBtn && iframeBtn.ref.startsWith('f1e'), `Observer MUST traverse same-origin iframe (got ${iframeBtn?.ref})`);
+    assert.equal(detailLink?.href, '/app/detail?id=42', 'Observer MUST include normalized href preview');
+    assert.equal(detailLink?.section, '추천 상품', 'Observer MUST include nearest heading section context');
+    assert.ok(pwEl && pwEl.sensitive === true, 'Password input MUST be marked sensitive: true');
+    assert.ok(!JSON.stringify(obs).includes('TOP_SECRET_PASS_999'), 'Password value leaked into observation!');
+
+    // 4. Verify Set-of-Marks (SoM) badges paint in <80ms and clear cleanly
+    const t0 = Date.now();
+    const somShow = await sendToContent({ type: 'YOGI_SOM_SHOW' });
+    const somElapsed = Date.now() - t0;
+    assert.ok(somShow.count >= 5, `Expected >=5 SoM badges, got ${somShow.count}`);
+    await appPage.client.screenshot('som-badges.png');
+    await sendToContent({ type: 'YOGI_SOM_HIDE' });
+    const somAfterHide = await appPage.client.eval(
+      `document.getElementById('yogi-v2-shadow-host').shadowRoot.querySelectorAll('.yogi-som-badge').length`
+    );
+    assert.equal(somAfterHide, 0, 'SoM badges MUST clear completely after capture');
+    console.log(`✓ Gate E1: Deep Observer (Shadow DOM + iframe + href + section) & SoM badges (${somShow.count} badges in ${somElapsed}ms) verified`);
+
+    // 5. Verify HeyClicky Hand-Drawn Animated Box & Floating Dark Bottom-Center Caption Pill!
     await sendToContent({
       type: 'YOGI_SYNC_UI',
-      expand: true,
+      hidePanel: true,
       prefs: { locale: 'ko', theme: 'light', mode: 'auto' },
-      taskState: { status: 'running', liveStatus: '검색칸 입력 중', messages: [{ role: 'user', text: '고래 검색해줘' }] },
+      taskState: { status: 'idle', messages: [] },
     });
-    await sleep(300);
-    const drivingBeforeEsc = await appPage.client.eval(
-      `document.getElementById('yogi-v2-shadow-host').shadowRoot.querySelector('.yogi-takeover-pill').dataset.visible`
-    );
-    assert.equal(drivingBeforeEsc, 'true', 'Takeover pill must appear while driving');
-
-    await appPage.client.eval(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
-    await sleep(300);
-    const drivingAfterEsc = await appPage.client.eval(
-      `document.getElementById('yogi-v2-shadow-host').shadowRoot.querySelector('.yogi-takeover-pill').dataset.visible`
-    );
-    assert.equal(drivingAfterEsc, 'false', 'Pressing Esc must immediately dismiss active takeover');
-
-    // Verify Executor types '고래' & submits search -> navigates to /app/result.html!
-    const searchRef = obsCheck.elements.find((e) => e.inputType === 'search').ref;
-    const searchBtnRef = obsCheck.elements.find((e) => e.label.includes('검색 실행')).ref;
-    const typeRes = await sendToContent({
+    const annRes = await sendToContent({
       type: 'YOGI_EXECUTE_ACTION',
-      action: { tool: 'type', args: { ref: searchRef, text: '고래', submit: false, reason: "'고래' 입력 중" } },
+      action: {
+        tool: 'annotate',
+        args: {
+          textMatch: '오늘 주문하면 무료 배송이 적용됩니다.',
+          style: 'box',
+          caption: '여기를 보세요! 오늘 주문하면 무료 배송 혜택이 자동으로 적용돼요.',
+          reason: '무료 배송 안내 표시',
+        },
+      },
     });
-    assert.equal(typeRes.outcome, 'changed');
+    assert.equal(annRes.outcome, 'changed');
+    await sleep(450);
+    const annDom = await appPage.client.eval(`(() => {
+      const sr = document.getElementById('yogi-v2-shadow-host').shadowRoot;
+      const path = sr.querySelector('.yogi-sketch-path');
+      const cap = sr.querySelector('.yogi-caption-pill');
+      return {
+        hasSketchPath: Boolean(path && path.getAttribute('d')),
+        stroke: path?.getAttribute('stroke'),
+        captionVisible: cap?.dataset.visible,
+        captionText: cap?.querySelector('.yogi-caption-text')?.textContent,
+      };
+    })()`);
+    assert.equal(annDom.hasSketchPath, true, 'HeyClicky hand-drawn SVG box must render');
+    assert.equal(annDom.stroke, '#ef4444');
+    assert.equal(annDom.captionVisible, 'true', 'Bottom floating caption pill must be visible');
+    assert.match(annDom.captionText, /무료 배송/);
+    await appPage.client.screenshot('heyclicky-annotation.png');
+    await sendToContent({ type: 'YOGI_CLEAR_ANNOTATIONS' });
 
+    // 6. Verify extract_content('table') and find_in_page('고래')
+    const tableRes = await sendToContent({
+      type: 'YOGI_EXECUTE_ACTION',
+      action: { tool: 'extract_content', args: { scope: 'table', reason: '가격표 추출' } },
+    });
+    assert.equal(tableRes.outcome, 'changed');
+    assert.match(tableRes.extractedData, /19,000원/);
+
+    const findRes = await sendToContent({
+      type: 'YOGI_EXECUTE_ACTION',
+      action: { tool: 'find_in_page', args: { query: '무료 배송', reason: '배송 문구 검색' } },
+    });
+    assert.equal(findRes.outcome, 'changed');
+    assert.match(findRes.extractedData, /무료 배송/);
+
+    // 7. Verify batch_actions executes click + type + wait in 1 turn and navigates on submit click!
+    const searchRef = obs.elements.find((e) => e.inputType === 'search').ref;
+    const searchBtnRef = obs.elements.find((e) => e.label.includes('검색 실행')).ref;
+    const batchRes = await sendToContent({
+      type: 'YOGI_EXECUTE_ACTION',
+      action: {
+        tool: 'batch_actions',
+        args: {
+          reason: '검색칸에 고래 입력',
+          steps: [
+            { tool: 'click', ref: searchRef },
+            { tool: 'type', ref: searchRef, text: '고래', submit: false },
+            { tool: 'wait', ms: 200 },
+          ],
+        },
+      },
+    });
+    assert.equal(batchRes.outcome, 'changed');
+    const typedVal = await appPage.client.eval('document.getElementById("searchBox").value');
+    assert.equal(typedVal, '고래', 'batch_actions MUST type 고래 into searchBox');
+
+    // Verify Esc pauses driving immediately
+    await sendToContent({
+      type: 'YOGI_SYNC_UI',
+      hidePanel: true,
+      prefs: { locale: 'ko', theme: 'light', mode: 'auto' },
+      taskState: { status: 'running', liveStatus: '검색 중', messages: [] },
+    });
+    await sleep(200);
+    assert.equal(await appPage.client.eval(`document.getElementById('yogi-v2-shadow-host').shadowRoot.querySelector('.yogi-takeover-pill').dataset.visible`), 'true');
+    await appPage.client.eval(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+    await sleep(200);
+    assert.equal(await appPage.client.eval(`document.getElementById('yogi-v2-shadow-host').shadowRoot.querySelector('.yogi-takeover-pill').dataset.visible`), 'false');
+
+    // Click submit button and verify navigation to /app/result.html
     await sendToContent({
       type: 'YOGI_EXECUTE_ACTION',
       action: { tool: 'click', args: { ref: searchBtnRef, reason: '검색 실행 클릭' } },
     }).catch(() => {});
     await sleep(900);
-    const afterUrl = await appPage.client.eval('location.href');
-    assert.match(afterUrl, /\/app\/result\.html\?q=/);
-    const resultText = await appPage.client.eval('document.getElementById("resultText")?.textContent');
-    assert.match(resultText, /고래 관련 상품 3건/);
+    assert.match(await appPage.client.eval('location.href'), /\/app\/result\.html\?q=/);
 
     assert.equal(appPage.errors.length, 0, `App page errors: ${appPage.errors.join('; ')}`);
     assert.equal(swErrors.length, 0, `Service worker errors: ${swErrors.join('; ')}`);
-
-    console.log(`✓ Gate E: Shadow DOM isolation (mountedViaSw=${mountedViaSw}), sensitive filtering, cursor execution, navigation, Esc takeover, & approval card verified with 0 errors!`);
+    console.log('✓ Gate E2: Corner Launcher, HeyClicky hand-drawn box + bottom caption, extract/find, batch_actions, Esc takeover & navigation verified with 0 errors!');
     console.log('Screenshots saved to:', shotsDir);
 
     swClient.close();

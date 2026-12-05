@@ -1,4 +1,4 @@
-// Typed client for Supabase Edge Function /functions/v1/yogi-api
+// Typed client for Supabase Edge Function /functions/v1/yogi-api (v2.1)
 import { authenticatedPost, getServiceConfig, hasSignedInSession } from './auth.js';
 
 const API_PATH = '/functions/v1/yogi-api';
@@ -26,6 +26,21 @@ export function requestAgentStep({ taskId, observationId, observation, screensho
       ...(screenshot ? { screenshot } : {}),
     },
     { signal, timeout: 75_000 }
+  );
+}
+
+export function requestWebSearch({ taskId, observationId, goal, query, locale, signal }) {
+  return authenticatedPost(
+    API_PATH,
+    {
+      action: 'web_search',
+      taskId,
+      observationId,
+      goal,
+      query,
+      locale,
+    },
+    { signal, timeout: 55_000 }
   );
 }
 

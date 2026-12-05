@@ -1,12 +1,13 @@
 {
   "manifest_version": 3,
   "name": "__MSG_name__",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "__MSG_description__",
   "minimum_chrome_version": "116",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA9QtVtHhA5RysGEUVcNdP6PnosGL2/n/vD4LQ8o//uQn2Tn5rrxNXPNsamSVHDZpy3YQrEoc4w+EsYKzVxGecNf323+ubQQd6x2H8AaGAdd80I3c/5YtRAlvYUNg+qD3kv08NAgjXf81e/wa7Mvny7dsHGtP7+7bpAlUe+K3HVLY8UYLK08GZm4U5v5OelSX9Oybu2zMAkIND0/dxEBNfIbwfewNyjWEHd0dH7P3Ot+g5MltwV++NH/vGbg3EIAs4fPTagnYEcmTOlTaxqS5sIJpcViN8gL0opH/WT/kxbDhHbFvAUfJkHXsqwpJXEk+w59JIHRutPVChAcbJrNZiLQIDAQAB",
   "permissions": [
     "activeTab",
+    "sidePanel",
     "webNavigation",
     "debugger",
     "offscreen",
@@ -29,6 +30,9 @@
     "service_worker": "background/index.js",
     "type": "module"
   },
+  "side_panel": {
+    "default_path": "sidepanel.html"
+  },
   "icons": {
     "16": "icons/icon-16.png",
     "32": "icons/icon-32.png",
@@ -36,7 +40,6 @@
     "128": "icons/icon-128.png"
   },
   "action": {
-    "default_popup": "popup.html",
     "default_icon": {
       "16": "icons/icon-16.png",
       "32": "icons/icon-32.png",

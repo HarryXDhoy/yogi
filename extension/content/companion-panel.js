@@ -290,7 +290,37 @@ globalThis.YogiContent.CompanionPanel = (() => {
       }
     }
 
-    // Live thinking / step shimmer pill
+    // Live thinking / step shimmer pill & Grok Bot Plan Checklist
+    if (Array.isArray(taskState?.plan) && taskState.plan.length > 0) {
+      const planCard = document.createElement('div');
+      planCard.className = 'yogi-plan-card gb-enter';
+      const head = document.createElement('div');
+      head.className = 'yogi-plan-head';
+      head.textContent = t('planCardTitle');
+      const list = document.createElement('div');
+      list.className = 'yogi-plan-list';
+      taskState.plan.forEach((step, idx) => {
+        const row = document.createElement('div');
+        row.className = 'yogi-plan-row';
+        row.dataset.status = step.status || 'pending';
+        row.style.animationDelay = `${idx * 40}ms`;
+        const icon = document.createElement('span');
+        icon.className = 'yogi-plan-icon';
+        if (step.status === 'done') {
+          icon.innerHTML = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
+        } else if (step.status === 'active') {
+          icon.innerHTML = '<span class="yogi-plan-pulse"></span>';
+        }
+        const txt = document.createElement('span');
+        txt.className = 'yogi-plan-text';
+        txt.textContent = step.title || '';
+        row.append(icon, txt);
+        list.append(row);
+      });
+      planCard.append(head, list);
+      timelineEl.append(planCard);
+    }
+
     if (isRunning) {
       const live = document.createElement('div');
       live.className = 'yogi-step-live gb-enter';

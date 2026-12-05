@@ -1,0 +1,300 @@
+/* Grok Bot Chrome Side Panel Styling */
+
+html, body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  background: var(--gb-bg-canvas);
+  overflow: hidden;
+}
+
+.sp-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  background: var(--gb-bg-canvas);
+  color: var(--gb-ink-primary);
+}
+
+.sp-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 11px 12px 10px 14px;
+  background: var(--gb-bg-chrome);
+  border-bottom: 0.5px solid var(--gb-border-hairline);
+  flex: none;
+}
+
+.sp-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.sp-title {
+  font-size: 14.5px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+  flex: none;
+}
+
+.sp-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+
+.sp-plan-pill {
+  height: 24px;
+  padding: 0 9px;
+  border-radius: var(--gb-radius-pill);
+  border: 0.5px solid var(--gb-border-default);
+  background: var(--gb-bg-elevated);
+  color: var(--gb-ink-secondary);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 550;
+  cursor: pointer;
+  white-space: nowrap;
+  max-width: 146px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: background var(--gb-dur-micro) var(--gb-ease), color var(--gb-dur-micro) var(--gb-ease);
+}
+
+.sp-plan-pill:hover {
+  background: var(--gb-bg-hover);
+  color: var(--gb-ink-primary);
+}
+
+.sp-plan-pill[data-tier="pro"] {
+  border-color: rgba(136, 92, 245, 0.35);
+  background: var(--gb-accent-yogi-soft);
+  color: var(--gb-accent-yogi);
+}
+
+/* Multi-Task Switcher Strip (Grok Bot Parallel Tabs) */
+.sp-task-strip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  overflow-x: auto;
+  background: var(--gb-bg-ivory);
+  border-bottom: 0.5px solid var(--gb-border-hairline);
+  flex: none;
+  scrollbar-width: none;
+}
+
+.sp-task-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.sp-task-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 8px 0 9px;
+  border-radius: var(--gb-radius-pill);
+  border: 0.5px solid var(--gb-border-default);
+  background: var(--gb-bg-elevated);
+  color: var(--gb-ink-secondary);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  flex: none;
+  max-width: 170px;
+  transition: border-color var(--gb-dur-micro) var(--gb-ease), background var(--gb-dur-micro) var(--gb-ease), color var(--gb-dur-micro) var(--gb-ease);
+}
+
+.sp-task-pill[data-selected="true"] {
+  border-color: var(--gb-ink-primary);
+  background: var(--gb-btn-primary-bg);
+  color: var(--gb-btn-primary-fg);
+}
+
+.sp-task-pill-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sp-task-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--gb-ink-tertiary);
+}
+
+.sp-task-dot[data-status="running"] {
+  background: var(--gb-accent-yogi);
+  animation: gb-dot-pulse 1.2s ease-in-out infinite;
+}
+
+.sp-task-dot[data-status="done"] {
+  background: #00c853;
+}
+
+.sp-task-dot[data-status="awaiting_approval"] {
+  background: var(--gb-warning);
+}
+
+.sp-task-dot[data-status="error"] {
+  background: var(--gb-danger);
+}
+
+.sp-task-close {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  opacity: 0.6;
+  cursor: pointer;
+  padding: 0 2px;
+  font-size: 13px;
+  line-height: 1;
+}
+
+.sp-task-close:hover {
+  opacity: 1;
+}
+
+/* Active Page Context Bar */
+.sp-context-bar {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 14px;
+  background: var(--gb-bg-ivory);
+  border-bottom: 0.5px solid var(--gb-border-hairline);
+  font-size: 12px;
+  color: var(--gb-ink-secondary);
+  flex: none;
+}
+
+.sp-context-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #00c853;
+  flex: none;
+}
+
+.sp-context-dot[data-restricted="true"] {
+  background: var(--gb-accent-yogi);
+}
+
+.sp-context-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Signed Out View */
+.sp-signin-wrap {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+}
+
+.sp-signin-card {
+  width: 100%;
+  background: var(--gb-bg-ivory);
+  border: 0.5px solid var(--gb-border-hairline);
+  border-radius: var(--gb-radius-shell);
+  padding: 24px 18px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.sp-signin-orb {
+  width: 64px;
+  height: 64px;
+  border-radius: 20px;
+  background: var(--gb-accent-yogi-soft);
+  display: grid;
+  place-items: center;
+}
+
+.sp-signin-card h2 {
+  margin: 2px 0 0;
+  font-size: 18px;
+  font-weight: 650;
+}
+
+.sp-signin-card p {
+  margin: 0 0 6px;
+  font-size: 13.5px;
+  color: var(--gb-ink-secondary);
+}
+
+.sp-full {
+  width: 100%;
+}
+
+/* Timeline */
+.sp-timeline {
+  flex: 1;
+  overflow-y: auto;
+  padding: 16px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.sp-composer-wrap {
+  flex: none;
+}
+
+/* Web Search Citations */
+.sp-sources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.sp-source-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: var(--gb-radius-pill);
+  border: 0.5px solid var(--gb-border-default);
+  background: var(--gb-bg-elevated);
+  color: var(--gb-ink-secondary);
+  font-size: 11.5px;
+  text-decoration: none;
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sp-source-link:hover {
+  color: var(--gb-ink-primary);
+  border-color: var(--gb-border-strong);
+}
+
+/* Concurrency Upsell Card */
+.sp-upsell-card {
+  background: var(--gb-bg-ivory);
+  border: 0.5px solid var(--gb-border-hairline);
+  border-radius: var(--gb-radius-card);
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}

@@ -1,4 +1,5 @@
-// 100% OpenAI Responses API client with exact pre-step token counting & atomic cost settlement.
+// 100% OpenAI Responses API client with exact pre-step token counting,
+// adaptive vision detail + reasoning effort, online web_search, and atomic cost settlement.
 import { problem } from '../_shared/supabase.mjs';
 import {
   PRESERVED_PRICING,
@@ -8,6 +9,7 @@ import {
 import { AGENT_TOOLS, TOOL_NAMES, buildAgentInstructions } from './tools.mjs';
 
 const MAX_RESPONSE_BYTES = 256 * 1024;
+const REASONING_MODEL_RE = /^(?:gpt-[56]|o[134])/i;
 
 async function readLimitedText(res, limit) {
   if (Number(res.headers.get('content-length')) > limit) {
@@ -64,13 +66,26 @@ function sleepAbortable(ms, signal) {
   });
 }
 
+function resolveVisionDetail(observation) {
+  const raw = observation?.screenshotDetail;
+  if (raw === 'high' || raw === 'low' || raw === 'auto') return raw;
+  if (observation?.recoveryHint || observation?.loopWarning) return 'high';
+  return 'auto';
+}
+
+function resolveReasoningEffort(observation) {
+  const isFirstStep = !Array.isArray(observation?.stepHistory) || observation.stepHistory.length === 0;
+  const isRecovery = Boolean(observation?.recoveryHint || observation?.loopWarning);
+  return (isFirstStep || isRecovery) ? 'medium' : 'low';
+}
+
 function buildResponsesInput(observation, screenshot, config) {
   const content = [{ type: 'input_text', text: JSON.stringify(observation) }];
   if (screenshot && config.vision) {
     content.push({
       type: 'input_image',
       image_url: screenshot,
-      detail: 'auto',
+      detail: resolveVisionDetail(observation),
     });
   }
   return {
@@ -256,7 +271,11 @@ export async function runAgentStep({ env, send, config, observation, screenshot,
     stream: false,
   };
 
-  const res = await postOpenAI(
+  if (REASONING_MODEL_RE.test(config.model)) {
+    requestBody.reasoning = { effort: resolveReasoningEffort(observation) };
+  }
+
+  let res = await postOpenAI(
     send,
     config.baseUrl + '/responses',
     config.apiKey,
@@ -266,6 +285,22 @@ export async function runAgentStep({ env, send, config, observation, screenshot,
       billing,
     }
   );
+
+  // Clean fallback if a configured OpenAI model does not accept the reasoning parameter
+  if (res.status === 400 && requestBody.reasoning) {
+    const fallbackBody = { ...requestBody };
+    delete fallbackBody.reasoning;
+    res = await postOpenAI(
+      send,
+      config.baseUrl + '/responses',
+      config.apiKey,
+      fallbackBody,
+      {
+        signal: AbortSignal.any([signal, AbortSignal.timeout(60_000)]),
+        billing,
+      }
+    );
+  }
 
   if ([400, 401, 403, 404].includes(res.status)) {
     throw problem(503, 'setup', '운영자가 OpenAI 모델 설정을 확인해야 해요.');
@@ -293,4 +328,98 @@ export async function runAgentStep({ env, send, config, observation, screenshot,
     usedImage: Boolean(screenshot && config.vision),
     responseId: typeof reply.id === 'string' ? reply.id : '',
   };
+}
+
+function extractWebSearchOutput(reply) {
+  const texts = [];
+  const sources = [];
+  const seenUrls = new Set();
+
+  for (const item of reply?.output || []) {
+    if (item?.type !== 'message' || !Array.isArray(item.content)) continue;
+    for (const part of item.content) {
+      if (part?.type === 'output_text' && typeof part.text === 'string') {
+        texts.push(part.text);
+        for (const ann of part.annotations || []) {
+          if (ann?.type === 'url_citation' && typeof ann.url === 'string' && !seenUrls.has(ann.url)) {
+            seenUrls.add(ann.url);
+            sources.push({
+              title: String(ann.title || ann.url).slice(0, 140),
+              url: ann.url.slice(0, 500),
+            });
+          }
+        }
+      }
+    }
+  }
+
+  return {
+    summary: texts.join('\n').trim().slice(0, 3500),
+    sources: sources.slice(0, 8),
+  };
+}
+
+export async function runWebSearch({ env, send, config, query, locale = 'ko', maxOutputTokens = 1600, billing, signal }) {
+  const isKo = locale !== 'en';
+  const instructions = isKo
+    ? '최신 웹 검색 결과를 바탕으로 핵심 사실과 정확한 공식 URL을 간결한 한국어로 정리해 주세요.'
+    : 'Using live web search results, concisely summarize the key facts and exact official URLs in English.';
+
+  const makePayload = (toolType) => ({
+    model: config.model,
+    instructions,
+    input: query,
+    tools: [{ type: toolType }],
+    max_output_tokens: Math.min(maxOutputTokens, PRESERVED_PRICING.MAX_OUTPUT_TOKENS),
+    service_tier: 'default',
+    store: false,
+    stream: false,
+  });
+
+  let res = await postOpenAI(
+    send,
+    config.baseUrl + '/responses',
+    config.apiKey,
+    makePayload('web_search'),
+    {
+      signal: AbortSignal.any([signal, AbortSignal.timeout(45_000)]),
+      billing,
+    }
+  );
+
+  // Fallback to web_search_preview if OpenAI endpoint expects the preview tool name
+  if (res.status === 400) {
+    res = await postOpenAI(
+      send,
+      config.baseUrl + '/responses',
+      config.apiKey,
+      makePayload('web_search_preview'),
+      {
+        signal: AbortSignal.any([signal, AbortSignal.timeout(45_000)]),
+        billing,
+      }
+    );
+  }
+
+  if ([400, 401, 403, 404].includes(res.status)) {
+    throw problem(503, 'setup', '온라인 웹 검색 설정을 확인해야 해요.');
+  }
+  if (!res.ok) {
+    throw problem(502, 'network', '온라인 웹 검색에 연결하지 못했어요.');
+  }
+
+  const raw = await readLimitedText(res, MAX_RESPONSE_BYTES);
+  let reply;
+  try {
+    reply = JSON.parse(raw);
+  } catch {
+    throw problem(502, 'invalid', '웹 검색 결과를 해석하지 못했어요.');
+  }
+
+  if (billing && reply?.usage) {
+    const cost = actualCostMicro(env, config.model, reply.usage);
+    await billing.settle(reply.usage, cost);
+  }
+
+  return extractWebSearchOutput(reply);
 }

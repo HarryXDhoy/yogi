@@ -1,4 +1,4 @@
-// Yogi v2 Content Script Entrypoint — Shadow DOM mount & message router.
+// Yogi v2.1 Content Script Entrypoint — Shadow DOM mount, SoM overlay & message router.
 (() => {
   if (globalThis.__yogiV2Mounted) return;
   globalThis.__yogiV2Mounted = true;
@@ -15,7 +15,6 @@
 
   const shadow = host.attachShadow({ mode: 'open' });
 
-  // Load Grok Bot design system tokens, motion, and components exclusively inside Shadow DOM
   for (const sheet of ['ui/tokens.css', 'ui/motion.css', 'ui/components.css']) {
     const link = document.createElement('link');
     link.rel = 'stylesheet';
@@ -23,7 +22,9 @@
     shadow.appendChild(link);
   }
 
-  const { Observer, Overlay, Executor, VoiceClient, CompanionPanel } = globalThis.YogiContent;
+  const { Observer, Overlay, SomOverlay, Executor, VoiceClient, CompanionPanel } = globalThis.YogiContent;
+
+  SomOverlay?.mount(shadow);
 
   Overlay.mount(shadow, {
     onInterrupt: (reason) => {
@@ -32,6 +33,7 @@
     },
     onStop: () => {
       Overlay.setDriving(false);
+      Overlay.clearAnnotations();
       chrome.runtime.sendMessage({ type: 'YOGI_STOP_TASK' }).catch(() => {});
     },
   });
@@ -54,12 +56,16 @@
       if (msg.prefs?.theme) applyTheme(msg.prefs.theme);
       if (msg.prefs?.locale) Overlay.updateLocale(msg.prefs.locale);
       Overlay.setDriving(msg.taskState?.status === 'running');
-      CompanionPanel.sync({
-        prefs: msg.prefs,
-        taskState: msg.taskState,
-        expand: msg.expand,
-        startVoice: msg.startVoice,
-      });
+      if (msg.hidePanel) {
+        CompanionPanel.setHidden(true);
+      } else {
+        CompanionPanel.sync({
+          prefs: msg.prefs,
+          taskState: msg.taskState,
+          expand: msg.expand,
+          startVoice: msg.startVoice,
+        });
+      }
       sendResponse({ ok: true });
       return false;
     }
@@ -70,6 +76,34 @@
       } catch (err) {
         sendResponse({ url: location.href, title: document.title, elements: [], pageText: '', error: err?.message });
       }
+      return false;
+    }
+
+    if (msg.type === 'YOGI_SOM_SHOW') {
+      const items = Observer.getSomItems();
+      const count = SomOverlay ? SomOverlay.show(items) : 0;
+      requestAnimationFrame(() => sendResponse({ ok: true, count }));
+      return true;
+    }
+
+    if (msg.type === 'YOGI_SOM_HIDE') {
+      SomOverlay?.hide();
+      sendResponse({ ok: true });
+      return false;
+    }
+
+    if (msg.type === 'YOGI_MOVE_CURSOR') {
+      if (Number.isFinite(msg.x) && Number.isFinite(msg.y)) {
+        Overlay.moveCursor(msg.x, msg.y, msg.label || '');
+        if (msg.pulse) Overlay.pulseClick();
+      }
+      sendResponse({ ok: true });
+      return false;
+    }
+
+    if (msg.type === 'YOGI_CLEAR_ANNOTATIONS') {
+      Overlay.clearAnnotations();
+      sendResponse({ ok: true });
       return false;
     }
 
@@ -89,7 +123,6 @@
     return false;
   });
 
-  // React to live theme/locale changes from Settings
   chrome.storage?.onChanged?.addListener((changes, area) => {
     if (area !== 'sync') return;
     if (changes.theme?.newValue) applyTheme(changes.theme.newValue);

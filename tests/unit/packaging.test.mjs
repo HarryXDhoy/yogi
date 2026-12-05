@@ -22,14 +22,21 @@ test('deterministic zip packager bundles all v2 files and strips key for --webst
     const directList = execFileSync('python3', ['-c', `import zipfile,sys; print("\\n".join(zipfile.ZipFile(sys.argv[1]).namelist()))`, directZip], { encoding: 'utf8' });
     assert.match(directList, /^extension\/manifest\.json$/m);
     assert.match(directList, /^extension\/welcome\.html$/m);
+    assert.match(directList, /^extension\/sidepanel\.html$/m);
+    assert.match(directList, /^extension\/sidepanel\.js$/m);
     assert.match(directList, /^extension\/ui\/tokens\.css$/m);
+    assert.match(directList, /^extension\/background\/anti-loop\.js$/m);
     assert.match(directList, /^extension\/background\/orchestrator\.js$/m);
+    assert.match(directList, /^extension\/content\/som-overlay\.js$/m);
+    assert.match(directList, /^extension\/content\/corner-launcher\.js$/m);
     assert.match(directList, /^extension\/content\/companion-panel\.js$/m);
     assert.match(directList, /^extension\/offscreen\/voice\.js$/m);
 
     const storeManifestRaw = execFileSync('python3', ['-c', `import zipfile,sys; print(zipfile.ZipFile(sys.argv[1]).read("manifest.json").decode())`, storeZip], { encoding: 'utf8' });
     const storeManifest = JSON.parse(storeManifestRaw);
     assert.equal(storeManifest.key, undefined, 'Chrome Web Store build must strip manifest key');
+    assert.equal(storeManifest.version, '2.1.0');
+    assert.ok(storeManifest.permissions.includes('sidePanel'));
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

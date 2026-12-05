@@ -1,4 +1,4 @@
-/* Grok Bot & HeyClicky motion primitives */
+/* Grok Bot & HeyClicky motion primitives v2.1 */
 
 @keyframes gb-fade-slide-up {
   from {
@@ -48,12 +48,12 @@
 
 @keyframes gb-click-ripple {
   0% {
-    opacity: 0.9;
-    transform: translate(-50%, -50%) scale(0.35);
+    opacity: 0.95;
+    transform: translate(-50%, -50%) scale(0.3);
   }
   100% {
     opacity: 0;
-    transform: translate(-50%, -50%) scale(2.4);
+    transform: translate(-50%, -50%) scale(2.8);
   }
 }
 
@@ -72,6 +72,24 @@
   }
   50% {
     transform: scaleY(1);
+  }
+}
+
+@keyframes gb-sketch-draw {
+  from {
+    stroke-dashoffset: var(--sketch-len, 800);
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes gb-plan-pulse {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(136, 92, 245, 0.45);
+  }
+  50% {
+    box-shadow: 0 0 0 5px rgba(136, 92, 245, 0);
   }
 }
 

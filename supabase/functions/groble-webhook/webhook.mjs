@@ -109,6 +109,11 @@ function parseEventArgs(event, kind, deliveryKey) {
     amount = checkedInteger(obj.refund.amount, 1);
   }
 
+  const rawEmail = obj.purchaser?.email || obj.buyer?.email || obj.purchaserEmail || null;
+  const buyerEmail = typeof rawEmail === 'string' && rawEmail.includes('@') && rawEmail.length <= 254
+    ? rawEmail.trim().toLowerCase()
+    : null;
+
   return {
     p_event_id: checkedId(event.id),
     p_delivery_key: checkedId(deliveryKey),
@@ -121,6 +126,7 @@ function parseEventArgs(event, kind, deliveryKey) {
     p_ends_at: endsAt,
     p_amount: amount,
     p_billing_months: kind === 'paid' ? sub.billingCycleMonths : null,
+    p_buyer_email: buyerEmail,
   };
 }
 
@@ -147,7 +153,11 @@ export function createWebhook({ env, knowsProduct, apply, now = Date.now }) {
     }
 
     try {
-      const configuredIds = [env('GROBLE_PRODUCT_ID')?.trim(), env('GROBLE_ANNUAL_PRODUCT_ID')?.trim()].filter(Boolean);
+      const configuredIds = [
+        env('GROBLE_PRODUCT_ID')?.trim(),
+        env('GROBLE_ANNUAL_PRODUCT_ID')?.trim(),
+        'UiUmxn',
+      ].filter(Boolean);
       if (!configuredIds.includes(productId) && !(await knowsProduct(productId))) {
         return new Response(null, { status: 204 });
       }

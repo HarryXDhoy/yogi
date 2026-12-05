@@ -1,12 +1,26 @@
-// Hard client-side safety guard for Yogi v2.
+// Hard client-side safety guard for Yogi v2.1.
 // NEVER auto-clicks payments, purchases, final sends/posts, or deletions.
 // NEVER auto-fills passwords, OTPs, credit card details, or national IDs.
+// Validates every sub-step of batch_actions before allowing execution.
 
 const SENSITIVE_FIELD_RE = /(?:pass(?:word|wd|code)?|비밀번호|암호|pin\b|otp|인증번호|보안코드|card[\s_-]?num|카드번호|cvv|cvc|cc-number|cc-csc|cc-exp|유효기간|주민등록|ssn|계좌번호|bank[\s_-]?account)/i;
 
 const CONSEQUENTIAL_ACTION_RE = /(?:결제|구매(?:하기|확정)?|주문(?:\s*완료|\s*확정|\s*하기)?|송금|이체|충전|pay\s*now|place\s*order|complete\s*purchase|confirm\s*payment|buy\s*now|checkout|전송|발송|보내기|게시(?:하기)?|발행|댓글\s*등록|작성\s*완료|send\s*message|send\s*email|publish|submit\s*order|삭제|영구\s*삭제|탈퇴|해지|초기화|delete|remove\s*account|cancel\s*subscription|terminate)/i;
 
 const SAFE_EXEMPT_RE = /(?:장바구니|cart|검색|search|필터|filter|정렬|sort|미리보기|preview|닫기|close|취소|cancel(?!\s*subscription)|이전|back|다음|next)/i;
+
+const PASSIVE_TOOLS = new Set([
+  'finish',
+  'ask_user',
+  'highlight',
+  'annotate',
+  'update_plan',
+  'wait',
+  'scroll',
+  'find_in_page',
+  'extract_content',
+  'web_search',
+]);
 
 export function isSensitiveElement(el) {
   if (!el || typeof el !== 'object') return false;
@@ -18,7 +32,7 @@ export function isSensitiveElement(el) {
 
 export function isConsequentialElement(el) {
   if (!el || typeof el !== 'object') return false;
-  const text = [el.label, el.ariaLabel, el.name, el.context].filter(Boolean).join(' ');
+  const text = [el.label, el.ariaLabel, el.name, el.context, el.section].filter(Boolean).join(' ');
   if (!text.trim()) return false;
   if (SAFE_EXEMPT_RE.test(text) && !CONSEQUENTIAL_ACTION_RE.test(text)) return false;
   return CONSEQUENTIAL_ACTION_RE.test(text);
@@ -38,12 +52,46 @@ export function evaluateActionSafety(action, observation, mode = 'auto', locale 
   const tool = action?.tool;
   const args = action?.args || {};
   const elements = Array.isArray(observation?.elements) ? observation.elements : [];
-  const target = args.ref ? elements.find((e) => e.ref === args.ref) : null;
 
   // Read-only / passive tools always allowed
-  if (['finish', 'ask_user', 'highlight', 'wait', 'scroll'].includes(tool)) {
+  if (PASSIVE_TOOLS.has(tool)) {
     return { allowed: true };
   }
+
+  // Batch actions: validate every sub-step strictly BEFORE allowing execution
+  if (tool === 'batch_actions') {
+    const steps = Array.isArray(args.steps) ? args.steps : [];
+    if (!steps.length || steps.length > 4) {
+      return {
+        allowed: false,
+        kind: 'approval',
+        reasonCode: 'invalid_batch',
+        question: isKo ? '연속 작업 단계를 확인한 뒤 진행할까요?' : 'Should Yogi run these sequential steps?',
+      };
+    }
+    for (const sub of steps) {
+      if (!['click', 'type', 'select', 'key', 'hover', 'wait'].includes(sub?.tool)) {
+        return {
+          allowed: false,
+          kind: 'approval',
+          reasonCode: 'invalid_batch_tool',
+          question: isKo ? '이 연속 작업을 진행할까요?' : 'Should Yogi proceed with this batch action?',
+        };
+      }
+      const check = evaluateActionSafety(
+        { tool: sub.tool, args: { ...sub, reason: args.reason || '' } },
+        observation,
+        mode,
+        locale
+      );
+      if (!check.allowed || check.rewrittenAction) {
+        return check;
+      }
+    }
+    return { allowed: true };
+  }
+
+  const target = args.ref ? elements.find((e) => e.ref === args.ref) : null;
 
   // Validate navigation URLs strictly
   if ((tool === 'navigate' || tool === 'open_tab') && !isSafeHttpUrl(args.url)) {
@@ -56,7 +104,7 @@ export function evaluateActionSafety(action, observation, mode = 'auto', locale 
     };
   }
 
-  // Guide-only mode never clicks/types/navigates
+  // Guide-only mode never clicks/types/drags/navigates
   if (mode === 'guide') {
     if (args.ref && target) {
       return {
@@ -90,8 +138,11 @@ export function evaluateActionSafety(action, observation, mode = 'auto', locale 
   }
 
   // Hard guard: consequential clicks / submits (payment, final send/post, deletion)
-  const submitOnConsequential = (tool === 'click' || (tool === 'type' && args.submit)) &&
-    (isConsequentialElement(target) || CONSEQUENTIAL_ACTION_RE.test(args.reason || ''));
+  const submitOnConsequential = (
+    ['click', 'double_click', 'click_point'].includes(tool) ||
+    (tool === 'type' && args.submit)
+  ) && (isConsequentialElement(target) || CONSEQUENTIAL_ACTION_RE.test(args.reason || ''));
+
   if (submitOnConsequential) {
     const label = target?.label || args.reason || (isKo ? '이 작업' : 'this action');
     return {
@@ -104,7 +155,7 @@ export function evaluateActionSafety(action, observation, mode = 'auto', locale 
     };
   }
 
-  // Ask-first mode pauses before every click/type/select/key/navigate
+  // Ask-first mode pauses before every modifying action
   if (mode === 'ask') {
     const summary = args.reason || (target?.label
       ? (isKo ? `'${target.label}' 조작` : `Interact with "${target.label}"`)

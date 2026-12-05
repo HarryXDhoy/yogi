@@ -17,6 +17,10 @@ export function validateExtensionManifest(dir = extDir) {
   if (manifest.manifest_version !== 3) errors.push('manifest_version must be 3');
   if (!manifest.key) errors.push('manifest.json must retain stable public key');
   if ((manifest.permissions || []).includes('alarms')) errors.push('alarms permission must not be present');
+  if (!(manifest.permissions || []).includes('sidePanel')) errors.push('sidePanel permission must be present');
+  if (manifest.side_panel?.default_path !== 'sidepanel.html') {
+    errors.push('side_panel.default_path must point to sidepanel.html');
+  }
   if (manifest.background?.service_worker !== 'background/index.js') {
     errors.push('background.service_worker must point to background/index.js');
   }
@@ -25,6 +29,9 @@ export function validateExtensionManifest(dir = extDir) {
   const requiredFiles = [
     'account-config.js',
     'welcome.html',
+    'sidepanel.html',
+    'sidepanel.css',
+    'sidepanel.js',
     'popup.html',
     'settings.html',
     'ui/tokens.css',
@@ -36,11 +43,14 @@ export function validateExtensionManifest(dir = extDir) {
     'background/index.js',
     'background/auth.js',
     'background/api.js',
+    'background/anti-loop.js',
     'background/orchestrator.js',
     'background/debugger-input.js',
     'background/safety.js',
     'content/index.js',
     'content/observer.js',
+    'content/som-overlay.js',
+    'content/corner-launcher.js',
     'content/executor.js',
     'content/overlay-cursor.js',
     'content/companion-panel.js',

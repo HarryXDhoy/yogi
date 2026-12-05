@@ -13,11 +13,13 @@
 
 ### 상세 설명
 
-낯선 웹사이트에서 어디를 눌러야 할지 모르겠다면 요기에 하고 싶은 일을 말하거나 적어 보세요. ‘안내만’을 고르면 색을 고른 AI 커서가 실제 버튼이나 입력칸을 가리킵니다. 자동 조작을 선택하면 요기가 화면을 읽고, 클릭한 뒤 무엇이 바뀌었는지 확인하며 다음 단계로 넘어갑니다. 같은 사이트에서 페이지가 바뀌어도 하던 일을 이어가며, 다른 사이트와 새 탭에서는 허용한 사이트 접근 범위에서 작동합니다.
+낯선 웹사이트에서 어디를 눌러야 할지 모르겠다면 요기에 하고 싶은 일을 말하거나 적어 보세요. 툴바 아이콘이나 단축키(Alt+Shift+Y)를 누르면 새 탭과 Chrome 웹 스토어 포함 어느 탭에서나 사이드 패널이 열리며, 사이트 접근을 허용하면 일반 웹페이지 모서리의 요기 버튼으로 언제든 바로 부를 수 있습니다.
 
-Google 계정으로 로그인하면 무료 사용량(월 10건) 안에서 브라우저 작업을 바로 이용할 수 있습니다. Pro는 월 4,900원 또는 연 53,900원으로 매달 AI 예산 4,500원을 제공해 긴 작업을 여유롭게 이어갈 수 있습니다. 남은 사용량과 갱신일, 이용 가능한 구독 조건은 요기 설정에서 확인할 수 있습니다.
+‘안내만’을 고르면 요기가 화면의 핵심 영역에 박스·자막과 선명한 커서로 위치를 짚어 줍니다. 자동 조작을 선택하면 요기가 화면과 시각 배지(Set-of-Marks)를 함께 이해하고, 필요한 경우 온라인 웹 검색과 안전한 연속 동작으로 빠르게 처리하며, 바뀐 결과를 확인하면서 다음 단계로 넘어갑니다. 결제·전송·삭제와 비밀번호·카드 입력은 항상 먼저 확인을 받습니다.
 
-작업 중에는 요기 서버와 OpenAI가 질문, 화면의 버튼 이름과 상태, 주변 문구, 조작 요약, 필요한 경우 번호가 붙은 화면 도식을 처리합니다. 같은 대화의 후속 요청에는 이전 질문·답변과 요기가 작성한 초안 일부도 포함됩니다. 새 대화를 시작하면 이전 대화는 전송하지 않습니다. 음성은 마이크 버튼을 눌러 켜며 Chrome 음성 서비스가 호출 대기 중의 소리도 처리할 수 있습니다.
+Google 계정으로 로그인하면 무료 사용량(월 10건, 1개 작업 실행) 안에서 브라우저 작업을 바로 이용할 수 있습니다. Pro는 월 4,900원 또는 연 53,900원으로 매달 AI 예산 4,500원과 최대 4개 탭 동시 실행을 제공해 긴 작업과 여러 웹 작업을 여유롭게 이어갈 수 있습니다. 남은 사용량과 갱신일, 이용 가능한 구독 조건은 요기 설정에서 확인할 수 있습니다.
+
+작업 중에는 요기 서버와 OpenAI가 요청 내용, 화면의 버튼 이름과 상태, 주변 문구, 필요한 경우 번호 배지가 표시된 화면 캡처를 처리합니다. 새 작업을 시작하면 이전 대화는 전송하지 않습니다. 음성은 마이크 버튼을 눌러 켤 때만 OpenAI 실시간 음성 연결에 사용하며 종료 즉시 마이크를 해제합니다.
 
 ### English listing
 
@@ -29,13 +31,13 @@ Tell Yogi what you need on a webpage. Let it click, type and search, or follow i
 
 **Detailed description**
 
-Open Yogi on a webpage and tell it what you want to do in English or Korean. If you ask “Where is the search box?”, its colored cursor points to the field so you can take it from there. If you ask “Type ‘otter’ in the search box and stop there,” Yogi can enter the word and leave the search button for you.
+Open Yogi from Chrome’s Side Panel on any tab—including New Tab and Chrome Web Store—or click the optional frosted corner Yogi button on normal websites, and tell it what you need in English or Korean.
 
-For tasks with several steps, Yogi reads the controls on the page, takes an allowed action, and checks what changed before continuing. You choose how much it can do. Press Esc to stop. Payments, sending messages, and deletion stay in your hands.
+In Guide Only mode, Yogi draws crisp visual boxes, bottom subtitles, and a clear purple cursor pointing straight to what you need. In Automatic mode, Yogi reads controls, uses adaptive numbered visual grounding and live web search when needed, checks what changed after each action, and finishes multi-step tasks cleanly. Press Esc or move your mouse anytime to take over. Payments, sending messages, deletions, and password/card entry always wait for your OK.
 
-You can type a request or talk to Yogi in real-time voice mode in English or Korean. Sign in with Google to run 10 browser tasks per month for free. Pro (KRW 4,900/month or KRW 53,900/year) provides a monthly KRW 4,500 AI budget for longer multi-step tasks with zero overage billing. Settings shows your remaining allowance, reset time, and subscription options.
+Sign in with Google to run 10 browser tasks per month for free (1 active task at a time). Pro (KRW 4,900/month or KRW 53,900/year) provides a monthly KRW 4,500 AI budget with zero overage billing and lets you run up to 4 concurrent tasks across separate tabs simultaneously. Settings shows your remaining allowance, reset date, and subscription options.
 
-To carry out a request, Yogi sends the request and relevant page content to the Yogi service and its AI provider. When you enable visual control, this can include cropped controls or drawings from the task tab. Your conversation history syncs to your Yogi account.
+To carry out a request, Yogi sends the request, relevant page control metadata, and temporary numbered viewport snapshots when needed to the Yogi service and OpenAI. Live voice mode connects your microphone only while active and releases it immediately when stopped.
 
 **Single purpose**
 
@@ -52,14 +54,15 @@ Paste each explanation into the field with the matching name.
 | Field | English explanation |
 | --- | --- |
 | activeTab | When a user opens Yogi from the toolbar or its shortcut, Yogi needs temporary access to that tab to identify visible controls, display its cursor and guide the user through the requested task. |
-| alarms | A task can pause while Yogi waits for the user to allow access to a destination site. An alarm wakes the extension when that request expires so Yogi can clear it, even if the background worker went to sleep. |
-| debugger | For automatic or approval-based tasks, Yogi reads accessible states of eligible controls in the task tab and checks the selected element before acting. When the user enables visual control, Yogi attaches to the task tab to capture its visible surface and send pointer or keyboard input. This lets it click or drag controls such as sliders and drawing canvases. Yogi processes the capture locally to prepare task imagery and detaches when control ends. |
-| Host permission | The required Supabase host handles Google sign-in, synced conversations, plan and usage checks, checkout setup and AI requests. Optional HTTP and HTTPS site access lets Yogi display its panel on approved sites and continue a requested task after a page or tab change. |
-| identity | Yogi starts a Google sign-in flow through Supabase and uses Chrome's identity API to receive the sign-in result in the extension. This connects the user to their saved conversations and usage allowance. |
-| offscreen | When the user turns on voice input, an offscreen extension document handles microphone input and speech recognition. It returns the recognized request to the listening panel so the user can speak a task on a webpage. |
-| scripting | Yogi injects its packaged scripts into the permitted task page to read visible controls, draw the guide cursor and perform actions the user requested, such as entering text or selecting a button. |
-| storage | Yogi stores the sign-in session, preferences and a local copy of conversations. It also keeps temporary task state so it can resume the correct task after navigation. |
-| tabs | With this optional permission, Yogi can read tab URLs in the working window to find a requested destination or identify a tab opened by the task, then continue on the matching tab. |
+| debugger | During automatic or approval-based browser tasks, Yogi attaches Chrome's debugger only as a trusted input fallback (click, text entry, keyboard) when custom web controls ignore standard DOM events, and detaches immediately once the action completes. |
+| Host permission | The Supabase host handles Google sign-in, plan and usage checks, Groble checkout setup, and server-side AI step and ephemeral voice token requests. The OpenAI host is used solely by the offscreen WebRTC voice host to exchange SDP with a short-lived server-minted token when the user explicitly starts live voice mode. Optional HTTP and HTTPS site access lets Yogi display its companion panel on approved sites and continue a requested task across page or tab changes. |
+| identity | Yogi starts a Google sign-in flow through Supabase and uses Chrome's identity API to receive the sign-in result in the extension. This connects the user to their account and usage allowance. |
+| offscreen | When the user explicitly activates live voice mode, an offscreen extension document acquires the microphone and maintains a low-latency WebRTC audio connection to OpenAI's Realtime API using a short-lived ephemeral token, releasing the microphone immediately when stopped or closed. |
+| scripting | Yogi injects its packaged Shadow DOM scripts into the permitted task page to read visible controls, draw the guide cursor and visual annotations, optionally display the corner launcher button, and perform actions the user requested. |
+| sidePanel | Yogi provides a first-class Chrome Side Panel so users can open Yogi cleanly from the toolbar icon or shortcut on any tab—including New Tab and internal Chrome pages—view live step checklists, and manage parallel Pro tasks across tabs without scripting restricted pages. |
+| storage | Yogi stores the sign-in session (restricted to trusted extension contexts), preferences (theme, language, action mode, voice style, corner launcher toggle), and temporary session task state so tasks resume cleanly across navigations. |
+| tabs | With this optional permission, Yogi can read tab URLs in the working window to find a requested destination or follow a new tab opened by the task, then continue on the matching tab. |
+| webNavigation | Yogi listens to navigation completion and SPA history updates on the active task tab so multi-step tasks continue seamlessly after page loads or redirects without stalling. |
 
 **Publisher data-use review**
 
@@ -75,13 +78,14 @@ Review Google's data categories against the linked privacy policy and the upload
 
 | 권한 | 사용 이유 |
 | --- | --- |
-| `activeTab`, `scripting` | 사용자가 요기를 연 웹 탭에서 화면 요소를 읽고 패널과 커서를 표시하며 허용된 조작을 수행합니다. |
-| `storage` | Google 로그인 세션, 환경설정, 대화 기록과 작업을 이어가는 데 필요한 상태를 보관합니다. |
-| `alarms` | 목적지 사이트의 접근 확인 시간이 끝나면 서비스 워커를 깨워 해당 요청을 정리합니다. |
-| `offscreen` | 사용자가 음성 입력이나 받아쓰기를 켰을 때만 확장의 마이크 권한으로 음성을 인식하고 요청한 문서에 결과를 전달합니다. |
+| `activeTab`, `scripting` | 사용자가 요기를 연 웹 탭에서 화면 요소를 읽고 Shadow DOM 패널과 커서를 표시하며 허용된 조작을 수행합니다. |
+| `storage` | Google 로그인 세션(신뢰 컨텍스트 제한), 언어·테마·작업 방식 설정 및 페이지 이동 중 작업 복원 상태를 보관합니다. |
+| `webNavigation` | 작업 중인 탭의 페이지 이동·리디렉션·SPA 전환 완료 시점을 감지해 중단 없이 다음 단계를 이어갑니다. |
+| `debugger` | 일반 DOM 이벤트에 반응하지 않는 웹 컨트롤에 신뢰 입력(클릭·텍스트·키) 폴백을 수행할 때만 일시적으로 연결하고 즉시 해제합니다. |
+| `offscreen` | 사용자가 실시간 음성 모드를 켰을 때만 마이크와 OpenAI Realtime WebRTC 오디오를 연결하고 종료 즉시 마이크를 해제합니다. |
 | `identity` | 사용자가 시작한 Google 로그인을 확장으로 돌려받습니다. |
-| Supabase 프로젝트 호스트 | 로그인, 대화 동기화, 이용권·사용량 조회, 결제창 생성과 모델 요청에 사용합니다. |
-| 선택적 `tabs`, HTTP(S) 사이트 권한 | 사용자가 허용하면 작업 대상 탭을 찾아 페이지 이동 뒤에 이어가거나 사이트에 접힌 요기 로고를 표시합니다. |
+| Supabase / OpenAI 호스트 | Supabase는 로그인·이용량·결제·AI 단계 요청 및 임시 음성 토큰 발급에, OpenAI 호스트는 실시간 음성 WebRTC SDP 교환에만 사용합니다. |
+| 선택적 `tabs`, HTTP(S) 사이트 권한 | 사용자가 허용하면 다른 페이지나 새 탭으로 이어지는 작업을 매끄럽게 계속 수행합니다. |
 
 실행 코드는 ZIP에 포함됩니다. 모델이 반환한 JSON의 행동과 대상은 확장이 검증하며, 실행 가능한 행동은 패키지에 정의되어 있습니다.
 

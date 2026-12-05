@@ -17,6 +17,7 @@
   const plansCompare = document.getElementById('plansCompare');
   const billingError = document.getElementById('billingError');
   const voiceSelect = document.getElementById('voiceSelect');
+  const cornerBtns = [...document.querySelectorAll('[data-corner-val]')];
   const themeBtns = [...document.querySelectorAll('[data-theme-val]')];
   const langBtns = [...document.querySelectorAll('[data-lang-val]')];
   const modeRadios = [...document.querySelectorAll('input[name="actionMode"]')];
@@ -40,6 +41,11 @@
   function applyTheme(next) {
     document.documentElement.dataset.theme = next;
     themeBtns.forEach((btn) => btn.setAttribute('aria-pressed', String(btn.dataset.themeVal === next)));
+  }
+
+  function applyCornerLauncher(enabled) {
+    const val = enabled ? 'on' : 'off';
+    cornerBtns.forEach((btn) => btn.setAttribute('aria-pressed', String(btn.dataset.cornerVal === val)));
   }
 
   function renderAccount(data) {
@@ -144,6 +150,28 @@
     flashSaved();
   });
 
+  cornerBtns.forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const enable = btn.dataset.cornerVal === 'on';
+      if (enable) {
+        try {
+          const has = await chrome.permissions.contains({ origins: ['https://*/*', 'http://*/*'] });
+          if (!has) {
+            const granted = await chrome.permissions.request({
+              origins: ['https://*/*', 'http://*/*'],
+              permissions: ['tabs'],
+            });
+            if (!granted) return;
+          }
+        } catch {}
+      }
+      applyCornerLauncher(enable);
+      await chrome.storage.sync.set({ cornerLauncherEnabled: enable });
+      await chrome.runtime.sendMessage({ type: 'YOGI_SYNC_CORNER_LAUNCHER' }).catch(() => {});
+      flashSaved();
+    });
+  });
+
   themeBtns.forEach((btn) => {
     btn.addEventListener('click', async () => {
       const next = btn.dataset.themeVal;
@@ -172,12 +200,13 @@
   (async function init() {
     locale = await i18n.getLocale();
     try {
-      const prefs = await chrome.storage.sync.get(['actionMode', 'voiceStyle', 'theme']);
+      const prefs = await chrome.storage.sync.get(['actionMode', 'voiceStyle', 'theme', 'cornerLauncherEnabled']);
       const mode = ['auto', 'ask', 'guide'].includes(prefs?.actionMode) ? prefs.actionMode : 'auto';
       const checkedRadio = modeRadios.find((r) => r.value === mode);
       if (checkedRadio) checkedRadio.checked = true;
       voiceSelect.value = ['gentle', 'calm', 'bright', 'warm'].includes(prefs?.voiceStyle) ? prefs.voiceStyle : 'gentle';
       applyTheme(prefs?.theme || 'system');
+      applyCornerLauncher(prefs?.cornerLauncherEnabled !== false);
     } catch {}
     applyStrings();
     await loadAccount();
