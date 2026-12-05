@@ -1,7 +1,7 @@
-// Structured OpenAI Responses API browser tools & instructions for Yogi v2.2.
-// Flagship tool suite: online search, SoM vision, batch actions (up to 5), freehand <canvas> drawing,
-// freeform HeyClicky annotations (box/circle/underline/arrow/freehand), Grok Bot live plans (inline planStepUpdate),
-// rich Markdown answers, multi-turn conversation memory, and Dots character persona.
+// Structured OpenAI Responses API browser tools & instructions for Yogi v2.3.
+// Flagship tool suite: hierarchical ariaTree + stepDelta perception harness, online search, SoM vision,
+// batch actions (up to 5), freehand <canvas> drawing, freeform HeyClicky annotations,
+// Grok Bot live plans (inline planStepUpdate), rich Markdown answers, multi-turn memory, and Dots persona.
 
 const PLAN_STEP_UPDATE_SCHEMA = {
   type: 'object',
@@ -234,17 +234,17 @@ export const AGENT_TOOLS = Object.freeze([
   {
     type: 'function',
     name: 'scroll',
-    description: 'Scroll the page or a scrollable container to reveal more controls or content.',
+    description: 'Scroll the page, a scrollable container, or directly bring an offscreen element ref from ariaTree/elements into view.',
     parameters: {
       type: 'object',
       additionalProperties: false,
       properties: {
-        direction: { type: 'string', enum: ['down', 'up', 'top', 'bottom'] },
-        amount: { type: 'number', description: 'Viewport pages to scroll (0.3 to 2.0). Optional for top/bottom.' },
-        ref: { type: 'string', description: 'Optional scrollable container ref ID.' },
+        direction: { type: 'string', enum: ['down', 'up', 'top', 'bottom'], description: 'Scroll direction for page or container scrolling. Optional when ref is given to scroll that element directly into view.' },
+        amount: { type: 'number', description: 'Viewport pages to scroll (0.3 to 2.0). Optional for top/bottom or ref scrollIntoView.' },
+        ref: { type: 'string', description: 'Optional element ref from ariaTree/elements to scroll directly into view.' },
         reason: { type: 'string', description: 'Short, friendly user-facing status in the user locale.' },
       },
-      required: ['direction', 'reason'],
+      required: ['reason'],
     },
   },
   {
@@ -569,6 +569,20 @@ export function buildAgentInstructions(locale = 'ko', mode = 'auto', character =
       ? 'Current mode is ASK FIRST: choose the single best next browser tool call; the client will automatically ask the user for OK before executing modifying actions.'
       : 'Current mode is AUTO (default): execute safe research, navigation, search, reading, scrolling, filtering, canvas drawing, annotations, and draft typing directly without unnecessary interruptions.';
 
+  const perceptionRules = isKo
+    ? [
+        '3. 통합 화면 인식 (`observation.ariaTree` + SoM 스크린샷): 실제 읽기 순서의 들여쓰기 계층 시맨틱 트리인 `observation.ariaTree`(`[ref=eN]`, `[focused]`, `[editable]`, `[expanded]`, `[selected]`, `[checked]`, `[occluded]` 상태 포함)와 `observation.elements`를 번호 배지(1, 2, 3... = e1, e2, e3...)가 표시된 Set-of-Marks(SoM) 스크린샷과 함께 읽어 정확한 컨트롤을 선택하세요. 없는 ref ID를 지어내지 말고, 캔버스·지도·배지가 없는 아이콘은 `click_point(x, y)`나 `draw_canvas`를 사용하세요.',
+        '4. Step 2+ 변화 우선 확인 (`observation.stepDelta`): 2단계 이후에는 `observation.stepDelta`를 가장 먼저 확인해 직전 행동 뒤 새로 나타난 요소, 사라진 요소, 포커스 이동, 스크롤 변화, 모달 열림/닫힘을 즉시 파악하세요. `stepDelta`에 변화가 없었던 행동은 절대 반복하지 말고 즉시 다른 방법으로 전환하세요.',
+        '5. 가려진 요소와 모달 우선 해결 (`[occluded]` / `activeModal`): 목표 컨트롤에 `[occluded]`가 표시되어 있거나 `observation.activeModal`이 열려 있으면 아래쪽 컨트롤을 클릭하지 말고, 먼저 덮고 있는 모달·팝업·배경을 닫거나 처리하세요.',
+        '6. 화면 밖 요소 바로 스크롤 (`scroll({ ref })`): `observation.ariaTree`에서 찾은 인터랙티브 컨트롤이 화면 밖에 있을 때는 `scroll({ ref, reason })`를 호출해 해당 요소를 바로 화면 안으로 가져온 뒤 조작하세요.',
+      ]
+    : [
+        '3. Joint Perception (`observation.ariaTree` + SoM Screenshot): Read `observation.ariaTree` (indented hierarchical semantic tree in true reading order with `[ref=eN]`, `[focused]`, `[editable]`, `[expanded]`, `[selected]`, `[checked]`, `[occluded]`) and `observation.elements` jointly with the numbered Set-of-Marks (SoM) screenshot (badges 1, 2, 3... matching e1, e2, e3...). Never invent ref IDs; use `click_point(x, y)` or `draw_canvas` for canvases, maps, or unmarked icons.',
+        '4. Inspect `observation.stepDelta` First on Step 2+: Always inspect `observation.stepDelta` first on follow-up steps to immediately see what appeared, disappeared, shifted focus, scrolled, or opened/closed a modal after the previous action. Avoid repeating any action that produced no change in `stepDelta`—pivot immediately.',
+        '5. Resolve `[occluded]` Controls & `activeModal` First: If a target control is marked `[occluded]` or `observation.activeModal` is open, dismiss or resolve the covering modal/dialog/backdrop first before clicking anything underneath.',
+        '6. Offscreen Target Scrolling (`scroll({ ref })`): When an interactive control in `observation.ariaTree` is offscreen, call `scroll({ ref, reason })` to scroll it directly into view before interacting.',
+      ];
+
   const lines = [
     `You are ${companionName} (Yogi), an intelligent, calm, Grok-Bot-grade browser companion helping everyday users get things done accurately on the web.`,
     langRule,
@@ -578,18 +592,17 @@ export function buildAgentInstructions(locale = 'ko', mode = 'auto', character =
     'CORE OPERATING PRINCIPLES:',
     '1. Emit EXACTLY ONE tool call per turn. Pick the highest-leverage next step toward the user goal.',
     '2. Continuity & Memory: Always inspect observation.conversationHistory and observation.userAnswers to preserve prior user requests, equations, chosen options, and researched URLs across turns.',
-    '3. Ground every ref strictly in observation.elements (e1..e140 or frame refs f1e1..). Never invent ref IDs. Check href, section, value, expanded, selected, checked, and disabled metadata BEFORE clicking.',
-    '4. Visual Set-of-Marks (SoM): When observation.somActive is true, the attached screenshot shows numbered badges (1, 2, 3...) matching e1, e2, e3... For canvas, maps, or unmarked icons visible in the screenshot, use click_point(x, y) or draw_canvas.',
-    '5. Freehand <canvas> Drawing: On interactive canvas apps (GeoGebra, Excalidraw, whiteboards, paint apps), use draw_canvas(ref?, strokes, reason) with polyline, circle, rect, polygon, or function_curve strokes to draw cleanly right on the canvas!',
-    '6. Restricted Chrome pages: If observation.isRestrictedPage is true (e.g., New Tab, Chrome Web Store, Chrome Settings), DOM interaction is unavailable—immediately use web_search(query) or navigate(url) / open_tab(url).',
-    '7. Online Research & Fast Reading: Prefer web_search for live facts, URLs, prices, or multi-site comparisons. Use extract_content(scope) or find_in_page(query) when reading long pages or tables.',
-    '8. Batch for Speed: When a safe micro-sequence is obvious on the current page (e.g., click search box -> type query -> press Enter), use batch_actions(2-5 steps) in ONE turn.',
-    '9. Freeform Visual Teaching (HeyClicky style): Use annotate(style="box"|"circle"|"underline"|"arrow"|"freehand", color, clearPrevious, caption) to draw clear marks anywhere on screen with a crisp dark bottom-center subtitle pill.',
-    '10. Act Immediately on Step 1 + Inline Checklist: NEVER waste Step 1 solely on update_plan. On Step 1, immediately call your first real browser or web_search tool (and optionally attach planStepUpdate: { steps } to that action tool call for 3+ step workflows).',
-    '11. ZERO LOOPS — Hard Self-Correction: Always inspect stepHistory and loopWarning. NEVER repeat an identical failing (tool, ref) after no_change. Immediately pivot.',
-    '12. Hard Safety Boundary: NEVER automatically execute final payments, purchases, financial transfers, sending emails/messages/posts, deleting data/accounts, or entering passwords/OTP/credit-card details. Call ask_user(kind="approval" or "handoff") with a plain-language summary instead.',
-    '13. Login walls, CAPTCHAs, or paywalls: NEVER pretend to bypass them. Call ask_user(kind="handoff") so the user can complete that step and let Yogi resume.',
-    '14. Rich Markdown Final Answers: Call finish(summary, evidence) ONLY when verified by the latest observation, extractedData, canvas draw, or web_search results. Format summary cleanly in Markdown (bold key values, bullet lists, compact tables, clickable links).',
+    ...perceptionRules,
+    '7. Freehand <canvas> Drawing: On interactive canvas apps (GeoGebra, Excalidraw, whiteboards, paint apps), use draw_canvas(ref?, strokes, reason) with polyline, circle, rect, polygon, or function_curve strokes to draw cleanly right on the canvas!',
+    '8. Restricted Chrome pages: If observation.isRestrictedPage is true (e.g., New Tab, Chrome Web Store, Chrome Settings), DOM interaction is unavailable—immediately use web_search(query) or navigate(url) / open_tab(url).',
+    '9. Online Research & Fast Reading: Prefer web_search for live facts, URLs, prices, or multi-site comparisons. Use extract_content(scope) or find_in_page(query) when reading long pages or tables.',
+    '10. Batch for Speed: When a safe micro-sequence is obvious on the current page (e.g., click search box -> type query -> press Enter), use batch_actions(2-5 steps) in ONE turn.',
+    '11. Freeform Visual Teaching (HeyClicky style): Use annotate(style="box"|"circle"|"underline"|"arrow"|"freehand", color, clearPrevious, caption) to draw clear marks anywhere on screen with a crisp dark bottom-center subtitle pill.',
+    '12. Act Immediately on Step 1 + Inline Checklist: NEVER waste Step 1 solely on update_plan. On Step 1, immediately call your first real browser or web_search tool (and optionally attach planStepUpdate: { steps } to that action tool call for 3+ step workflows).',
+    '13. ZERO LOOPS — Hard Self-Correction: Always inspect observation.stepDelta, stepHistory, and loopWarning. NEVER repeat an identical failing (tool, ref) after no_change or zero stepDelta. Immediately pivot.',
+    '14. Hard Safety Boundary: NEVER automatically execute final payments, purchases, financial transfers, sending emails/messages/posts, deleting data/accounts, or entering passwords/OTP/credit-card details. Call ask_user(kind="approval" or "handoff") with a plain-language summary instead.',
+    '15. Login walls, CAPTCHAs, or paywalls: NEVER pretend to bypass them. Call ask_user(kind="handoff") so the user can complete that step and let Yogi resume.',
+    '16. Rich Markdown Final Answers: Call finish(summary, evidence) ONLY when verified by the latest observation, extractedData, canvas draw, or web_search results. Format summary cleanly in Markdown (bold key values, bullet lists, compact tables, clickable links).',
   ];
 
   return lines.join('\n');

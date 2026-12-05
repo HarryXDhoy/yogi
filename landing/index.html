@@ -15,7 +15,7 @@
 <meta property="og:image:type" content="image/png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="요기 v2.2 크롬 AI 동반자">
+<meta property="og:image:alt" content="요기 v2.3 크롬 AI 동반자">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="요기 · 크롬 AI 브라우저 동반자">
 <meta name="twitter:description" content="말로 부탁하면 크롬에서 직접 찾고, 그리고, 정리하는 AI 동반자">
@@ -255,11 +255,6 @@
     align-items: center;
     gap: 10px;
   }
-  .hero-note {
-    margin-top: 14px;
-    font-size: 12.5px;
-    color: var(--dim);
-  }
   .hero-editorial {
     font-size: clamp(17px, 1.65vw, 20px);
     line-height: 1.55;
@@ -434,9 +429,6 @@
   }
   .video-caption {
     padding: 2px 4px 0;
-    display: flex;
-    justify-content: space-between;
-    gap: 12px;
     font-size: 12.5px;
     color: var(--muted);
   }
@@ -544,27 +536,7 @@
     color: var(--muted);
     line-height: 1.58;
   }
-  .check-list { display: flex; flex-direction: column; gap: 9px; }
-  .check-row {
-    display: flex;
-    align-items: center;
-    gap: 9px;
-    font-size: 13.5px;
-    color: var(--body);
-  }
-  .check-icon {
-    width: 18px;
-    height: 18px;
-    border-radius: 50%;
-    background: var(--done);
-    color: #fff;
-    display: grid;
-    place-items: center;
-    flex: none;
-    font-size: 11px;
-    font-weight: 700;
-  }
-  .mini-mock-url { font-size: 11.5px; color: var(--dim); margin-bottom: 8px; }
+  .mini-mock-url { font-size: 11.5px; color: var(--dim); }
   .mini-pill {
     display: inline-flex;
     align-items: center;
@@ -584,6 +556,74 @@
     justify-content: space-between;
     gap: 10px;
     margin-bottom: 12px;
+  }
+  .bento-visual-track {
+    position: relative;
+    height: 44px;
+    border-radius: 12px;
+    background: var(--stage);
+    border: 1px solid var(--border);
+    padding: 0 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    overflow: hidden;
+  }
+  .bento-visual-track svg { flex: none; }
+  .bento-target-ring {
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    border: 2px solid var(--yogi);
+    box-shadow: 0 0 0 5px var(--yogi-soft);
+  }
+  .mini-md-rows {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+  .mini-md-row {
+    display: grid;
+    grid-template-columns: 0.9fr 1.1fr 0.6fr;
+    gap: 8px;
+    padding: 6px 8px;
+    border-radius: 8px;
+    background: var(--stage);
+    border: 1px solid var(--border);
+  }
+  .mini-md-row span {
+    display: block;
+    height: 6px;
+    border-radius: 9999px;
+    background: var(--line-strong);
+  }
+  .mini-md-row.head span { background: var(--yogi); opacity: 0.65; }
+  .mini-canvas-box {
+    border-radius: 12px;
+    background: var(--stage);
+    border: 1px solid var(--border);
+    padding: 8px 12px;
+  }
+  .mini-tab-dots {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 9px 12px;
+    border-radius: 12px;
+    background: var(--stage);
+    border: 1px solid var(--border);
+  }
+  .mini-tab-swatches {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+  }
+  .mini-tab-swatches i {
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    display: block;
   }
   .control-dot-badge {
     display: inline-flex;
@@ -625,32 +665,37 @@
     50% { transform: scaleY(1); }
   }
 
-  /* 6. Stacked Editorial Before/After Case Cards */
-  .cases-stack {
-    display: flex;
-    flex-direction: column;
+  /* 6. High-Contrast Before/After Workflow Cards */
+  .cases-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 18px;
   }
   .case-card {
     background: var(--surface);
     border: 1px solid var(--border);
-    border-radius: 26px;
-    padding: 30px;
-    display: grid;
-    grid-template-columns: 1.05fr 0.95fr;
-    gap: 28px;
+    border-radius: 24px;
+    padding: 26px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  .case-top {
+    display: flex;
     align-items: center;
-  }
-  .case-left h3 {
-    font-size: 24px;
-    font-weight: 700;
-    letter-spacing: -0.03em;
-    margin: 8px 0 18px;
-  }
-  .ba-grid {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
     gap: 10px;
+  }
+  .case-card h3 {
+    font-size: 20px;
+    font-weight: 700;
+    line-height: 1.28;
+    letter-spacing: -0.025em;
+  }
+  .ba-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin-top: auto;
   }
   .ba-box {
     padding: 13px 15px;
@@ -667,29 +712,7 @@
     margin-bottom: 4px;
   }
   .ba-box.after .ba-label { color: var(--done); }
-  .ba-text { font-size: 13px; color: var(--body); line-height: 1.45; }
-
-  .case-right {
-    background: var(--elevated);
-    border: 1px solid var(--border);
-    border-radius: 20px;
-    padding: 20px;
-    display: flex;
-    flex-direction: column;
-    gap: 14px;
-  }
-  .case-pet-bubble {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    padding: 10px 14px;
-    border-radius: 16px;
-    background: var(--stage);
-    border: 1px solid var(--border);
-    font-size: 13px;
-    font-weight: 550;
-    color: var(--ink);
-  }
+  .ba-text { font-size: 13.5px; color: var(--body); line-height: 1.45; }
 
   /* 7. Interactive Dots Character Studio (6 shapes) */
   .studio-shell {
@@ -864,7 +887,6 @@
     color: var(--done);
     min-height: 18px;
   }
-  .price-sub { font-size: 13px; color: var(--muted); }
   .price-list {
     list-style: none;
     padding: 12px 0 0;
@@ -877,12 +899,6 @@
     color: var(--body);
   }
   .price-list li::before { content: '✓ '; color: var(--done); font-weight: 700; }
-  .price-note {
-    margin-top: 18px;
-    font-size: 13.5px;
-    color: var(--muted);
-    text-align: center;
-  }
 
   /* Footer */
   footer {
@@ -906,7 +922,7 @@
     .hero-split,
     .stage-workspace,
     .bento,
-    .case-card,
+    .cases-grid,
     .price-grid,
     .studio-shell { grid-template-columns: 1fr; }
     .stage-sidebar {
@@ -917,7 +933,6 @@
     }
     .stage-tab { width: auto; flex: none; }
     .parade-track { grid-template-columns: repeat(4, minmax(68px, 1fr)); }
-    .ba-grid { grid-template-columns: 1fr; }
     .hero { padding: 48px 0 36px; }
     section.block { padding: 60px 0; }
   }
@@ -945,9 +960,21 @@
     <div class="wrap nav-inner">
       <a class="brand" href="#">
         <svg width="24" height="24" viewBox="0 0 32 32" fill="none" aria-hidden="true">
-          <path d="M5 4L27 13L17.2 17.2L13 27L5 4Z" fill="#885CF5"/>
-          <rect x="10.2" y="10.2" width="2.4" height="4.5" rx="1.2" fill="#FFFFFF"/>
-          <rect x="14.4" y="10.2" width="2.4" height="4.5" rx="1.2" fill="#FFFFFF"/>
+          <defs>
+            <linearGradient id="yogiBrandGrad" x1="4.5" y1="4.5" x2="27.5" y2="27.5" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#9b76f7"/>
+              <stop offset="52%" stop-color="#885cf5"/>
+              <stop offset="100%" stop-color="#754fd3"/>
+            </linearGradient>
+            <radialGradient id="yogiBrandSheen" cx="8.5" cy="7.5" r="14" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#ffffff" stop-opacity="0.28"/>
+              <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+            </radialGradient>
+          </defs>
+          <path d="M 6.2 5.0 C 5.2 4.6 4.4 5.4 4.8 6.4 L 11.4 26.2 C 11.9 27.5 13.7 27.6 14.4 26.4 L 17.6 19.8 C 18.0 19.0 18.7 18.4 19.6 18.0 L 26.4 14.9 C 27.7 14.3 27.6 12.4 26.3 11.9 Z" fill="url(#yogiBrandGrad)"/>
+          <path d="M 6.2 5.0 C 5.2 4.6 4.4 5.4 4.8 6.4 L 11.4 26.2 C 11.9 27.5 13.7 27.6 14.4 26.4 L 17.6 19.8 C 18.0 19.0 18.7 18.4 19.6 18.0 L 26.4 14.9 C 27.7 14.3 27.6 12.4 26.3 11.9 Z" fill="url(#yogiBrandSheen)"/>
+          <rect x="10.45" y="10.7" width="2.3" height="4.6" rx="1.15" fill="#ffffff"/>
+          <rect x="14.65" y="10.7" width="2.3" height="4.6" rx="1.15" fill="#ffffff"/>
         </svg>
         <span>요기</span>
       </a>
@@ -978,19 +1005,18 @@
           <div>
             <div class="kicker">
               <span class="kicker-dot"></span>
-              <span>YOGI V2.2 | 크롬 브라우저 AI 동반자</span>
+              <span>YOGI V2.3 | 크롬 브라우저 AI 동반자</span>
             </div>
             <h1>말로 부탁하면, 요기가 크롬에서 직접 해결해요.</h1>
             <div class="hero-cta">
               <a class="btn btn-primary" href="https://chromewebstore.google.com/detail/klhgppkgfeldolidgodhgfnchoakdbol" target="_blank" rel="noopener noreferrer">Chrome에 무료로 추가 · 7일 Pro 체험</a>
               <a class="btn btn-secondary" href="#pricing">요금제 보기</a>
             </div>
-            <p class="hero-note">Google 로그인만으로 월 10건 무료 · 결제·전송·삭제·비밀번호는 항상 먼저 물어봅니다.</p>
           </div>
 
           <p class="hero-editorial">
             <span class="hero-editorial-strong">복잡한 웹사이트에서 버튼을 찾고, 표를 마크다운으로 정리하고, 캔버스에 그래프를 그립니다.</span>
-            <span class="hero-editorial-muted">여러 탭을 동시에 실행하면서도 결제·전송·삭제 앞에서는 항상 멈춰 확인을 기다리는 차분한 브라우저 동반자입니다.</span>
+            <span class="hero-editorial-muted">여러 탭을 동시에 실행하면서도 결제·전송·삭제 앞에서는 항상 멈춰 확인을 기다립니다.</span>
           </p>
         </div>
 
@@ -1064,8 +1090,7 @@
                 </video>
               </div>
               <div class="video-caption">
-                <span>이해를 돕기 위한 예시 화면(모두의 백과 &amp; 수학 캔버스)에서 실제 요기 v2.2 확장이 구동되는 녹화입니다.</span>
-                <span>HD 1280×720</span>
+                <span>실제 요기 크롬 확장 구동 녹화</span>
               </div>
             </div>
           </div>
@@ -1089,8 +1114,8 @@
             <!-- 1. Terracotta Cursor -->
             <button type="button" class="parade-pet" aria-label="Terracotta Cursor Yogi">
               <svg width="64" height="64" viewBox="0 0 32 32" fill="none">
-                <path d="M5 4L27 13L17.2 17.2L13 27L5 4Z" fill="#E06D53"/>
-                <g data-track-eyes><rect x="10.8" y="10.6" width="2.3" height="4.6" rx="1.15" fill="#131211"/><rect x="14.9" y="10.6" width="2.3" height="4.6" rx="1.15" fill="#131211"/></g>
+                <path d="M 6.2 5.0 C 5.2 4.6 4.4 5.4 4.8 6.4 L 11.4 26.2 C 11.9 27.5 13.7 27.6 14.4 26.4 L 17.6 19.8 C 18.0 19.0 18.7 18.4 19.6 18.0 L 26.4 14.9 C 27.7 14.3 27.6 12.4 26.3 11.9 Z" fill="#E06D53"/>
+                <g data-track-eyes><rect x="10.45" y="10.7" width="2.3" height="4.6" rx="1.15" fill="#131211"/><rect x="14.65" y="10.7" width="2.3" height="4.6" rx="1.15" fill="#131211"/></g>
               </svg>
               <span class="parade-shadow"></span>
             </button>
@@ -1166,59 +1191,87 @@
       <div class="wrap">
         <div class="sec-head" data-reveal>
           <div class="sec-eyebrow">What Yogi can do</div>
-          <h2>단순한 챗봇이 아닌, 화면 위에서 직접 움직이는 실행 하네스.</h2>
-          <p>사이드 패널에서 깔끔하게 대화하고, 웹페이지 위에서는 60fps 커서·자막·손그림으로 정확히 보여 줍니다.</p>
+          <h2>화면 위에서 직접 움직이는 브라우저 실행 하네스.</h2>
+          <p>사이드 패널에서 말로 부탁하면 60fps 커서·손그림·자막으로 바로 실행해요.</p>
         </div>
 
         <div class="bento">
           <article class="bento-card" data-reveal>
-            <h3>1–2초 고속 브라우저 실행 · 정확한 입력</h3>
-            <p>검색창과 리치 에디터까지 놓치지 않고 1–2초 내로 정확하게 입력하며, Esc 또는 마우스 움직임으로 언제든 즉시 제어권을 가져올 수 있어요.</p>
+            <h3>고속 브라우저 실행</h3>
+            <p>웹페이지에서 직접 클릭·입력하고, Esc나 마우스 움직임으로 즉시 제어권을 가져올 수 있어요.</p>
             <div class="bento-inner">
               <div class="bento-live-bar">
                 <span class="control-dot-badge">내가 제어 중</span>
                 <span class="mini-pill">1–2s / step</span>
               </div>
-              <div class="check-list">
-                <div class="check-row"><span class="check-icon">✓</span><span>검색칸·리치 에디터까지 정확한 직접 입력</span></div>
-                <div class="check-row"><span class="check-icon">✓</span><span>60fps 물리 곡선 커서 · 부드러운 클릭 리플</span></div>
+              <div class="bento-visual-track" aria-hidden="true">
+                <svg width="24" height="24" viewBox="0 0 32 32" fill="none">
+                  <path d="M 6.2 5.0 C 5.2 4.6 4.4 5.4 4.8 6.4 L 11.4 26.2 C 11.9 27.5 13.7 27.6 14.4 26.4 L 17.6 19.8 C 18.0 19.0 18.7 18.4 19.6 18.0 L 26.4 14.9 C 27.7 14.3 27.6 12.4 26.3 11.9 Z" fill="#885cf5"/>
+                  <rect x="10.45" y="10.7" width="2.3" height="4.6" rx="1.15" fill="#ffffff"/>
+                  <rect x="14.65" y="10.7" width="2.3" height="4.6" rx="1.15" fill="#ffffff"/>
+                </svg>
+                <svg width="160" height="24" viewBox="0 0 160 24" fill="none">
+                  <path d="M 6 18 C 46 2, 110 22, 154 12" stroke="#885cf5" stroke-width="2" stroke-dasharray="4 4" stroke-linecap="round" opacity="0.65"/>
+                </svg>
+                <span class="bento-target-ring"></span>
               </div>
             </div>
           </article>
 
           <article class="bento-card" data-reveal>
-            <h3>마크다운 요약 · 진행 체크리스트 · 대화 기록</h3>
-            <p>긴 페이지와 비교표를 표·굵기·코드 복사 버튼이 담긴 마크다운으로 정리하고, 이전 대화를 검색해 언제든 이어갈 수 있어요.</p>
+            <h3>마크다운 요약과 대화 기록</h3>
+            <p>긴 페이지와 비교표를 깔끔한 마크다운 표로 정리하고, 이전 대화를 언제든 이어갈 수 있어요.</p>
             <div class="bento-inner">
-              <div class="mini-mock-url">encyclopedia.example · 모두의 백과</div>
-              <div class="check-list">
-                <div class="check-row"><span class="check-icon">✓</span><span>검색칸 입력 및 비교표 핵심 항목 추출</span></div>
-                <div class="check-row"><span class="check-icon">✓</span><span>마크다운 표 + 복사 버튼으로 요약 완료</span></div>
-                <div class="check-row"><span class="check-icon">✓</span><span>대화 기록 자동 저장 · 검색 및 이어하기</span></div>
+              <div class="bento-live-bar">
+                <span class="mini-mock-url">encyclopedia.example</span>
+                <span class="mini-pill">Markdown</span>
+              </div>
+              <div class="mini-md-rows" aria-hidden="true">
+                <div class="mini-md-row head"><span></span><span></span><span></span></div>
+                <div class="mini-md-row"><span></span><span></span><span></span></div>
+                <div class="mini-md-row"><span></span><span></span><span></span></div>
               </div>
             </div>
           </article>
 
           <article class="bento-card" data-reveal>
-            <h3>캔버스 자유 손그림 · 화면 주석 · 선명한 자막</h3>
-            <p>지오지브라·화이트보드 같은 캔버스 위에서 직접 함수 곡선과 도형을 그리고, 화면 어디든 박스·원·화살표와 하단 자막으로 짚어 줘요.</p>
+            <h3>캔버스 손그림과 화면 주석</h3>
+            <p>캔버스에 곡선과 도형을 직접 그리고, 핵심 위치에 원·화살표와 자막을 띄워 보여 줘요.</p>
             <div class="bento-inner">
-              <span class="mini-pill">draw_canvas · annotate</span>
-              <p style="margin-top:10px;font-size:13.5px;color:var(--body)">“여기가 극댓값 (-1, 2)이에요! 삼차함수 곡선과 핵심 포인트를 화면에 바로 표시해 드릴게요.”</p>
+              <div class="bento-live-bar">
+                <span class="mini-pill">draw_canvas · annotate</span>
+                <span class="mini-mock-url">(-1, 2)</span>
+              </div>
+              <div class="mini-canvas-box" aria-hidden="true">
+                <svg width="100%" height="58" viewBox="0 0 260 58" fill="none">
+                  <line x1="12" y1="32" x2="248" y2="32" stroke="currentColor" opacity="0.14" stroke-width="1"/>
+                  <line x1="130" y1="6" x2="130" y2="52" stroke="currentColor" opacity="0.14" stroke-width="1"/>
+                  <path d="M 24 48 C 68 46, 78 12, 108 16 C 142 20, 162 46, 198 38 C 218 34, 230 18, 244 10" stroke="#885cf5" stroke-width="2.5" stroke-linecap="round"/>
+                  <circle cx="104" cy="16" r="8" stroke="#ef4444" stroke-width="2" fill="rgba(239,68,68,0.16)"/>
+                  <circle cx="104" cy="16" r="2.6" fill="#ef4444"/>
+                </svg>
+              </div>
             </div>
           </article>
 
           <article class="bento-card" data-reveal>
-            <h3>끊김 없는 실시간 음성 · 최대 6개 탭 동시 실행</h3>
-            <p>Alt+Shift+V로 어느 탭에서나 즉시 말하고 중간에 끼어들 수 있어요. Pro는 2개 탭, Max는 최대 6개 탭을 동시에 실행합니다.</p>
+            <h3>실시간 음성과 멀티탭 실행</h3>
+            <p>Alt+Shift+V로 바로 말하고, Pro는 2탭·Max는 최대 6탭에서 요기를 동시에 실행해요.</p>
             <div class="bento-inner">
               <div class="bento-live-bar">
                 <span class="mini-wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
                 <span class="mini-pill">Alt+Shift+V</span>
               </div>
-              <div class="check-list">
-                <div class="check-row"><span class="check-icon">✓</span><span>어느 탭에서나 Alt+Shift+V 실시간 양방향 음성</span></div>
-                <div class="check-row"><span class="check-icon">✓</span><span>Pro 동시 2탭 · Max 동시 6탭 병렬 작업 전환</span></div>
+              <div class="mini-tab-dots">
+                <span class="mini-tab-swatches" aria-hidden="true">
+                  <i style="background:#885cf5"></i>
+                  <i style="background:#4fbba8"></i>
+                  <i style="background:#4080ff"></i>
+                  <i style="background:#f97316"></i>
+                  <i style="background:#ef4444"></i>
+                  <i style="background:#f59e0b"></i>
+                </span>
+                <span class="mini-mock-url">2–6 Parallel Tabs</span>
               </div>
             </div>
           </article>
@@ -1228,102 +1281,75 @@
 
     <div class="wrap"><div class="gb-divider"></div></div>
 
-    <!-- 6. Stacked Editorial Before/After Case Cards -->
+    <!-- 6. High-Contrast Before/After Workflow Cards -->
     <section class="block" id="cases">
       <div class="wrap">
         <div class="sec-head" data-reveal>
           <div class="sec-eyebrow">Real Workflows</div>
-          <h2>실제 작업 흐름이 이렇게 달라집니다.</h2>
-          <p>복잡한 비교 조사부터 수학 그래프 작도, 다중 탭 반복 업무까지 요기가 차분하게 끝냅니다.</p>
+          <h2>반복 웹 작업이 이렇게 달라집니다.</h2>
+          <p>비교 조사, 캔버스 작도, 멀티탭 업무까지 차분하게 끝냅니다.</p>
         </div>
 
-        <div class="cases-stack">
+        <div class="cases-grid">
           <article class="case-card" data-reveal>
-            <div class="case-left">
+            <div class="case-top">
+              <svg width="26" height="26" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+                <circle cx="16" cy="16" r="12" fill="#885CF5"/>
+                <g data-track-eyes><rect x="11.5" y="13.5" width="2.4" height="4.8" rx="1.2" fill="#FFFFFF"/><rect x="18.1" y="13.5" width="2.4" height="4.8" rx="1.2" fill="#FFFFFF"/></g>
+              </svg>
               <span class="mini-pill">리서치 · 비교 요약</span>
-              <h3>여러 페이지를 일일이 열어 복사·정리하던 조사를 한 번에.</h3>
-              <div class="ba-grid">
-                <div class="ba-box">
-                  <div class="ba-label">Before</div>
-                  <div class="ba-text">탭 8개 오가며 수동 복사 · 18분 소요</div>
-                </div>
-                <div class="ba-box after">
-                  <div class="ba-label">After</div>
-                  <div class="ba-text">검색·비교표·출처 링크 자동 정리 · 42초 완료</div>
-                </div>
-              </div>
             </div>
-            <div class="case-right">
-              <div class="check-list">
-                <div class="check-row"><span class="check-icon">✓</span><span>검색 결과 핵심 항목 자동 추출</span></div>
-                <div class="check-row"><span class="check-icon">✓</span><span>마크다운 비교표 + 1클릭 복사 제공</span></div>
+            <h3>여러 탭 비교를 한 표로.</h3>
+            <div class="ba-stack">
+              <div class="ba-box">
+                <div class="ba-label">Before</div>
+                <div class="ba-text">탭 8개 수동 복사 · 18분</div>
               </div>
-              <div class="case-pet-bubble">
-                <svg width="26" height="26" viewBox="0 0 32 32" fill="none" aria-hidden="true">
-                  <circle cx="16" cy="16" r="12" fill="#885CF5"/>
-                  <g data-track-eyes><rect x="11.5" y="13.5" width="2.4" height="4.8" rx="1.2" fill="#FFFFFF"/><rect x="18.1" y="13.5" width="2.4" height="4.8" rx="1.2" fill="#FFFFFF"/></g>
-                </svg>
-                <span>“비교표를 마크다운으로 정리해 두었어요!”</span>
+              <div class="ba-box after">
+                <div class="ba-label">After</div>
+                <div class="ba-text">비교표·출처 자동 정리 · 42초</div>
               </div>
             </div>
           </article>
 
           <article class="case-card" data-reveal>
-            <div class="case-left">
-              <span class="mini-pill">학습 · 지오지브라 캔버스</span>
-              <h3>눈으로만 보던 설명 대신 캔버스 위에 직접 그려 줍니다.</h3>
-              <div class="ba-grid">
-                <div class="ba-box">
-                  <div class="ba-label">Before</div>
-                  <div class="ba-text">수식 입력과 그래프 해석에 막혀 시간 소요</div>
-                </div>
-                <div class="ba-box after">
-                  <div class="ba-label">After</div>
-                  <div class="ba-text">캔버스 직접 곡선 작도 + 극댓값 자막 안내</div>
-                </div>
-              </div>
+            <div class="case-top">
+              <svg width="26" height="26" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+                <path d="M16 4C20 4 22.5 6.8 22.5 9.8C25.5 9.8 28 12.2 28 16C28 19.8 25.5 22.2 22.5 22.2C22.5 25.2 20 28 16 28C12 28 9.5 25.2 9.5 22.2C6.5 22.2 4 19.8 4 16C4 12.2 6.5 9.8 9.5 9.8C9.5 6.8 12 4 16 4Z" fill="#4FBBA8"/>
+                <g data-track-eyes><rect x="11.5" y="13.5" width="2.4" height="4.8" rx="1.2" fill="#131211"/><rect x="18.1" y="13.5" width="2.4" height="4.8" rx="1.2" fill="#131211"/></g>
+              </svg>
+              <span class="mini-pill">캔버스 · 학습 작도</span>
             </div>
-            <div class="case-right">
-              <div class="check-list">
-                <div class="check-row"><span class="check-icon">✓</span><span>캔버스 좌표 계산 후 부드러운 곡선 작도</span></div>
-                <div class="check-row"><span class="check-icon">✓</span><span>코랄 박스·화살표·하단 자막으로 핵심 포인트 강조</span></div>
+            <h3>설명 대신 캔버스에 직접 작도.</h3>
+            <div class="ba-stack">
+              <div class="ba-box">
+                <div class="ba-label">Before</div>
+                <div class="ba-text">수식 입력과 그래프 해석 정체</div>
               </div>
-              <div class="case-pet-bubble">
-                <svg width="26" height="26" viewBox="0 0 32 32" fill="none" aria-hidden="true">
-                  <path d="M16 4C20 4 22.5 6.8 22.5 9.8C25.5 9.8 28 12.2 28 16C28 19.8 25.5 22.2 22.5 22.2C22.5 25.2 20 28 16 28C12 28 9.5 25.2 9.5 22.2C6.5 22.2 4 19.8 4 16C4 12.2 6.5 9.8 9.5 9.8C9.5 6.8 12 4 16 4Z" fill="#4FBBA8"/>
-                  <g data-track-eyes><rect x="11.5" y="13.5" width="2.4" height="4.8" rx="1.2" fill="#131211"/><rect x="18.1" y="13.5" width="2.4" height="4.8" rx="1.2" fill="#131211"/></g>
-                </svg>
-                <span>“(-1, 2) 극댓값 위치를 화면에 동그라미로 짚었어요!”</span>
+              <div class="ba-box after">
+                <div class="ba-label">After</div>
+                <div class="ba-text">곡선 직접 작도 + 극댓값 강조</div>
               </div>
             </div>
           </article>
 
           <article class="case-card" data-reveal>
-            <div class="case-left">
-              <span class="mini-pill">멀티탭 반복 업무 · 안전 확인</span>
-              <h3>속도는 빠르게, 결제·전송·삭제 앞에서는 항상 멈춤.</h3>
-              <div class="ba-grid">
-                <div class="ba-box">
-                  <div class="ba-label">Before</div>
-                  <div class="ba-text">한 번에 1창씩 수동 반복 입력</div>
-                </div>
-                <div class="ba-box after">
-                  <div class="ba-label">After</div>
-                  <div class="ba-text">최대 6탭 동시 실행 · 민감 작업 전 자동 일시정지</div>
-                </div>
-              </div>
+            <div class="case-top">
+              <svg width="26" height="26" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+                <rect x="4.5" y="4.5" width="23" height="23" rx="8.5" fill="#4080FF"/>
+                <g data-track-eyes><rect x="11.5" y="13.5" width="2.4" height="4.8" rx="1.2" fill="#131211"/><rect x="18.1" y="13.5" width="2.4" height="4.8" rx="1.2" fill="#131211"/></g>
+              </svg>
+              <span class="mini-pill">멀티탭 · 안전 확인</span>
             </div>
-            <div class="case-right">
-              <div class="check-list">
-                <div class="check-row"><span class="check-icon">✓</span><span>결제·전송·삭제·비밀번호 입력 시 확인 카드 대기</span></div>
-                <div class="check-row"><span class="check-icon">✓</span><span>질문 카드 안 직접 타이핑 답변 후 즉시 재개</span></div>
+            <h3>병렬은 빠르게, 민감 작업은 멈춤.</h3>
+            <div class="ba-stack">
+              <div class="ba-box">
+                <div class="ba-label">Before</div>
+                <div class="ba-text">한 창씩 수동 반복 입력</div>
               </div>
-              <div class="case-pet-bubble">
-                <svg width="26" height="26" viewBox="0 0 32 32" fill="none" aria-hidden="true">
-                  <rect x="4.5" y="4.5" width="23" height="23" rx="8.5" fill="#4080FF"/>
-                  <g data-track-eyes><rect x="11.5" y="13.5" width="2.4" height="4.8" rx="1.2" fill="#131211"/><rect x="18.1" y="13.5" width="2.4" height="4.8" rx="1.2" fill="#131211"/></g>
-                </svg>
-                <span>“전송 전에 사용자 확인을 기다리고 있어요.”</span>
+              <div class="ba-box after">
+                <div class="ba-label">After</div>
+                <div class="ba-text">최대 6탭 실행 · 결제 전 자동 대기</div>
               </div>
             </div>
           </article>
@@ -1414,7 +1440,7 @@
         <div class="sec-head" data-reveal>
           <div class="sec-eyebrow">Pricing</div>
           <h2>$20 구독의 절반 이하 가격, 추가 요금 0원.</h2>
-          <p>한국(KRW)과 해외(USD) 모두 투명한 정액 예산으로 보호되며, 연간 선택 시 2개월 무료 혜택과 7일 무료 Pro 체험을 제공합니다.</p>
+          <p>투명한 정액 AI 예산, 연간 2개월 무료, 7일 무료 Pro 체험.</p>
         </div>
 
         <div class="pricing-bar" data-reveal>
@@ -1438,8 +1464,7 @@
               <span class="mini-pill" style="background:var(--elevated);color:var(--muted)">무료 시작</span>
             </div>
             <div class="price-val" id="lpFree">0원</div>
-            <div class="price-savings" id="lpFreeSave"></div>
-            <div class="price-sub">0원 · 월 10건 · 매달 1일 초기화</div>
+            <div class="price-savings" id="lpFreeSave" style="color:var(--muted);font-weight:500">매달 1일 초기화</div>
             <ul class="price-list">
               <li>월 10건 브라우저 작업 · 동시 1탭</li>
               <li>마크다운 요약 · 캔버스 그리기 · 대화 기록</li>
@@ -1456,12 +1481,11 @@
             </div>
             <div class="price-val" id="lpPro"></div>
             <div class="price-savings" id="lpProSave"></div>
-            <div class="price-sub" id="lpProSub">월 9,900원 · 연 99,000원 (USD $7.99 / $79.90)</div>
             <ul class="price-list">
-              <li>월 AI 예산 8,900원 (매월 결제일 초기화 · 초과 과금 없음)</li>
-              <li>최대 2개 탭 동시 자동 실행</li>
-              <li>최대 256단계 긴 작업 · 음성 한도 2배 확대</li>
-              <li>전체 6종 캐릭터 + 커스텀 펫(.codex-pet.zip) 업로드</li>
+              <li>월 AI 예산 8,900원 · 초과 과금 없음</li>
+              <li>최대 2개 탭 동시 실행</li>
+              <li>최대 256단계 · 음성 한도 2배</li>
+              <li>전체 6종 캐릭터 + 커스텀 펫 업로드</li>
             </ul>
             <a class="btn btn-primary" href="https://chromewebstore.google.com/detail/klhgppkgfeldolidgodhgfnchoakdbol" target="_blank" rel="noopener noreferrer">7일 무료로 Pro 체험하기</a>
           </article>
@@ -1473,18 +1497,15 @@
             </div>
             <div class="price-val" id="lpMax"></div>
             <div class="price-savings" id="lpMaxSave"></div>
-            <div class="price-sub" id="lpMaxSub">월 19,900원 · 연 199,000원 (USD $15.99 / $159.90)</div>
             <ul class="price-list">
-              <li>월 AI 예산 18,900원 (매월 결제일 초기화 · 초과 과금 없음)</li>
-              <li>최대 6개 탭 동시 병렬 실행</li>
-              <li>최대 512단계 초장기 작업 · 실시간 음성 한도 6배</li>
-              <li>전체 스튜디오 + 커스텀 펫 업로드 무제한</li>
+              <li>월 AI 예산 18,900원 · 초과 과금 없음</li>
+              <li>최대 6개 탭 동시 실행</li>
+              <li>최대 512단계 · 음성 한도 6배</li>
+              <li>전체 스튜디오 + 커스텀 펫 무제한</li>
             </ul>
             <a class="btn btn-secondary" href="https://chromewebstore.google.com/detail/klhgppkgfeldolidgodhgfnchoakdbol" target="_blank" rel="noopener noreferrer">Max 시작하기</a>
           </article>
         </div>
-
-        <p class="price-note">기존 그로블 구독자분들은 기존 계약 조건 그대로 끊김 없이 유지됩니다. 체험 종료 2일 전 알림으로 원치 않으면 클릭 한 번으로 무료로 돌아갈 수 있어요.</p>
       </div>
     </section>
   </main>
@@ -1718,12 +1739,12 @@
         } else if (charState.shape === 'dome') {
           body = `<path d="M5 18C5 10.2 9.8 5 16 5C22.2 5 27 10.2 27 18V23.5C27 25.4 25.4 27 23.5 27H8.5C6.6 27 5 25.4 5 23.5V18Z" fill="${col}"/>`;
         } else {
-          body = `<path d="M5 4L27 13L17.2 17.2L13 27L5 4Z" fill="${col}"/>`;
+          body = `<defs><radialGradient id="studioSheen" cx="8.5" cy="7.5" r="14" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#ffffff" stop-opacity="0.28"/><stop offset="100%" stop-color="#ffffff" stop-opacity="0"/></radialGradient></defs><path d="M 6.2 5.0 C 5.2 4.6 4.4 5.4 4.8 6.4 L 11.4 26.2 C 11.9 27.5 13.7 27.6 14.4 26.4 L 17.6 19.8 C 18.0 19.0 18.7 18.4 19.6 18.0 L 26.4 14.9 C 27.7 14.3 27.6 12.4 26.3 11.9 Z" fill="${col}"/><path d="M 6.2 5.0 C 5.2 4.6 4.4 5.4 4.8 6.4 L 11.4 26.2 C 11.9 27.5 13.7 27.6 14.4 26.4 L 17.6 19.8 C 18.0 19.0 18.7 18.4 19.6 18.0 L 26.4 14.9 C 27.7 14.3 27.6 12.4 26.3 11.9 Z" fill="url(#studioSheen)"/>`;
         }
 
-        const cxL = charState.shape === 'cursor' ? 11.4 : 12.6;
-        const cxR = charState.shape === 'cursor' ? 15.6 : 19.4;
-        const cy = charState.shape === 'cursor' ? 12.5 : 16;
+        const cxL = charState.shape === 'cursor' ? 11.6 : 12.6;
+        const cxR = charState.shape === 'cursor' ? 15.8 : 19.4;
+        const cy = charState.shape === 'cursor' ? 13.0 : 16;
         let eyes = `<rect x="${cxL - 1.15}" y="${cy - 2.3}" width="2.3" height="4.6" rx="1.15" fill="${eyeFill}"/><rect x="${cxR - 1.15}" y="${cy - 2.3}" width="2.3" height="4.6" rx="1.15" fill="${eyeFill}"/>`;
         if (charState.eyes === 'happy') {
           eyes = `<path d="M ${cxL - 2} ${cy + 0.8} Q ${cxL} ${cy - 2.3} ${cxL + 2} ${cy + 0.8}" stroke="${eyeFill}" stroke-width="1.9" stroke-linecap="round" fill="none"/><path d="M ${cxR - 2} ${cy + 0.8} Q ${cxR} ${cy - 2.3} ${cxR + 2} ${cy + 0.8}" stroke="${eyeFill}" stroke-width="1.9" stroke-linecap="round" fill="none"/>`;
@@ -1779,6 +1800,7 @@
       renderLandingChar();
 
       // Dual KRW/USD Pricing Toggle with 2-Months-Free Strikethrough & Savings Callout
+      const t = (ko) => (typeof globalThis.YogiSiteText === 'function' ? globalThis.YogiSiteText(ko) : ko);
       let pCurr = isEn() ? 'USD' : 'KRW';
       let pInt = 12;
       const lpFree = document.getElementById('lpFree');
@@ -1791,30 +1813,29 @@
         document.querySelectorAll('[data-p-curr]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.pCurr === pCurr)));
         document.querySelectorAll('[data-p-int]').forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.pInt) === pInt)));
 
-        const en = isEn();
         if (pCurr === 'USD') {
           lpFree.textContent = '$0';
           if (pInt === 12) {
-            lpPro.innerHTML = `<s class="price-orig">$95.88</s><span>$79.90 / yr</span>`;
-            lpMax.innerHTML = `<s class="price-orig">$191.88</s><span>$159.90 / yr</span>`;
-            lpProSave.textContent = en ? '$6.66/mo · 2 months free (Save $15.98)' : '월 $6.66 꼴 · 2개월 무료 ($15.98 절약)';
-            lpMaxSave.textContent = en ? '$13.33/mo · 2 months free (Save $31.98)' : '월 $13.33 꼴 · 2개월 무료 ($31.98 절약)';
+            lpPro.innerHTML = `<s class="price-orig">$95.88</s><span>${t('연 $79.90')}</span>`;
+            lpMax.innerHTML = `<s class="price-orig">$191.88</s><span>${t('연 $159.90')}</span>`;
+            lpProSave.textContent = t('월 $6.66 · 2개월 무료 ($15.98 절약)');
+            lpMaxSave.textContent = t('월 $13.33 · 2개월 무료 ($31.98 절약)');
           } else {
-            lpPro.textContent = '$7.99 / mo';
-            lpMax.textContent = '$15.99 / mo';
+            lpPro.textContent = t('월 $7.99');
+            lpMax.textContent = t('월 $15.99');
             lpProSave.textContent = '';
             lpMaxSave.textContent = '';
           }
         } else {
-          lpFree.textContent = en ? '₩0' : '0원';
+          lpFree.textContent = isEn() ? '₩0' : '0원';
           if (pInt === 12) {
-            lpPro.innerHTML = `<s class="price-orig">₩118,800</s><span>${en ? '₩99,000 / yr' : '연 99,000원'}</span>`;
-            lpMax.innerHTML = `<s class="price-orig">₩238,800</s><span>${en ? '₩199,000 / yr' : '연 199,000원'}</span>`;
-            lpProSave.textContent = en ? '₩8,250/mo · 2 months free (Save ₩19,800)' : '월 8,250원 꼴 · 19,800원 절약 (2개월 무료)';
-            lpMaxSave.textContent = en ? '₩16,583/mo · 2 months free (Save ₩39,800)' : '월 16,583원 꼴 · 39,800원 절약 (2개월 무료)';
+            lpPro.innerHTML = `<s class="price-orig">₩118,800</s><span>${t('연 99,000원')}</span>`;
+            lpMax.innerHTML = `<s class="price-orig">₩238,800</s><span>${t('연 199,000원')}</span>`;
+            lpProSave.textContent = t('월 8,250원 · 2개월 무료 (19,800원 절약)');
+            lpMaxSave.textContent = t('월 16,583원 · 2개월 무료 (39,800원 절약)');
           } else {
-            lpPro.textContent = en ? '₩9,900 / mo' : '월 9,900원';
-            lpMax.textContent = en ? '₩19,900 / mo' : '월 19,900원';
+            lpPro.textContent = t('월 9,900원');
+            lpMax.textContent = t('월 19,900원');
             lpProSave.textContent = '';
             lpMaxSave.textContent = '';
           }

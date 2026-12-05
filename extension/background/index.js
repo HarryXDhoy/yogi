@@ -1,8 +1,8 @@
-// Yogi v2.2 MV3 Service Worker Entrypoint
-// - Chrome Side Panel opens directly on toolbar click / Alt+Shift+Y across ALL tabs
+// Yogi v2.3 MV3 Service Worker Entrypoint
+// - Chrome Side Panel opens/closes on toolbar click, Alt+Shift+Y, and Corner Pet toggle (port-tracked per window)
 // - Dynamic persistent registration of Always-On Corner Launcher (with Dots / Custom Pet renderer)
-// - Free/Pro/Max concurrency, Dual KRW/USD checkout, 7-day Pro trial, Synced Conversation History,
-//   Superwall Profile Updates, and OpenAI Realtime Voice bridge (with mute & transcript events).
+// - Free (1) / Pro (2) / Max (6) multi-Yogi concurrency, Tab Groups, Favicon Character Badges, Context Suggestions,
+//   Dual KRW/USD checkout, 7-day Pro trial, Synced Conversation History, Superwall Profile Updates, and OpenAI Realtime Voice.
 import { isRestrictedUrl } from './anti-loop.js';
 import {
   fetchAccountStatus,
@@ -35,6 +35,7 @@ import {
 
 const OFFSCREEN_URL = 'offscreen/voice.html';
 const CORNER_SCRIPT_ID = 'yogi-corner-launcher';
+const sidePanelPortsByWindow = new Map(); // windowId -> Set<chrome.runtime.Port>
 let voiceSessionState = 'idle'; // 'idle' | 'connecting' | 'listening' | 'speaking'
 let voiceActiveTabId = null;
 let voiceLastError = '';
@@ -42,6 +43,154 @@ let voiceMuted = false;
 let voiceSessionSeq = 0;
 
 registerNavigationListeners();
+
+function getOpenSidePanelWindowIds() {
+  const ids = [];
+  for (const [winId, ports] of sidePanelPortsByWindow.entries()) {
+    if (ports && ports.size > 0) ids.push(winId);
+  }
+  return ids;
+}
+
+async function syncSidePanelOpenWindowsStorage() {
+  try {
+    await chrome.storage?.session?.set?.({
+      yogiSidePanelOpenWindows: getOpenSidePanelWindowIds(),
+    });
+  } catch {}
+}
+
+async function broadcastSidePanelStateToWindow(windowId, open) {
+  if (!Number.isInteger(windowId)) return;
+  try {
+    const tabs = await chrome.tabs.query({ windowId }).catch(() => []);
+    await Promise.all(
+      (tabs || [])
+        .filter((t) => t?.id && !isRestrictedUrl(t.url))
+        .map((t) =>
+          chrome.tabs.sendMessage(t.id, {
+            type: 'YOGI_SIDEPANEL_STATE',
+            open: Boolean(open),
+            windowId,
+          }).catch(() => {})
+        )
+    );
+  } catch {}
+}
+
+chrome.runtime.onConnect?.addListener((port) => {
+  if (!port || port.name !== 'yogi-sidepanel') return;
+  let trackedWindowId = null;
+
+  const registerWindow = (rawWinId) => {
+    const winId = Number(rawWinId);
+    if (!Number.isInteger(winId)) return;
+    if (trackedWindowId === winId) return;
+
+    if (trackedWindowId !== null) {
+      const prevSet = sidePanelPortsByWindow.get(trackedWindowId);
+      if (prevSet) {
+        prevSet.delete(port);
+        if (prevSet.size === 0) {
+          sidePanelPortsByWindow.delete(trackedWindowId);
+          void broadcastSidePanelStateToWindow(trackedWindowId, false);
+        }
+      }
+    }
+
+    trackedWindowId = winId;
+    let set = sidePanelPortsByWindow.get(winId);
+    const wasClosed = !set || set.size === 0;
+    if (!set) {
+      set = new Set();
+      sidePanelPortsByWindow.set(winId, set);
+    }
+    set.add(port);
+    void syncSidePanelOpenWindowsStorage();
+    if (wasClosed) {
+      void broadcastSidePanelStateToWindow(winId, true);
+    }
+  };
+
+  port.onMessage?.addListener((msg) => {
+    if (msg?.type === 'YOGI_SIDEPANEL_HELLO') {
+      if (Number.isInteger(Number(msg.windowId))) {
+        registerWindow(msg.windowId);
+      } else {
+        chrome.windows?.getLastFocused?.()
+          .then((w) => { if (w?.id) registerWindow(w.id); })
+          .catch(() => {});
+      }
+    }
+  });
+
+  port.onDisconnect?.addListener(() => {
+    if (trackedWindowId === null) return;
+    const winId = trackedWindowId;
+    trackedWindowId = null;
+    const set = sidePanelPortsByWindow.get(winId);
+    if (set) {
+      set.delete(port);
+      if (set.size === 0) {
+        sidePanelPortsByWindow.delete(winId);
+        void syncSidePanelOpenWindowsStorage();
+        void broadcastSidePanelStateToWindow(winId, false);
+      }
+    }
+  });
+});
+
+// Lightweight inline DOM signal extractor (<15ms, zero DOM mutation) for YOGI_GET_PAGE_CONTEXT fallback
+function extractLightweightPageContext() {
+  const clean = (s, max = 90) => String(s || '').replace(/\s+/g, ' ').trim().slice(0, max);
+  const url = String(location.href || '');
+  const title = clean(document.title || '', 160);
+  const h1El = document.querySelector('h1');
+  const h1 = clean(h1El?.innerText || h1El?.textContent || '', 120);
+  const hasCanvas = Boolean(document.querySelector('canvas, [role="application"]'));
+  const hasVideo = Boolean(
+    document.querySelector('video, ytd-player, [data-testid="videoPlayer"]') ||
+    /(?:youtube\.com\/watch|youtu\.be\/|vimeo\.com\/|twitch\.tv\/|naver\.com\/video)/i.test(url)
+  );
+  const hasSearchInput = Boolean(
+    document.querySelector(
+      'input[type="search"], input[role="searchbox"], [role="searchbox"], input[name*="search" i], input[name="q"], input[name="query"], input[placeholder*="검색"], input[placeholder*="search" i]'
+    )
+  );
+  const hasTable = Boolean(document.querySelector('table tr, [role="table"], [role="grid"]'));
+  const bodySample = String(document.body?.innerText || '').slice(0, 4500);
+  const hasPricePattern = /(?:₩\s?\d[\d,]*|\d{1,3}(?:,\d{3})+\s*원|\$\s?\d[\d,]*(?:\.\d{2})?|USD\s?\d|KRW\s?\d|장바구니|바로구매|add to cart|buy now)/i.test(bodySample);
+  const formInputs = document.querySelectorAll(
+    'input:not([type="hidden"]):not([type="search"]):not([type="submit"]):not([type="button"]), textarea, select, [contenteditable="true"], [contenteditable=""], [contenteditable="plaintext-only"]'
+  );
+  const hasFormInputs = formInputs.length >= 2;
+  const topActions = [];
+  const seen = new Set();
+  const candidates = document.querySelectorAll('button, a[role="button"], input[type="submit"], [role="tab"], main a[href]');
+  for (let i = 0; i < candidates.length && topActions.length < 6; i++) {
+    const el = candidates[i];
+    if (!el || el.closest('#yogi-v2-shadow-host, #yogi-corner-launcher-host')) continue;
+    const label = clean(el.getAttribute('aria-label') || el.innerText || el.value || '', 40);
+    if (!label || label.length < 2 || seen.has(label)) continue;
+    const rect = el.getBoundingClientRect?.();
+    if (!rect || rect.width < 12 || rect.height < 12) continue;
+    seen.add(label);
+    topActions.push(label);
+  }
+  return {
+    url,
+    title,
+    h1,
+    hasCanvas,
+    hasVideo,
+    hasSearchInput,
+    hasTable,
+    hasPricePattern,
+    hasFormInputs,
+    topActions,
+    restricted: false,
+  };
+}
 
 function configureSidePanelBehavior() {
   chrome.sidePanel?.setPanelBehavior?.({ openPanelOnActionClick: true }).catch(() => {});
@@ -345,18 +494,125 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         await syncCornerLauncherRegistration();
         return { ok: true };
 
+      case 'YOGI_GET_SIDEPANEL_STATE': {
+        let winId = sender?.tab?.windowId ?? msg.windowId;
+        if (!Number.isInteger(winId) && senderTabId) {
+          const tab = await chrome.tabs.get(senderTabId).catch(() => null);
+          winId = tab?.windowId;
+        }
+        const open = Boolean(Number.isInteger(winId) && (sidePanelPortsByWindow.get(winId)?.size || 0) > 0);
+        return { ok: true, open, windowId: Number.isInteger(winId) ? winId : null };
+      }
+
       case 'YOGI_OPEN_FROM_CORNER': {
-        const winId = sender?.tab?.windowId;
-        if (chrome.sidePanel?.open && winId) {
+        let winId = sender?.tab?.windowId ?? msg.windowId;
+        if (!Number.isInteger(winId) && senderTabId) {
+          const tab = await chrome.tabs.get(senderTabId).catch(() => null);
+          winId = tab?.windowId;
+        }
+        const trackedPorts = Number.isInteger(winId) ? sidePanelPortsByWindow.get(winId) : null;
+        if (trackedPorts && trackedPorts.size > 0) {
+          await Promise.resolve(chrome.sidePanel?.close?.({ windowId: winId })).catch(() => {});
+          for (const port of [...trackedPorts]) {
+            try {
+              port.postMessage({ type: 'YOGI_CLOSE_SIDEPANEL', windowId: winId });
+            } catch {}
+          }
+          return { ok: true, action: 'closed' };
+        }
+        if (chrome.sidePanel?.open && Number.isInteger(winId)) {
           await chrome.sidePanel.open({ windowId: winId }).catch(async () => {
             if (senderTabId) await ensureMounted(senderTabId, { expand: true, hidePanel: false });
           });
-          return { ok: true };
+          return { ok: true, action: 'opened' };
         }
         if (senderTabId) {
           await ensureMounted(senderTabId, { expand: true, hidePanel: false });
         }
-        return { ok: true };
+        return { ok: true, action: 'opened' };
+      }
+
+      case 'YOGI_GET_PAGE_CONTEXT': {
+        const targetTabId = msg.tabId
+          || sender?.tab?.id
+          || (await chrome.tabs.query({ active: true, currentWindow: true }).catch(() => []))[0]?.id;
+        const tab = targetTabId ? await chrome.tabs.get(targetTabId).catch(() => null) : null;
+        if (!tab || isRestrictedUrl(tab.url)) {
+          return {
+            ok: true,
+            data: {
+              url: tab?.url || '',
+              title: tab?.title || '',
+              restricted: true,
+            },
+          };
+        }
+
+        const fromContent = await chrome.tabs.sendMessage(targetTabId, {
+          type: 'YOGI_GET_PAGE_CONTEXT',
+        }).catch(() => null);
+        const rawCtx = fromContent?.data && typeof fromContent.data === 'object'
+          ? fromContent.data
+          : fromContent;
+        if (rawCtx && typeof rawCtx === 'object' && !rawCtx.error && (rawCtx.url || rawCtx.title || Array.isArray(rawCtx.topActions))) {
+          return {
+            ok: true,
+            data: {
+              ...rawCtx,
+              url: rawCtx.url || tab.url || '',
+              title: rawCtx.title || tab.title || '',
+              restricted: Boolean(rawCtx.restricted),
+            },
+          };
+        }
+
+        if (chrome.scripting?.executeScript) {
+          try {
+            const results = await chrome.scripting.executeScript({
+              target: { tabId: targetTabId },
+              func: extractLightweightPageContext,
+            });
+            const extracted = results?.[0]?.result;
+            if (extracted && typeof extracted === 'object') {
+              return {
+                ok: true,
+                data: {
+                  ...extracted,
+                  url: extracted.url || tab.url || '',
+                  title: extracted.title || tab.title || '',
+                  restricted: false,
+                },
+              };
+            }
+          } catch {
+            // Host permission not granted or transient navigation error -> graceful fallback below
+          }
+        }
+
+        return {
+          ok: true,
+          data: {
+            url: tab.url || '',
+            title: tab.title || '',
+            restricted: false,
+          },
+        };
+      }
+
+      case 'YOGI_LIST_OPEN_TABS': {
+        const queryFilter = Number.isInteger(msg.windowId)
+          ? { windowId: msg.windowId }
+          : { currentWindow: true };
+        const rawTabs = await chrome.tabs.query(queryFilter).catch(() => []);
+        const tabs = (rawTabs || []).map((t) => ({
+          id: t.id,
+          title: String(t.title || '').slice(0, 120),
+          url: String(t.url || '').slice(0, 500),
+          favIconUrl: typeof t.favIconUrl === 'string' ? t.favIconUrl : '',
+          active: Boolean(t.active),
+          restricted: isRestrictedUrl(t.url),
+        }));
+        return { ok: true, data: tabs };
       }
 
       case 'YOGI_MOUNT_TAB':
@@ -531,7 +787,14 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     }
   })()
     .then((result) => sendResponse(result))
-    .catch((err) => sendResponse({ ok: false, code: err?.code || 'error', error: err?.message || '오류가 발생했어요.' }));
+    .catch((err) => sendResponse({
+      ok: false,
+      code: err?.code || 'error',
+      error: err?.message || '오류가 발생했어요.',
+      ...(err?.plan !== undefined ? { plan: err.plan } : {}),
+      ...(err?.cap !== undefined ? { cap: err.cap } : {}),
+      ...(err?.requiresUpgrade !== undefined ? { requiresUpgrade: Boolean(err.requiresUpgrade) } : {}),
+    }));
 
   return true;
 });

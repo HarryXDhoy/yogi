@@ -1,4 +1,4 @@
-// Pure Anti-Loop Breaker, Restricted URL Detector, and Tier Concurrency Policy for Yogi v2.1.
+// Pure Anti-Loop Breaker, Restricted URL Detector, and Tier Concurrency Policy for Yogi v2.3.
 // Imported by background/orchestrator.js and thoroughly covered by unit tests.
 
 export function normalizeUrlKey(rawUrl) {
@@ -113,7 +113,7 @@ export function buildDiagnosticRecoveryHint(stepHistory, locale = 'ko') {
   return `Previous step (${last.tool} on ${target}) produced no observable change (${last.detail || last.outcome}). Do NOT repeat it—dismiss covering modals, try a different control, click_point, scroll, or web_search.`;
 }
 
-// Evaluates whether a new task can start under the account's concurrency tier limit (Free: 1, Pro: 4).
+// Evaluates whether a new task can start under the account's concurrency tier limit (Free: 1, Pro: 2, Max: 6).
 export function evaluateConcurrencyAllowance({ tasksById = {}, maxConcurrentTasks = 1, targetTabId }) {
   const cap = Math.max(1, Number(maxConcurrentTasks) || 1);
   const runningOtherTabs = Object.values(tasksById).filter(

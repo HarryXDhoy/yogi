@@ -36,6 +36,7 @@ globalThis.YogiContent.Overlay = (() => {
   let avatarCtrl = null;
   let lastCharacterKey = '';
   let lastStatus = 'idle';
+  let pendingCharacterOpts = null;
   let onInterruptCb = null;
   let onStopCb = null;
   let mouseAnchor = null;
@@ -296,6 +297,11 @@ globalThis.YogiContent.Overlay = (() => {
 
     root.append(auraEl, annotationSvg, ringEl, cursorEl, pillEl, captionEl);
     syncHostDrivingAttr();
+    if (pendingCharacterOpts) {
+      const opts = pendingCharacterOpts;
+      pendingCharacterOpts = null;
+      setCharacter(opts);
+    }
 
     // Esc key & deliberate mouse movement immediately pause execution cleanly
     window.addEventListener('keydown', (e) => {
@@ -327,31 +333,51 @@ globalThis.YogiContent.Overlay = (() => {
     }, { passive: true, capture: true });
   }
 
+  function syncCursorSvgClass() {
+    const svg = cursorAvatarEl?.querySelector?.('svg');
+    if (svg) svg.classList.add('yogi-cursor-svg');
+  }
+
   function setCharacter({ character = null, customPet = null, isProOrMax = false, status = 'idle' } = {}) {
     lastStatus = status || lastStatus;
-    if (!cursorAvatarEl || !globalThis.YogiPetRenderer) return;
+    if (!cursorAvatarEl || !globalThis.YogiPetRenderer) {
+      pendingCharacterOpts = { character, customPet, isProOrMax, status: lastStatus };
+      return;
+    }
+    const normalized = globalThis.YogiPetRenderer.normalizeCharacter(character || {}, { isProOrMax });
+    const usePet = Boolean(isProOrMax && normalized.useCustomPet && customPet?.dataUrl);
     const key = JSON.stringify({
-      c: character || null,
-      p: customPet?.id || null,
+      shape: normalized.shape,
+      color: normalized.color,
+      eyes: normalized.eyes,
+      accessory: normalized.accessory,
+      usePet,
+      petId: usePet ? (customPet?.id || 'custom') : null,
+      slot: character && Number.isInteger(character.slot) ? character.slot : null,
       pro: Boolean(isProOrMax),
     });
     if (key === lastCharacterKey && avatarCtrl) {
       avatarCtrl.setState(lastStatus);
+      syncCursorSvgClass();
       return;
     }
     lastCharacterKey = key;
     avatarCtrl?.destroy();
-    const usePet = Boolean(isProOrMax && character?.useCustomPet && customPet?.dataUrl);
     avatarCtrl = globalThis.YogiPetRenderer.mountAvatar(cursorAvatarEl, {
-      character: character || {},
+      character: normalized,
       customPet: usePet ? customPet : null,
       size: usePet ? 42 : 34,
       state: lastStatus,
       isProOrMax,
       interactive: true,
     });
-    const svg = cursorAvatarEl.querySelector('svg');
-    if (svg) svg.classList.add('yogi-cursor-svg');
+    syncCursorSvgClass();
+    if (cursorEl) {
+      cursorEl.dataset.teammateShape = normalized.shape;
+      cursorEl.dataset.teammateColor = normalized.color;
+    }
+    if (ringEl) ringEl.style.borderColor = normalized.color;
+    if (rippleEl) rippleEl.style.borderColor = normalized.color;
   }
 
   function setSubtitlesEnabled(val) {
@@ -375,6 +401,7 @@ globalThis.YogiContent.Overlay = (() => {
     if (auraEl) auraEl.dataset.active = isDriving ? 'true' : 'false';
     if (pillEl) pillEl.dataset.visible = isDriving ? 'true' : 'false';
     avatarCtrl?.setState(isDriving ? 'running' : lastStatus);
+    syncCursorSvgClass();
 
     if (isDriving) {
       ignoreMouseUntil = Date.now() + 700;

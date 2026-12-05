@@ -68,8 +68,26 @@ globalThis.YogiI18nLocales.en = Object.freeze({
   upgradeProCta: 'View plans',
   switchToRunningBtn: 'View running task',
   cornerOpenLabel: 'Open Yogi',
+  cornerCloseLabel: 'Close Yogi',
   cornerHideSiteTitle: 'Hide on this site for now',
   webSourcesTitle: 'Sources',
+
+  // Grok-Bot Left Teammate Rail & Multi-Tab Picker
+  railAriaLabel: 'Yogi teammates',
+  railPrimaryTip: 'Current tab Yogi',
+  multiTabBtnLabel: 'Add parallel Yogi tab',
+  multiTabFreeBadge: 'PRO',
+  multiTabFreeTip: 'Run 2 tabs on Pro or 6 tabs on Max simultaneously · View plans',
+  multiTabPaidTip: 'Run Yogi on another tab ({active}/{cap} active)',
+  multiTabPickerTitle: 'Multi-tab Yogi',
+  multiTabPickerSub: 'Pick another tab or open a new tab to launch a parallel Yogi.',
+  multiTabOpenNewTab: 'Open new tab',
+  multiTabNoOtherTabs: 'No other open tabs right now. Open a new tab below to start.',
+  multiTabCapProNotice: 'You reached Pro’s 2-tab parallel limit. Upgrade to Max to run up to 6 tabs simultaneously.',
+  multiTabUpgradeMaxCta: 'Upgrade to Max (6 tabs)',
+  multiTabCapMaxNotice: 'All 6 parallel Yogi tabs are currently running. Switch to a teammate or wait for one to finish.',
+  multiTabActiveBadge: 'Running',
+  multiTabReadyBadge: 'Ready',
 
   // Conversation History Drawer
   historyBtnTitle: 'History',
@@ -84,13 +102,62 @@ globalThis.YogiI18nLocales.en = Object.freeze({
   historyRenamePrompt: 'Enter a new title for this conversation',
   historyLoaded: 'Loaded previous conversation. Type below to continue right on this tab.',
 
-  // Quick sample suggestions
+  // Quick sample suggestions (legacy fallback + context-aware v2.3)
   suggSearch: 'Find the search box and search',
   suggSummarize: 'Summarize this page in a clean table',
   suggScroll: 'Scroll down and find the main button',
   suggRestricted1: 'Find a whale documentary on YouTube',
   suggRestricted2: 'Search flights from Seoul to Tokyo',
   suggRestricted3: 'Summarize today’s top tech news',
+
+  suggVideoLabel1: 'Summarize this video',
+  suggVideoPrompt1: 'Summarize the key points and takeaways of this video cleanly',
+  suggVideoLabel2: 'Summarize comment reactions',
+  suggVideoPrompt2: 'Scroll to the comments and summarize the main viewer reactions',
+  suggVideoLabel3: 'Find timestamps & related videos',
+  suggVideoPrompt3: 'Find key timestamps in the description or list the best related videos',
+
+  suggCanvasLabel1: 'Draw a curve on canvas',
+  suggCanvasPrompt1: 'Draw a smooth curve or geometric shape directly on the canvas',
+  suggCanvasLabel2: 'Circle the key point',
+  suggCanvasPrompt2: 'Circle the key point or extremum on this graph with an annotation',
+  suggCanvasLabel3: 'Explain this graph',
+  suggCanvasPrompt3: 'Explain what this graph and its key features mean in plain language',
+
+  suggShopLabel1: 'Summarize price & reviews',
+  suggShopPrompt1: 'Summarize this product’s price, key options, and review pros and cons in a table',
+  suggShopLabel2: 'Compare similar items',
+  suggShopPrompt2: 'Search the web for similar products and compare their price and features',
+  suggShopLabel3: 'Check shipping & returns',
+  suggShopPrompt3: 'Find the shipping cost, delivery window, and return policy on this page',
+
+  suggDocsLabel1: 'Summarize key points & table',
+  suggDocsPrompt1: 'Summarize the main points and key tables on this page clearly',
+  suggDocsLabel2: 'Extract key numbers & links',
+  suggDocsPrompt2: 'Extract the most important figures, dates, and links from this page',
+  suggDocsLabel3: 'Find key terms on page',
+  suggDocsPrompt3: 'Find the most important terms and sections on this page and point them out',
+
+  suggFormLabel1: 'Guide where to fill in',
+  suggFormPrompt1: 'Guide me step by step on what to fill into each field on this page',
+  suggFormLabel2: 'Check form fields',
+  suggFormPrompt2: 'Review the required fields and options on this form step by step',
+  suggFormLabel3: 'Highlight the next button',
+  suggFormPrompt3: 'Highlight the primary next or submit button without clicking it',
+
+  suggRestrLabel1: 'Summarize today’s top news',
+  suggRestrPrompt1: 'Use web search to summarize today’s top 5 tech and world headlines with sources',
+  suggRestrLabel2: 'Compare products in a table',
+  suggRestrPrompt2: 'Use web search to compare 3 top wireless earbuds in a clean price and feature table',
+  suggRestrLabel3: 'Jump to a site & search',
+  suggRestrPrompt3: 'Navigate to YouTube and find a top-rated nature documentary',
+
+  suggGenLabel1: 'Summarize this page',
+  suggGenPrompt1: 'Summarize the key points of this page clearly',
+  suggGenLabel2: 'Find the search box',
+  suggGenPrompt2: 'Find the search box on this page and help me search',
+  suggGenLabel3: 'Highlight the main button',
+  suggGenPrompt3: 'Find and highlight the primary action button on this page',
 
   // Welcome Tour (3 steps + Superwall Goal Capture)
   welcomeBadge: 'Installed · Ready in under 60 seconds',

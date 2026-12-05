@@ -74,6 +74,15 @@ test('landing page uses grok.com/product/bot dark-first warm obsidian & light iv
   assert.match(html, /8,900원/);
   assert.match(html, /18,900원/);
   assert.match(html, /2개월 무료/);
+
+  // v2.3 unified frameless Grok-Bot cursor brand SVG & trimmed clutter assertions
+  assert.match(html, /M 6\.2 5\.0 C 5\.2 4\.6 4\.4 5\.4 4\.8 6\.4 L 11\.4 26\.2/);
+  assert.doesNotMatch(html, /class="hero-note"/);
+  assert.doesNotMatch(html, /class="check-list"/);
+  assert.doesNotMatch(html, /class="case-pet-bubble"/);
+  assert.doesNotMatch(html, /class="price-sub"/);
+  assert.doesNotMatch(html, /class="price-note"/);
+  assert.doesNotMatch(html, /HD 1280×720/);
 });
 
 test('landing/english.js has zero Wikipedia or routine strings and translates v2.2 2-months-free KRW/USD pricing', () => {

@@ -1,4 +1,4 @@
-// Yogi v2.2 Edge Function router:
+// Yogi v2.3 Edge Function router:
 // status, agent_step, web_search, realtime_session, checkout (Korea Groble KRW + Global Polar.sh USD),
 // start_trial, history_list, history_save, history_delete, profile_update.
 // 100% OpenAI API + strict Google JWT + atomic KRW/task ledger + Free/Pro/Max tier limits. Zero scheduled-work routes.
@@ -83,6 +83,60 @@ function sanitizeCharacter(raw) {
   return { name, persona, customBio };
 }
 
+function sanitizeBoundedNonNegativeInt(raw, max) {
+  if (typeof raw !== 'number' || !Number.isFinite(raw) || raw < 0) return null;
+  return Math.min(max, Math.floor(raw));
+}
+
+function sanitizeAriaTree(raw) {
+  if (typeof raw !== 'string') return null;
+  const cleaned = raw
+    .replace(/\r\n?/g, '\n')
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '')
+    .trimEnd();
+  if (!cleaned.trim()) return null;
+  return cleaned.slice(0, 9000);
+}
+
+function sanitizeStepDeltaLines(raw) {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .slice(0, 64)
+    .filter((line) => typeof line === 'string')
+    .map((line) => line.replace(/[\r\n\u0000-\u001F\u007F]+/g, ' ').trim().slice(0, 200))
+    .filter(Boolean)
+    .slice(0, 24);
+}
+
+function sanitizeStepDelta(raw) {
+  if (typeof raw === 'string') {
+    const cleaned = raw
+      .replace(/\r\n?/g, '\n')
+      .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '')
+      .trim();
+    return cleaned ? cleaned.slice(0, 2500) : null;
+  }
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const scrollNum = Number(raw.scrollDeltaY);
+  const scrollDeltaY = Number.isFinite(scrollNum)
+    ? Math.max(-1_000_000, Math.min(1_000_000, Math.trunc(scrollNum)))
+    : 0;
+  const out = {
+    urlChanged: Boolean(raw.urlChanged),
+    titleChanged: Boolean(raw.titleChanged),
+    modalOpened: Boolean(raw.modalOpened),
+    modalClosed: Boolean(raw.modalClosed),
+    focusedChanged: Boolean(raw.focusedChanged),
+    scrollDeltaY,
+    addedLines: sanitizeStepDeltaLines(raw.addedLines),
+    removedLines: sanitizeStepDeltaLines(raw.removedLines),
+  };
+  if (typeof raw.summary === 'string' && raw.summary.trim()) {
+    out.summary = raw.summary.replace(/[\r\n\u0000-\u001F\u007F]+/g, ' ').trim().slice(0, 500);
+  }
+  return out;
+}
+
 function validateObservation(obs) {
   if (!obs || typeof obs !== 'object' || Array.isArray(obs)) {
     throw problem(400, 'invalid', '현재 화면 정보가 누락되었어요.');
@@ -109,6 +163,13 @@ function validateObservation(obs) {
   const plan = Array.isArray(obs.plan) ? obs.plan.slice(0, 10) : null;
   const screenshotDetail = ['low', 'auto', 'high'].includes(obs.screenshotDetail) ? obs.screenshotDetail : null;
   const character = sanitizeCharacter(obs.character);
+  const ariaTree = sanitizeAriaTree(obs.ariaTree);
+  const stepDelta = sanitizeStepDelta(obs.stepDelta);
+  const focusedRef = typeof obs.focusedRef === 'string'
+    ? obs.focusedRef.trim().replace(/[\r\n\u0000-\u001F\u007F]+/g, '').slice(0, 32) || null
+    : null;
+  const viewportElementCount = sanitizeBoundedNonNegativeInt(obs.viewportElementCount, 1000);
+  const stepNumber = sanitizeBoundedNonNegativeInt(obs.stepNumber, 2000);
 
   return {
     goal,
@@ -126,6 +187,11 @@ function validateObservation(obs) {
     scroll: obs.scroll && typeof obs.scroll === 'object' ? obs.scroll : null,
     activeModal: typeof obs.activeModal === 'string' ? obs.activeModal.slice(0, 300) : null,
     pageText: typeof obs.pageText === 'string' ? obs.pageText.slice(0, 6000) : '',
+    ...(ariaTree ? { ariaTree } : {}),
+    ...(stepDelta ? { stepDelta } : {}),
+    ...(obs.focusedRef !== undefined ? { focusedRef } : {}),
+    ...(viewportElementCount !== null ? { viewportElementCount } : {}),
+    ...(stepNumber !== null ? { stepNumber } : {}),
     elements,
     openTabs,
     stepHistory,

@@ -67,25 +67,36 @@ function sleepAbortable(ms, signal) {
   });
 }
 
-function resolveVisionDetail(observation) {
+export function resolveVisionDetail(observation) {
   const raw = observation?.screenshotDetail;
   if (raw === 'high' || raw === 'low' || raw === 'auto') return raw;
   if (
     observation?.recoveryHint ||
     observation?.loopWarning ||
     observation?.hasCanvas ||
+    Boolean(observation?.activeModal) ||
+    Number(observation?.viewportElementCount) > 30 ||
     (observation?.elements?.length || 0) < 4
   ) {
     return 'high';
   }
-  return 'low';
+  return 'auto';
 }
 
-function resolveReasoningEffort(observation) {
+export function resolveReasoningEffort(observation) {
+  const stepNumber = observation?.stepNumber;
+  const isFirstStep =
+    stepNumber === 1 ||
+    (
+      !(Number.isInteger(stepNumber) && stepNumber > 1) &&
+      (!Array.isArray(observation?.stepHistory) || observation.stepHistory.length === 0)
+    );
   const needsEscalation = Boolean(
+    isFirstStep ||
     observation?.recoveryHint ||
     observation?.loopWarning ||
     observation?.hasCanvas ||
+    observation?.activeModal ||
     (observation?.elements?.length || 0) < 4
   );
   return needsEscalation ? 'medium' : 'low';
@@ -99,10 +110,11 @@ export function estimateInputTokensLocal(basePayload) {
     tools: basePayload?.tools || [],
   });
   const textBytes = new TextEncoder().encode(payloadText).byteLength;
-  const imagePart = contentParts.find((p) => p?.type === 'input_image');
-  // Inspect actual input_image part in basePayload: 0 if absent (e.g. config.vision === false),
-  // 480 only when detail === 'low', and 2200 when detail is 'high' or 'auto'.
-  const imageTokens = imagePart ? (imagePart.detail === 'low' ? 480 : 2200) : 0;
+  // Inspect actual input_image part(s) in basePayload: 0 if absent (e.g. config.vision === false),
+  // 480 only when detail === 'low', and 2200 when detail is 'auto' or 'high'.
+  const imageTokens = contentParts
+    .filter((p) => p?.type === 'input_image')
+    .reduce((sum, part) => sum + (part.detail === 'low' ? 480 : 2200), 0);
   return Math.max(1, Math.ceil(textBytes / 1.8) + imageTokens + 512);
 }
 

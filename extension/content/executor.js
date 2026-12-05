@@ -384,21 +384,31 @@ globalThis.YogiContent.Executor = (() => {
     }
 
     if (tool === 'scroll') {
-      const target = args.ref ? Observer.getElement(args.ref) : null;
+      if (args.ref) {
+        const target = Observer.resolve ? Observer.resolve(args.ref) : Observer.getElement?.(args.ref);
+        if (target && typeof target.scrollIntoView === 'function') {
+          target.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
+          await sleep(160);
+          return {
+            outcome: 'changed',
+            detail: `scrolled_into_view:${args.ref}`,
+          };
+        }
+      }
       const pages = Number(args.amount) || 0.85;
-      const beforeY = target ? target.scrollTop : window.scrollY;
+      const beforeY = window.scrollY;
 
       if (args.direction === 'top') {
-        (target || window).scrollTo({ top: 0, behavior: 'smooth' });
+        window.scrollTo({ top: 0, behavior: 'smooth' });
       } else if (args.direction === 'bottom') {
-        const h = target ? target.scrollHeight : document.documentElement.scrollHeight;
-        (target || window).scrollTo({ top: h, behavior: 'smooth' });
+        const h = document.documentElement.scrollHeight;
+        window.scrollTo({ top: h, behavior: 'smooth' });
       } else {
-        const delta = Math.round((target ? target.clientHeight : window.innerHeight) * pages) * (args.direction === 'up' ? -1 : 1);
-        (target || window).scrollBy({ top: delta, behavior: 'smooth' });
+        const delta = Math.round(window.innerHeight * pages) * (args.direction === 'up' ? -1 : 1);
+        window.scrollBy({ top: delta, behavior: 'smooth' });
       }
       await sleep(160);
-      const afterY = target ? target.scrollTop : window.scrollY;
+      const afterY = window.scrollY;
       return {
         outcome: Math.abs(afterY - beforeY) > 4 ? 'changed' : 'no_change',
         detail: `scroll ${beforeY} -> ${afterY}`,

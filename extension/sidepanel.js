@@ -1,15 +1,17 @@
-// Yogi v2.2 Grok-Bot Side Panel Controller
+// Yogi v2.3 Grok-Bot Side Panel Controller
 // Features:
-// - Safe Markdown view (headings, bold, lists, tables, code copy, safe links) + Copy / Retry controls
-// - Interactive ask_user inline freeform reply + bottom composer approval routing
-// - Persistent Grok-Bot Conversation History Drawer (search, Today/Week/Earlier grouping, reopen, rename, delete)
-// - Stable Realtime Voice bar with mic energy meter, mute toggle, and live user/AI transcripts
-// - Dots Character / Custom Pet header avatar badge + Superwall 4-stage paywall & 48h trial reminder banner
+// - Grok-Bot Left Vertical Teammate Rail (58px) with living avatars, status rings, and Multi-Tab Picker (Pro 2-tab / Max 6-tab)
+// - Strict Free 2nd-tab paywall trigger (client-side + concurrency_limit) and visible Free PRO '+' trigger
+// - Context-Aware Dynamic Empty-State Suggestions via YOGI_GET_PAGE_CONTEXT (YouTube, Canvas, Shopping, Docs, Forms, Restricted)
+// - Persistent Corner Pet Close Toggle runtime port ('yogi-sidepanel' -> YOGI_SIDEPANEL_HELLO / YOGI_CLOSE_SIDEPANEL)
+// - Safe Markdown view, inline ask_user reply, History Drawer, Live Voice bar, and Superwall 4-stage paywall
 (() => {
   const i18n = globalThis.YogiI18n;
   let locale = 'ko';
   let accountStatus = null;
   let activeTab = null;
+  let pageContext = null;
+  let pageContextSeq = 0;
   let tasksById = {};
   let selectedTaskId = null;
   let voiceState = { state: 'idle', transcript: '', userTranscript: '', error: '', muted: false, micLevel: 0 };
@@ -18,6 +20,8 @@
   let historyOpen = false;
   let historyItems = [];
   let historyQuery = '';
+  let tabPickerOpen = false;
+  let openTabsList = [];
   let character = null;
   let customPet = null;
   let avatarCtrl = null;
@@ -25,6 +29,21 @@
   let signInAvatarCtrl = null;
   let lastHeaderAvatarKey = '';
   let lastSignInAvatarKey = '';
+  let spPort = null;
+  let portReconnectTimer = null;
+  let closingFromToggle = false;
+  const railAvatarCache = new Map(); // key -> { wrapEl, btnEl, avatarEl, dotEl, closeEl, avatarKey, ctrl }
+
+  const teammateRail = document.getElementById('spTeammateRail');
+  const railListEl = document.getElementById('spRailList');
+  const multiTabBtn = document.getElementById('spMultiTabBtn');
+  const multiTabBadge = document.getElementById('spMultiTabBadge');
+  const tabPickerEl = document.getElementById('spTabPicker');
+  const tabPickerCapEl = document.getElementById('spTabPickerCap');
+  const tabPickerCloseBtn = document.getElementById('spTabPickerCloseBtn');
+  const tabPickerUpsellEl = document.getElementById('spTabPickerUpsell');
+  const tabPickerListEl = document.getElementById('spTabPickerList');
+  const openNewTabBtn = document.getElementById('spOpenNewTabBtn');
 
   const avatarBtn = document.getElementById('spAvatarBtn');
   const signInOrb = document.getElementById('spSignInOrb');
@@ -57,7 +76,22 @@
   const voiceBtn = document.getElementById('spVoiceBtn');
   const sendBtn = document.getElementById('spSendBtn');
 
-  const t = (key, vars) => i18n.t(locale, key, vars);
+  const HEX_COLOR_RE = /^#[0-9a-f]{6}$/i;
+  const VIDEO_HOST_RE = /(^|\.)(youtu\.be|vimeo\.com|twitch\.tv|chzzk\.naver\.com)$/i;
+  const YOUTUBE_HOST_RE = /(^|\.)youtube\.com$/i;
+  const CANVAS_HOST_RE = /(^|\.)(geogebra\.org|desmos\.com|excalidraw\.com|tldraw\.com|miro\.com)$/i;
+  const SHOPPING_HOST_RE = /(^|\.)(coupang\.com|smartstore\.naver\.com|brand\.naver\.com|shopping\.naver\.com|amazon\.[a-z.]+|11st\.co\.kr|gmarket\.co\.kr|auction\.co\.kr|ssg\.com|musinsa\.com|oliveyoung\.co\.kr|kurly\.com|ebay\.com|aliexpress\.com|temu\.com|danawa\.com)$/i;
+  const DOCS_HOST_RE = /(^|\.)(wikipedia\.org|namu\.wiki|notion\.so|notion\.site|docs\.google\.com|github\.com|medium\.com|velog\.io|tistory\.com|blog\.naver\.com|news\.naver\.com|substack\.com|developer\.mozilla\.org)$/i;
+
+  const t = (key, vars) => (i18n ? i18n.t(locale, key, vars) : key);
+
+  function tr(lang, key, fallback = '') {
+    if (i18n?.t) {
+      const val = i18n.t(lang, key);
+      if (val && val !== key) return val;
+    }
+    return fallback || key;
+  }
 
   function isRestrictedUrl(url) {
     if (!url || typeof url !== 'string') return true;
@@ -73,10 +107,251 @@
     return false;
   }
 
+  function extractHost(rawUrl) {
+    if (!rawUrl || typeof rawUrl !== 'string') return '';
+    try {
+      return new URL(rawUrl).hostname.replace(/^www\./, '');
+    } catch {
+      return '';
+    }
+  }
+
+  function buildContextSuggestions(pageCtx, tabObj, currentLocale = locale) {
+    const lang = currentLocale === 'en' ? 'en' : 'ko';
+    const rawUrl = (typeof pageCtx?.url === 'string' && pageCtx.url.trim())
+      ? pageCtx.url.trim()
+      : (typeof tabObj?.url === 'string' ? tabObj.url.trim() : '');
+
+    let host = '';
+    let pathname = '';
+    if (rawUrl) {
+      try {
+        const u = new URL(rawUrl);
+        host = u.hostname.toLowerCase().replace(/^www\./, '');
+        pathname = u.pathname || '';
+      } catch {}
+    }
+
+    const hasExplicitUrl = Boolean(rawUrl);
+    const hasDomSignals = Boolean(
+      pageCtx && (
+        pageCtx.hasVideo ||
+        pageCtx.hasCanvas ||
+        pageCtx.hasPricePattern ||
+        pageCtx.hasTable ||
+        pageCtx.hasFormInputs ||
+        pageCtx.hasSearchInput ||
+        (typeof pageCtx.h1 === 'string' && pageCtx.h1.trim())
+      )
+    );
+    const restricted = hasExplicitUrl ? isRestrictedUrl(rawUrl) : !hasDomSignals;
+
+    const make = (prefix, fallbacks) => [1, 2, 3].map((idx) => ({
+      label: tr(lang, `${prefix}Label${idx}`, fallbacks[idx - 1].label),
+      prompt: tr(lang, `${prefix}Prompt${idx}`, fallbacks[idx - 1].prompt),
+    }));
+
+    if (restricted) {
+      return make('suggRestr', lang === 'en'
+        ? [
+            { label: 'Summarize today’s top news', prompt: 'Use web search to summarize today’s top 5 tech and world headlines with sources' },
+            { label: 'Compare products in a table', prompt: 'Use web search to compare 3 top wireless earbuds in a clean price and feature table' },
+            { label: 'Jump to a site & search', prompt: 'Navigate to YouTube and find a top-rated nature documentary' },
+          ]
+        : [
+            { label: '오늘 주요 뉴스 요약', prompt: '웹 검색으로 오늘 주요 IT·경제 뉴스 5가지를 출처와 함께 요약해줘' },
+            { label: '인기 제품 비교표 만들기', prompt: '웹 검색으로 최신 무선 이어폰 인기 모델 3가지를 가격과 특징 표로 비교해줘' },
+            { label: '원하는 사이트로 바로 이동', prompt: '유튜브로 이동해서 최신 인기 자연 다큐멘터리를 찾아줘' },
+          ]);
+    }
+
+    const isCanvasHost = CANVAS_HOST_RE.test(host);
+    const isYouTube = YOUTUBE_HOST_RE.test(host);
+    const isVideo = Boolean(pageCtx?.hasVideo)
+      || VIDEO_HOST_RE.test(host)
+      || (isYouTube && (/\/(watch|shorts|live)/i.test(pathname) || pathname === '/' || !pageCtx?.hasCanvas));
+
+    if (isCanvasHost) {
+      return make('suggCanvas', lang === 'en'
+        ? [
+            { label: 'Draw a curve on canvas', prompt: 'Draw a smooth curve or geometric shape directly on the canvas' },
+            { label: 'Circle the key point', prompt: 'Circle the key point or extremum on this graph with an annotation' },
+            { label: 'Explain this graph', prompt: 'Explain what this graph and its key features mean in plain language' },
+          ]
+        : [
+            { label: '함수 곡선 그려줘', prompt: '캔버스 위에 부드러운 함수 곡선이나 도형을 직접 그려줘' },
+            { label: '핵심 지점에 동그라미 표시', prompt: '그래프에서 핵심 지점이나 극값 위치에 빨간 동그라미로 표시해줘' },
+            { label: '이 그래프 쉽게 설명해줘', prompt: '현재 화면의 그래프와 도형이 의미하는 내용을 알기 쉽게 설명해줘' },
+          ]);
+    }
+
+    if (isVideo) {
+      return make('suggVideo', lang === 'en'
+        ? [
+            { label: 'Summarize this video', prompt: 'Summarize the key points and takeaways of this video cleanly' },
+            { label: 'Summarize comment reactions', prompt: 'Scroll to the comments and summarize the main viewer reactions' },
+            { label: 'Find timestamps & related videos', prompt: 'Find key timestamps in the description or list the best related videos' },
+          ]
+        : [
+            { label: '이 영상 핵심 요약', prompt: '이 영상의 핵심 내용과 주요 포인트를 깔끔하게 요약해줘' },
+            { label: '댓글 반응 정리', prompt: '아래 댓글을 살펴보고 주요 시청자 반응과 의견을 정리해줘' },
+            { label: '타임스탬프·관련 영상 찾기', prompt: '영상 설명의 타임스탬프나 관련 추천 영상을 찾아 정리해줘' },
+          ]);
+    }
+
+    if (pageCtx?.hasCanvas) {
+      return make('suggCanvas', lang === 'en'
+        ? [
+            { label: 'Draw a curve on canvas', prompt: 'Draw a smooth curve or geometric shape directly on the canvas' },
+            { label: 'Circle the key point', prompt: 'Circle the key point or extremum on this graph with an annotation' },
+            { label: 'Explain this graph', prompt: 'Explain what this graph and its key features mean in plain language' },
+          ]
+        : [
+            { label: '함수 곡선 그려줘', prompt: '캔버스 위에 부드러운 함수 곡선이나 도형을 직접 그려줘' },
+            { label: '핵심 지점에 동그라미 표시', prompt: '그래프에서 핵심 지점이나 극값 위치에 빨간 동그라미로 표시해줘' },
+            { label: '이 그래프 쉽게 설명해줘', prompt: '현재 화면의 그래프와 도형이 의미하는 내용을 알기 쉽게 설명해줘' },
+          ]);
+    }
+
+    const isShopping = Boolean(pageCtx?.hasPricePattern) || SHOPPING_HOST_RE.test(host);
+    if (isShopping) {
+      return make('suggShop', lang === 'en'
+        ? [
+            { label: 'Summarize price & reviews', prompt: 'Summarize this product’s price, key options, and review pros and cons in a table' },
+            { label: 'Compare similar items', prompt: 'Search the web for similar products and compare their price and features' },
+            { label: 'Check shipping & returns', prompt: 'Find the shipping cost, delivery window, and return policy on this page' },
+          ]
+        : [
+            { label: '가격·옵션·리뷰 표 정리', prompt: '이 상품의 가격, 주요 옵션, 핵심 리뷰 장단점을 표로 정리해줘' },
+            { label: '비슷한 상품 비교하기', prompt: '이 상품과 비슷한 인기 제품들을 웹에서 찾아 가격과 특징을 비교해줘' },
+            { label: '배송·반품 조건 확인', prompt: '이 페이지에서 배송비, 도착 예정일, 교환·반품 조건을 찾아 알려줘' },
+          ]);
+    }
+
+    const isDocsHost = DOCS_HOST_RE.test(host);
+    const hasLongHeading = typeof pageCtx?.h1 === 'string' && pageCtx.h1.trim().length >= 6;
+
+    if (pageCtx?.hasTable) {
+      return make('suggDocs', lang === 'en'
+        ? [
+            { label: 'Summarize key points & table', prompt: 'Summarize the main points and key tables on this page clearly' },
+            { label: 'Extract key numbers & links', prompt: 'Extract the most important figures, dates, and links from this page' },
+            { label: 'Find key terms on page', prompt: 'Find the most important terms and sections on this page and point them out' },
+          ]
+        : [
+            { label: '핵심 내용 표로 요약', prompt: '이 문서의 핵심 내용과 주요 표를 보기 좋게 요약해줘' },
+            { label: '주요 수치·링크 추출', prompt: '이 페이지에서 중요한 수치, 일정, 핵심 링크만 뽑아 정리해줘' },
+            { label: '페이지에서 핵심 내용 찾기', prompt: '이 페이지에서 핵심 키워드와 관련 문단을 찾아 위치를 짚어줘' },
+          ]);
+    }
+
+    if (pageCtx?.hasFormInputs && !isDocsHost) {
+      return make('suggForm', lang === 'en'
+        ? [
+            { label: 'Guide where to fill in', prompt: 'Guide me step by step on what to fill into each field on this page' },
+            { label: 'Check form fields', prompt: 'Review the required fields and options on this form step by step' },
+            { label: 'Highlight the next button', prompt: 'Highlight the primary next or submit button without clicking it' },
+          ]
+        : [
+            { label: '어디에 입력할지 안내', prompt: '이 화면에서 어떤 칸에 무엇을 입력해야 하는지 순서대로 안내해줘' },
+            { label: '입력 항목 하나씩 확인', prompt: '필수 입력 항목과 선택 옵션을 하나씩 확인하고 채울 준비를 도와줘' },
+            { label: '다음 진행 버튼 표시', prompt: '입력을 마친 뒤 눌러야 할 핵심 다음 버튼을 화면에 강조해줘' },
+          ]);
+    }
+
+    if (isDocsHost || hasLongHeading) {
+      return make('suggDocs', lang === 'en'
+        ? [
+            { label: 'Summarize key points & table', prompt: 'Summarize the main points and key tables on this page clearly' },
+            { label: 'Extract key numbers & links', prompt: 'Extract the most important figures, dates, and links from this page' },
+            { label: 'Find key terms on page', prompt: 'Find the most important terms and sections on this page and point them out' },
+          ]
+        : [
+            { label: '핵심 내용 표로 요약', prompt: '이 문서의 핵심 내용과 주요 표를 보기 좋게 요약해줘' },
+            { label: '주요 수치·링크 추출', prompt: '이 페이지에서 중요한 수치, 일정, 핵심 링크만 뽑아 정리해줘' },
+            { label: '페이지에서 핵심 내용 찾기', prompt: '이 페이지에서 핵심 키워드와 관련 문단을 찾아 위치를 짚어줘' },
+          ]);
+    }
+
+    return make('suggGen', lang === 'en'
+      ? [
+          { label: 'Summarize this page', prompt: 'Summarize the key points of this page clearly' },
+          { label: 'Find the search box', prompt: 'Find the search box on this page and help me search' },
+          { label: 'Highlight the main button', prompt: 'Find and highlight the primary action button on this page' },
+        ]
+      : [
+          { label: '이 페이지 핵심 요약', prompt: '이 페이지의 핵심 내용을 깔끔하게 정리해줘' },
+          { label: '검색칸 찾아서 입력해줘', prompt: '이 페이지에서 검색칸을 찾아 원하는 내용을 검색할 수 있게 도와줘' },
+          { label: '중요한 버튼 위치 표시', prompt: '이 페이지에서 가장 중요한 핵심 버튼을 찾아 위치에 표시해줘' },
+        ]);
+  }
+
+  globalThis.__yogiBuildContextSuggestions = buildContextSuggestions;
+
+  // ==================== Corner Pet Close Toggle Runtime Port ====================
+  async function connectSidePanelPort() {
+    if (!chrome?.runtime?.connect || closingFromToggle) return;
+    if (portReconnectTimer) {
+      clearTimeout(portReconnectTimer);
+      portReconnectTimer = null;
+    }
+    try {
+      spPort = chrome.runtime.connect({ name: 'yogi-sidepanel' });
+      spPort.onMessage.addListener((msg) => {
+        if (msg?.type === 'YOGI_CLOSE_SIDEPANEL') {
+          closingFromToggle = true;
+          window.close();
+        }
+      });
+      spPort.onDisconnect.addListener(() => {
+        spPort = null;
+        if (!closingFromToggle && !window.closed && chrome?.runtime?.id) {
+          portReconnectTimer = setTimeout(() => {
+            connectSidePanelPort();
+          }, 600);
+        }
+      });
+
+      let windowId = null;
+      try {
+        const win = await chrome.windows?.getCurrent?.();
+        if (Number.isInteger(win?.id)) windowId = win.id;
+      } catch {}
+      if (windowId === null) {
+        if (Number.isInteger(activeTab?.windowId)) {
+          windowId = activeTab.windowId;
+        } else {
+          try {
+            const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+            if (Number.isInteger(tab?.windowId)) windowId = tab.windowId;
+          } catch {}
+        }
+      }
+      spPort?.postMessage?.({ type: 'YOGI_SIDEPANEL_HELLO', windowId });
+    } catch {}
+  }
+
+  function isPaidMultiTabPlan() {
+    return accountStatus?.plan === 'pro' || accountStatus?.plan === 'max';
+  }
+
+  function getMaxConcurrentCap() {
+    if (Number.isInteger(accountStatus?.maxConcurrentTasks) && accountStatus.maxConcurrentTasks > 0) {
+      return accountStatus.maxConcurrentTasks;
+    }
+    if (accountStatus?.plan === 'max') return 6;
+    if (accountStatus?.plan === 'pro') return 2;
+    return 1;
+  }
+
+  function getRunningTasks() {
+    return Object.values(tasksById).filter((tk) => tk && tk.status === 'running');
+  }
+
   function renderHeaderCharacter(status = 'idle') {
     const customName = typeof character?.name === 'string' && character.name.trim() ? character.name.trim() : '';
-    brandTitle.textContent = customName || t('brand');
-    const isProOrMax = accountStatus?.plan === 'pro' || accountStatus?.plan === 'max';
+    if (brandTitle) brandTitle.textContent = customName || t('brand');
+    const isProOrMax = isPaidMultiTabPlan();
     if (globalThis.YogiPetRenderer && avatarBtn) {
       const key = JSON.stringify({ character, customPet, isProOrMax });
       if (key !== lastHeaderAvatarKey || !avatarCtrl) {
@@ -99,7 +374,7 @@
         signInAvatarCtrl = globalThis.YogiPetRenderer.mountAvatar(signInOrb, {
           character: character || {},
           customPet,
-          size: 44,
+          size: 52,
           state: 'idle',
           isProOrMax,
           interactive: true,
@@ -115,8 +390,10 @@
       if (el === brandTitle && character?.name) continue;
       el.textContent = t(el.dataset.i18n);
     }
-    historyBtn.title = t('historyBtnTitle');
-    historySearch.placeholder = t('historySearchPh');
+    if (teammateRail) teammateRail.setAttribute('aria-label', t('railAriaLabel'));
+    if (tabPickerEl) tabPickerEl.setAttribute('aria-label', t('multiTabPickerTitle'));
+    if (historyBtn) historyBtn.title = t('historyBtnTitle');
+    if (historySearch) historySearch.placeholder = t('historySearchPh');
   }
 
   function getSelectedTask() {
@@ -145,7 +422,16 @@
     return { state: 'idle', text: t('statusIdle') };
   }
 
+  function formatStatusLabel(status) {
+    if (status === 'running') return t('statusActing');
+    if (status === 'awaiting_approval') return t('statusApproval');
+    if (status === 'paused') return t('statusPaused');
+    if (status === 'done') return t('statusDone');
+    return t('statusIdle');
+  }
+
   function renderPlanPill() {
+    if (!planBtn) return;
     if (!accountStatus || accountStatus.state !== 'signed_in') {
       planBtn.dataset.tier = 'free';
       planBtn.textContent = t('popupSignedOut');
@@ -203,66 +489,391 @@
     });
   }
 
-  function renderTaskStrip(currentTask) {
-    const allTasks = Object.values(tasksById).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
-    if (allTasks.length === 0) {
+  // ==================== Grok-Bot Left Vertical Teammate Rail ====================
+  function buildTeammateCharacter(task) {
+    const tm = task?.teammate && typeof task.teammate === 'object' ? task.teammate : null;
+    if (!tm) {
+      return { charObj: character || {}, petObj: customPet };
+    }
+    const isSlotZero = tm.slot === 0 || tm.slot === undefined;
+    return {
+      charObj: {
+        ...(character || {}),
+        shape: tm.shape || character?.shape || 'cursor',
+        color: tm.color || character?.color || '#885cf5',
+        eyes: tm.eyes || character?.eyes || 'classic',
+        accessory: tm.accessory !== undefined ? tm.accessory : (isSlotZero ? (character?.accessory || 'none') : 'none'),
+        useCustomPet: isSlotZero ? Boolean(character?.useCustomPet) : false,
+        customPetId: isSlotZero ? (character?.customPetId || null) : null,
+      },
+      petObj: isSlotZero ? customPet : null,
+    };
+  }
+
+  function renderTeammateRail(currentTask, petState = 'idle') {
+    if (!railListEl) return;
+    if (taskStrip) {
       taskStrip.hidden = true;
       taskStrip.innerHTML = '';
+    }
+
+    const allTasks = Object.values(tasksById)
+      .filter(Boolean)
+      .sort((a, b) => {
+        const slotA = Number.isInteger(a.teammate?.slot) ? a.teammate.slot : 99;
+        const slotB = Number.isInteger(b.teammate?.slot) ? b.teammate.slot : 99;
+        if (slotA !== slotB) return slotA - slotB;
+        const timeA = a.createdAt || a.updatedAt || 0;
+        const timeB = b.createdAt || b.updatedAt || 0;
+        if (timeA !== timeB) return timeA - timeB;
+        return String(a.taskId || '').localeCompare(String(b.taskId || ''));
+      });
+
+    const desiredItems = allTasks.length > 0
+      ? allTasks.map((task) => {
+          const { charObj, petObj } = buildTeammateCharacter(task);
+          const host = extractHost(task.tabUrl);
+          const labelBase = host && task.tabTitle
+            ? `${host} · ${task.tabTitle}`
+            : (task.tabTitle || host || task.goal || t('brand'));
+          const status = task.status || 'idle';
+          return {
+            key: `task:${task.taskId}`,
+            task,
+            charObj,
+            petObj,
+            status,
+            selected: currentTask?.taskId === task.taskId,
+            tooltip: `${labelBase} (${formatStatusLabel(status)})`,
+            dismissible: true,
+          };
+        })
+      : [
+          {
+            key: '__primary__',
+            task: null,
+            charObj: character || {},
+            petObj: customPet,
+            status: petState === 'running' ? 'running' : 'idle',
+            selected: true,
+            tooltip: (() => {
+              const host = extractHost(activeTab?.url);
+              const title = activeTab?.title || '';
+              if (host && title) return `${host} · ${title}`;
+              return title || host || t('railPrimaryTip');
+            })(),
+            dismissible: false,
+          },
+        ];
+
+    const activeKeys = new Set(desiredItems.map((it) => it.key));
+    for (const [key, entry] of railAvatarCache.entries()) {
+      if (!activeKeys.has(key)) {
+        entry.ctrl?.destroy?.();
+        entry.wrapEl?.remove?.();
+        railAvatarCache.delete(key);
+      }
+    }
+
+    const orderedNodes = [];
+    for (const item of desiredItems) {
+      let entry = railAvatarCache.get(item.key);
+      if (!entry) {
+        const wrapEl = document.createElement('div');
+        wrapEl.className = 'sp-rail-item-wrap';
+
+        const btnEl = document.createElement('button');
+        btnEl.type = 'button';
+        btnEl.className = 'sp-rail-item';
+
+        const avatarEl = document.createElement('span');
+        avatarEl.className = 'sp-rail-avatar';
+        avatarEl.setAttribute('aria-hidden', 'true');
+
+        const dotEl = document.createElement('span');
+        dotEl.className = 'sp-rail-dot';
+        dotEl.setAttribute('aria-hidden', 'true');
+
+        btnEl.append(avatarEl, dotEl);
+        wrapEl.append(btnEl);
+
+        let closeEl = null;
+        if (item.dismissible) {
+          closeEl = document.createElement('button');
+          closeEl.type = 'button';
+          closeEl.className = 'sp-rail-close';
+          closeEl.textContent = '×';
+          closeEl.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const currentEntry = railAvatarCache.get(item.key);
+            const tk = currentEntry?.task;
+            if (!tk) return;
+            chrome.runtime.sendMessage({
+              type: 'YOGI_CLEAR_CHAT',
+              taskId: tk.taskId,
+              tabId: tk.activeTabId,
+            }).catch(() => {});
+          });
+          wrapEl.append(closeEl);
+        }
+
+        btnEl.addEventListener('click', async () => {
+          const currentEntry = railAvatarCache.get(item.key);
+          const tk = currentEntry?.task;
+          tabPickerOpen = false;
+          if (tk) {
+            selectedTaskId = tk.taskId;
+            if (tk.activeTabId) {
+              await chrome.tabs.update(tk.activeTabId, { active: true }).catch(() => {});
+            }
+            render();
+          } else {
+            renderTabPicker();
+            inputEl?.focus?.();
+          }
+        });
+
+        entry = { wrapEl, btnEl, avatarEl, dotEl, closeEl, avatarKey: '', ctrl: null, task: item.task };
+        railAvatarCache.set(item.key, entry);
+      }
+
+      entry.task = item.task;
+      entry.btnEl.dataset.selected = String(item.selected);
+      entry.btnEl.dataset.status = item.status;
+      if (item.task?.taskId) entry.btnEl.dataset.taskId = item.task.taskId;
+      else delete entry.btnEl.dataset.taskId;
+      if (!item.task) entry.btnEl.dataset.primaryEmpty = 'true';
+      else delete entry.btnEl.dataset.primaryEmpty;
+
+      const accent = typeof item.charObj?.color === 'string' && HEX_COLOR_RE.test(item.charObj.color)
+        ? item.charObj.color
+        : '#885cf5';
+      entry.btnEl.style.setProperty('--rail-accent', accent);
+      entry.btnEl.title = item.tooltip;
+      entry.btnEl.setAttribute('aria-label', item.tooltip);
+      entry.dotEl.dataset.status = item.status;
+      if (entry.closeEl) {
+        entry.closeEl.title = t('close');
+        entry.closeEl.setAttribute('aria-label', t('close'));
+      }
+
+      const nextAvatarKey = JSON.stringify({ charObj: item.charObj, petObj: item.petObj });
+      if (globalThis.YogiPetRenderer) {
+        if (nextAvatarKey !== entry.avatarKey || !entry.ctrl) {
+          entry.avatarKey = nextAvatarKey;
+          entry.ctrl?.destroy?.();
+          entry.ctrl = globalThis.YogiPetRenderer.mountAvatar(entry.avatarEl, {
+            character: item.charObj,
+            customPet: item.petObj,
+            size: 30,
+            state: item.status,
+            isProOrMax: true,
+            interactive: true,
+          });
+        } else {
+          entry.ctrl?.setState?.(item.status);
+        }
+      }
+
+      orderedNodes.push(entry.wrapEl);
+    }
+
+    for (let i = 0; i < orderedNodes.length; i += 1) {
+      if (railListEl.children[i] !== orderedNodes[i]) {
+        railListEl.insertBefore(orderedNodes[i], railListEl.children[i] || null);
+      }
+    }
+
+    // Always render visible '+' Multi-Tab button for ALL users (Free, Pro, Max)
+    if (multiTabBtn && multiTabBadge) {
+      const isPaid = isPaidMultiTabPlan();
+      const cap = getMaxConcurrentCap();
+      const runningCount = getRunningTasks().length;
+      if (!isPaid) {
+        multiTabBadge.textContent = t('multiTabFreeBadge');
+        multiTabBadge.dataset.tier = 'free';
+        delete multiTabBadge.dataset.atCap;
+        const tip = t('multiTabFreeTip');
+        multiTabBtn.title = tip;
+        multiTabBtn.setAttribute('aria-label', tip);
+        multiTabBtn.setAttribute('aria-expanded', 'false');
+        tabPickerOpen = false;
+      } else {
+        multiTabBadge.textContent = `${runningCount}/${cap}`;
+        multiTabBadge.dataset.tier = 'paid';
+        multiTabBadge.dataset.atCap = String(runningCount >= cap);
+        const tip = t('multiTabPaidTip', { active: runningCount, cap });
+        multiTabBtn.title = tip;
+        multiTabBtn.setAttribute('aria-label', tip);
+        multiTabBtn.setAttribute('aria-expanded', String(tabPickerOpen));
+      }
+    }
+
+    renderTabPicker();
+  }
+
+  function renderTabPicker() {
+    if (!tabPickerEl) return;
+    const isPaid = isPaidMultiTabPlan();
+    if (!tabPickerOpen || !isPaid) {
+      tabPickerEl.hidden = true;
+      if (multiTabBtn) multiTabBtn.setAttribute('aria-expanded', 'false');
       return;
     }
-    taskStrip.hidden = false;
-    taskStrip.innerHTML = '';
 
-    for (const task of allTasks) {
-      const pill = document.createElement('button');
-      pill.type = 'button';
-      pill.className = 'sp-task-pill';
-      pill.dataset.selected = String(currentTask?.taskId === task.taskId);
+    tabPickerEl.hidden = false;
+    if (multiTabBtn) multiTabBtn.setAttribute('aria-expanded', 'true');
 
-      const dot = document.createElement('span');
-      dot.className = 'sp-task-dot';
-      dot.dataset.status = task.status || 'idle';
+    const cap = getMaxConcurrentCap();
+    const runningCount = getRunningTasks().length;
+    const atCap = runningCount >= cap;
 
-      const title = document.createElement('span');
-      title.className = 'sp-task-pill-title';
-      title.textContent = task.tabTitle || task.goal || t('brand');
-
-      const close = document.createElement('span');
-      close.className = 'sp-task-close';
-      close.textContent = '×';
-      close.title = t('close');
-      close.addEventListener('click', (e) => {
-        e.stopPropagation();
-        chrome.runtime.sendMessage({ type: 'YOGI_CLEAR_CHAT', taskId: task.taskId, tabId: task.activeTabId }).catch(() => {});
-      });
-
-      pill.append(dot, title, close);
-      pill.addEventListener('click', async () => {
-        selectedTaskId = task.taskId;
-        if (task.activeTabId) {
-          await chrome.tabs.update(task.activeTabId, { active: true }).catch(() => {});
-        }
-        render();
-      });
-      taskStrip.append(pill);
+    if (tabPickerCapEl) {
+      tabPickerCapEl.textContent = `${runningCount}/${cap}`;
+      tabPickerCapEl.dataset.atCap = String(atCap);
     }
+
+    if (tabPickerUpsellEl) {
+      if (atCap && accountStatus?.plan === 'pro') {
+        tabPickerUpsellEl.hidden = false;
+        tabPickerUpsellEl.innerHTML = '';
+        const msg = document.createElement('div');
+        msg.textContent = t('multiTabCapProNotice');
+        const upBtn = document.createElement('button');
+        upBtn.type = 'button';
+        upBtn.className = 'gb-btn gb-btn-sm gb-btn-primary sp-full';
+        upBtn.textContent = t('multiTabUpgradeMaxCta');
+        upBtn.addEventListener('click', () => {
+          tabPickerOpen = false;
+          renderTabPicker();
+          openUpgradePaywall();
+        });
+        tabPickerUpsellEl.append(msg, upBtn);
+      } else if (atCap && accountStatus?.plan === 'max') {
+        tabPickerUpsellEl.hidden = false;
+        tabPickerUpsellEl.innerHTML = '';
+        const msg = document.createElement('div');
+        msg.textContent = t('multiTabCapMaxNotice');
+        tabPickerUpsellEl.append(msg);
+      } else {
+        tabPickerUpsellEl.hidden = true;
+        tabPickerUpsellEl.innerHTML = '';
+      }
+    }
+
+    if (!tabPickerListEl) return;
+    tabPickerListEl.innerHTML = '';
+
+    if (!openTabsList.length) {
+      const empty = document.createElement('div');
+      empty.className = 'sp-tab-picker-empty';
+      empty.textContent = t('multiTabNoOtherTabs');
+      tabPickerListEl.append(empty);
+      return;
+    }
+
+    for (const tab of openTabsList) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'sp-tab-picker-item';
+
+      const favWrap = document.createElement('span');
+      favWrap.className = 'sp-tab-picker-fav';
+      if (tab.favIconUrl && /^https?:\/\//i.test(tab.favIconUrl)) {
+        const img = document.createElement('img');
+        img.src = tab.favIconUrl;
+        img.alt = '';
+        img.addEventListener('error', () => {
+          favWrap.textContent = '•';
+        });
+        favWrap.append(img);
+      } else {
+        favWrap.textContent = '•';
+      }
+
+      const meta = document.createElement('span');
+      meta.className = 'sp-tab-picker-meta';
+      const nameEl = document.createElement('span');
+      nameEl.className = 'sp-tab-picker-name';
+      nameEl.textContent = tab.title || extractHost(tab.url) || t('brand');
+      const hostEl = document.createElement('span');
+      hostEl.className = 'sp-tab-picker-host';
+      hostEl.textContent = extractHost(tab.url) || tab.url || '';
+      meta.append(nameEl, hostEl);
+
+      const existingTask = Object.values(tasksById).find(
+        (tk) => tk && (tk.activeTabId === tab.tabId || tk.childTabIds?.includes(tab.tabId))
+      );
+      const pill = document.createElement('span');
+      pill.className = 'sp-tab-picker-pill';
+      if (existingTask?.status === 'running') {
+        pill.dataset.status = 'running';
+        pill.textContent = t('multiTabActiveBadge');
+      } else {
+        pill.textContent = t('multiTabReadyBadge');
+      }
+
+      btn.append(favWrap, meta, pill);
+      btn.addEventListener('click', async () => {
+        tabPickerOpen = false;
+        renderTabPicker();
+        await chrome.tabs.update(tab.tabId, { active: true }).catch(() => {});
+        activeTab = { id: tab.tabId, title: tab.title, url: tab.url };
+        selectedTaskId = existingTask?.taskId || null;
+        await refreshActiveTab({ refreshContext: true });
+        inputEl?.focus?.();
+      });
+
+      tabPickerListEl.append(btn);
+    }
+  }
+
+  async function loadOpenTabsForPicker() {
+    let rawTabs = [];
+    try {
+      const resp = await chrome.runtime.sendMessage({ type: 'YOGI_LIST_OPEN_TABS' });
+      if (resp?.ok && Array.isArray(resp.data)) {
+        rawTabs = resp.data;
+      } else if (Array.isArray(resp)) {
+        rawTabs = resp;
+      }
+    } catch {}
+    if (!rawTabs.length) {
+      try {
+        const queried = await chrome.tabs.query({ currentWindow: true });
+        rawTabs = (queried || []).map((tb) => ({
+          tabId: tb.id,
+          title: tb.title || '',
+          url: tb.url || '',
+          favIconUrl: tb.favIconUrl || '',
+          active: Boolean(tb.active),
+        }));
+      } catch {}
+    }
+    openTabsList = rawTabs
+      .map((tb) => ({
+        tabId: tb.tabId ?? tb.id,
+        title: String(tb.title || '').trim(),
+        url: String(tb.url || '').trim(),
+        favIconUrl: tb.favIconUrl || '',
+        active: Boolean(tb.active || (activeTab?.id && (tb.tabId ?? tb.id) === activeTab.id)),
+      }))
+      .filter((tb) => Number.isInteger(tb.tabId) && tb.tabId !== activeTab?.id);
+    renderTabPicker();
   }
 
   function renderContextBar(task) {
     const restricted = isRestrictedUrl(activeTab?.url);
-    contextDot.dataset.restricted = String(restricted);
+    if (contextDot) contextDot.dataset.restricted = String(restricted);
     const isAwaiting = task?.status === 'awaiting_approval';
 
     if (restricted) {
-      contextText.textContent = t('restrictedChip');
-      inputEl.placeholder = isAwaiting ? t('composerPlaceholderReply') : t('composerPlaceholderRestricted');
+      if (contextText) contextText.textContent = t('restrictedChip');
+      if (inputEl) inputEl.placeholder = isAwaiting ? t('composerPlaceholderReply') : t('composerPlaceholderRestricted');
     } else {
-      let host = activeTab?.title || '';
-      try {
-        host = new URL(activeTab.url).hostname.replace(/^www\./, '');
-      } catch {}
-      contextText.textContent = activeTab?.title ? `${host} · ${activeTab.title}` : host;
-      inputEl.placeholder = isAwaiting ? t('composerPlaceholderReply') : t('composerPlaceholder');
+      const host = extractHost(activeTab?.url) || activeTab?.title || '';
+      if (contextText) contextText.textContent = activeTab?.title ? `${host} · ${activeTab.title}` : host;
+      if (inputEl) inputEl.placeholder = isAwaiting ? t('composerPlaceholderReply') : t('composerPlaceholder');
     }
   }
 
@@ -305,6 +916,7 @@
   }
 
   function renderHistoryDrawer() {
+    if (!historyDrawer || !historyList) return;
     historyDrawer.hidden = !historyOpen;
     if (!historyOpen) return;
 
@@ -405,7 +1017,7 @@
             selectedTaskId = resp.data.taskId;
             historyOpen = false;
             render();
-            inputEl.focus();
+            inputEl?.focus?.();
           }
         });
 
@@ -428,6 +1040,22 @@
     renderHistoryDrawer();
   }
 
+  function renderSuggestionButtons(suggBox, suggs) {
+    if (!suggBox) return;
+    suggBox.innerHTML = '';
+    for (const s of suggs) {
+      const label = typeof s === 'string' ? s : s.label;
+      const promptText = typeof s === 'string' ? s : (s.prompt || s.label);
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'yogi-suggestion';
+      btn.textContent = label;
+      btn.title = promptText;
+      btn.addEventListener('click', () => submitGoal(promptText));
+      suggBox.append(btn);
+    }
+  }
+
   function render() {
     const task = getSelectedTask();
     const voiceActive = ['connecting', 'listening', 'speaking'].includes(voiceState.state);
@@ -438,69 +1066,81 @@
     renderTrialBanner();
     renderContextBar(task);
     renderHistoryDrawer();
+    renderTeammateRail(task, petState);
 
     const isSignedIn = accountStatus?.state === 'signed_in';
     const showVoiceWhileLoading = accountStatus === null && voiceActive;
-    signedOutSection.hidden = isSignedIn || showVoiceWhileLoading;
-    timelineEl.hidden = !isSignedIn && !showVoiceWhileLoading;
-    formEl.hidden = !isSignedIn && !showVoiceWhileLoading;
+    if (signedOutSection) signedOutSection.hidden = isSignedIn || showVoiceWhileLoading;
+    if (timelineEl) timelineEl.hidden = !isSignedIn && !showVoiceWhileLoading;
+    if (formEl) formEl.hidden = !isSignedIn && !showVoiceWhileLoading;
 
     if (!isSignedIn && !showVoiceWhileLoading) {
       emptyAvatarCtrl?.destroy?.();
       emptyAvatarCtrl = null;
-      delete timelineEl.dataset.emptyKey;
-      taskStrip.hidden = true;
-      voiceBarEl.hidden = true;
-      statusChip.dataset.state = 'approval';
-      statusText.textContent = t('popupSignedOut');
+      if (timelineEl) {
+        delete timelineEl.dataset.emptyShellKey;
+        delete timelineEl.dataset.emptySuggKey;
+      }
+      if (voiceBarEl) voiceBarEl.hidden = true;
+      if (statusChip) statusChip.dataset.state = 'approval';
+      if (statusText) statusText.textContent = t('popupSignedOut');
       return;
     }
 
-    renderTaskStrip(task);
-
     const badge = computeBadge(task);
-    statusChip.dataset.state = badge.state;
-    statusText.textContent = badge.text;
+    if (statusChip) statusChip.dataset.state = badge.state;
+    if (statusText) statusText.textContent = badge.text;
 
-    voiceBtn.dataset.active = String(voiceActive);
-    voiceBarEl.hidden = !voiceActive;
+    if (voiceBtn) voiceBtn.dataset.active = String(voiceActive);
+    if (voiceBarEl) voiceBarEl.hidden = !voiceActive;
     if (voiceActive) {
       const level = Math.max(0.15, Math.min(1, Number(voiceState.micLevel) || 0.2));
       if (voiceWaveEl) {
         voiceWaveEl.style.opacity = voiceState.muted ? '0.3' : String(0.55 + level * 0.45);
       }
-      muteVoiceBtn.textContent = voiceState.muted ? t('voiceUnmute') : t('voiceMute');
-      voiceBarTextEl.textContent = voiceState.transcript
-        || (voiceState.userTranscript ? `${t('voiceYouSaid')}: ${voiceState.userTranscript}` : '')
-        || (voiceState.state === 'connecting' ? t('voiceConnecting') : t('voiceListening'));
+      if (muteVoiceBtn) muteVoiceBtn.textContent = voiceState.muted ? t('voiceUnmute') : t('voiceMute');
+      if (voiceBarTextEl) {
+        voiceBarTextEl.textContent = voiceState.transcript
+          || (voiceState.userTranscript ? `${t('voiceYouSaid')}: ${voiceState.userTranscript}` : '')
+          || (voiceState.state === 'connecting' ? t('voiceConnecting') : t('voiceListening'));
+      }
     }
 
     const isRunning = task?.status === 'running';
-    sendBtn.innerHTML = isRunning
-      ? '<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2.5"/></svg>'
-      : '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>';
-    sendBtn.setAttribute('aria-label', isRunning ? t('stop') : t('send'));
+    if (sendBtn) {
+      sendBtn.innerHTML = isRunning
+        ? '<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2.5"/></svg>'
+        : '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>';
+      sendBtn.setAttribute('aria-label', isRunning ? t('stop') : t('send'));
+    }
+
+    if (!timelineEl) return;
 
     const messages = [...(task?.messages || []), ...voiceTranscripts];
     const restricted = isRestrictedUrl(activeTab?.url);
-    const isProOrMax = accountStatus?.plan === 'pro' || accountStatus?.plan === 'max';
+    const isProOrMax = isPaidMultiTabPlan();
     const isEmpty = !messages.length && !task?.error && !concurrencyNotice && !voiceState.error;
 
     if (isEmpty) {
-      const emptyKey = JSON.stringify({ restricted, locale, character, customPet, isProOrMax });
-      if (timelineEl.firstElementChild?.classList?.contains('yogi-empty') && timelineEl.dataset.emptyKey === emptyKey) {
+      const suggs = buildContextSuggestions(pageContext, activeTab, locale);
+      const emptyShellKey = JSON.stringify({ restricted, locale, character, customPet, isProOrMax });
+      const emptySuggKey = JSON.stringify(suggs);
+      if (timelineEl.firstElementChild?.classList?.contains('yogi-empty') && timelineEl.dataset.emptyShellKey === emptyShellKey) {
         while (timelineEl.children.length > 1) timelineEl.lastElementChild.remove();
         emptyAvatarCtrl?.setState?.(petState);
+        if (timelineEl.dataset.emptySuggKey !== emptySuggKey) {
+          timelineEl.dataset.emptySuggKey = emptySuggKey;
+          const suggBox = timelineEl.querySelector('.yogi-suggestions');
+          renderSuggestionButtons(suggBox, suggs);
+        }
       } else {
         emptyAvatarCtrl?.destroy?.();
         emptyAvatarCtrl = null;
         timelineEl.innerHTML = '';
-        timelineEl.dataset.emptyKey = emptyKey;
+        timelineEl.dataset.emptyShellKey = emptyShellKey;
+        timelineEl.dataset.emptySuggKey = emptySuggKey;
         const empty = document.createElement('div');
         empty.className = 'yogi-empty gb-enter';
-        const suggs = restricted
-          ? [t('suggRestricted1'), t('suggRestricted2'), t('suggRestricted3')]
-          : [t('suggSearch'), t('suggSummarize'), t('suggScroll')];
         empty.innerHTML = `
           <div class="sp-empty-pet" id="spEmptyPet"></div>
           <div class="yogi-empty-title">${restricted ? t('restrictedTitle') : t('panelEmptyTitle')}</div>
@@ -512,27 +1152,20 @@
           emptyAvatarCtrl = globalThis.YogiPetRenderer.mountAvatar(emptyPetEl, {
             character: character || {},
             customPet,
-            size: 44,
+            size: 52,
             state: petState,
             isProOrMax,
             interactive: true,
           });
         }
-        const suggBox = empty.querySelector('.yogi-suggestions');
-        for (const s of suggs) {
-          const btn = document.createElement('button');
-          btn.type = 'button';
-          btn.className = 'yogi-suggestion';
-          btn.textContent = s;
-          btn.addEventListener('click', () => submitGoal(s));
-          suggBox.append(btn);
-        }
+        renderSuggestionButtons(empty.querySelector('.yogi-suggestions'), suggs);
         timelineEl.append(empty);
       }
     } else {
       emptyAvatarCtrl?.destroy?.();
       emptyAvatarCtrl = null;
-      delete timelineEl.dataset.emptyKey;
+      delete timelineEl.dataset.emptyShellKey;
+      delete timelineEl.dataset.emptySuggKey;
       timelineEl.innerHTML = '';
       const lastUserGoal = [...messages].reverse().find((m) => m.role === 'user')?.text || '';
       messages.forEach((msg, idx) => {
@@ -670,7 +1303,6 @@
         actBox.append(okBtn, noBtn);
       }
 
-      // Inline freeform reply input directly inside the ask_user card!
       const replyForm = document.createElement('form');
       replyForm.className = 'yogi-inline-reply';
       replyForm.innerHTML = `
@@ -737,8 +1369,12 @@
         viewBtn.className = 'gb-btn gb-btn-sm gb-btn-secondary';
         viewBtn.textContent = t('switchToRunningBtn');
         viewBtn.addEventListener('click', () => {
+          const runningTk = tasksById[concurrencyNotice.runningTaskId];
           selectedTaskId = concurrencyNotice.runningTaskId;
           concurrencyNotice = null;
+          if (runningTk?.activeTabId) {
+            chrome.tabs.update(runningTk.activeTabId, { active: true }).catch(() => {});
+          }
           render();
         });
         box.append(viewBtn);
@@ -766,7 +1402,38 @@
     timelineEl.scrollTop = timelineEl.scrollHeight;
   }
 
-  async function refreshActiveTab() {
+  async function refreshPageContext(tabObj = activeTab) {
+    const seq = ++pageContextSeq;
+    if (!tabObj?.id || isRestrictedUrl(tabObj.url)) {
+      pageContext = null;
+      render();
+      return;
+    }
+    try {
+      const resp = await chrome.runtime.sendMessage({
+        type: 'YOGI_GET_PAGE_CONTEXT',
+        tabId: tabObj.id,
+      }).catch(() => null);
+      if (seq !== pageContextSeq) return;
+      const ctx = resp?.ok
+        ? resp.data
+        : (resp && typeof resp === 'object' && (
+            'url' in resp || 'hasVideo' in resp || 'hasCanvas' in resp ||
+            'hasPricePattern' in resp || 'hasTable' in resp || 'hasFormInputs' in resp
+          )
+          ? resp
+          : null);
+      pageContext = ctx || null;
+    } catch {
+      if (seq !== pageContextSeq) return;
+      pageContext = null;
+    }
+    render();
+  }
+
+  async function refreshActiveTab({ refreshContext = false } = {}) {
+    const prevTabId = activeTab?.id;
+    const prevUrl = activeTab?.url;
     try {
       const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
       activeTab = tab || null;
@@ -780,7 +1447,14 @@
         }
       }
     } catch {}
+    const tabChanged = activeTab?.id !== prevTabId || activeTab?.url !== prevUrl;
+    if (tabChanged) {
+      pageContext = null;
+    }
     render();
+    if (refreshContext || tabChanged) {
+      await refreshPageContext(activeTab);
+    }
   }
 
   async function refreshTasks() {
@@ -834,8 +1508,24 @@
   async function submitGoal(goal) {
     concurrencyNotice = null;
     voiceTranscripts = [];
+    tabPickerOpen = false;
     if (!activeTab?.id) await refreshActiveTab();
     if (!activeTab?.id) return;
+
+    // Strict Free 2nd-Tab Paywall Trigger (client-side guard before dispatch)
+    const isFreePlan = !isPaidMultiTabPlan();
+    const runningOtherTab = Object.values(tasksById).find(
+      (tk) => tk && tk.status === 'running' && tk.activeTabId && tk.activeTabId !== activeTab.id
+    );
+    if (isFreePlan && runningOtherTab) {
+      concurrencyNotice = {
+        message: t('concurrencyUpsellFree'),
+        runningTaskId: runningOtherTab.taskId,
+      };
+      render();
+      openUpgradePaywall();
+      return;
+    }
 
     const resp = await chrome.runtime.sendMessage({
       type: 'YOGI_START_TASK',
@@ -847,11 +1537,15 @@
     if (!resp?.ok) {
       if (resp?.code === 'concurrency_limit') {
         const running = Object.values(tasksById).find((tk) => tk.status === 'running');
+        const freeUser = !isPaidMultiTabPlan();
         concurrencyNotice = {
-          message: resp.error || (accountStatus?.plan === 'free' ? t('concurrencyUpsellFree') : t('concurrencyUpsellPro')),
+          message: resp.error || (freeUser ? t('concurrencyUpsellFree') : t('concurrencyUpsellPro')),
           runningTaskId: running?.taskId || null,
         };
         render();
+        if (freeUser || resp.plan === 'free') {
+          openUpgradePaywall();
+        }
         return;
       }
       if (resp?.code === 'login') {
@@ -880,14 +1574,63 @@
     render();
   }
 
-  // Event bindings
-  avatarBtn.addEventListener('click', () => {
+  // ==================== Event Bindings ====================
+  multiTabBtn?.addEventListener('click', async () => {
+    if (!isPaidMultiTabPlan()) {
+      tabPickerOpen = false;
+      renderTabPicker();
+      openUpgradePaywall();
+      return;
+    }
+    tabPickerOpen = !tabPickerOpen;
+    if (tabPickerOpen) {
+      historyOpen = false;
+      renderHistoryDrawer();
+      renderTabPicker();
+      await loadOpenTabsForPicker();
+    } else {
+      renderTabPicker();
+    }
+  });
+
+  tabPickerCloseBtn?.addEventListener('click', () => {
+    tabPickerOpen = false;
+    renderTabPicker();
+  });
+
+  openNewTabBtn?.addEventListener('click', async () => {
+    tabPickerOpen = false;
+    renderTabPicker();
+    const created = await chrome.tabs.create({ active: true }).catch(() => null);
+    selectedTaskId = null;
+    if (created?.id) {
+      activeTab = created;
+    }
+    await refreshActiveTab({ refreshContext: true });
+    inputEl?.focus?.();
+  });
+
+  document.addEventListener('click', (e) => {
+    if (!tabPickerOpen) return;
+    if (tabPickerEl?.contains(e.target) || multiTabBtn?.contains(e.target)) return;
+    tabPickerOpen = false;
+    renderTabPicker();
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && tabPickerOpen) {
+      tabPickerOpen = false;
+      renderTabPicker();
+    }
+  });
+
+  avatarBtn?.addEventListener('click', () => {
     chrome.runtime.sendMessage({ type: 'YOGI_OPEN_SETTINGS', section: 'character-studio' }).catch(() => {
       chrome.runtime.openOptionsPage();
     });
   });
 
-  planBtn.addEventListener('click', () => {
+  planBtn?.addEventListener('click', () => {
     if (accountStatus?.state === 'signed_in' && !accountStatus.isPaid) {
       openUpgradePaywall();
     } else {
@@ -895,31 +1638,34 @@
     }
   });
 
-  settingsBtn.addEventListener('click', () => chrome.runtime.openOptionsPage());
+  settingsBtn?.addEventListener('click', () => chrome.runtime.openOptionsPage());
 
-  historyBtn.addEventListener('click', () => {
+  historyBtn?.addEventListener('click', () => {
+    tabPickerOpen = false;
+    renderTabPicker();
     historyOpen = !historyOpen;
     renderHistoryDrawer();
     if (historyOpen) {
       loadHistory({ syncRemote: true });
-      setTimeout(() => historySearch.focus(), 60);
+      setTimeout(() => historySearch?.focus?.(), 60);
     }
   });
 
-  historyCloseBtn.addEventListener('click', () => {
+  historyCloseBtn?.addEventListener('click', () => {
     historyOpen = false;
     renderHistoryDrawer();
   });
 
-  historySearch.addEventListener('input', () => {
+  historySearch?.addEventListener('input', () => {
     historyQuery = historySearch.value;
     loadHistory({ syncRemote: false });
   });
 
-  newTaskBtn.addEventListener('click', async () => {
+  newTaskBtn?.addEventListener('click', async () => {
     concurrencyNotice = null;
     voiceTranscripts = [];
     historyOpen = false;
+    tabPickerOpen = false;
     const current = getSelectedTask();
     if (current) {
       await chrome.runtime.sendMessage({
@@ -930,11 +1676,11 @@
     }
     selectedTaskId = null;
     await refreshTasks();
-    inputEl.focus();
+    inputEl?.focus?.();
   });
 
-  signInBtn.addEventListener('click', async () => {
-    signInErr.hidden = true;
+  signInBtn?.addEventListener('click', async () => {
+    if (signInErr) signInErr.hidden = true;
     signInBtn.disabled = true;
     try {
       const resp = await chrome.runtime.sendMessage({ type: 'YOGI_SIGN_IN' });
@@ -944,14 +1690,16 @@
       chrome.storage?.local?.set({ yogiPlanIsPaid: isProOrMax }).catch(() => {});
       render();
     } catch (err) {
-      signInErr.textContent = err?.message || 'Google 로그인을 완료하지 못했어요.';
-      signInErr.hidden = false;
+      if (signInErr) {
+        signInErr.textContent = err?.message || 'Google 로그인을 완료하지 못했어요.';
+        signInErr.hidden = false;
+      }
     } finally {
       signInBtn.disabled = false;
     }
   });
 
-  formEl.addEventListener('submit', (e) => {
+  formEl?.addEventListener('submit', (e) => {
     e.preventDefault();
     const task = getSelectedTask();
     if (task?.status === 'running') {
@@ -976,7 +1724,7 @@
     submitGoal(goal);
   });
 
-  voiceBtn.addEventListener('click', async () => {
+  voiceBtn?.addEventListener('click', async () => {
     if (['connecting', 'listening', 'speaking'].includes(voiceState.state)) {
       voiceState = { state: 'idle', transcript: '', userTranscript: '', error: '', muted: false, micLevel: 0 };
       render();
@@ -998,7 +1746,7 @@
     render();
   });
 
-  muteVoiceBtn.addEventListener('click', async () => {
+  muteVoiceBtn?.addEventListener('click', async () => {
     const nextMuted = !voiceState.muted;
     const resp = await chrome.runtime.sendMessage({ type: 'YOGI_VOICE_MUTE', muted: nextMuted }).catch(() => null);
     if (resp?.ok) {
@@ -1007,14 +1755,14 @@
     }
   });
 
-  stopVoiceBtn.addEventListener('click', () => {
+  stopVoiceBtn?.addEventListener('click', () => {
     voiceState = { state: 'idle', transcript: '', userTranscript: '', error: '', muted: false, micLevel: 0 };
     render();
     chrome.runtime.sendMessage({ type: 'YOGI_VOICE_STOP' }).catch(() => {});
   });
 
   // Live broadcasts from background orchestrator & voice
-  chrome.runtime.onMessage.addListener((msg) => {
+  chrome?.runtime?.onMessage?.addListener((msg) => {
     if (!msg || typeof msg.type !== 'string') return;
     if (msg.type === 'YOGI_TASKS_UPDATED') {
       tasksById = msg.tasksById || {};
@@ -1053,14 +1801,18 @@
     }
   });
 
-  chrome.tabs.onActivated.addListener(() => refreshActiveTab());
-  chrome.tabs.onUpdated.addListener((tabId, info) => {
+  chrome?.tabs?.onActivated?.addListener(() => {
+    refreshActiveTab({ refreshContext: true });
+    if (tabPickerOpen) loadOpenTabsForPicker();
+  });
+
+  chrome?.tabs?.onUpdated?.addListener((tabId, info) => {
     if (activeTab?.id === tabId && (info.url || info.title || info.status === 'complete')) {
-      refreshActiveTab();
+      refreshActiveTab({ refreshContext: Boolean(info.url || info.status === 'complete') });
     }
   });
 
-  chrome.storage?.onChanged?.addListener((changes, area) => {
+  chrome?.storage?.onChanged?.addListener((changes, area) => {
     if (area === 'sync') {
       if (changes.theme?.newValue) document.documentElement.dataset.theme = changes.theme.newValue;
       if (changes.locale?.newValue) {
@@ -1077,9 +1829,19 @@
     }
   });
 
+  window.addEventListener('unload', () => {
+    closingFromToggle = true;
+    if (portReconnectTimer) {
+      clearTimeout(portReconnectTimer);
+      portReconnectTimer = null;
+    }
+    try { spPort?.disconnect?.(); } catch {}
+  });
+
   (async function init() {
+    connectSidePanelPort();
     renderHeaderCharacter('idle');
-    locale = await i18n.getLocale();
+    locale = i18n ? await i18n.getLocale() : 'ko';
     try {
       const [sync, local] = await Promise.all([
         chrome.storage.sync.get(['theme', 'yogiCharacter']),
@@ -1090,6 +1852,11 @@
       customPet = local?.yogiActiveCustomPet || null;
     } catch {}
     renderHeaderCharacter('idle');
-    await Promise.all([refreshActiveTab(), refreshStatus(), refreshTasks(), refreshVoiceState()]);
+    await Promise.all([
+      refreshActiveTab({ refreshContext: true }),
+      refreshStatus(),
+      refreshTasks(),
+      refreshVoiceState(),
+    ]);
   })();
 })();

@@ -15,6 +15,11 @@ import {
   resolveOpenAIConfig,
 } from '../functions/yogi-api/billing.mjs';
 import { createHandler } from '../functions/yogi-api/handler.mjs';
+import {
+  estimateInputTokensLocal,
+  resolveReasoningEffort,
+  resolveVisionDetail,
+} from '../functions/yogi-api/openai.mjs';
 import { AGENT_TOOLS, buildAgentInstructions } from '../functions/yogi-api/tools.mjs';
 import { createWebhook } from '../functions/groble-webhook/webhook.mjs';
 import { createPolarWebhook } from '../functions/polar-webhook/webhook.mjs';
@@ -289,7 +294,7 @@ test('yogi-api agent_step falls back to /responses/input_tokens on tight budget 
   assert.ok(boundCall && boundCall.args.p_bound_micro_krw <= tightBudgetMicroKrw);
 });
 
-test('yogi-api adaptive low reasoning/vision, 5-step batch_actions, and inline planStepUpdate extraction', async () => {
+test('yogi-api adaptive v2.3 reasoning/vision, 5-step batch_actions, and inline planStepUpdate extraction', async () => {
   const capturedBodies = [];
   const fakeFetch = async (url, init) => {
     const href = String(url);
@@ -354,8 +359,8 @@ test('yogi-api adaptive low reasoning/vision, 5-step batch_actions, and inline p
     { ref: 'e4', role: 'link', label: '문의' },
   ];
 
-  // Routine step with >= 4 elements & !hasCanvas -> reasoning.effort = 'low', input_image.detail = 'low'
-  const routineRes = await handler(new Request('https://zozcmydtvlqinyvevigs.supabase.co/functions/v1/yogi-api', {
+  // Step 1 with >= 4 elements & !hasCanvas -> reasoning.effort = 'medium', default input_image.detail = 'auto'
+  const step1Res = await handler(new Request('https://zozcmydtvlqinyvevigs.supabase.co/functions/v1/yogi-api', {
     method: 'POST',
     headers: { origin: EXT_ORIGIN, authorization: 'Bearer valid.jwt', 'content-type': 'application/json' },
     body: JSON.stringify({
@@ -367,18 +372,45 @@ test('yogi-api adaptive low reasoning/vision, 5-step batch_actions, and inline p
         goal: '고래 검색해줘',
         locale: 'ko',
         mode: 'auto',
+        stepNumber: 1,
         hasCanvas: false,
+        viewportElementCount: 12,
         elements: fourElements,
       },
     }),
   }));
-  assert.equal(routineRes.status, 200);
-  const routineData = await routineRes.json();
-  assert.equal(routineData.action.tool, 'click');
-  assert.equal(routineData.action.args.planStepUpdate, undefined, 'planStepUpdate must be stripped from tool args');
-  assert.equal(routineData.action.planStepUpdate.steps.length, 2);
-  assert.equal(capturedBodies[0].reasoning.effort, 'low');
-  assert.equal(capturedBodies[0].input[0].content.find((p) => p.type === 'input_image')?.detail, 'low');
+  assert.equal(step1Res.status, 200);
+  const step1Data = await step1Res.json();
+  assert.equal(step1Data.action.tool, 'click');
+  assert.equal(step1Data.action.args.planStepUpdate, undefined, 'planStepUpdate must be stripped from tool args');
+  assert.equal(step1Data.action.planStepUpdate.steps.length, 2);
+  assert.equal(capturedBodies[0].reasoning.effort, 'medium');
+  assert.equal(capturedBodies[0].input[0].content.find((p) => p.type === 'input_image')?.detail, 'auto');
+
+  // Step 2 regular follow-up -> reasoning.effort = 'low', default input_image.detail = 'auto'
+  const step2Res = await handler(new Request('https://zozcmydtvlqinyvevigs.supabase.co/functions/v1/yogi-api', {
+    method: 'POST',
+    headers: { origin: EXT_ORIGIN, authorization: 'Bearer valid.jwt', 'content-type': 'application/json' },
+    body: JSON.stringify({
+      action: 'agent_step',
+      taskId: TASK_ID,
+      observationId: OBS_ID,
+      screenshot: 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAA==',
+      observation: {
+        goal: '고래 검색해줘',
+        locale: 'ko',
+        mode: 'auto',
+        stepNumber: 2,
+        stepHistory: [{ tool: 'click', ref: 'e1', outcome: 'changed' }],
+        hasCanvas: false,
+        viewportElementCount: 12,
+        elements: fourElements,
+      },
+    }),
+  }));
+  assert.equal(step2Res.status, 200);
+  assert.equal(capturedBodies[1].reasoning.effort, 'low');
+  assert.equal(capturedBodies[1].input[0].content.find((p) => p.type === 'input_image')?.detail, 'auto');
 
   // Canvas step -> escalates to reasoning.effort = 'medium', input_image.detail = 'high'
   const canvasRes = await handler(new Request('https://zozcmydtvlqinyvevigs.supabase.co/functions/v1/yogi-api', {
@@ -393,14 +425,16 @@ test('yogi-api adaptive low reasoning/vision, 5-step batch_actions, and inline p
         goal: '그래프 그려줘',
         locale: 'ko',
         mode: 'auto',
+        stepNumber: 2,
+        stepHistory: [{ tool: 'click', ref: 'e1', outcome: 'changed' }],
         hasCanvas: true,
         elements: fourElements,
       },
     }),
   }));
   assert.equal(canvasRes.status, 200);
-  assert.equal(capturedBodies[1].reasoning.effort, 'medium');
-  assert.equal(capturedBodies[1].input[0].content.find((p) => p.type === 'input_image')?.detail, 'high');
+  assert.equal(capturedBodies[2].reasoning.effort, 'medium');
+  assert.equal(capturedBodies[2].input[0].content.find((p) => p.type === 'input_image')?.detail, 'high');
 });
 
 test('yogi-api agent_step rolls back reservation on verified OpenAI 5xx error', async () => {
@@ -1099,4 +1133,327 @@ test('Regression: polar-webhook ignores unknown product_id when catalog is confi
   }));
   assert.equal(annZeroRes.status, 204);
   assert.equal(applied.at(-1)?.p_price_minor, 15990);
+});
+
+test('v2.3 agent_step validates and forwards ariaTree, stepDelta, focusedRef, viewportElementCount, and stepNumber to OpenAI', async () => {
+  const capturedBodies = [];
+  const fakeFetch = async (url, init) => {
+    const href = String(url);
+    if (href.endsWith('/auth/v1/user')) {
+      return Response.json({ id: USER_ID, email: 'v23@example.com', identities: [{ provider: 'google' }] });
+    }
+    if (href.includes('/rest/v1/rpc/')) {
+      const fn = href.split('/rest/v1/rpc/')[1];
+      if (fn === 'yogi_reserve_step') {
+        return Response.json({
+          allowed: true,
+          plan: 'pro',
+          unit: 'krw',
+          windowKey: 'paid/m_1',
+          reservedMicroKrw: 4_500_000_000,
+          maxSteps: 256,
+          maxModelCalls: 515,
+        });
+      }
+      if (fn === 'yogi_bound_step') return Response.json({ allowed: true, reservedMicroKrw: JSON.parse(init.body).p_bound_micro_krw });
+      return Response.json(true);
+    }
+    if (href === 'https://api.openai.com/v1/responses') {
+      capturedBodies.push(JSON.parse(init.body));
+      return Response.json({
+        id: 'resp_v23_1',
+        status: 'completed',
+        model: 'gpt-6.2-sol',
+        usage: { input_tokens: 1800, input_tokens_details: { cached_tokens: 0 }, output_tokens: 90 },
+        output: [
+          {
+            type: 'function_call',
+            call_id: 'call_v23_1',
+            name: 'scroll',
+            arguments: JSON.stringify({ ref: 'e19', reason: '장바구니 버튼으로 스크롤 중' }),
+          },
+        ],
+      });
+    }
+    throw new Error('Unexpected fetch: ' + href);
+  };
+
+  const handler = createHandler(makeEnv(), fakeFetch);
+  const sampleAriaTree = [
+    '- banner:',
+    '  - link "YouTube 홈" [ref=e1]',
+    '  - searchbox "검색" [ref=e2] [editable] [focused]',
+    '- main:',
+    '  - button "장바구니 담기" [ref=e19]',
+  ].join('\n');
+
+  const addedRaw = Array.from({ length: 30 }, (_, i) => `+ button "항목 ${i + 1}" [ref=e${i + 10}]`);
+  const removedRaw = Array.from({ length: 28 }, (_, i) => `- dialog "이전 알림 ${i + 1}"`);
+
+  const res1 = await handler(new Request('https://zozcmydtvlqinyvevigs.supabase.co/functions/v1/yogi-api', {
+    method: 'POST',
+    headers: { origin: EXT_ORIGIN, authorization: 'Bearer valid.jwt', 'content-type': 'application/json' },
+    body: JSON.stringify({
+      action: 'agent_step',
+      taskId: TASK_ID,
+      observationId: OBS_ID,
+      screenshot: 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAA==',
+      observation: {
+        goal: '장바구니 버튼 찾아줘',
+        locale: 'ko',
+        mode: 'auto',
+        url: 'https://shop.example/item/1',
+        title: '상품 상세',
+        somActive: true,
+        ariaTree: sampleAriaTree + '\u0000' + 'x'.repeat(9500),
+        stepDelta: {
+          urlChanged: false,
+          titleChanged: true,
+          modalOpened: false,
+          modalClosed: true,
+          focusedChanged: true,
+          scrollDeltaY: -320.9,
+          addedLines: addedRaw,
+          removedLines: removedRaw,
+        },
+        focusedRef: '  e2  ',
+        viewportElementCount: 1500,
+        stepNumber: 3,
+        stepHistory: [{ tool: 'click', ref: 'e1', outcome: 'changed' }],
+        elements: [
+          { ref: 'e1', role: 'link', label: '홈' },
+          { ref: 'e2', role: 'searchbox', label: '검색' },
+          { ref: 'e3', role: 'button', label: '검색 실행' },
+          { ref: 'e19', role: 'button', label: '장바구니 담기' },
+        ],
+      },
+    }),
+  }));
+  assert.equal(res1.status, 200);
+  const data1 = await res1.json();
+  assert.equal(data1.action.tool, 'scroll');
+  assert.equal(data1.action.args.ref, 'e19');
+
+  const forwardedObs1 = JSON.parse(capturedBodies[0].input[0].content[0].text);
+  assert.equal(forwardedObs1.ariaTree.length, 9000);
+  assert.ok(forwardedObs1.ariaTree.startsWith('- banner:\n  - link "YouTube 홈" [ref=e1]'));
+  assert.ok(!forwardedObs1.ariaTree.includes('\u0000'));
+  assert.deepEqual(forwardedObs1.stepDelta, {
+    urlChanged: false,
+    titleChanged: true,
+    modalOpened: false,
+    modalClosed: true,
+    focusedChanged: true,
+    scrollDeltaY: -320,
+    addedLines: addedRaw.slice(0, 24),
+    removedLines: removedRaw.slice(0, 24),
+  });
+  assert.equal(forwardedObs1.focusedRef, 'e2');
+  assert.equal(forwardedObs1.viewportElementCount, 1000, 'viewportElementCount must cap cleanly at 1000');
+  assert.equal(forwardedObs1.stepNumber, 3);
+
+  // Also test compact string stepDelta (capped at 2500 chars), explicit null focusedRef, and stepNumber cap (2000)
+  const res2 = await handler(new Request('https://zozcmydtvlqinyvevigs.supabase.co/functions/v1/yogi-api', {
+    method: 'POST',
+    headers: { origin: EXT_ORIGIN, authorization: 'Bearer valid.jwt', 'content-type': 'application/json' },
+    body: JSON.stringify({
+      action: 'agent_step',
+      taskId: TASK_ID,
+      observationId: OBS_ID,
+      observation: {
+        goal: '결과 확인해줘',
+        locale: 'en',
+        mode: 'auto',
+        ariaTree: '- main:\n  - heading "Results" [level=1]',
+        stepDelta: 'scroll +240px\n' + 'y'.repeat(3000),
+        focusedRef: null,
+        viewportElementCount: 0,
+        stepNumber: 2500,
+        elements: [
+          { ref: 'e1', role: 'button', label: 'A' },
+          { ref: 'e2', role: 'button', label: 'B' },
+          { ref: 'e3', role: 'button', label: 'C' },
+          { ref: 'e4', role: 'button', label: 'D' },
+        ],
+      },
+    }),
+  }));
+  assert.equal(res2.status, 200);
+  const forwardedObs2 = JSON.parse(capturedBodies[1].input[0].content[0].text);
+  assert.equal(typeof forwardedObs2.stepDelta, 'string');
+  assert.equal(forwardedObs2.stepDelta.length, 2500);
+  assert.equal(forwardedObs2.focusedRef, null);
+  assert.equal(forwardedObs2.viewportElementCount, 0);
+  assert.equal(forwardedObs2.stepNumber, 2000);
+});
+
+test('v2.3 adaptive resolveVisionDetail and resolveReasoningEffort escalation matrix', async () => {
+  const fourElements = [
+    { ref: 'e1', role: 'button', label: 'A' },
+    { ref: 'e2', role: 'button', label: 'B' },
+    { ref: 'e3', role: 'button', label: 'C' },
+    { ref: 'e4', role: 'button', label: 'D' },
+  ];
+  const step2Base = {
+    stepNumber: 2,
+    stepHistory: [{ tool: 'click', ref: 'e1', outcome: 'changed' }],
+    viewportElementCount: 16,
+    elements: fourElements,
+  };
+
+  // Step 1 -> medium reasoning + default 'auto' vision detail
+  assert.equal(resolveReasoningEffort({ stepNumber: 1, stepHistory: [], viewportElementCount: 16, elements: fourElements }), 'medium');
+  assert.equal(resolveReasoningEffort({ elements: fourElements }), 'medium');
+  assert.equal(resolveVisionDetail({ stepNumber: 1, viewportElementCount: 16, elements: fourElements }), 'auto');
+
+  // Step 2 regular follow-up -> low reasoning + default 'auto' vision detail
+  assert.equal(resolveReasoningEffort(step2Base), 'low');
+  assert.equal(resolveVisionDetail(step2Base), 'auto');
+  assert.equal(resolveReasoningEffort({ stepNumber: 2, elements: fourElements }), 'low');
+
+  // Modal escalation -> high vision + medium reasoning
+  const modalObs = { ...step2Base, activeModal: '쿠키 설정' };
+  assert.equal(resolveVisionDetail(modalObs), 'high');
+  assert.equal(resolveReasoningEffort(modalObs), 'medium');
+
+  // Dense UI (viewportElementCount > 30) -> high vision; Step 1 dense UI gets medium reasoning, Step 2 dense UI stays low reasoning
+  assert.equal(resolveVisionDetail({ ...step2Base, viewportElementCount: 30 }), 'auto');
+  assert.equal(resolveVisionDetail({ ...step2Base, viewportElementCount: 31 }), 'high');
+  assert.equal(resolveReasoningEffort({ ...step2Base, viewportElementCount: 31 }), 'low');
+  assert.equal(resolveVisionDetail({ stepNumber: 1, viewportElementCount: 35, elements: fourElements }), 'high');
+  assert.equal(resolveReasoningEffort({ stepNumber: 1, viewportElementCount: 35, elements: fourElements }), 'medium');
+
+  // Canvas, recoveryHint, loopWarning, sparse DOM -> high vision + medium reasoning
+  for (const escalated of [
+    { ...step2Base, hasCanvas: true },
+    { ...step2Base, recoveryHint: '이전 클릭 변화 없음' },
+    { ...step2Base, loopWarning: '반복 방지 경고' },
+    { ...step2Base, elements: fourElements.slice(0, 3) },
+  ]) {
+    assert.equal(resolveVisionDetail(escalated), 'high');
+    assert.equal(resolveReasoningEffort(escalated), 'medium');
+  }
+
+  // Explicit screenshotDetail ('low' | 'auto' | 'high') is always honored
+  assert.equal(resolveVisionDetail({ ...modalObs, screenshotDetail: 'low' }), 'low');
+  assert.equal(resolveVisionDetail({ ...modalObs, screenshotDetail: 'auto' }), 'auto');
+  assert.equal(resolveVisionDetail({ ...step2Base, screenshotDetail: 'high' }), 'high');
+
+  // End-to-end handler verification for modal, dense UI, and recovery escalations
+  const capturedBodies = [];
+  const fakeFetch = async (url, init) => {
+    const href = String(url);
+    if (href.endsWith('/auth/v1/user')) {
+      return Response.json({ id: USER_ID, email: 'esc@example.com', identities: [{ provider: 'google' }] });
+    }
+    if (href.includes('/rest/v1/rpc/')) {
+      const fn = href.split('/rest/v1/rpc/')[1];
+      if (fn === 'yogi_reserve_step') {
+        return Response.json({
+          allowed: true,
+          plan: 'pro',
+          unit: 'krw',
+          windowKey: 'paid/m_1',
+          reservedMicroKrw: 4_500_000_000,
+          maxSteps: 256,
+          maxModelCalls: 515,
+        });
+      }
+      if (fn === 'yogi_bound_step') return Response.json({ allowed: true, reservedMicroKrw: JSON.parse(init.body).p_bound_micro_krw });
+      return Response.json(true);
+    }
+    if (href === 'https://api.openai.com/v1/responses') {
+      capturedBodies.push(JSON.parse(init.body));
+      return Response.json({
+        id: 'resp_esc',
+        status: 'completed',
+        model: 'gpt-6.2-sol',
+        usage: { input_tokens: 1500, input_tokens_details: { cached_tokens: 0 }, output_tokens: 60 },
+        output: [
+          { type: 'function_call', call_id: 'call_esc', name: 'click', arguments: JSON.stringify({ ref: 'e1', reason: '닫기 클릭' }) },
+        ],
+      });
+    }
+    throw new Error('Unexpected fetch: ' + href);
+  };
+
+  const handler = createHandler(makeEnv(), fakeFetch);
+  const runStep = (observation) => handler(new Request('https://zozcmydtvlqinyvevigs.supabase.co/functions/v1/yogi-api', {
+    method: 'POST',
+    headers: { origin: EXT_ORIGIN, authorization: 'Bearer valid.jwt', 'content-type': 'application/json' },
+    body: JSON.stringify({
+      action: 'agent_step',
+      taskId: TASK_ID,
+      observationId: OBS_ID,
+      screenshot: 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAA==',
+      observation: { goal: '팝업 처리', locale: 'ko', mode: 'auto', ...observation },
+    }),
+  }));
+
+  assert.equal((await runStep({ ...step2Base, activeModal: '쿠키 동의' })).status, 200);
+  assert.equal((await runStep({ ...step2Base, viewportElementCount: 42 })).status, 200);
+  assert.equal((await runStep({ ...step2Base, recoveryHint: '다른 버튼 시도' })).status, 200);
+
+  assert.equal(capturedBodies[0].input[0].content.find((p) => p.type === 'input_image')?.detail, 'high');
+  assert.equal(capturedBodies[0].reasoning.effort, 'medium');
+  assert.equal(capturedBodies[1].input[0].content.find((p) => p.type === 'input_image')?.detail, 'high');
+  assert.equal(capturedBodies[1].reasoning.effort, 'low');
+  assert.equal(capturedBodies[2].input[0].content.find((p) => p.type === 'input_image')?.detail, 'high');
+  assert.equal(capturedBodies[2].reasoning.effort, 'medium');
+});
+
+test('estimateInputTokensLocal charges 2200 image tokens for auto/high and 480 for low', () => {
+  const base = {
+    instructions: 'You are Yogi.',
+    tools: AGENT_TOOLS,
+    input: [{ role: 'user', content: [{ type: 'input_text', text: '{"goal":"test"}' }] }],
+  };
+  const withDetail = (detail) => ({
+    ...base,
+    input: [
+      {
+        role: 'user',
+        content: [
+          { type: 'input_text', text: '{"goal":"test"}' },
+          { type: 'input_image', image_url: 'data:image/jpeg;base64,/9j/4AAQSkZJRg==', detail },
+        ],
+      },
+    ],
+  });
+
+  const textOnly = estimateInputTokensLocal(base);
+  const lowTokens = estimateInputTokensLocal(withDetail('low'));
+  const autoTokens = estimateInputTokensLocal(withDetail('auto'));
+  const highTokens = estimateInputTokensLocal(withDetail('high'));
+
+  assert.equal(lowTokens - textOnly, 480);
+  assert.equal(autoTokens - textOnly, 2200);
+  assert.equal(highTokens - textOnly, 2200);
+});
+
+test('v2.3 scroll tool schema includes optional ref and buildAgentInstructions teaches perception harness in ko and en', () => {
+  const scrollTool = AGENT_TOOLS.find((t) => t.name === 'scroll');
+  assert.ok(scrollTool);
+  assert.equal(scrollTool.parameters.properties.ref?.type, 'string');
+  assert.match(scrollTool.parameters.properties.ref.description, /ariaTree\/elements/i);
+  assert.match(scrollTool.parameters.properties.ref.description, /into view/i);
+  assert.ok(!scrollTool.parameters.required.includes('ref'), 'scroll.ref must be optional');
+  assert.ok(!scrollTool.parameters.required.includes('direction'), 'scroll.direction must be optional so scroll({ ref }) works directly');
+  assert.ok(scrollTool.parameters.required.includes('reason'));
+
+  for (const locale of ['ko', 'en']) {
+    const prompt = buildAgentInstructions(locale, 'auto');
+    assert.match(prompt, /observation\.ariaTree/);
+    assert.match(prompt, /\[ref=eN\]/);
+    assert.match(prompt, /\[focused\]/);
+    assert.match(prompt, /\[editable\]/);
+    assert.match(prompt, /\[expanded\]/);
+    assert.match(prompt, /\[selected\]/);
+    assert.match(prompt, /\[checked\]/);
+    assert.match(prompt, /\[occluded\]/);
+    assert.match(prompt, /Set-of-Marks/);
+    assert.match(prompt, /observation\.stepDelta/);
+    assert.match(prompt, /activeModal/);
+    assert.match(prompt, /scroll\(\{\s*ref/);
+  }
 });

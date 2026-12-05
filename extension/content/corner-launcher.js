@@ -1,5 +1,6 @@
-// Frameless Living Corner Yogi Pet v2.2 (Shadow DOM isolated).
+// Frameless Living Corner Yogi Pet v2.3 (Shadow DOM isolated).
 // Zero pill border or opaque capsule; mounts YogiPetRenderer.mountAvatar(..., { size: 42, interactive: true }).
+// Supports Side Panel open/close toggle (data-panel-open) with dynamic tooltip & aria-label.
 (() => {
   const isTopFrame = (() => {
     try {
@@ -111,6 +112,10 @@
         display: grid;
         place-items: center;
         filter: drop-shadow(0 5px 12px rgba(19, 18, 17, 0.22));
+        transition: filter 180ms ease;
+      }
+      .launcher[data-panel-open="true"] .pet-stage {
+        filter: drop-shadow(0 5px 14px rgba(136, 92, 245, 0.34));
       }
       .yogi-pet-living {
         animation: yl-pet-float 3.2s ease-in-out infinite;
@@ -187,7 +192,8 @@
     launcher.className = 'launcher';
     launcher.setAttribute('role', 'button');
     launcher.setAttribute('tabindex', '0');
-    launcher.setAttribute('aria-label', 'Open Yogi');
+    launcher.setAttribute('data-panel-open', 'false');
+    launcher.setAttribute('aria-label', '요기 열기');
     launcher.innerHTML = `
       <span class="pet-shadow" aria-hidden="true"></span>
       <span class="pet-stage" aria-hidden="true">
@@ -210,6 +216,7 @@
     const hideBtn = launcher.querySelector('.hide-btn');
     let dismissedForSite = false;
     let enabled = true;
+    let sidePanelOpen = false;
     let locale = 'ko';
     let character = null;
     let customPet = null;
@@ -224,7 +231,27 @@
       const compHost = document.getElementById(COMP_HOST_ID);
       const isDriving = compHost?.getAttribute('data-yogi-driving') === 'true';
       const isPanelVisible = compHost?.getAttribute('data-yogi-panel-visible') === 'true';
+      // Keep corner pet visible when Chrome Side Panel is open; only hide when in-page CompanionPanel is expanded or Yogi is driving
       launcher.dataset.hidden = String(!enabled || dismissedForSite || isDriving || isPanelVisible);
+    }
+
+    function syncTooltipLabel() {
+      const isEn = locale === 'en';
+      const customName = typeof character?.name === 'string' && character.name.trim() ? character.name.trim() : '';
+      const prompt = sidePanelOpen
+        ? (isEn ? 'Close Yogi' : '요기 닫기')
+        : (isEn ? 'Open Yogi' : '요기 열기');
+      const fullLabel = customName ? `${customName} · ${prompt}` : prompt;
+      tooltipEl.textContent = fullLabel;
+      launcher.setAttribute('aria-label', fullLabel);
+      hideBtn.title = isEn ? 'Hide on this site for now' : '이 사이트에서 잠시 숨기기';
+    }
+
+    function setSidePanelOpen(nextOpen) {
+      sidePanelOpen = Boolean(nextOpen);
+      launcher.setAttribute('data-panel-open', sidePanelOpen ? 'true' : 'false');
+      syncTooltipLabel();
+      syncVisibility();
     }
 
     const compAttrObserver = new MutationObserver(syncVisibility);
@@ -245,12 +272,7 @@
     }
 
     function renderCharacter() {
-      const isEn = locale === 'en';
-      const customName = typeof character?.name === 'string' && character.name.trim() ? character.name.trim() : '';
-      const openPrompt = isEn ? 'Open Yogi' : '요기 열기';
-      tooltipEl.textContent = customName ? `${customName} · ${openPrompt}` : openPrompt;
-      launcher.setAttribute('aria-label', customName ? `${customName} · ${openPrompt}` : openPrompt);
-      hideBtn.title = isEn ? 'Hide on this site for now' : '이 사이트에서 잠시 숨기기';
+      syncTooltipLabel();
 
       if (globalThis.YogiPetRenderer) {
         avatarCtrl?.destroy();
@@ -301,8 +323,14 @@
       }
     });
 
-    function openYogi() {
-      chrome.runtime.sendMessage({ type: 'YOGI_OPEN_FROM_CORNER' }).catch(() => {});
+    function toggleYogi() {
+      Promise.resolve()
+        .then(() => chrome.runtime?.sendMessage?.({ type: 'YOGI_OPEN_FROM_CORNER' }))
+        .then((res) => {
+          if (res?.action === 'closed') setSidePanelOpen(false);
+          else if (res?.action === 'opened') setSidePanelOpen(true);
+        })
+        .catch(() => {});
     }
 
     launcher.addEventListener('click', (e) => {
@@ -311,13 +339,13 @@
         didDrag = false;
         return;
       }
-      openYogi();
+      toggleYogi();
     });
 
     launcher.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
-        openYogi();
+        toggleYogi();
       }
     });
 
@@ -332,16 +360,31 @@
     ensureCompHostObserved();
 
     Promise.all([
-      chrome.storage?.sync?.get(['theme', 'locale', 'cornerLauncherEnabled', 'yogiCharacter']).catch(() => ({})),
-      chrome.storage?.local?.get(['yogiCornerBottom', 'yogiActiveCustomPet', 'yogiPlanIsPaid']).catch(() => ({})),
-    ]).then(([syncPrefs, localPrefs]) => {
+      Promise.resolve().then(() => chrome.storage?.sync?.get(['theme', 'locale', 'cornerLauncherEnabled', 'yogiCharacter'])).catch(() => ({})),
+      Promise.resolve().then(() => chrome.storage?.local?.get(['yogiCornerBottom', 'yogiActiveCustomPet', 'yogiPlanIsPaid'])).catch(() => ({})),
+      Promise.resolve().then(() => chrome.runtime?.sendMessage?.({ type: 'YOGI_GET_SIDEPANEL_STATE' })).catch(() => null),
+      Promise.resolve().then(() => chrome.storage?.session?.get?.('yogiSidePanelOpenWindows')).catch(() => null),
+    ]).then(([syncPrefs, localPrefs, bgPanelState, sessionPanelState]) => {
       customPet = localPrefs?.yogiActiveCustomPet || null;
       isProOrMax = Boolean(localPrefs?.yogiPlanIsPaid);
       const b = Number(localPrefs?.yogiCornerBottom);
       if (Number.isFinite(b) && b >= 16 && b <= window.innerHeight - 64) {
         host.style.bottom = `${Math.round(b)}px`;
       }
+      if (typeof bgPanelState?.open === 'boolean') {
+        sidePanelOpen = bgPanelState.open;
+        launcher.setAttribute('data-panel-open', sidePanelOpen ? 'true' : 'false');
+      } else if (Array.isArray(sessionPanelState?.yogiSidePanelOpenWindows)) {
+        sidePanelOpen = sessionPanelState.yogiSidePanelOpenWindows.length > 0;
+        launcher.setAttribute('data-panel-open', sidePanelOpen ? 'true' : 'false');
+      }
       applyPrefs(syncPrefs || {});
+    });
+
+    chrome.runtime?.onMessage?.addListener((msg) => {
+      if (msg?.type === 'YOGI_SIDEPANEL_STATE' && typeof msg.open === 'boolean') {
+        setSidePanelOpen(msg.open);
+      }
     });
 
     chrome.storage?.onChanged?.addListener((changes, area) => {
@@ -356,6 +399,11 @@
         if (changes.yogiActiveCustomPet) customPet = changes.yogiActiveCustomPet.newValue || null;
         if (changes.yogiPlanIsPaid) isProOrMax = Boolean(changes.yogiPlanIsPaid.newValue);
         if (changes.yogiActiveCustomPet || changes.yogiPlanIsPaid) renderCharacter();
+      } else if (area === 'session' && changes.yogiSidePanelOpenWindows) {
+        const list = changes.yogiSidePanelOpenWindows.newValue;
+        if (Array.isArray(list)) {
+          setSidePanelOpen(list.length > 0);
+        }
       }
     });
   }

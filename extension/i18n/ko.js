@@ -68,8 +68,26 @@ globalThis.YogiI18nLocales.ko = Object.freeze({
   upgradeProCta: '요금제 보기',
   switchToRunningBtn: '진행 중인 작업 보기',
   cornerOpenLabel: '요기 열기',
+  cornerCloseLabel: '요기 닫기',
   cornerHideSiteTitle: '이 사이트에서 잠시 숨기기',
   webSourcesTitle: '참고 출처',
+
+  // Grok-Bot Left Teammate Rail & Multi-Tab Picker
+  railAriaLabel: '요기 팀원 목록',
+  railPrimaryTip: '현재 탭 요기',
+  multiTabBtnLabel: '멀티탭 요기 추가',
+  multiTabFreeBadge: 'PRO',
+  multiTabFreeTip: 'Pro(2탭)·Max(6탭)에서 여러 탭을 동시에 실행해요 · 업그레이드 보기',
+  multiTabPaidTip: '다른 탭에서 요기 동시 실행 ({active}/{cap}탭 실행 중)',
+  multiTabPickerTitle: '멀티탭 요기 실행',
+  multiTabPickerSub: '다른 탭을 고르거나 새 탭을 열어 요기를 동시에 실행해요.',
+  multiTabOpenNewTab: '새 탭 열기',
+  multiTabNoOtherTabs: '열려 있는 다른 탭이 없어요. 아래에서 새 탭을 열어 바로 시작해 보세요.',
+  multiTabCapProNotice: 'Pro 동시 2탭 한도에 도달했어요. Max로 업그레이드하면 최대 6개 탭에서 동시에 작업할 수 있어요.',
+  multiTabUpgradeMaxCta: 'Max로 업그레이드 (6탭)',
+  multiTabCapMaxNotice: '최대 6개 탭에서 모두 실행 중이에요. 실행 중인 팀원을 눌러 전환하거나 완료 후 이어서 진행해 보세요.',
+  multiTabActiveBadge: '실행 중',
+  multiTabReadyBadge: '바로 시작',
 
   // Conversation History Drawer
   historyBtnTitle: '대화 기록',
@@ -84,13 +102,62 @@ globalThis.YogiI18nLocales.ko = Object.freeze({
   historyRenamePrompt: '대화 제목을 입력해 주세요',
   historyLoaded: '이전 대화를 불러왔어요. 아래 입력창에서 바로 이어서 부탁할 수 있어요.',
 
-  // Quick sample suggestions
+  // Quick sample suggestions (legacy fallback + context-aware v2.3)
   suggSearch: '검색칸 찾아서 입력해줘',
   suggSummarize: '이 페이지 핵심 내용 표로 정리해줘',
   suggScroll: '아래로 내려서 중요한 버튼 찾아줘',
   suggRestricted1: '유튜브에서 고래 다큐 찾아줘',
   suggRestricted2: '네이버에서 서울-도쿄 항공권 검색해줘',
   suggRestricted3: '오늘 주요 IT 뉴스 요약해줘',
+
+  suggVideoLabel1: '이 영상 핵심 요약',
+  suggVideoPrompt1: '이 영상의 핵심 내용과 주요 포인트를 깔끔하게 요약해줘',
+  suggVideoLabel2: '댓글 반응 정리',
+  suggVideoPrompt2: '아래 댓글을 살펴보고 주요 시청자 반응과 의견을 정리해줘',
+  suggVideoLabel3: '타임스탬프·관련 영상 찾기',
+  suggVideoPrompt3: '영상 설명의 타임스탬프나 관련 추천 영상을 찾아 정리해줘',
+
+  suggCanvasLabel1: '함수 곡선 그려줘',
+  suggCanvasPrompt1: '캔버스 위에 부드러운 함수 곡선이나 도형을 직접 그려줘',
+  suggCanvasLabel2: '핵심 지점에 동그라미 표시',
+  suggCanvasPrompt2: '그래프에서 핵심 지점이나 극값 위치에 빨간 동그라미로 표시해줘',
+  suggCanvasLabel3: '이 그래프 쉽게 설명해줘',
+  suggCanvasPrompt3: '현재 화면의 그래프와 도형이 의미하는 내용을 알기 쉽게 설명해줘',
+
+  suggShopLabel1: '가격·옵션·리뷰 표 정리',
+  suggShopPrompt1: '이 상품의 가격, 주요 옵션, 핵심 리뷰 장단점을 표로 정리해줘',
+  suggShopLabel2: '비슷한 상품 비교하기',
+  suggShopPrompt2: '이 상품과 비슷한 인기 제품들을 웹에서 찾아 가격과 특징을 비교해줘',
+  suggShopLabel3: '배송·반품 조건 확인',
+  suggShopPrompt3: '이 페이지에서 배송비, 도착 예정일, 교환·반품 조건을 찾아 알려줘',
+
+  suggDocsLabel1: '핵심 내용 표로 요약',
+  suggDocsPrompt1: '이 문서의 핵심 내용과 주요 표를 보기 좋게 요약해줘',
+  suggDocsLabel2: '주요 수치·링크 추출',
+  suggDocsPrompt2: '이 페이지에서 중요한 수치, 일정, 핵심 링크만 뽑아 정리해줘',
+  suggDocsLabel3: '페이지에서 핵심 내용 찾기',
+  suggDocsPrompt3: '이 페이지에서 핵심 키워드와 관련 문단을 찾아 위치를 짚어줘',
+
+  suggFormLabel1: '어디에 입력할지 안내',
+  suggFormPrompt1: '이 화면에서 어떤 칸에 무엇을 입력해야 하는지 순서대로 안내해줘',
+  suggFormLabel2: '입력 항목 하나씩 확인',
+  suggFormPrompt2: '필수 입력 항목과 선택 옵션을 하나씩 확인하고 채울 준비를 도와줘',
+  suggFormLabel3: '다음 진행 버튼 표시',
+  suggFormPrompt3: '입력을 마친 뒤 눌러야 할 핵심 다음 버튼을 화면에 강조해줘',
+
+  suggRestrLabel1: '오늘 주요 뉴스 요약',
+  suggRestrPrompt1: '웹 검색으로 오늘 주요 IT·경제 뉴스 5가지를 출처와 함께 요약해줘',
+  suggRestrLabel2: '인기 제품 비교표 만들기',
+  suggRestrPrompt2: '웹 검색으로 최신 무선 이어폰 인기 모델 3가지를 가격과 특징 표로 비교해줘',
+  suggRestrLabel3: '원하는 사이트로 바로 이동',
+  suggRestrPrompt3: '유튜브로 이동해서 최신 인기 자연 다큐멘터리를 찾아줘',
+
+  suggGenLabel1: '이 페이지 핵심 요약',
+  suggGenPrompt1: '이 페이지의 핵심 내용을 깔끔하게 정리해줘',
+  suggGenLabel2: '검색칸 찾아서 입력해줘',
+  suggGenPrompt2: '이 페이지에서 검색칸을 찾아 원하는 내용을 검색할 수 있게 도와줘',
+  suggGenLabel3: '중요한 버튼 위치 표시',
+  suggGenPrompt3: '이 페이지에서 가장 중요한 핵심 버튼을 찾아 위치에 표시해줘',
 
   // Welcome Tour (3 steps + Superwall Goal Capture)
   welcomeBadge: '설치 완료 · 1분 안에 바로 시작',
