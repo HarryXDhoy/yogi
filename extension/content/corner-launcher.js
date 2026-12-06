@@ -62,6 +62,12 @@
         70% { transform: translateY(1px) scale(1.05, 0.96); }
         100% { transform: translateY(0) scale(1, 1); }
       }
+      /* Same working bounce as ui/motion.css (this shadow root does not load motion.css). */
+      @keyframes yogi-working-bob {
+        0%, 100% { transform: translateY(0) scale(1, 1) rotate(0deg); }
+        30% { transform: translateY(-3px) scale(0.97, 1.04) rotate(-3deg); }
+        60% { transform: translateY(0) scale(1.04, 0.97) rotate(3deg); }
+      }
       .launcher {
         position: relative;
         pointer-events: auto;
@@ -120,6 +126,9 @@
       .yogi-pet-living {
         animation: yl-pet-float 3.2s ease-in-out infinite;
         transform-origin: center bottom;
+      }
+      .yogi-pet-living[data-pet-state="running"] {
+        animation: yogi-working-bob 0.6s ease-in-out infinite;
       }
       .yogi-pet-living[data-hover-bounce="true"] {
         animation: yl-hover-bounce 420ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
@@ -227,6 +236,17 @@
     let dragStartBottom = 20;
     let didDrag = false;
     let observedCompHost = null;
+    let taskRunning = false;
+
+    function resolveAvatarState() {
+      const compHost = document.getElementById(COMP_HOST_ID);
+      const isDriving = compHost?.getAttribute('data-yogi-driving') === 'true';
+      return isDriving || taskRunning ? 'running' : 'idle';
+    }
+
+    function syncAvatarState() {
+      avatarCtrl?.setState?.(resolveAvatarState());
+    }
 
     function syncVisibility() {
       const compHost = document.getElementById(COMP_HOST_ID);
@@ -234,6 +254,7 @@
       const isPanelVisible = compHost?.getAttribute('data-yogi-panel-visible') === 'true';
       // Keep corner pet visible when Chrome Side Panel is open; only hide when in-page CompanionPanel is expanded or Yogi is driving
       launcher.dataset.hidden = String(!enabled || dismissedForSite || isDriving || isPanelVisible);
+      syncAvatarState();
     }
 
     function syncTooltipLabel() {
@@ -290,7 +311,7 @@
           character: character || {},
           customPet,
           size: 42,
-          state: 'idle',
+          state: resolveAvatarState(),
           isProOrMax,
           interactive: true,
         });
@@ -417,6 +438,9 @@
     chrome.runtime?.onMessage?.addListener((msg) => {
       if (msg?.type === 'YOGI_SIDEPANEL_STATE' && typeof msg.open === 'boolean') {
         setSidePanelOpen(msg.open);
+      } else if (msg?.type === 'YOGI_SYNC_UI') {
+        taskRunning = msg.taskState?.status === 'running';
+        syncAvatarState();
       }
     });
 

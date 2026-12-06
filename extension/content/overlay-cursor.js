@@ -110,7 +110,11 @@ globalThis.YogiContent.Overlay = (() => {
   }
 
   function defaultCursorMarkup() {
+    // Wrapped in .yogi-pet-living so the shared idle/running motion (ui/motion.css) applies even
+    // before YogiPetRenderer mounts. The positioning/lean transforms live on .yogi-cursor and
+    // .yogi-cursor-avatar, so the inner wrapper's animation never overwrites them.
     return `
+      <span class="yogi-pet-living" data-pet-state="idle" style="display:inline-flex;align-items:center;justify-content:center;line-height:0;">
       <svg class="yogi-cursor-svg" viewBox="0 0 32 32" fill="none" aria-hidden="true">
         <path d="M 6.2 5.0 C 5.2 4.6 4.4 5.4 4.8 6.4 L 11.4 26.2 C 11.9 27.5 13.7 27.6 14.4 26.4 L 17.6 19.8 C 18.0 19.0 18.7 18.4 19.6 18.0 L 26.4 14.9 C 27.7 14.3 27.6 12.4 26.3 11.9 Z" fill="${activeColor}"/>
         <g data-yogi-eyes style="transform-origin: center; transition: transform 80ms ease-out;">
@@ -118,7 +122,18 @@ globalThis.YogiContent.Overlay = (() => {
           <rect x="14.65" y="10.7" width="2.3" height="4.6" rx="1.15" fill="#ffffff"/>
         </g>
       </svg>
+      </span>
     `;
+  }
+
+  function effectiveAvatarState() {
+    return isDriving ? 'running' : lastStatus;
+  }
+
+  function syncFallbackLivingState() {
+    if (avatarCtrl) return;
+    const wrap = cursorAvatarEl?.querySelector?.('.yogi-pet-living');
+    if (wrap) wrap.dataset.petState = effectiveAvatarState() || 'idle';
   }
 
   function applyOverlayAccentColor(nextColor) {
@@ -356,7 +371,7 @@ globalThis.YogiContent.Overlay = (() => {
       pro: Boolean(isProOrMax),
     });
     if (key === lastCharacterKey && avatarCtrl) {
-      avatarCtrl.setState(lastStatus);
+      avatarCtrl.setState(effectiveAvatarState());
       syncCursorSvgClass();
       applyOverlayAccentColor(normalized.color);
       return;
@@ -367,7 +382,7 @@ globalThis.YogiContent.Overlay = (() => {
       character: normalized,
       customPet: usePet ? customPet : null,
       size: usePet ? 42 : 34,
-      state: lastStatus,
+      state: effectiveAvatarState(),
       isProOrMax,
       interactive: true,
     });
@@ -399,7 +414,8 @@ globalThis.YogiContent.Overlay = (() => {
     syncHostDrivingAttr();
     if (auraEl) auraEl.dataset.active = isDriving ? 'true' : 'false';
     if (pillEl) pillEl.dataset.visible = isDriving ? 'true' : 'false';
-    avatarCtrl?.setState(isDriving ? 'running' : lastStatus);
+    avatarCtrl?.setState(effectiveAvatarState());
+    syncFallbackLivingState();
     syncCursorSvgClass();
 
     if (isDriving) {

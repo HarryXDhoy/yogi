@@ -636,7 +636,7 @@ test('v2.5 Dynamic Theme Sync: WCAG-safe light/dark/obsidian palettes & Node vm 
   assert.ok(props['--gb-accent-yogi-glow']);
 });
 
-test('v2.5 Pet Renderer: working vs idle expressions/FX, bigger glasses inside gaze, sunglasses, and all 13 accessories across 6 shapes', () => {
+test('v2.5.1 Pet Renderer: working keeps idle face (no working eyes/FX), bigger glasses inside gaze, sunglasses, and all 13 accessories across 6 shapes', () => {
   const src = fs.readFileSync(path.join(rootDir, 'extension/content/pet-renderer.js'), 'utf8');
   const sandbox = { window: {}, document: {}, console };
   sandbox.globalThis = sandbox;
@@ -647,13 +647,24 @@ test('v2.5 Pet Renderer: working vs idle expressions/FX, bigger glasses inside g
   assert.deepStrictEqual([...R.PRO_ACCESSORIES], ['cap', 'sparkles', 'halo', 'crown', 'headphones', 'sunglasses', 'beret', 'flower', 'wizard']);
   assert.equal(R.FREE_ACCESSORIES.length + R.PRO_ACCESSORIES.length, 13);
 
-  // working (running) vs idle differentiation
-  const idleSvg = R.buildCharacterSvg({ shape: 'cursor', color: '#885cf5', eyes: 'classic', accessory: 'none' }, { size: 42, state: 'idle' });
-  const workSvg = R.buildCharacterSvg({ shape: 'cursor', color: '#885cf5', eyes: 'classic', accessory: 'none' }, { size: 42, state: 'running' });
-  assert.doesNotMatch(idleSvg, /data-yogi-working-eyes/);
-  assert.doesNotMatch(idleSvg, /data-yogi-work-fx/);
-  assert.match(workSvg, /data-yogi-working-eyes="true"/);
-  assert.match(workSvg, /data-yogi-work-fx/);
+  // v2.5.1: working (running) is distinguished by motion only — same face as idle, no brows/FX layer
+  const extractEyes = (svg) => {
+    const m = svg.match(/<g\s+data-yogi-eyes\b[^>]*>[\s\S]*?<\/g>/);
+    assert.ok(m, 'SVG must contain a <g data-yogi-eyes> group');
+    return m[0].replace(/\s+/g, ' ').trim();
+  };
+  for (const eyes of R.VALID_EYES || ['classic', 'happy', 'wink', 'star', 'dot']) {
+    for (const shape of R.VALID_SHAPES) {
+      const ch = { shape, color: '#885cf5', eyes, accessory: 'none' };
+      const idleSvg = R.buildCharacterSvg(ch, { size: 42, state: 'idle' });
+      const workSvg = R.buildCharacterSvg(ch, { size: 42, state: 'running' });
+      for (const svg of [idleSvg, workSvg]) {
+        assert.doesNotMatch(svg, /data-yogi-working-eyes/);
+        assert.doesNotMatch(svg, /data-yogi-work-fx/);
+      }
+      assert.equal(extractEyes(workSvg), extractEyes(idleSvg), `running eyes must equal idle eyes for ${shape}/${eyes}`);
+    }
+  }
 
   // Bigger glasses (r >= 3.4, stroke-width >= 1.6) & 2-<circle> gaze invariant preserved
   const glassesSvg = R.buildCharacterSvg({ shape: 'cursor', color: '#1b1a18', eyes: 'classic', accessory: 'glasses' }, { size: 42, state: 'idle' });
@@ -678,8 +689,8 @@ test('v2.5 Pet Renderer: working vs idle expressions/FX, bigger glasses inside g
     for (const acc of allAccs) {
       const svg = R.buildCharacterSvg({ shape, color: '#4fbba8', eyes: 'happy', accessory: acc }, { size: 36, state: 'running' });
       assert.match(svg, /^<svg\b[^>]*>[\s\S]*<\/svg>$/);
-      assert.match(svg, /data-yogi-working-eyes="true"/);
-      assert.match(svg, /data-yogi-work-fx/);
+      assert.doesNotMatch(svg, /data-yogi-working-eyes/);
+      assert.doesNotMatch(svg, /data-yogi-work-fx/);
     }
   }
 });

@@ -192,7 +192,7 @@ function drawBody(ctx, shape, color) {
   }
 }
 
-function drawEyes(ctx, shape, eyes, eyeFill, state = 'idle') {
+function drawEyes(ctx, shape, eyes, eyeFill) {
   const { cxL, cxR, cy } = getEyeAnchor(shape);
   ctx.fillStyle = eyeFill;
   ctx.strokeStyle = eyeFill;
@@ -241,20 +241,6 @@ function drawEyes(ctx, shape, eyes, eyeFill, state = 'idle') {
     ctx.fill();
     drawRoundedRectPath(ctx, cxR - 1.2, cy - 2.35, 2.4, 4.7, 1.2);
     ctx.fill();
-  }
-
-  if (state === 'running') {
-    ctx.save();
-    ctx.strokeStyle = eyeFill;
-    ctx.lineWidth = 1.5;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(cxL - 1.7, cy - 3.6);
-    ctx.lineTo(cxL + 1.4, cy - 2.7);
-    ctx.moveTo(cxR + 1.7, cy - 3.6);
-    ctx.lineTo(cxR - 1.4, cy - 2.7);
-    ctx.stroke();
-    ctx.restore();
   }
 }
 
@@ -572,9 +558,9 @@ function drawAccessory(ctx, accessory, shape, color = '#885cf5') {
   }
 }
 
-function drawWorkIndicator(ctx, color) {
+function drawWorkIndicator(ctx) {
   ctx.save();
-  // Active working dot + mini spark at bottom-right
+  // Toolbar icons are static: a single green status dot marks the working state.
   ctx.fillStyle = '#ffffff';
   ctx.beginPath();
   ctx.arc(26.2, 26.2, 4.4, 0, Math.PI * 2);
@@ -582,19 +568,6 @@ function drawWorkIndicator(ctx, color) {
   ctx.fillStyle = '#22c55e';
   ctx.beginPath();
   ctx.arc(26.2, 26.2, 3.0, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.fillStyle = hexLuminance(color) >= 0.4 ? '#f59e0b' : '#fde68a';
-  ctx.beginPath();
-  ctx.moveTo(27.0, 2.2);
-  ctx.lineTo(27.6, 3.8);
-  ctx.lineTo(29.2, 4.4);
-  ctx.lineTo(27.6, 5.0);
-  ctx.lineTo(27.0, 6.6);
-  ctx.lineTo(26.4, 5.0);
-  ctx.lineTo(24.8, 4.4);
-  ctx.lineTo(26.4, 3.8);
-  ctx.closePath();
   ctx.fill();
   ctx.restore();
 }
@@ -617,10 +590,10 @@ export function renderIconImageData(character = {}, size = 32, { isProOrMax = fa
 
   drawBody(ctx, ch.shape, ch.color);
   const eyeFill = hexLuminance(ch.color) >= 0.25 ? '#131211' : '#ffffff';
-  drawEyes(ctx, ch.shape, ch.eyes, eyeFill, state);
+  drawEyes(ctx, ch.shape, ch.eyes, eyeFill);
   drawAccessory(ctx, ch.accessory, ch.shape, ch.color);
   if (state === 'running') {
-    drawWorkIndicator(ctx, ch.color);
+    drawWorkIndicator(ctx);
   }
 
   ctx.restore();

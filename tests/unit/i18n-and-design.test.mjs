@@ -37,7 +37,7 @@ test('Grok Bot design tokens include both light and dark modes and required toke
 test('manifest.json preserves stable public key, enables Side Panel, tabGroups, notifications & downloads, excludes alarms, and points to clean v2.5 modules', () => {
   const manifest = JSON.parse(fs.readFileSync(path.join(rootDir, 'extension/manifest.json'), 'utf8'));
   assert.equal(manifest.manifest_version, 3);
-  assert.equal(manifest.version, '2.5.0');
+  assert.equal(manifest.version, '2.5.1');
   assert.ok(manifest.key && manifest.key.length > 200);
   assert.ok(!manifest.permissions.includes('alarms'), 'Scheduled alarms permission must be removed');
   assert.ok(manifest.permissions.includes('sidePanel'), 'sidePanel permission must be present');

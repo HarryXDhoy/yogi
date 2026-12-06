@@ -307,7 +307,7 @@ async function main() {
         hasAlarms: (m.permissions || []).includes('alarms'),
       };
     })()`);
-    assert.equal(swManifestCheck.version, '2.5.0');
+    assert.equal(swManifestCheck.version, '2.5.1');
     assert.equal(swManifestCheck.hasNotifications, true);
     assert.equal(swManifestCheck.hasDownloads, true);
     assert.equal(swManifestCheck.hasAlarms, false);
@@ -1132,7 +1132,94 @@ async function main() {
     landingEn.client.close();
     console.log('✓ Gate F: Dark & Light v2.4 Grok-Bot landing page, ?checkout=success KO/EN banner & promo film verified');
 
-    // Gate G: Yogi v2.5.0 E2E (uninstall survey + SW routes, collapsible rail + creator non-auto-close + >2 Pro teammates +
+    // Gate F2: Yogi v2.5.1 mobile landing (375/390/430 widths, KO & EN): no horizontal scroll, no clipped content,
+    //          nav/CTA tap targets >= 40px, Before/After copy without time claims, full-page screenshots for visual review
+    const mobileViewports = [
+      { width: 375, height: 812 },
+      { width: 390, height: 844 },
+      { width: 430, height: 932 },
+    ];
+    const mobileResults = [];
+    for (const lang of ['ko', 'en']) {
+      for (const vp of mobileViewports) {
+        const mPage = await openPage(cdpPort, 'about:blank');
+        await mPage.client.send('Emulation.setDeviceMetricsOverride', {
+          width: vp.width,
+          height: vp.height,
+          deviceScaleFactor: 1,
+          mobile: true,
+        });
+        await mPage.client.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+        await mPage.client.send('Page.navigate', { url: `http://127.0.0.1:${port}/landing/index.html?lang=${lang}` });
+        await sleep(1200);
+        const mCheck = await mPage.client.eval(`(async () => {
+          // Reveal every scroll-reveal section (as if the user scrolled through) so layout & screenshots are complete
+          document.querySelectorAll('[data-reveal]').forEach((el) => { el.dataset.reveal = 'visible'; });
+          await new Promise((r) => setTimeout(r, 800));
+          const vw = window.innerWidth;
+          const clippedByAncestor = (el) => {
+            for (let p = el.parentElement; p && p !== document.body && p !== document.documentElement; p = p.parentElement) {
+              const ox = getComputedStyle(p).overflowX;
+              if (ox !== 'visible') return true;
+            }
+            return false;
+          };
+          const describe = (el) => el.tagName.toLowerCase() + (el.id ? '#' + el.id : '') + (typeof el.className === 'string' && el.className.trim() ? '.' + el.className.trim().split(/\\s+/).join('.') : '');
+          const offenders = [];
+          for (const el of document.body.querySelectorAll('*')) {
+            const cs = getComputedStyle(el);
+            if (cs.display === 'none' || cs.visibility === 'hidden') continue;
+            const r = el.getBoundingClientRect();
+            if (r.width === 0 || r.height === 0) continue;
+            if (r.right > vw + 1 && !clippedByAncestor(el)) {
+              offenders.push(describe(el) + ' right=' + Math.round(r.right));
+            }
+          }
+          const smallTaps = [...document.querySelectorAll('.nav-actions a, .nav-actions button, .hero-cta a, .hero-cta button')]
+            .filter((el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; })
+            .map((el) => ({ el: describe(el), h: Math.round(el.getBoundingClientRect().height) }))
+            .filter((t) => t.h < 40);
+          const baTexts = [...document.querySelectorAll('.ba-text')].map((el) => el.textContent.trim());
+          return {
+            innerWidth: vw,
+            scrollWidth: document.documentElement.scrollWidth,
+            bodyScrollWidth: document.body.scrollWidth,
+            fullHeight: Math.ceil(Math.max(document.documentElement.scrollHeight, document.body.scrollHeight)),
+            offenders: offenders.slice(0, 25),
+            offenderCount: offenders.length,
+            smallTaps,
+            baTexts,
+            htmlLang: document.documentElement.lang,
+          };
+        })()`);
+        const shotName = `landing-mobile-${vp.width}-${lang}.png`;
+        const { data } = await mPage.client.send('Page.captureScreenshot', {
+          format: 'png',
+          captureBeyondViewport: true,
+          clip: { x: 0, y: 0, width: vp.width, height: Math.min(mCheck.fullHeight, 16000), scale: 1 },
+        });
+        fs.writeFileSync(path.join(shotsDir, shotName), Buffer.from(data, 'base64'));
+        mobileResults.push({ lang, ...vp, ...mCheck, errors: [...mPage.errors] });
+        await mPage.client.send('Emulation.clearDeviceMetricsOverride');
+        mPage.client.close();
+      }
+    }
+    for (const r of mobileResults) {
+      const tag = `${r.width}x${r.height} ${r.lang}`;
+      assert.equal(r.innerWidth, r.width, `[${tag}] device metrics emulation must apply (innerWidth ${r.innerWidth})`);
+      assert.ok(r.scrollWidth <= r.innerWidth, `[${tag}] documentElement.scrollWidth ${r.scrollWidth} must be <= innerWidth ${r.innerWidth}`);
+      assert.ok(r.bodyScrollWidth <= r.innerWidth, `[${tag}] body.scrollWidth ${r.bodyScrollWidth} must be <= innerWidth ${r.innerWidth} (content clipped by body overflow-x)`);
+      assert.equal(r.offenderCount, 0, `[${tag}] ${r.offenderCount} visible element(s) overflow the right edge: ${r.offenders.join(', ')}`);
+      assert.deepEqual(r.smallTaps, [], `[${tag}] nav/CTA tap targets must be >= 40px tall: ${JSON.stringify(r.smallTaps)}`);
+      assert.ok(r.baTexts.length >= 6, `[${tag}] Before/After cards must render`);
+      for (const txt of r.baTexts) {
+        assert.doesNotMatch(txt, /\d+\s*(분|초|min\b|sec\b)/i, `[${tag}] Before/After text must not carry time claims: "${txt}"`);
+      }
+      assert.deepEqual(r.errors, [], `[${tag}] landing must load with 0 console errors`);
+    }
+    console.log(`✓ Gate F2: v2.5.1 mobile landing 375/390/430 KO & EN — no horizontal overflow, tap targets >= 40px, realistic Before/After copy (shots: landing-mobile-<width>-<lang>.png)`);
+
+    // Gate G: Yogi v2.5.1 E2E (uninstall survey + SW routes, collapsible rail + creator non-auto-close + >2 Pro teammates +
     //         dynamic Mint/Coral theme + 0-rebuild micLevel, Settings toggles/13 accessories/working preview/portal/footer +
     //         signed-out checkout sign-in-first, On-page First-Use Guide + Confetti burst & cleanup)
     const swV25Check = await swClient.eval(`(async () => {
@@ -1295,18 +1382,33 @@ async function main() {
     assert.equal(spV25Page.errors.length, 0);
     spV25Page.client.close();
 
-    // G2. Settings v2.5: 13 accessories, working preview toggle, Confetti/Wake-word toggles, billing portal, footer link, signed-out sign-in-first
+    // G2. Settings v2.5.1: 13 accessories, motion-only working preview toggle, Confetti/Wake-word toggles, billing portal, footer link, signed-out sign-in-first
     const settingsV25 = await openPage(cdpPort, `chrome-extension://${EXPECTED_EXT_ID}/settings.html`);
     await sleep(350);
     const settingsV25Check = await settingsV25.client.eval(`(async () => {
       // Enable Pro preview in Studio by verifying 13 accessory pills & working preview toggle
       const accPills = document.querySelectorAll('[data-cs="acc"] .cs-opt-pill');
       const accIds = [...accPills].map((b) => b.dataset.acc);
+      // v2.5.1: working is motion-only — same face as idle, livelier .yogi-pet-living animation
+      const livingState = () => {
+        const wrap = document.querySelector('[data-cs="previewAvatar"] .yogi-pet-living');
+        const eyes = document.querySelector('[data-cs="previewAvatar"] svg [data-yogi-eyes]');
+        return {
+          petState: wrap?.dataset.petState || null,
+          animationName: wrap ? getComputedStyle(wrap).animationName : null,
+          eyesInner: eyes ? eyes.innerHTML.replace(/\\s+/g, ' ').trim() : '',
+          svg: document.querySelector('[data-cs="previewAvatar"] svg')?.outerHTML || '',
+        };
+      };
+      document.querySelector('[data-cs="previewAvatar"]')?.closest('.cs-stage-card')?.querySelector('[data-st="idle"]')?.click();
+      await new Promise(r => setTimeout(r, 80));
+      const idlePreview = livingState();
       const workBtn = document.querySelector('[data-cs="previewWorkingBtn"]');
       workBtn?.click();
       await new Promise(r => setTimeout(r, 80));
-      const previewSvg = document.querySelector('[data-cs="previewAvatar"] svg')?.outerHTML || '';
-      const hasWorkingEyes = previewSvg.includes('data-yogi-working-eyes="true"');
+      const workPreview = livingState();
+      const previewSvg = workPreview.svg;
+      const hasWorkingEyes = previewSvg.includes('data-yogi-working-eyes');
       const hasWorkFx = previewSvg.includes('data-yogi-work-fx');
 
       const confettiToggle = document.getElementById('confettiToggle');
@@ -1364,6 +1466,11 @@ async function main() {
         hasNewAccs: ['sprout', 'ribbon', 'crown', 'headphones', 'sunglasses', 'beret', 'flower', 'wizard'].every((k) => accIds.includes(k)),
         hasWorkingEyes,
         hasWorkFx,
+        idlePetState: idlePreview.petState,
+        idleAnimationName: idlePreview.animationName,
+        workPetState: workPreview.petState,
+        workAnimationName: workPreview.animationName,
+        sameEyes: Boolean(idlePreview.eyesInner) && idlePreview.eyesInner === workPreview.eyesInner,
         initialConfetti,
         afterConfetti,
         hasWakeWordToggle: Boolean(wakeWordToggle),
@@ -1376,8 +1483,13 @@ async function main() {
     })()`);
     assert.equal(settingsV25Check.accCount, 13, 'Character Studio must expose all 13 accessories');
     assert.equal(settingsV25Check.hasNewAccs, true, 'All 8 new v2.5 accessories must be present');
-    assert.equal(settingsV25Check.hasWorkingEyes, true, 'Working preview toggle must render data-yogi-working-eyes');
-    assert.equal(settingsV25Check.hasWorkFx, true, 'Working preview toggle must render data-yogi-work-fx');
+    assert.equal(settingsV25Check.idlePetState, 'idle', 'Studio idle preview must set data-pet-state="idle" on .yogi-pet-living');
+    assert.equal(settingsV25Check.workPetState, 'running', 'Working preview toggle must set data-pet-state="running" on .yogi-pet-living');
+    assert.ok(settingsV25Check.workAnimationName && settingsV25Check.workAnimationName !== 'none', `Working preview must animate (animation-name: ${settingsV25Check.workAnimationName})`);
+    assert.notEqual(settingsV25Check.workAnimationName, settingsV25Check.idleAnimationName, `Working animation-name must differ from idle (${settingsV25Check.idleAnimationName})`);
+    assert.equal(settingsV25Check.hasWorkingEyes, false, 'Working preview must NOT render data-yogi-working-eyes (v2.5.1 motion-only)');
+    assert.equal(settingsV25Check.hasWorkFx, false, 'Working preview must NOT render data-yogi-work-fx (v2.5.1 motion-only)');
+    assert.equal(settingsV25Check.sameEyes, true, 'Working preview must keep the exact idle eye markup');
     assert.equal(settingsV25Check.initialConfetti, true);
     assert.equal(settingsV25Check.afterConfetti, false);
     assert.equal(settingsV25Check.hasWakeWordToggle, true);
@@ -1473,11 +1585,11 @@ async function main() {
     assert.equal(guideCleanupCheck.dismissedSent, true);
     assert.equal(guidePage.errors.length, 0);
     guidePage.client.close();
-    console.log('✓ Gate G: Yogi v2.5.0 SW uninstall URL, collapsible rail, >2 Pro teammates, dynamic Mint/Coral theme, 0-rebuild micLevel, Settings portal/footer/toggles, sign-in-first checkout, First-Use Guide & Confetti verified');
+    console.log('✓ Gate G: Yogi v2.5.1 SW uninstall URL, collapsible rail, >2 Pro teammates, dynamic Mint/Coral theme, 0-rebuild micLevel, Settings portal/footer/toggles, sign-in-first checkout, First-Use Guide & Confetti verified');
 
     assert.equal(swErrors.length, 0, `Service worker errors: ${swErrors.join('; ')}`);
     swClient.close();
-    console.log('ALL YOGI v2.5.0 REAL CHROME E2E GATES PASSED! Shots:', shotsDir);
+    console.log('ALL YOGI v2.5.1 REAL CHROME E2E GATES PASSED! Shots:', shotsDir);
   } finally {
     chrome.kill('SIGTERM');
     await new Promise((r) => {

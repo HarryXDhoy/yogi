@@ -141,38 +141,7 @@
       `;
     }
 
-    const workingAttr = state === 'running' ? ' data-yogi-working-eyes="true"' : '';
-    const browMarkup = state === 'running'
-      ? `
-        <path d="M ${cxL - 2.3} ${cy - 3.6} L ${cxL + 1.8} ${cy - 2.4}" stroke="${eyeFill}" stroke-width="1.45" stroke-linecap="round"/>
-        <path d="M ${cxR + 2.3} ${cy - 3.6} L ${cxR - 1.8} ${cy - 2.4}" stroke="${eyeFill}" stroke-width="1.45" stroke-linecap="round"/>
-      `
-      : '';
-
-    return `<g data-yogi-eyes${workingAttr} style="transform-origin: center; transition: transform 70ms ease-out;">${inner}${browMarkup}</g>`;
-  }
-
-  function renderWorkFxMarkup(shape, color, state) {
-    if (state !== 'running') return '';
-    const fxColor = hexLuminance(color) < 0.08 ? '#e8e6e1' : color;
-    const sparkSecondary = '#fde68a';
-    if (shape === 'cursor') {
-      return `
-        <g data-yogi-work-fx aria-hidden="true">
-          <path d="M 3.2 18.8 A 13.5 13.5 0 0 1 11.2 3.2" stroke="${fxColor}" stroke-width="1.4" stroke-linecap="round" opacity="0.72" fill="none"/>
-          <path d="M 27.6 5.4 L 28.3 7.2 L 30.1 7.9 L 28.3 8.6 L 27.6 10.4 L 26.9 8.6 L 25.1 7.9 L 26.9 7.2 Z" fill="${fxColor}"/>
-          <path d="M 5.4 23.6 L 5.9 25.0 L 7.3 25.5 L 5.9 26.0 L 5.4 27.4 L 4.9 26.0 L 3.5 25.5 L 4.9 25.0 Z" fill="${sparkSecondary}"/>
-        </g>
-      `;
-    }
-    return `
-      <g data-yogi-work-fx aria-hidden="true">
-        <path d="M 3.2 15.6 A 13.0 13.0 0 0 1 15.6 3.0" stroke="${fxColor}" stroke-width="1.4" stroke-linecap="round" opacity="0.72" fill="none"/>
-        <path d="M 28.8 16.4 A 13.0 13.0 0 0 1 16.4 29.0" stroke="${fxColor}" stroke-width="1.4" stroke-linecap="round" opacity="0.58" fill="none"/>
-        <path d="M 27.2 4.2 L 27.9 6.0 L 29.7 6.7 L 27.9 7.4 L 27.2 9.2 L 26.5 7.4 L 24.7 6.7 L 26.5 6.0 Z" fill="${fxColor}"/>
-        <path d="M 4.8 23.2 L 5.3 24.6 L 6.7 25.1 L 5.3 25.6 L 4.8 27.0 L 4.3 25.6 L 2.9 25.1 L 4.3 24.6 Z" fill="${sparkSecondary}"/>
-      </g>
-    `;
+    return `<g data-yogi-eyes style="transform-origin: center; transition: transform 70ms ease-out;">${inner}</g>`;
   }
 
   function renderAccessoryMarkup(accessory, shape, color = '#885cf5') {
@@ -359,13 +328,12 @@
     const sheenId = `ys_${svgGradSeq}`;
     const eyeFill = hexLuminance(ch.color) >= 0.25 ? '#131211' : '#ffffff';
     const body = buildBodyMarkup(ch.shape, ch.color, gradId, sheenId);
-    const workFxMarkup = renderWorkFxMarkup(ch.shape, ch.color, state);
     const eyesMarkup = renderEyesMarkup(ch.eyes, ch.shape, state, eyeFill);
     const isGazeAcc = ch.accessory === 'glasses' || ch.accessory === 'sunglasses';
     const gazeAccMarkup = isGazeAcc ? renderAccessoryMarkup(ch.accessory, ch.shape, ch.color) : '';
     const accMarkup = isGazeAcc ? '' : renderAccessoryMarkup(ch.accessory, ch.shape, ch.color);
     const gazeLayer = `<g data-yogi-gaze style="transform-origin: center; transition: transform 80ms ease-out;">${eyesMarkup}${gazeAccMarkup}</g>`;
-    return `<svg width="${size}" height="${size}" viewBox="0 0 32 32" fill="none" aria-hidden="true">${body}${workFxMarkup}${gazeLayer}${accMarkup}</svg>`;
+    return `<svg width="${size}" height="${size}" viewBox="0 0 32 32" fill="none" aria-hidden="true">${body}${gazeLayer}${accMarkup}</svg>`;
   }
 
   // Universal Living Pet & Sprite-Sheet Controller
