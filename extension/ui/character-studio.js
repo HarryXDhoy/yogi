@@ -2,11 +2,28 @@
 // Mountable inside Settings (#character-studio) with live animated preview (idle / working / done).
 
 (function initYogiCharacterStudio(global) {
+  const ACC_CATALOG = Object.freeze([
+    { id: 'none', proOnly: false, key: 'accNone', ko: '없음', en: 'None' },
+    { id: 'glasses', proOnly: false, key: 'accGlasses', ko: '안경', en: 'Glasses' },
+    { id: 'sprout', proOnly: false, key: 'accSprout', ko: '새싹', en: 'Sprout' },
+    { id: 'ribbon', proOnly: false, key: 'accRibbon', ko: '리본', en: 'Ribbon' },
+    { id: 'cap', proOnly: true, key: 'accCap', ko: '모자', en: 'Cap' },
+    { id: 'sparkles', proOnly: true, key: 'accSparkles', ko: '반짝이', en: 'Sparkles' },
+    { id: 'halo', proOnly: true, key: 'accHalo', ko: '링', en: 'Halo' },
+    { id: 'crown', proOnly: true, key: 'accCrown', ko: '왕관', en: 'Crown' },
+    { id: 'headphones', proOnly: true, key: 'accHeadphones', ko: '헤드폰', en: 'Headphones' },
+    { id: 'sunglasses', proOnly: true, key: 'accSunglasses', ko: '선글라스', en: 'Sunglasses' },
+    { id: 'beret', proOnly: true, key: 'accBeret', ko: '베레모', en: 'Beret' },
+    { id: 'flower', proOnly: true, key: 'accFlower', ko: '꽃', en: 'Flower' },
+    { id: 'wizard', proOnly: true, key: 'accWizard', ko: '마법 모자', en: 'Wizard Hat' },
+  ]);
+
   function mountCharacterStudio(containerEl, {
     locale = 'ko',
     isProOrMax = false,
     i18n = global.YogiI18n,
     onSaved = null,
+    onColorPreview = null,
     onRequestUpgrade = null,
   } = {}) {
     if (!containerEl || !global.YogiPetRenderer) return null;
@@ -22,7 +39,25 @@
     let avatarCtrl = null;
     let uploadError = '';
 
-    const t = (key, vars) => i18n.t(currentLocale, key, vars);
+    const t = (key, fallbackOrVars = null, maybeVars = null) => {
+      const hasFallback = typeof fallbackOrVars === 'string';
+      const vars = hasFallback ? maybeVars : fallbackOrVars;
+      const val = i18n?.t?.(currentLocale, key, vars);
+      if (val && val !== key) return val;
+      if (hasFallback) return fallbackOrVars;
+      return key;
+    };
+
+    function notifyColorPreview(colorHex) {
+      const targetColor = colorHex || character.color || '#885cf5';
+      if (typeof onColorPreview === 'function') {
+        onColorPreview(targetColor);
+      } else {
+        const themePref = global.document?.documentElement?.dataset?.theme || 'system';
+        const darkMode = global.YogiThemeSync?.resolveThemeIsDark?.(themePref);
+        global.YogiThemeSync?.applyAccentTheme?.(global.document?.documentElement, targetColor, { darkMode });
+      }
+    }
 
     async function saveCharacter() {
       const normalized = R.normalizeCharacter(character, { isProOrMax: paid });
@@ -38,6 +73,7 @@
         }
       } catch {}
       onSaved?.(normalized);
+      notifyColorPreview(normalized.color);
       renderPreviewOnly();
     }
 
@@ -69,23 +105,44 @@
       // Left: Live Preview Stage
       const stageCol = document.createElement('div');
       stageCol.className = 'cs-stage-col';
+      const isWorkingPreview = previewState === 'running';
+      const workingToggleLabel = t(
+        'studioPreviewWorkingToggle',
+        currentLocale === 'en' ? 'Preview working' : '작업 중 미리보기',
+      );
       stageCol.innerHTML = `
         <div class="cs-stage-card">
           <div class="cs-preview-orb" data-cs="previewAvatar"></div>
           <div class="cs-preview-name" data-cs="previewName"></div>
           <div class="seg-group cs-state-toggle">
             <button type="button" class="seg-btn" data-st="idle" aria-pressed="${previewState === 'idle'}">${t('studioPreviewIdle')}</button>
-            <button type="button" class="seg-btn" data-st="running" aria-pressed="${previewState === 'running'}">${t('studioPreviewWorking')}</button>
+            <button type="button" class="seg-btn" data-st="running" aria-pressed="${isWorkingPreview}">${t('studioPreviewWorking')}</button>
             <button type="button" class="seg-btn" data-st="done" aria-pressed="${previewState === 'done'}">${t('studioPreviewDone')}</button>
           </div>
+          <button type="button" class="gb-btn gb-btn-sm ${isWorkingPreview ? 'gb-btn-primary' : 'gb-btn-secondary'} cs-working-preview-btn" data-cs="previewWorkingBtn" aria-pressed="${isWorkingPreview}">${workingToggleLabel}</button>
         </div>
       `;
+      const workingPreviewBtn = stageCol.querySelector('[data-cs="previewWorkingBtn"]');
+      const syncPreviewControls = () => {
+        const working = previewState === 'running';
+        stageCol.querySelectorAll('[data-st]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.st === previewState)));
+        if (workingPreviewBtn) {
+          workingPreviewBtn.setAttribute('aria-pressed', String(working));
+          workingPreviewBtn.classList.toggle('gb-btn-primary', working);
+          workingPreviewBtn.classList.toggle('gb-btn-secondary', !working);
+        }
+      };
       stageCol.querySelectorAll('[data-st]').forEach((btn) => {
         btn.addEventListener('click', () => {
           previewState = btn.dataset.st;
-          stageCol.querySelectorAll('[data-st]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.st === previewState)));
+          syncPreviewControls();
           renderPreviewOnly();
         });
+      });
+      workingPreviewBtn?.addEventListener('click', () => {
+        previewState = previewState === 'running' ? 'idle' : 'running';
+        syncPreviewControls();
+        renderPreviewOnly();
       });
 
       // Right: Controls
@@ -201,6 +258,7 @@
           }
           character.useCustomPet = false;
           character.color = hex;
+          notifyColorPreview(hex);
           saveCharacter();
           render();
         });
@@ -221,6 +279,7 @@
         hexWrap.querySelector('input').addEventListener('input', (e) => {
           character.useCustomPet = false;
           character.color = e.target.value;
+          notifyColorPreview(character.color);
           saveCharacter();
         });
       }
@@ -251,18 +310,17 @@
       accBlock.className = 'cs-field';
       accBlock.innerHTML = `<span>${t('studioAccLabel')}</span><div class="cs-pill-row" data-cs="acc"></div>`;
       const accRow = accBlock.querySelector('[data-cs="acc"]');
-      const accItems = [
-        ['none', t('accNone'), false],
-        ['glasses', t('accGlasses'), false],
-        ['cap', t('accCap'), true],
-        ['sparkles', t('accSparkles'), true],
-        ['halo', t('accHalo'), true],
-      ];
+      const accItems = ACC_CATALOG.map((item) => [
+        item.id,
+        t(item.key, currentLocale === 'en' ? item.en : item.ko),
+        item.proOnly,
+      ]);
       for (const [id, lbl, proOnly] of accItems) {
         const locked = proOnly && !paid;
         const b = document.createElement('button');
         b.type = 'button';
         b.className = 'cs-opt-pill';
+        b.dataset.acc = id;
         b.dataset.selected = String(character.accessory === id);
         b.dataset.locked = String(locked);
         b.textContent = locked ? `${lbl} · Pro` : lbl;
@@ -412,6 +470,7 @@
         storedPets = await Loader.listStoredPets().catch(() => []);
         activePet = await Loader.getActivePet().catch(() => null);
       }
+      notifyColorPreview(character.color);
       render();
     }
 

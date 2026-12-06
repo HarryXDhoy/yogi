@@ -8,12 +8,14 @@ globalThis.YogiContent = globalThis.YogiContent || {};
 
 globalThis.YogiContent.Overlay = (() => {
   const SVG_NS = 'http://www.w3.org/2000/svg';
+  const HEX_RE = /^#[0-9a-f]{6}$/i;
   const COLOR_MAP = Object.freeze({
     coral: '#ef4444',
     yogi: '#885cf5',
     obsidian: '#1b1a18',
     emerald: '#52c47c',
   });
+  let activeColor = COLOR_MAP.yogi;
 
   let root = null;
   let auraEl = null;
@@ -90,7 +92,8 @@ globalThis.YogiContent.Overlay = (() => {
 
   function resolveStrokeColor(color, style) {
     if (color && COLOR_MAP[color]) return COLOR_MAP[color];
-    if (style === 'underline') return COLOR_MAP.yogi;
+    if (typeof color === 'string' && HEX_RE.test(color)) return color.toLowerCase();
+    if (style === 'underline') return activeColor;
     return COLOR_MAP.coral;
   }
 
@@ -109,13 +112,26 @@ globalThis.YogiContent.Overlay = (() => {
   function defaultCursorMarkup() {
     return `
       <svg class="yogi-cursor-svg" viewBox="0 0 32 32" fill="none" aria-hidden="true">
-        <path d="M 6.2 5.0 C 5.2 4.6 4.4 5.4 4.8 6.4 L 11.4 26.2 C 11.9 27.5 13.7 27.6 14.4 26.4 L 17.6 19.8 C 18.0 19.0 18.7 18.4 19.6 18.0 L 26.4 14.9 C 27.7 14.3 27.6 12.4 26.3 11.9 Z" fill="#885cf5"/>
+        <path d="M 6.2 5.0 C 5.2 4.6 4.4 5.4 4.8 6.4 L 11.4 26.2 C 11.9 27.5 13.7 27.6 14.4 26.4 L 17.6 19.8 C 18.0 19.0 18.7 18.4 19.6 18.0 L 26.4 14.9 C 27.7 14.3 27.6 12.4 26.3 11.9 Z" fill="${activeColor}"/>
         <g data-yogi-eyes style="transform-origin: center; transition: transform 80ms ease-out;">
           <rect x="10.45" y="10.7" width="2.3" height="4.6" rx="1.15" fill="#ffffff"/>
           <rect x="14.65" y="10.7" width="2.3" height="4.6" rx="1.15" fill="#ffffff"/>
         </g>
       </svg>
     `;
+  }
+
+  function applyOverlayAccentColor(nextColor) {
+    activeColor = typeof nextColor === 'string' && HEX_RE.test(nextColor) ? nextColor.toLowerCase() : COLOR_MAP.yogi;
+    const hostEl = root?.host;
+    const themePref = hostEl?.getAttribute?.('data-theme') || 'system';
+    const darkMode = globalThis.YogiThemeSync?.resolveThemeIsDark?.(themePref) ?? false;
+    const palette = globalThis.YogiThemeSync?.applyAccentTheme?.(hostEl, activeColor, { darkMode });
+    const resolvedAccent = palette?.accent || activeColor;
+    if (cursorEl) cursorEl.style?.setProperty?.('--gb-accent-yogi', resolvedAccent);
+    if (auraEl) auraEl.style?.setProperty?.('--gb-accent-yogi', resolvedAccent);
+    if (ringEl) ringEl.style.borderColor = resolvedAccent;
+    if (rippleEl) rippleEl.style.borderColor = resolvedAccent;
   }
 
   function syncHostDrivingAttr() {
@@ -297,6 +313,7 @@ globalThis.YogiContent.Overlay = (() => {
 
     root.append(auraEl, annotationSvg, ringEl, cursorEl, pillEl, captionEl);
     syncHostDrivingAttr();
+    applyOverlayAccentColor(activeColor);
     if (pendingCharacterOpts) {
       const opts = pendingCharacterOpts;
       pendingCharacterOpts = null;
@@ -341,6 +358,7 @@ globalThis.YogiContent.Overlay = (() => {
     if (key === lastCharacterKey && avatarCtrl) {
       avatarCtrl.setState(lastStatus);
       syncCursorSvgClass();
+      applyOverlayAccentColor(normalized.color);
       return;
     }
     lastCharacterKey = key;
@@ -358,8 +376,7 @@ globalThis.YogiContent.Overlay = (() => {
       cursorEl.dataset.teammateShape = normalized.shape;
       cursorEl.dataset.teammateColor = normalized.color;
     }
-    if (ringEl) ringEl.style.borderColor = normalized.color;
-    if (rippleEl) rippleEl.style.borderColor = normalized.color;
+    applyOverlayAccentColor(normalized.color);
   }
 
   function setSubtitlesEnabled(val) {

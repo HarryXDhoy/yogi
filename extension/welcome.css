@@ -541,7 +541,7 @@ body {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: #a98bff;
+  background: var(--gb-accent-yogi);
 }
 
 .sandbox-ring {
@@ -550,7 +550,7 @@ body {
   z-index: 5;
   border-radius: 14px;
   border: 2px solid var(--gb-accent-yogi);
-  box-shadow: 0 0 0 4px rgba(136, 92, 245, 0.16);
+  box-shadow: 0 0 0 4px var(--gb-accent-yogi-soft);
   opacity: 0;
   transition: left 200ms var(--gb-ease), top 200ms var(--gb-ease), width 200ms var(--gb-ease), height 200ms var(--gb-ease), opacity 180ms var(--gb-ease);
 }
@@ -579,7 +579,7 @@ body {
   align-items: center;
   justify-content: center;
   transform-origin: center;
-  filter: drop-shadow(0 6px 14px rgba(136, 92, 245, 0.36));
+  filter: drop-shadow(0 6px 14px var(--gb-accent-yogi-glow));
 }
 
 .sandbox-cursor-ripple {

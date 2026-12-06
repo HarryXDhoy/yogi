@@ -39,6 +39,7 @@ export function validateExtensionManifest(dir = extDir) {
     'ui/tokens.css',
     'ui/components.css',
     'ui/motion.css',
+    'ui/theme-sync.js',
     'ui/markdown.js',
     'ui/pet-loader.js',
     'ui/paywall.js',
@@ -60,6 +61,8 @@ export function validateExtensionManifest(dir = extDir) {
     'content/observer.js',
     'content/som-overlay.js',
     'content/corner-launcher.js',
+    'content/first-use-guide.js',
+    'content/confetti.js',
     'content/pet-renderer.js',
     'content/executor.js',
     'content/overlay-cursor.js',
@@ -67,6 +70,7 @@ export function validateExtensionManifest(dir = extDir) {
     'content/voice-client.js',
     'offscreen/voice.html',
     'offscreen/voice-core.js',
+    'offscreen/wakeword-core.js',
     'offscreen/voice.js',
   ];
 

@@ -41,6 +41,20 @@ globalThis.YogiContent.CompanionPanel = (() => {
     }
   }
 
+  function syncAccentTheme() {
+    const host = root?.host;
+    if (!host) return;
+    const activeTeammate = taskState?.status === 'running' && taskState?.teammate ? taskState.teammate : null;
+    const sourceChar = activeTeammate || character || {};
+    const normalized = globalThis.YogiPetRenderer?.normalizeCharacter?.(sourceChar, {
+      isProOrMax: isProOrMax || Boolean(activeTeammate),
+    });
+    const activeColor = normalized?.color || sourceChar?.color || '#885cf5';
+    const themePref = host.getAttribute?.('data-theme') || 'system';
+    const darkMode = globalThis.YogiThemeSync?.resolveThemeIsDark?.(themePref) ?? false;
+    globalThis.YogiThemeSync?.applyAccentTheme?.(host, activeColor, { darkMode });
+  }
+
   function renderAvatars(avatarState = 'idle') {
     if (!globalThis.YogiPetRenderer) return;
     const key = JSON.stringify({ character, customPet, isProOrMax });
@@ -285,6 +299,14 @@ globalThis.YogiContent.CompanionPanel = (() => {
     syncHostVisibilityAttr();
   }
 
+  function applyPrefs(prefs = {}) {
+    if (prefs.locale) locale = prefs.locale;
+    if (prefs.character !== undefined) character = prefs.character || null;
+    if (prefs.customPet !== undefined) customPet = prefs.customPet || null;
+    if (prefs.isProOrMax !== undefined) isProOrMax = Boolean(prefs.isProOrMax);
+    render();
+  }
+
   function sync({ prefs, taskState: nextState, expand, startVoice }) {
     if (prefs?.locale) locale = prefs.locale;
     if (prefs?.character !== undefined) character = prefs.character || null;
@@ -320,6 +342,7 @@ globalThis.YogiContent.CompanionPanel = (() => {
     pillEl.hidden = expanded;
     panelEl.hidden = !expanded;
     syncHostVisibilityAttr();
+    syncAccentTheme();
 
     const badge = computeBadge();
     const voiceActive = ['connecting', 'listening', 'speaking'].includes(voiceState.state);
@@ -530,5 +553,5 @@ globalThis.YogiContent.CompanionPanel = (() => {
     timelineEl.scrollTop = timelineEl.scrollHeight;
   }
 
-  return Object.freeze({ mount, sync, setExpanded, setHidden });
+  return Object.freeze({ mount, sync, applyPrefs, setExpanded, setHidden });
 })();

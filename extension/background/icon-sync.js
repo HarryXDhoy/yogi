@@ -12,8 +12,18 @@ const LEGACY_FREE_COLOR_MAP = Object.freeze({
 });
 const VALID_SHAPES = new Set(['cursor', 'orb', 'clover', 'bean', 'squircle', 'dome']);
 const VALID_EYES = new Set(['classic', 'happy', 'wink', 'star', 'dot']);
-const FREE_ACCESSORIES = Object.freeze(['none', 'glasses']);
-const PRO_ACCESSORIES = Object.freeze(['cap', 'sparkles', 'halo']);
+const FREE_ACCESSORIES = Object.freeze(['none', 'glasses', 'sprout', 'ribbon']);
+const PRO_ACCESSORIES = Object.freeze([
+  'cap',
+  'sparkles',
+  'halo',
+  'crown',
+  'headphones',
+  'sunglasses',
+  'beret',
+  'flower',
+  'wizard',
+]);
 const ALL_ACCESSORIES = new Set([...FREE_ACCESSORIES, ...PRO_ACCESSORIES]);
 
 export function normalizeIconCharacter(raw = {}, { isProOrMax = false } = {}) {
@@ -182,7 +192,7 @@ function drawBody(ctx, shape, color) {
   }
 }
 
-function drawEyes(ctx, shape, eyes, eyeFill) {
+function drawEyes(ctx, shape, eyes, eyeFill, state = 'idle') {
   const { cxL, cxR, cy } = getEyeAnchor(shape);
   ctx.fillStyle = eyeFill;
   ctx.strokeStyle = eyeFill;
@@ -197,10 +207,7 @@ function drawEyes(ctx, shape, eyes, eyeFill) {
       ctx.quadraticCurveTo(cx, cy - 2.3, cx + 2.0, cy + 0.8);
       ctx.stroke();
     }
-    return;
-  }
-
-  if (eyes === 'wink') {
+  } else if (eyes === 'wink') {
     drawRoundedRectPath(ctx, cxL - 1.15, cy - 2.25, 2.3, 4.5, 1.15);
     ctx.fill();
     ctx.lineWidth = 1.95;
@@ -208,10 +215,7 @@ function drawEyes(ctx, shape, eyes, eyeFill) {
     ctx.moveTo(cxR - 2.0, cy + 0.3);
     ctx.quadraticCurveTo(cxR, cy - 1.8, cxR + 2.0, cy + 0.3);
     ctx.stroke();
-    return;
-  }
-
-  if (eyes === 'star') {
+  } else if (eyes === 'star') {
     for (const cx of [cxL, cxR]) {
       ctx.beginPath();
       ctx.moveTo(cx, cy - 2.5);
@@ -225,51 +229,166 @@ function drawEyes(ctx, shape, eyes, eyeFill) {
       ctx.closePath();
       ctx.fill();
     }
-    return;
-  }
-
-  if (eyes === 'dot') {
+  } else if (eyes === 'dot') {
     for (const cx of [cxL, cxR]) {
       ctx.beginPath();
       ctx.arc(cx, cy, 1.6, 0, Math.PI * 2);
       ctx.fill();
     }
-    return;
+  } else {
+    // Classic rounded vertical eyes
+    drawRoundedRectPath(ctx, cxL - 1.2, cy - 2.35, 2.4, 4.7, 1.2);
+    ctx.fill();
+    drawRoundedRectPath(ctx, cxR - 1.2, cy - 2.35, 2.4, 4.7, 1.2);
+    ctx.fill();
   }
 
-  // Classic rounded vertical eyes
-  drawRoundedRectPath(ctx, cxL - 1.2, cy - 2.35, 2.4, 4.7, 1.2);
-  ctx.fill();
-  drawRoundedRectPath(ctx, cxR - 1.2, cy - 2.35, 2.4, 4.7, 1.2);
-  ctx.fill();
+  if (state === 'running') {
+    ctx.save();
+    ctx.strokeStyle = eyeFill;
+    ctx.lineWidth = 1.5;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(cxL - 1.7, cy - 3.6);
+    ctx.lineTo(cxL + 1.4, cy - 2.7);
+    ctx.moveTo(cxR + 1.7, cy - 3.6);
+    ctx.lineTo(cxR - 1.4, cy - 2.7);
+    ctx.stroke();
+    ctx.restore();
+  }
 }
 
-function drawAccessory(ctx, accessory, shape) {
+function drawAccessory(ctx, accessory, shape, color = '#885cf5') {
   if (!accessory || accessory === 'none') return;
   const { cxL, cxR, cy } = getEyeAnchor(shape);
+  const isCursor = shape === 'cursor';
+  const topCx = isCursor ? 12.6 : 16;
+  const topY = isCursor ? 5.2 : 4.8;
 
   if (accessory === 'glasses') {
+    const rim = hexLuminance(color) < 0.08 ? '#e8e6e1' : '#131211';
+    const r = 3.55;
     ctx.save();
-    ctx.strokeStyle = '#1b1a18';
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
-    ctx.lineWidth = 1.35;
+    ctx.strokeStyle = rim;
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.22)';
+    ctx.lineWidth = 1.65;
+    ctx.lineCap = 'round';
     for (const cx of [cxL, cxR]) {
       ctx.beginPath();
-      ctx.arc(cx, cy, 2.7, 0, Math.PI * 2);
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
     }
-    ctx.beginPath();
-    ctx.moveTo(cxL + 2.7, cy);
-    ctx.lineTo(cxR - 2.7, cy);
+    if (cxR - cxL > r * 2) {
+      ctx.beginPath();
+      ctx.moveTo(cxL + r, cy);
+      ctx.lineTo(cxR - r, cy);
+      ctx.stroke();
+    } else {
+      const midX = (cxL + cxR) / 2;
+      ctx.beginPath();
+      ctx.moveTo(midX - 0.9, cy - 1.2);
+      ctx.quadraticCurveTo(midX, cy - 2.0, midX + 0.9, cy - 1.2);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.78)';
+    ctx.lineWidth = 1.0;
+    for (const cx of [cxL, cxR]) {
+      ctx.beginPath();
+      ctx.moveTo(cx - 1.9, cy - 1.1);
+      ctx.lineTo(cx - 0.7, cy - 2.2);
+      ctx.stroke();
+    }
+    ctx.restore();
+    return;
+  }
+
+  if (accessory === 'sunglasses') {
+    const rim = hexLuminance(color) < 0.08 ? '#e8e6e1' : '#131211';
+    const w = isCursor ? 5.2 : 6.4;
+    const h = 4.6;
+    ctx.save();
+    ctx.fillStyle = '#131211';
+    ctx.strokeStyle = rim;
+    ctx.lineWidth = 1.25;
+    drawRoundedRectPath(ctx, cxL - w / 2, cy - h / 2, w, h, 1.6);
+    ctx.fill();
     ctx.stroke();
+    drawRoundedRectPath(ctx, cxR - w / 2, cy - h / 2, w, h, 1.6);
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(cxL + w / 2 - 0.4, cy - 0.6);
+    ctx.lineTo(cxR - w / 2 + 0.4, cy - 0.6);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.65)';
+    ctx.lineWidth = 1.0;
+    ctx.lineCap = 'round';
+    for (const cx of [cxL, cxR]) {
+      ctx.beginPath();
+      ctx.moveTo(cx - 1.3, cy - 1.1);
+      ctx.lineTo(cx - 0.2, cy - 1.9);
+      ctx.stroke();
+    }
+    ctx.restore();
+    return;
+  }
+
+  if (accessory === 'sprout') {
+    const sx = isCursor ? 9.5 : 16;
+    const sy = isCursor ? 6.2 : 5.2;
+    ctx.save();
+    ctx.strokeStyle = '#15803d';
+    ctx.lineWidth = 1.6;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(sx, sy);
+    ctx.quadraticCurveTo(sx + 0.4, sy - 3.2, sx, sy - 4.4);
+    ctx.stroke();
+    ctx.fillStyle = '#4ade80';
+    ctx.beginPath();
+    ctx.moveTo(sx, sy - 3.6);
+    ctx.quadraticCurveTo(sx - 4.0, sy - 6.4, sx - 4.6, sy - 3.0);
+    ctx.quadraticCurveTo(sx - 2.6, sy - 1.6, sx, sy - 3.6);
+    ctx.fill();
+    ctx.fillStyle = '#22c55e';
+    ctx.beginPath();
+    ctx.moveTo(sx, sy - 3.6);
+    ctx.quadraticCurveTo(sx + 4.2, sy - 6.8, sx + 4.6, sy - 3.1);
+    ctx.quadraticCurveTo(sx + 2.6, sy - 1.7, sx, sy - 3.6);
+    ctx.fill();
+    ctx.restore();
+    return;
+  }
+
+  if (accessory === 'ribbon') {
+    const rx = isCursor ? 10.0 : 21.5;
+    const ry = isCursor ? 6.8 : 7.0;
+    ctx.save();
+    ctx.fillStyle = '#f43f5e';
+    ctx.beginPath();
+    ctx.moveTo(rx, ry);
+    ctx.lineTo(rx - 3.6, ry - 2.4);
+    ctx.quadraticCurveTo(rx - 4.4, ry, rx - 3.4, ry + 2.2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(rx, ry);
+    ctx.lineTo(rx + 3.6, ry - 2.4);
+    ctx.quadraticCurveTo(rx + 4.4, ry, rx + 3.4, ry + 2.2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#fda4af';
+    ctx.beginPath();
+    ctx.arc(rx, ry, 1.3, 0, Math.PI * 2);
+    ctx.fill();
     ctx.restore();
     return;
   }
 
   if (accessory === 'halo') {
-    const cx = shape === 'cursor' ? 13.7 : 16;
-    const haloY = shape === 'cursor' ? 4.4 : 4.2;
+    const cx = isCursor ? 13.7 : 16;
+    const haloY = isCursor ? 4.4 : 4.2;
     ctx.save();
     ctx.strokeStyle = '#f59e0b';
     ctx.lineWidth = 1.7;
@@ -286,9 +405,132 @@ function drawAccessory(ctx, accessory, shape) {
     return;
   }
 
+  if (accessory === 'crown') {
+    const cx = isCursor ? 12.2 : 16;
+    const baseY = isCursor ? 7.4 : 6.4;
+    ctx.save();
+    ctx.fillStyle = '#f59e0b';
+    ctx.strokeStyle = '#b45309';
+    ctx.lineWidth = 0.9;
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(cx - 5.2, baseY);
+    ctx.lineTo(cx - 6.0, baseY - 4.4);
+    ctx.lineTo(cx - 2.6, baseY - 2.0);
+    ctx.lineTo(cx, baseY - 5.6);
+    ctx.lineTo(cx + 2.6, baseY - 2.0);
+    ctx.lineTo(cx + 6.0, baseY - 4.4);
+    ctx.lineTo(cx + 5.2, baseY);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#ef4444';
+    ctx.beginPath();
+    ctx.arc(cx, baseY - 1.6, 1.0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    return;
+  }
+
+  if (accessory === 'headphones') {
+    const cx = isCursor ? 13.7 : 16;
+    const cupL = isCursor ? 5.8 : 4.2;
+    const cupR = isCursor ? 21.6 : 27.8;
+    const cupY = cy;
+    ctx.save();
+    ctx.strokeStyle = '#1e293b';
+    ctx.lineWidth = 2.1;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(cupL, cupY - 1.5);
+    ctx.bezierCurveTo(cupL, topY - 4.2, cupR, topY - 4.2, cupR, cupY - 1.5);
+    ctx.stroke();
+    ctx.fillStyle = '#334155';
+    drawRoundedRectPath(ctx, cupL - 1.8, cupY - 3.0, 3.6, 6.2, 1.6);
+    ctx.fill();
+    drawRoundedRectPath(ctx, cupR - 1.8, cupY - 3.0, 3.6, 6.2, 1.6);
+    ctx.fill();
+    ctx.fillStyle = '#38bdf8';
+    drawRoundedRectPath(ctx, cupL - 0.9, cupY - 1.8, 1.8, 3.8, 0.9);
+    ctx.fill();
+    drawRoundedRectPath(ctx, cupR - 0.9, cupY - 1.8, 1.8, 3.8, 0.9);
+    ctx.fill();
+    ctx.restore();
+    return;
+  }
+
+  if (accessory === 'beret') {
+    const bx = isCursor ? 11.2 : 15.2;
+    const by = isCursor ? 6.8 : 6.2;
+    ctx.save();
+    ctx.fillStyle = '#dc2626';
+    ctx.beginPath();
+    ctx.moveTo(bx - 6.6, by + 0.6);
+    ctx.bezierCurveTo(bx - 7.4, by - 4.4, bx + 5.8, by - 5.2, bx + 7.4, by - 0.2);
+    ctx.quadraticCurveTo(bx, by + 2.0, bx - 6.6, by + 0.6);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#7f1d1d';
+    ctx.lineWidth = 1.4;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(bx - 0.4, by - 3.4);
+    ctx.lineTo(bx + 0.6, by - 5.0);
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
+
+  if (accessory === 'flower') {
+    const fx = isCursor ? 18.8 : 23.2;
+    const fy = isCursor ? 8.0 : 7.6;
+    ctx.save();
+    ctx.fillStyle = '#f472b6';
+    for (let i = 0; i < 5; i++) {
+      const ang = (i * Math.PI * 2) / 5 - Math.PI / 2;
+      ctx.beginPath();
+      ctx.arc(fx + Math.cos(ang) * 2.1, fy + Math.sin(ang) * 2.1, 1.65, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = '#fbbf24';
+    ctx.beginPath();
+    ctx.arc(fx, fy, 1.4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    return;
+  }
+
+  if (accessory === 'wizard') {
+    const wx = isCursor ? 11.8 : 16;
+    const wy = isCursor ? 7.8 : 6.6;
+    ctx.save();
+    ctx.fillStyle = '#312e81';
+    ctx.beginPath();
+    ctx.moveTo(wx - 5.4, wy);
+    ctx.lineTo(wx + 1.2, wy - 7.4);
+    ctx.lineTo(wx + 5.6, wy);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#fbbf24';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(wx - 4.8, wy - 0.8);
+    ctx.lineTo(wx + 5.0, wy - 0.8);
+    ctx.stroke();
+    ctx.strokeStyle = '#312e81';
+    ctx.lineWidth = 2.0;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(wx - 7.4, wy);
+    ctx.lineTo(wx + 7.4, wy);
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
+
   if (accessory === 'cap') {
-    const x = shape === 'cursor' ? 8 : 8.5;
-    const y = shape === 'cursor' ? 6.5 : 5.5;
+    const x = isCursor ? 8 : 8.5;
+    const y = isCursor ? 6.5 : 5.5;
     ctx.save();
     ctx.fillStyle = '#1b1a18';
     ctx.strokeStyle = '#1b1a18';
@@ -322,7 +564,7 @@ function drawAccessory(ctx, accessory, shape) {
     ctx.closePath();
     ctx.fill();
 
-    ctx.fillStyle = '#a98bff';
+    ctx.fillStyle = '#38bdf8';
     ctx.beginPath();
     ctx.arc(5.5, 24.5, 1.4, 0, Math.PI * 2);
     ctx.fill();
@@ -330,7 +572,34 @@ function drawAccessory(ctx, accessory, shape) {
   }
 }
 
-export function renderIconImageData(character = {}, size = 32, { isProOrMax = false } = {}) {
+function drawWorkIndicator(ctx, color) {
+  ctx.save();
+  // Active working dot + mini spark at bottom-right
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.arc(26.2, 26.2, 4.4, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#22c55e';
+  ctx.beginPath();
+  ctx.arc(26.2, 26.2, 3.0, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = hexLuminance(color) >= 0.4 ? '#f59e0b' : '#fde68a';
+  ctx.beginPath();
+  ctx.moveTo(27.0, 2.2);
+  ctx.lineTo(27.6, 3.8);
+  ctx.lineTo(29.2, 4.4);
+  ctx.lineTo(27.6, 5.0);
+  ctx.lineTo(27.0, 6.6);
+  ctx.lineTo(26.4, 5.0);
+  ctx.lineTo(24.8, 4.4);
+  ctx.lineTo(26.4, 3.8);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+export function renderIconImageData(character = {}, size = 32, { isProOrMax = false, state = 'idle' } = {}) {
   if (typeof globalThis.OffscreenCanvas !== 'function') return null;
   const px = Math.max(16, Math.min(128, Math.round(Number(size) || 32)));
   const ch = normalizeIconCharacter(character, { isProOrMax });
@@ -348,14 +617,17 @@ export function renderIconImageData(character = {}, size = 32, { isProOrMax = fa
 
   drawBody(ctx, ch.shape, ch.color);
   const eyeFill = hexLuminance(ch.color) >= 0.25 ? '#131211' : '#ffffff';
-  drawEyes(ctx, ch.shape, ch.eyes, eyeFill);
-  drawAccessory(ctx, ch.accessory, ch.shape);
+  drawEyes(ctx, ch.shape, ch.eyes, eyeFill, state);
+  drawAccessory(ctx, ch.accessory, ch.shape, ch.color);
+  if (state === 'running') {
+    drawWorkIndicator(ctx, ch.color);
+  }
 
   ctx.restore();
   return ctx.getImageData(0, 0, px, px);
 }
 
-export async function syncToolbarIcon({ character, isProOrMax } = {}) {
+export async function syncToolbarIcon({ character, isProOrMax, state = 'idle' } = {}) {
   if (typeof globalThis.OffscreenCanvas !== 'function') {
     return { ok: false, skipped: true };
   }
@@ -378,8 +650,8 @@ export async function syncToolbarIcon({ character, isProOrMax } = {}) {
     }
 
     const normalized = normalizeIconCharacter(resolvedCharacter, { isProOrMax: Boolean(resolvedPaid) });
-    const img16 = renderIconImageData(normalized, 16, { isProOrMax: Boolean(resolvedPaid) });
-    const img32 = renderIconImageData(normalized, 32, { isProOrMax: Boolean(resolvedPaid) });
+    const img16 = renderIconImageData(normalized, 16, { isProOrMax: Boolean(resolvedPaid), state });
+    const img32 = renderIconImageData(normalized, 32, { isProOrMax: Boolean(resolvedPaid), state });
     if (!img16 || !img32) {
       return { ok: false, skipped: true };
     }

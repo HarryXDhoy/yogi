@@ -27,8 +27,8 @@ const LEGACY_FREE_COLOR_MAP = Object.freeze({
 const VALID_SHAPES = Object.freeze(['cursor', 'orb', 'clover', 'bean', 'squircle', 'dome']);
 const VALID_SHAPE_SET = new Set(VALID_SHAPES);
 const VALID_EYES = new Set(['classic', 'happy', 'wink', 'star', 'dot']);
-const FREE_ACCESSORIES = Object.freeze(['none', 'glasses']);
-const PRO_ACCESSORIES = Object.freeze(['cap', 'sparkles', 'halo']);
+const FREE_ACCESSORIES = Object.freeze(['none', 'glasses', 'sprout', 'ribbon']);
+const PRO_ACCESSORIES = Object.freeze(['cap', 'sparkles', 'halo', 'crown', 'headphones', 'sunglasses', 'beret', 'flower', 'wizard']);
 const ALL_ACCESSORIES = new Set([...FREE_ACCESSORIES, ...PRO_ACCESSORIES]);
 const VALID_PERSONAS = new Set(['warm_polite', 'friendly_casual', 'concise_pro', 'energetic_coach']);
 const VALID_TAB_GROUP_COLORS = new Set(['grey', 'blue', 'red', 'yellow', 'green', 'pink', 'purple', 'cyan', 'orange']);
@@ -177,6 +177,17 @@ export function getTeammateCapForPlan(plan) {
   return 1;
 }
 
+export function getConcurrencyCapForPlan(plan) {
+  if (plan === 'max') return 6;
+  if (plan === 'pro') return 2;
+  return 1;
+}
+
+export function getSavedTeammateCapForPlan(plan) {
+  if (plan === 'pro' || plan === 'max') return Infinity;
+  return 1;
+}
+
 export function pickDistinctAppearance(existingTeammates = [], preferred = {}) {
   const existing = Array.isArray(existingTeammates) ? existingTeammates.filter(Boolean) : [];
   const usedPairs = new Set();
@@ -199,9 +210,8 @@ export function pickDistinctAppearance(existingTeammates = [], preferred = {}) {
     ? 'orb'
     : (VALID_SHAPE_SET.has(pref.shape) ? pref.shape : null);
 
-  const slotIdx = Number.isInteger(pref.slot) && pref.slot >= 0 && pref.slot < TEAMMATE_PRESETS.length
-    ? pref.slot
-    : 1;
+  const rawSlot = Number.isInteger(pref.slot) && pref.slot >= 0 ? pref.slot : 1;
+  const slotIdx = rawSlot === 0 ? 0 : (((rawSlot - 1) % (TEAMMATE_PRESETS.length - 1)) + 1);
   const slotPreset = TEAMMATE_PRESETS[slotIdx] || TEAMMATE_PRESETS[1];
 
   const eyes = normalizeEyes(pref.eyes, slotPreset.eyes);
@@ -345,9 +355,12 @@ export function pickDistinctAppearance(existingTeammates = [], preferred = {}) {
     }
   }
 
-  // Pass E: guaranteed fallback across full color x shape grid
-  for (const c of ALL_PALETTE_COLORS) {
-    for (const s of VALID_SHAPES) {
+  // Pass E: guaranteed fallback across full color x shape grid (cycling by slot when > 54)
+  const offset = rawSlot > 0 ? rawSlot - 1 : 0;
+  for (let i = 0; i < ALL_PALETTE_COLORS.length; i++) {
+    const c = ALL_PALETTE_COLORS[(i + offset) % ALL_PALETTE_COLORS.length];
+    for (let j = 0; j < VALID_SHAPES.length; j++) {
+      const s = VALID_SHAPES[(j + offset) % VALID_SHAPES.length];
       if (!usedPairs.has(`${c}|${s}`)) {
         return {
           color: c,
@@ -360,12 +373,14 @@ export function pickDistinctAppearance(existingTeammates = [], preferred = {}) {
     }
   }
 
+  const cycleColor = ALL_PALETTE_COLORS[offset % ALL_PALETTE_COLORS.length];
+  const cycleShape = VALID_SHAPES[offset % VALID_SHAPES.length];
   return {
-    color: slotPreset.color,
-    shape: slotPreset.shape,
+    color: cycleColor,
+    shape: cycleShape,
     eyes,
     accessory,
-    tabGroupColor: slotPreset.tabGroupColor,
+    tabGroupColor: mapHexToTabGroupColor(cycleColor, slotPreset.tabGroupColor),
   };
 }
 
@@ -438,8 +453,9 @@ function normalizeStoredTeammate(raw, { isProOrMax = false, locale = 'ko' } = {}
   const id = typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim() : null;
   if (!id) return null;
 
-  const slot = Number.isInteger(raw.slot) && raw.slot >= 1 && raw.slot < TEAMMATE_PRESETS.length ? raw.slot : 1;
-  const preset = TEAMMATE_PRESETS[slot] || TEAMMATE_PRESETS[1];
+  const slot = Number.isInteger(raw.slot) && raw.slot >= 1 ? raw.slot : 1;
+  const presetIdx = ((slot - 1) % (TEAMMATE_PRESETS.length - 1)) + 1;
+  const preset = TEAMMATE_PRESETS[presetIdx] || TEAMMATE_PRESETS[1];
   const lang = detectLocale(locale);
   const now = Date.now();
   // Secondary teammates belong to Pro/Max and retain their distinct palette colors
@@ -589,42 +605,35 @@ export async function syncPrimaryTeammateFromCharacter(character, { isProOrMax, 
 export async function createTeammate(input = {}, { plan = 'free', isProOrMax, locale } = {}) {
   return serializeWrite(async () => {
     const normalizedPlan = plan === 'max' ? 'max' : (plan === 'pro' ? 'pro' : 'free');
-    const cap = getTeammateCapForPlan(normalizedPlan);
+    const savedCap = getSavedTeammateCapForPlan(normalizedPlan);
+    const concurrencyCap = getConcurrencyCapForPlan(normalizedPlan);
     const effectivePaid = Boolean(isProOrMax ?? (normalizedPlan === 'pro' || normalizedPlan === 'max'));
     const lang = detectLocale(locale);
 
     const existing = await listTeammates({ isProOrMax: effectivePaid, locale: lang });
-    if (existing.length >= cap) {
+    if (existing.length >= savedCap) {
       const msg = lang === 'en'
-        ? (normalizedPlan === 'free'
-          ? 'Free includes 1 Yogi teammate. Upgrade to Pro (2 teammates) or Max (6 teammates) to add more.'
-          : normalizedPlan === 'pro'
-            ? `Pro supports up to ${cap} teammates. Upgrade to Max to add up to 6 teammates.`
-            : `You have reached the maximum of ${cap} teammates.`)
-        : (normalizedPlan === 'free'
-          ? '무료 플랜은 기본 요기 1명까지 이용할 수 있어요. Pro(2명)·Max(6명)로 업그레이드하면 나만의 팀메이트를 추가할 수 있어요.'
-          : normalizedPlan === 'pro'
-            ? `Pro 플랜은 최대 ${cap}명의 팀메이트까지 만들 수 있어요. Max로 업그레이드하면 최대 6명까지 추가할 수 있어요.`
-            : `최대 ${cap}명의 팀메이트까지 만들 수 있어요.`);
+        ? 'Free includes 1 Yogi teammate. Upgrade to Pro or Max to create unlimited saved teammates.'
+        : '무료 플랜은 기본 요기 1명까지 이용할 수 있어요. Pro·Max로 업그레이드하면 나만의 팀메이트를 무제한으로 추가할 수 있어요.';
       const err = new Error(msg);
       err.code = 'paywall_required';
       err.feature = 'teammates';
       err.plan = normalizedPlan;
-      err.cap = cap;
+      err.cap = savedCap;
+      err.savedCap = savedCap;
+      err.concurrencyCap = concurrencyCap;
       err.requiresUpgrade = true;
       throw err;
     }
 
     const usedSlots = new Set(existing.map((t) => t.slot));
     let nextSlot = 1;
-    for (let s = 1; s < TEAMMATE_PRESETS.length; s++) {
-      if (!usedSlots.has(s)) {
-        nextSlot = s;
-        break;
-      }
+    while (usedSlots.has(nextSlot)) {
+      nextSlot += 1;
     }
 
-    const preset = TEAMMATE_PRESETS[nextSlot] || TEAMMATE_PRESETS[1];
+    const presetIdx = ((nextSlot - 1) % (TEAMMATE_PRESETS.length - 1)) + 1;
+    const preset = TEAMMATE_PRESETS[presetIdx] || TEAMMATE_PRESETS[1];
     const src = input && typeof input === 'object' ? input : {};
     const appearance = pickDistinctAppearance(existing, {
       slot: nextSlot,
@@ -640,12 +649,17 @@ export async function createTeammate(input = {}, { plan = 'free', isProOrMax, lo
       ? crypto.randomUUID().replace(/-/g, '').slice(0, 8)
       : Math.random().toString(16).slice(2, 10);
 
+    const baseDefaultName = lang === 'en' ? preset.nameEn : preset.nameKo;
+    const fallbackName = nextSlot < TEAMMATE_PRESETS.length
+      ? baseDefaultName
+      : `${baseDefaultName} ${nextSlot}`.slice(0, 24);
+
     const teammate = {
       id: `tm_${rawId}`,
       slot: nextSlot,
       name: typeof src.name === 'string' && src.name.trim()
         ? src.name.trim().slice(0, 24)
-        : (lang === 'en' ? preset.nameEn : preset.nameKo),
+        : fallbackName,
       role: typeof src.role === 'string' && src.role.trim()
         ? src.role.trim().slice(0, 60)
         : (lang === 'en' ? preset.roleEn : preset.roleKo),

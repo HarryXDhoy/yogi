@@ -201,6 +201,13 @@
     return true;
   }
 
+  function isAlreadyCoveredByPlan(status, tier) {
+    if (!status || status.state !== 'signed_in' || !status.isPaid || status.trial) return false;
+    if (tier === 'max') return status.plan === 'max';
+    if (tier === 'pro') return status.plan === 'pro' || status.plan === 'max';
+    return false;
+  }
+
   function openPaywallModal({
     locale = 'ko',
     status = null,
@@ -209,18 +216,29 @@
     i18n = global.YogiI18n,
     onStartedTrial = null,
     onGoalSaved = null,
+    onStatusUpdated = null,
   } = {}) {
     const existing = document.getElementById('yogiSuperwallOverlay');
     if (existing) existing.remove();
 
     const t = (key, vars) => i18n.t(locale, key, vars);
+    const tr = (key, fallback, vars) => {
+      if (i18n?.t) {
+        const val = i18n.t(locale, key, vars);
+        if (val && val !== key) return val;
+      }
+      return fallback;
+    };
     const savedGoal = status?.profile?.goalTag || null;
     let selectedGoal = savedGoal || 'automation';
     let step = initialStep || (triggerFeature ? 3 : (savedGoal ? 3 : 1));
     let currency = locale === 'en' ? 'USD' : 'KRW';
     let interval = 12; // Default Annual to highlight best value
     let showingExitOffer = false;
+    let signingIn = false;
+    let busyAction = false;
     let modalError = '';
+    let modalNotice = '';
 
     const overlay = document.createElement('div');
     overlay.id = 'yogiSuperwallOverlay';
@@ -261,17 +279,112 @@
       overlay.remove();
     }
 
-    async function runCheckout(tier, months, { applyExitOffer = false } = {}) {
+    async function ensureSignedIn() {
+      if (status && status.state === 'signed_in') return true;
+      signingIn = true;
       modalError = '';
+      modalNotice = '';
       render();
       try {
-        const resp = await global.chrome.runtime.sendMessage({
+        const signResp = await global.chrome.runtime.sendMessage({ type: 'YOGI_SIGN_IN' });
+        if (!signResp?.ok) {
+          signingIn = false;
+          modalError = signResp?.error || tr(
+            'signInCancelledErr',
+            locale === 'en'
+              ? 'Sign-in cancelled. Click again whenever ready.'
+              : '로그인이 취소되었어요. 다시 눌러 진행할 수 있어요.'
+          );
+          render();
+          return false;
+        }
+        let freshStatus = signResp.data || null;
+        try {
+          const statusResp = await global.chrome.runtime.sendMessage({ type: 'YOGI_GET_STATUS' });
+          if (statusResp?.ok && statusResp.data) {
+            freshStatus = statusResp.data;
+          }
+        } catch {}
+        if (freshStatus) {
+          status = freshStatus;
+          const isProOrMax = status?.state === 'signed_in' && (status.plan === 'pro' || status.plan === 'max');
+          global.chrome?.storage?.local?.set?.({ yogiPlanIsPaid: isProOrMax })?.catch?.(() => {});
+          onStatusUpdated?.(freshStatus);
+        }
+        signingIn = false;
+        if (!status || status.state !== 'signed_in') {
+          modalError = tr(
+            'signInCancelledErr',
+            locale === 'en'
+              ? 'Sign-in cancelled. Click again whenever ready.'
+              : '로그인이 취소되었어요. 다시 눌러 진행할 수 있어요.'
+          );
+          render();
+          return false;
+        }
+        return true;
+      } catch (err) {
+        signingIn = false;
+        modalError = err?.message || tr(
+          'signInCancelledErr',
+          locale === 'en'
+            ? 'Sign-in cancelled. Click again whenever ready.'
+            : '로그인이 취소되었어요. 다시 눌러 진행할 수 있어요.'
+        );
+        render();
+        return false;
+      }
+    }
+
+    async function runCheckout(tier, months, { applyExitOffer = false } = {}) {
+      if (signingIn || busyAction) return;
+      modalError = '';
+      modalNotice = '';
+      if (!status || status.state !== 'signed_in') {
+        const signedInOk = await ensureSignedIn();
+        if (!signedInOk) return;
+      }
+      if (isAlreadyCoveredByPlan(status, tier)) {
+        modalNotice = tr(
+          'alreadySubscribedNotice',
+          locale === 'en' ? 'You already have this plan or higher!' : '이미 해당 이용권 이상을 사용 중이에요!'
+        );
+        render();
+        return;
+      }
+      busyAction = true;
+      render();
+      try {
+        let resp = await global.chrome.runtime.sendMessage({
           type: 'YOGI_START_CHECKOUT',
           tier,
           months,
           currency,
           applyExitOffer,
         });
+        if (!resp?.ok && resp?.code === 'login') {
+          status = null;
+          busyAction = false;
+          const signedInOk = await ensureSignedIn();
+          if (!signedInOk) return;
+          if (isAlreadyCoveredByPlan(status, tier)) {
+            modalNotice = tr(
+              'alreadySubscribedNotice',
+              locale === 'en' ? 'You already have this plan or higher!' : '이미 해당 이용권 이상을 사용 중이에요!'
+            );
+            render();
+            return;
+          }
+          busyAction = true;
+          render();
+          resp = await global.chrome.runtime.sendMessage({
+            type: 'YOGI_START_CHECKOUT',
+            tier,
+            months,
+            currency,
+            applyExitOffer,
+          });
+        }
         if (!resp?.ok || !resp.data?.url) {
           throw new Error(resp?.error || (locale === 'en' ? 'Could not open checkout.' : '결제 페이지를 열지 못했어요.'));
         }
@@ -280,25 +393,73 @@
       } catch (err) {
         modalError = err?.message || (locale === 'en' ? 'Checkout unavailable right now.' : '결제 페이지를 열지 못했어요.');
         render();
+      } finally {
+        busyAction = false;
       }
     }
 
     async function runStartTrial() {
+      if (signingIn || busyAction) return;
       modalError = '';
+      modalNotice = '';
+      if (!status || status.state !== 'signed_in') {
+        const signedInOk = await ensureSignedIn();
+        if (!signedInOk) return;
+      }
+      if (isAlreadyCoveredByPlan(status, 'pro')) {
+        modalNotice = tr(
+          'alreadySubscribedNotice',
+          locale === 'en' ? 'You already have this plan or higher!' : '이미 해당 이용권 이상을 사용 중이에요!'
+        );
+        render();
+        return;
+      }
+      busyAction = true;
       render();
       try {
-        const resp = await global.chrome.runtime.sendMessage({
+        let resp = await global.chrome.runtime.sendMessage({
           type: 'YOGI_START_TRIAL',
           tier: 'pro',
           days: 7,
           tasks: 30,
         });
-        if (!resp?.ok) throw new Error(resp?.error || '체험을 시작하지 못했어요.');
+        if (!resp?.ok && resp?.code === 'login') {
+          status = null;
+          busyAction = false;
+          const signedInOk = await ensureSignedIn();
+          if (!signedInOk) return;
+          if (isAlreadyCoveredByPlan(status, 'pro')) {
+            modalNotice = tr(
+              'alreadySubscribedNotice',
+              locale === 'en' ? 'You already have this plan or higher!' : '이미 해당 이용권 이상을 사용 중이에요!'
+            );
+            render();
+            return;
+          }
+          busyAction = true;
+          render();
+          resp = await global.chrome.runtime.sendMessage({
+            type: 'YOGI_START_TRIAL',
+            tier: 'pro',
+            days: 7,
+            tasks: 30,
+          });
+        }
+        if (!resp?.ok) throw new Error(resp?.error || (locale === 'en' ? 'Could not start trial.' : '체험을 시작하지 못했어요.'));
+        try {
+          const statusResp = await global.chrome.runtime.sendMessage({ type: 'YOGI_GET_STATUS' });
+          if (statusResp?.ok && statusResp.data) {
+            status = statusResp.data;
+            onStatusUpdated?.(status);
+          }
+        } catch {}
         onStartedTrial?.();
         overlay.remove();
       } catch (err) {
-        modalError = err?.message || '체험을 시작하지 못했어요.';
+        modalError = err?.message || (locale === 'en' ? 'Could not start trial.' : '체험을 시작하지 못했어요.');
         render();
+      } finally {
+        busyAction = false;
       }
     }
 
@@ -356,7 +517,11 @@
         box.querySelector('.sw-exit-desc').textContent = trialEligible ? t('exitOfferDescTrial') : t('exitOfferDescDiscount');
         box.querySelector('.sw-promise').textContent = t('trialPromise');
         const acceptBtn = box.querySelector('[data-sw="exitAccept"]');
-        acceptBtn.textContent = trialEligible ? t('exitOfferAcceptTrial') : t('exitOfferAcceptDiscount');
+        const signingInLabel = tr('signingInLabel', locale === 'en' ? 'Signing in with Google...' : 'Google 로그인 중...');
+        acceptBtn.disabled = signingIn || busyAction;
+        acceptBtn.textContent = signingIn
+          ? signingInLabel
+          : (trialEligible ? t('exitOfferAcceptTrial') : t('exitOfferAcceptDiscount'));
         acceptBtn.addEventListener('click', () => {
           if (trialEligible) runStartTrial();
           else runCheckout('pro', 1, { applyExitOffer: true });
@@ -364,6 +529,18 @@
         box.querySelector('[data-sw="exitDismiss"]').textContent = t('exitOfferDismiss');
         box.querySelector('[data-sw="exitDismiss"]').addEventListener('click', () => overlay.remove());
         dialog.appendChild(box);
+        if (modalNotice) {
+          const noticeEl = document.createElement('div');
+          noticeEl.className = 'sw-feature-banner';
+          noticeEl.style.marginTop = '10px';
+          const dotSpan = document.createElement('span');
+          dotSpan.className = 'sw-feature-banner-dot';
+          dotSpan.setAttribute('aria-hidden', 'true');
+          const textSpan = document.createElement('span');
+          textSpan.textContent = modalNotice;
+          noticeEl.append(dotSpan, textSpan);
+          dialog.appendChild(noticeEl);
+        }
         if (modalError) {
           const errEl = document.createElement('p');
           errEl.className = 'yogi-bubble-error';
@@ -484,6 +661,7 @@
       body.appendChild(controls);
 
       // Stage 1: 7-Day Free Pro Trial Hero Strip (when eligible)
+      const signingInLabel = tr('signingInLabel', locale === 'en' ? 'Signing in with Google...' : 'Google 로그인 중...');
       if (status?.trialEligible !== false && !status?.isPaid && !status?.trial) {
         const trialCard = document.createElement('div');
         trialCard.className = 'sw-trial-hero';
@@ -492,9 +670,12 @@
             <strong>${t('trialStartBtn')}</strong>
             <p class="sw-promise">${t('trialPromise')}</p>
           </div>
-          <button type="button" class="gb-btn gb-btn-primary" data-sw="startTrial">${t('trialStartBtn')}</button>
+          <button type="button" class="gb-btn gb-btn-primary" data-sw="startTrial"></button>
         `;
-        trialCard.querySelector('[data-sw="startTrial"]').addEventListener('click', runStartTrial);
+        const trialBtn = trialCard.querySelector('[data-sw="startTrial"]');
+        trialBtn.disabled = signingIn || busyAction;
+        trialBtn.textContent = signingIn ? signingInLabel : t('trialStartBtn');
+        trialBtn.addEventListener('click', runStartTrial);
         body.appendChild(trialCard);
       }
 
@@ -534,13 +715,28 @@
           <button type="button" class="gb-btn ${isFeatured ? 'gb-btn-primary' : 'gb-btn-secondary'} sw-plan-cta"></button>
         `;
         const cta = card.querySelector('.sw-plan-cta');
-        cta.textContent = p.tier === 'max'
-          ? (locale === 'en' ? 'Choose Max' : 'Max 시작하기')
-          : (locale === 'en' ? 'Choose Pro' : 'Pro 시작하기');
+        cta.disabled = signingIn || busyAction;
+        cta.textContent = signingIn
+          ? signingInLabel
+          : (p.tier === 'max'
+            ? (locale === 'en' ? 'Choose Max' : 'Max 시작하기')
+            : (locale === 'en' ? 'Choose Pro' : 'Pro 시작하기'));
         cta.addEventListener('click', () => runCheckout(p.tier, interval));
         grid.appendChild(card);
       }
       body.appendChild(grid);
+
+      if (modalNotice) {
+        const noticeEl = document.createElement('div');
+        noticeEl.className = 'sw-feature-banner';
+        const dotSpan = document.createElement('span');
+        dotSpan.className = 'sw-feature-banner-dot';
+        dotSpan.setAttribute('aria-hidden', 'true');
+        const textSpan = document.createElement('span');
+        textSpan.textContent = modalNotice;
+        noticeEl.append(dotSpan, textSpan);
+        body.appendChild(noticeEl);
+      }
 
       if (modalError) {
         const errEl = document.createElement('p');
@@ -569,10 +765,17 @@
     return { close: () => overlay.remove() };
   }
 
-  function openRetentionModal({ locale = 'ko', status = null, i18n = global.YogiI18n, manageUrl = 'https://www.groble.im' } = {}) {
+  function openRetentionModal({ locale = 'ko', status = null, i18n = global.YogiI18n } = {}) {
     const existing = document.getElementById('yogiRetentionOverlay');
     if (existing) existing.remove();
     const t = (key, vars) => i18n.t(locale, key, vars);
+    const tr = (key, fallback, vars) => {
+      if (i18n?.t) {
+        const val = i18n.t(locale, key, vars);
+        if (val && val !== key) return val;
+      }
+      return fallback;
+    };
 
     const budget = i18n.formatKrw(status?.usage?.limit || 8900);
     const tabs = status?.maxConcurrentTasks || 2;
@@ -590,8 +793,9 @@
         <p class="sw-sub" style="margin:8px 0 16px"></p>
         <div class="sw-exit-actions">
           <button type="button" class="gb-btn gb-btn-primary" data-ret="keep"></button>
-          <a class="gb-btn gb-btn-ghost" target="_blank" rel="noopener noreferrer" data-ret="proceed"></a>
+          <button type="button" class="gb-btn gb-btn-ghost" data-ret="proceed"></button>
         </div>
+        <p class="yogi-bubble-error" data-ret="err" hidden style="margin-top:10px"></p>
       </div>
     `;
     overlay.querySelector('.sw-title').textContent = t('cancelRetentionTitle');
@@ -602,8 +806,38 @@
     });
     overlay.querySelector('[data-ret="keep"]').textContent = t('cancelKeepBtn');
     const proceed = overlay.querySelector('[data-ret="proceed"]');
+    const errEl = overlay.querySelector('[data-ret="err"]');
     proceed.textContent = t('cancelProceedBtn');
-    proceed.href = status?.provider === 'polar' ? 'https://polar.sh/purchases/subscriptions' : manageUrl;
+    proceed.addEventListener('click', async () => {
+      if (proceed.disabled) return;
+      proceed.disabled = true;
+      proceed.textContent = tr(
+        'billingPortalOpening',
+        locale === 'en' ? 'Opening billing portal...' : '구독 관리 페이지 여는 중...'
+      );
+      if (errEl) errEl.hidden = true;
+      try {
+        const resp = await global.chrome.runtime.sendMessage({ type: 'YOGI_OPEN_BILLING_PORTAL' });
+        if (!resp?.ok || !resp.data?.url) {
+          throw new Error(resp?.error || tr(
+            'billingPortalErr',
+            locale === 'en' ? 'Could not open billing portal.' : '구독 관리 페이지를 열지 못했어요.'
+          ));
+        }
+        global.chrome.tabs.create({ url: resp.data.url });
+        overlay.remove();
+      } catch (err) {
+        proceed.disabled = false;
+        proceed.textContent = t('cancelProceedBtn');
+        if (errEl) {
+          errEl.textContent = err?.message || tr(
+            'billingPortalErr',
+            locale === 'en' ? 'Could not open billing portal.' : '구독 관리 페이지를 열지 못했어요.'
+          );
+          errEl.hidden = false;
+        }
+      }
+    });
 
     overlay.querySelector('[data-ret="close"]').addEventListener('click', () => overlay.remove());
     overlay.querySelector('[data-ret="keep"]').addEventListener('click', () => overlay.remove());

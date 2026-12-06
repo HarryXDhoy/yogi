@@ -276,7 +276,7 @@
 
 .yogi-pill-mic[data-active="true"] {
   background: var(--gb-accent-yogi);
-  color: #ffffff;
+  color: var(--gb-accent-on-yogi, #ffffff);
 }
 
 /* Expanded 360px Grok Bot floating panel */
@@ -605,7 +605,7 @@
   z-index: 2147483644;
   border-radius: 10px;
   border: 2.5px solid var(--gb-accent-yogi);
-  box-shadow: 0 0 0 4px rgba(136, 92, 245, 0.16);
+  box-shadow: 0 0 0 4px var(--gb-accent-yogi-soft, rgba(136, 92, 245, 0.16));
   opacity: 0;
   transition: left 240ms var(--gb-ease), top 240ms var(--gb-ease), width 240ms var(--gb-ease), height 240ms var(--gb-ease), opacity 180ms var(--gb-ease);
 }
@@ -635,7 +635,7 @@
   width: 32px;
   height: 32px;
   display: block;
-  filter: drop-shadow(0 4px 12px rgba(136, 92, 245, 0.48)) drop-shadow(0 2px 5px rgba(0, 0, 0, 0.28));
+  filter: drop-shadow(0 4px 12px var(--gb-accent-yogi-glow, rgba(136, 92, 245, 0.36))) drop-shadow(0 2px 5px rgba(0, 0, 0, 0.28));
 }
 
 .yogi-cursor-avatar {
@@ -685,7 +685,7 @@
   height: 22px;
   border-radius: 50%;
   border: 2.5px solid var(--gb-accent-yogi);
-  box-shadow: 0 0 12px rgba(136, 92, 245, 0.5);
+  box-shadow: 0 0 12px var(--gb-accent-yogi-glow, rgba(136, 92, 245, 0.36));
   opacity: 0;
 }
 
@@ -750,7 +750,7 @@
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: #a98bff;
+  background: var(--gb-accent-yogi);
   flex: none;
 }
 
@@ -773,7 +773,7 @@
   color: #ffffff;
   backdrop-filter: blur(24px) saturate(170%);
   -webkit-backdrop-filter: blur(24px) saturate(170%);
-  box-shadow: 0 20px 52px rgba(0, 0, 0, 0.48), 0 0 0 1px rgba(136, 92, 245, 0.42), 0 0 28px rgba(136, 92, 245, 0.24);
+  box-shadow: 0 20px 52px rgba(0, 0, 0, 0.48), 0 0 0 1px var(--gb-accent-yogi-border, rgba(136, 92, 245, 0.42)), 0 0 28px var(--gb-accent-yogi-glow, rgba(136, 92, 245, 0.28));
   gap: 14px;
   align-items: flex-start;
 }
@@ -782,8 +782,8 @@
   width: 11px;
   height: 11px;
   margin-top: 8px;
-  background: #885cf5;
-  box-shadow: 0 0 0 4px rgba(136, 92, 245, 0.28);
+  background: var(--gb-accent-yogi);
+  box-shadow: 0 0 0 4px var(--gb-accent-yogi-glow, rgba(136, 92, 245, 0.28));
   animation: gb-plan-pulse 1.3s ease-in-out infinite;
 }
 
@@ -844,7 +844,7 @@
   border-radius: 4px;
   background: #111110;
   color: #ffffff;
-  border: 1.5px solid #a98bff;
+  border: 1.5px solid var(--gb-accent-yogi);
   font-family: var(--gb-font-mono);
   font-size: 10px;
   font-weight: 700;
@@ -1203,7 +1203,7 @@
   padding: 10px 13px;
   border-radius: 13px;
   background: var(--gb-accent-yogi-soft);
-  border: 0.5px solid rgba(136, 92, 245, 0.34);
+  border: 0.5px solid var(--gb-accent-yogi-border, rgba(136, 92, 245, 0.34));
   font-size: 13px;
   font-weight: 550;
   line-height: 1.45;

@@ -35,6 +35,8 @@
   let savedOriginalFaviconHref = null;
   let faviconRenderSeq = 0;
   let teammateOverrideActive = false;
+  let currentActiveColor = '#885cf5';
+  let currentThemePref = 'system';
 
   // ==================== Tab Favicon Character Badge (32x32 Canvas) ====================
 
@@ -467,23 +469,36 @@
   ensureOverlayMounted();
   CompanionPanel.mount(shadow);
 
+  function syncHostAccentTheme(colorOverride = null) {
+    if (typeof colorOverride === 'string' && HEX_RE.test(colorOverride)) {
+      currentActiveColor = colorOverride.toLowerCase();
+    }
+    const darkMode = globalThis.YogiThemeSync?.resolveThemeIsDark?.(currentThemePref) ?? false;
+    globalThis.YogiThemeSync?.applyAccentTheme?.(host, currentActiveColor, { darkMode });
+  }
+
   function applyTheme(theme) {
-    host.setAttribute('data-theme', theme || 'system');
+    currentThemePref = theme || 'system';
+    host.setAttribute('data-theme', currentThemePref);
+    syncHostAccentTheme();
   }
 
   async function refreshCharacterFromStorage() {
     try {
       const [sync, local, planFlags] = await Promise.all([
-        chrome.storage.sync.get(['yogiCharacter', 'subtitlesEnabled']),
+        chrome.storage.sync.get(['yogiCharacter', 'subtitlesEnabled', 'theme']),
         chrome.storage.local.get(['yogiActiveCustomPet', 'yogiPlanIsPaid']),
         Promise.resolve().then(() => chrome.runtime?.sendMessage?.({ type: 'YOGI_GET_PLAN_FLAGS' })).catch(() => null),
       ]);
+      if (sync?.theme) applyTheme(sync.theme);
       const isProOrMax = (planFlags?.ok && planFlags.isProOrMax !== undefined)
         ? Boolean(planFlags.isProOrMax)
         : Boolean(local?.yogiPlanIsPaid);
       Overlay.setSubtitlesEnabled(sync?.subtitlesEnabled !== false);
       CompanionPanel.applyPrefs({ isProOrMax });
       if (!teammateOverrideActive) {
+        const normalized = globalThis.YogiPetRenderer?.normalizeCharacter?.(sync?.yogiCharacter || {}, { isProOrMax });
+        syncHostAccentTheme(normalized?.color || '#885cf5');
         Overlay.setCharacter({
           character: sync?.yogiCharacter || null,
           customPet: local?.yogiActiveCustomPet || null,
@@ -492,6 +507,13 @@
       }
     } catch {}
   }
+
+  try {
+    const mq = globalThis.matchMedia?.('(prefers-color-scheme: dark)');
+    mq?.addEventListener?.('change', () => {
+      if (currentThemePref === 'system') syncHostAccentTheme();
+    });
+  } catch {}
 
   refreshCharacterFromStorage();
 
@@ -542,6 +564,7 @@
       if (msg.taskState?.status === 'running' && msg.taskState?.teammate) {
         teammateOverrideActive = true;
         const tm = msg.taskState.teammate;
+        syncHostAccentTheme(tm.color || '#885cf5');
         const charForSlot = (tm.slot === 0 && tm.useCustomPet === undefined && msg.prefs?.character?.useCustomPet)
           ? { ...tm, useCustomPet: true }
           : tm;
@@ -558,6 +581,10 @@
       ) {
         teammateOverrideActive = false;
         if (msg.prefs?.character !== undefined || msg.prefs?.customPet !== undefined) {
+          const normalized = globalThis.YogiPetRenderer?.normalizeCharacter?.(msg.prefs.character || {}, {
+            isProOrMax: Boolean(msg.prefs.isProOrMax),
+          });
+          syncHostAccentTheme(normalized?.color || '#885cf5');
           Overlay.setCharacter({
             character: msg.prefs.character || null,
             customPet: msg.prefs.customPet || null,
@@ -640,6 +667,24 @@
       Promise.resolve(Executor?.verifyField?.(msg))
         .then((res) => sendResponse(res || { verified: false, value: '' }))
         .catch(() => sendResponse({ verified: false, value: '' }));
+      return true;
+    }
+
+    if (msg.type === 'YOGI_TASK_CONFETTI') {
+      Promise.resolve()
+        .then(() => chrome.storage?.sync?.get?.(['confettiEnabled']))
+        .then((sync) => {
+          if (sync?.confettiEnabled === false) {
+            sendResponse({ ok: true, skipped: 'disabled' });
+            return;
+          }
+          const result = globalThis.YogiConfetti?.burst?.({
+            color: msg.color || currentActiveColor || '#885cf5',
+            palette: msg.palette,
+          });
+          sendResponse({ ok: true, result: result || null });
+        })
+        .catch(() => sendResponse({ ok: false }));
       return true;
     }
 

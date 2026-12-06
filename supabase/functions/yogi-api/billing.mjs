@@ -294,6 +294,7 @@ export function buildOfferCatalog(env) {
       monthlyBudget: Number(env('YOGI_PRO_V22_MONTHLY_BUDGET_KRW')?.trim() || V22_PRICING.PRO.monthlyBudgetKrw),
       productId: env('GROBLE_PRO_ANNUAL_PRODUCT_ID'),
       url: env('GROBLE_PRO_ANNUAL_CHECKOUT_URL'),
+      discountUrl: env('GROBLE_PRO_ANNUAL_DISCOUNT_URL')?.trim() || '',
       origPriceMinor: V22_PRICING.PRO.annualOrigKrw,
       savingsLabel: '2개월 무료 · 17% 할인',
     });
@@ -479,6 +480,128 @@ export async function createPolarCheckoutSession({ env, send = fetch, sale, orde
     throw problem(502, 'store_unavailable', '결제 URL을 확인하지 못했어요.');
   }
   return data.url;
+}
+
+export const GROBLE_PORTAL_FALLBACK_URL = 'https://www.groble.im/manage/purchase';
+export const POLAR_PORTAL_FALLBACK_URL = 'https://polar.sh/purchases/subscriptions';
+
+export function resolveGroblePortalUrl(env) {
+  const custom = typeof env === 'function' ? env('GROBLE_MANAGE_SUBSCRIPTION_URL')?.trim() : '';
+  if (custom && /^https:\/\//i.test(custom)) {
+    return custom;
+  }
+  return GROBLE_PORTAL_FALLBACK_URL;
+}
+
+export async function createPolarCustomerPortalSession({ env, send = fetch, user, subscriptionId, signal }) {
+  const fallback = { url: POLAR_PORTAL_FALLBACK_URL, provider: 'polar', fallback: true };
+  const token = typeof env === 'function' ? env('POLAR_ACCESS_TOKEN')?.trim() : '';
+  if (!token) return fallback;
+
+  const baseRaw = ((typeof env === 'function' ? env('POLAR_API_BASE') : '') || 'https://api.polar.sh/v1')
+    .trim()
+    .replace(/\/+$/, '');
+  let u;
+  try {
+    u = new URL(baseRaw);
+  } catch {
+    throw problem(503, 'setup', 'Polar 결제 API 주소를 확인해 주세요.');
+  }
+  if (u.protocol !== 'https:' || !/^(?:sandbox-)?api\.polar\.sh$/.test(u.hostname)) {
+    throw problem(503, 'setup', 'Polar 결제 API 주소를 확인해 주세요.');
+  }
+
+  const makeSignal = () => (signal
+    ? AbortSignal.any([signal, AbortSignal.timeout(15_000)])
+    : AbortSignal.timeout(15_000));
+  const authHeaders = {
+    authorization: `Bearer ${token}`,
+    accept: 'application/json',
+  };
+
+  const subId = typeof subscriptionId === 'string' ? subscriptionId.trim() : '';
+  const externalUserId = typeof user?.userId === 'string' ? user.userId.trim() : '';
+  const email = typeof user?.email === 'string' ? user.email.trim() : '';
+
+  let customerId = '';
+
+  try {
+    if (subId) {
+      const subRes = await send(`${baseRaw}/subscriptions/${encodeURIComponent(subId)}`, {
+        method: 'GET',
+        headers: authHeaders,
+        redirect: 'error',
+        cache: 'no-store',
+        signal: makeSignal(),
+      });
+      if (subRes.ok) {
+        const subData = await subRes.json().catch(() => null);
+        customerId = (typeof subData?.customer_id === 'string' && subData.customer_id.trim())
+          || (typeof subData?.customer?.id === 'string' && subData.customer.id.trim())
+          || '';
+      }
+    }
+    if (!customerId && externalUserId) {
+      const custRes = await send(`${baseRaw}/customers/external/${encodeURIComponent(externalUserId)}`, {
+        method: 'GET',
+        headers: authHeaders,
+        redirect: 'error',
+        cache: 'no-store',
+        signal: makeSignal(),
+      });
+      if (custRes.ok) {
+        const custData = await custRes.json().catch(() => null);
+        customerId = (typeof custData?.id === 'string' && custData.id.trim()) || '';
+      }
+    }
+
+    if (!customerId && email) {
+      const listRes = await send(`${baseRaw}/customers/?email=${encodeURIComponent(email)}`, {
+        method: 'GET',
+        headers: authHeaders,
+        redirect: 'error',
+        cache: 'no-store',
+        signal: makeSignal(),
+      });
+      if (listRes.ok) {
+        const listData = await listRes.json().catch(() => null);
+        const first = Array.isArray(listData?.items)
+          ? listData.items[0]
+          : (Array.isArray(listData) ? listData[0] : null);
+        customerId = (typeof first?.id === 'string' && first.id.trim()) || '';
+      }
+    }
+
+    if (!customerId) {
+      return fallback;
+    }
+
+    const sessionRes = await send(`${baseRaw}/customer-sessions`, {
+      method: 'POST',
+      headers: {
+        ...authHeaders,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({ customer_id: customerId }),
+      redirect: 'error',
+      cache: 'no-store',
+      signal: makeSignal(),
+    });
+    if (!sessionRes.ok) {
+      return fallback;
+    }
+    const sessionData = await sessionRes.json().catch(() => null);
+    const portalUrl = typeof sessionData?.customer_portal_url === 'string'
+      ? sessionData.customer_portal_url.trim()
+      : '';
+    if (!portalUrl || !/^https:\/\//i.test(portalUrl)) {
+      return fallback;
+    }
+    return { url: portalUrl, provider: 'polar' };
+  } catch (err) {
+    if (signal?.aborted) throw err;
+    return fallback;
+  }
 }
 
 export function publicOffer(sale) {

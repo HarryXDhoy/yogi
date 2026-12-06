@@ -8,12 +8,13 @@
 import { isRestrictedUrl } from './anti-loop.js';
 import {
   fetchAccountStatus,
+  requestBillingPortal,
   requestCheckout,
   requestRealtimeSession,
   requestStartTrial,
   updateRemoteProfile,
 } from './api.js';
-import { signInWithGoogle, signOut } from './auth.js';
+import { signInWithGoogle, signOut, hasSignedInSession } from './auth.js';
 import {
   deleteConversationThread,
   listConversationThreads,
@@ -40,6 +41,7 @@ import {
 import {
   createTeammate,
   deleteTeammate,
+  getConcurrencyCapForPlan,
   getTeammateCapForPlan,
   listTeammates,
   syncPrimaryTeammateFromCharacter,
@@ -48,6 +50,8 @@ import {
 
 const OFFSCREEN_URL = 'offscreen/voice.html';
 const CORNER_SCRIPT_ID = 'yogi-corner-launcher';
+const UNINSTALL_SURVEY_URL = 'https://docs.google.com/forms/d/e/1FAIpQLSe7oJUaZhT3rH0RNQ01X8_Q776CA8P889arVkCNYdBq4UZE9Q/viewform';
+const FIRST_USE_GUIDE_KEY = 'yogiFirstUseGuide';
 const sidePanelPortsByWindow = new Map(); // windowId -> Set<chrome.runtime.Port>
 const voiceMountedTabs = new Set(); // tabId -> already attempted subtitle mount this voice session
 let cachedStatusEntry = { status: null, fetchedAt: 0 };
@@ -56,6 +60,21 @@ let voiceActiveTabId = null;
 let voiceLastError = '';
 let voiceMuted = false;
 let voiceSessionSeq = 0;
+let wakeWordState = 'off'; // 'off' | 'listening' | 'paused_for_voice' | 'permission_required' | 'error' | 'unsupported'
+let wakeWordError = '';
+let wakeWordResumeTimer = null;
+let offscreenCreatingPromise = null;
+let wakeWordStartingPromise = null;
+let wakeWordControlSeq = 0;
+
+function ensureUninstallSurvey() {
+  try {
+    const res = chrome.runtime?.setUninstallURL?.(UNINSTALL_SURVEY_URL);
+    if (res && typeof res.catch === 'function') {
+      res.catch(() => {});
+    }
+  } catch {}
+}
 
 registerNavigationListeners();
 
@@ -147,6 +166,9 @@ async function syncSidePanelOpenWindowsStorage() {
 
 async function broadcastSidePanelStateToWindow(windowId, open) {
   if (!Number.isInteger(windowId)) return;
+  if (open) {
+    void advanceFirstUseGuideStep(2);
+  }
   try {
     const tabs = await chrome.tabs.query({ windowId }).catch(() => []);
     await Promise.all(
@@ -199,6 +221,7 @@ chrome.runtime.onConnect?.addListener((port) => {
 
   port.onMessage?.addListener((msg) => {
     if (msg?.type === 'YOGI_SIDEPANEL_HELLO') {
+      void advanceFirstUseGuideStep(2);
       if (Number.isInteger(Number(msg.windowId))) {
         registerWindow(msg.windowId);
       } else {
@@ -290,7 +313,7 @@ async function syncCornerLauncherRegistration() {
     const enabled = hasOriginPerm && syncPrefs?.cornerLauncherEnabled !== false;
 
     const existing = await chrome.scripting.getRegisteredContentScripts({ ids: [CORNER_SCRIPT_ID] }).catch(() => []);
-    const desiredFiles = ['content/pet-renderer.js', 'content/corner-launcher.js'];
+    const desiredFiles = ['ui/theme-sync.js', 'content/pet-renderer.js', 'content/corner-launcher.js'];
     if (enabled) {
       const needsUpdate = existing.length === 0 ||
         JSON.stringify(existing[0]?.js || []) !== JSON.stringify(desiredFiles);
@@ -317,22 +340,28 @@ async function syncCornerLauncherRegistration() {
   }
 }
 
+ensureUninstallSurvey();
 configureSidePanelBehavior();
 syncCornerLauncherRegistration();
 void syncToolbarIcon().catch(() => {});
 void refreshPlanFlagAndIcon().catch(() => {});
+void maybeAutoStartWakeWord().catch(() => {});
 
 chrome.runtime.onStartup?.addListener(() => {
+  ensureUninstallSurvey();
   configureSidePanelBehavior();
   syncCornerLauncherRegistration();
   void refreshPlanFlagAndIcon().catch(() => {});
+  void maybeAutoStartWakeWord().catch(() => {});
 });
 
 // Rule #1: Installing Yogi ALWAYS opens the interactive Welcome Tour (never Settings).
 chrome.runtime.onInstalled.addListener((details) => {
+  ensureUninstallSurvey();
   configureSidePanelBehavior();
   syncCornerLauncherRegistration();
   void refreshPlanFlagAndIcon().catch(() => {});
+  void maybeAutoStartWakeWord().catch(() => {});
   if (details.reason === 'install') {
     chrome.tabs.create({ url: chrome.runtime.getURL('welcome.html') });
   }
@@ -349,6 +378,14 @@ chrome.storage?.onChanged?.addListener((changes, area) => {
       const nextChar = changes.yogiCharacter.newValue || null;
       await syncPrimaryTeammateFromCharacter(nextChar, { isProOrMax, locale: sync?.locale }).catch(() => {});
       await syncToolbarIcon({ character: nextChar, isProOrMax }).catch(() => {});
+    })();
+  } else if (area === 'sync' && changes.wakeWordEnabled) {
+    void (async () => {
+      if (changes.wakeWordEnabled.newValue === true) {
+        await maybeAutoStartWakeWord();
+      } else {
+        await stopWakeWordListening({ closeIfIdle: true });
+      }
     })();
   } else if (area === 'local' && changes.yogiPlanIsPaid) {
     void (async () => {
@@ -404,11 +441,29 @@ async function ensureOffscreenVoiceDoc() {
   }).catch(() => []);
   if (existing && existing.length > 0) return;
 
-  await chrome.offscreen.createDocument({
-    url: OFFSCREEN_URL,
-    reasons: ['USER_MEDIA', 'WEB_RTC'],
-    justification: 'Real-time low-latency WebRTC voice conversation with OpenAI Realtime API.',
-  });
+  if (offscreenCreatingPromise) {
+    return offscreenCreatingPromise;
+  }
+
+  offscreenCreatingPromise = (async () => {
+    try {
+      const recheck = await chrome.runtime.getContexts?.({
+        contextTypes: ['OFFSCREEN_DOCUMENT'],
+        documentUrls: [chrome.runtime.getURL(OFFSCREEN_URL)],
+      }).catch(() => []);
+      if (recheck && recheck.length > 0) return;
+
+      await chrome.offscreen.createDocument({
+        url: OFFSCREEN_URL,
+        reasons: ['USER_MEDIA', 'WEB_RTC'],
+        justification: 'Real-time low-latency WebRTC voice conversation with OpenAI Realtime API.',
+      });
+    } finally {
+      offscreenCreatingPromise = null;
+    }
+  })();
+
+  return offscreenCreatingPromise;
 }
 
 async function closeOffscreenVoiceDoc() {
@@ -458,8 +513,235 @@ async function notifyVoiceListeners(payload, tabIdOverride = null) {
   );
 }
 
+function clearWakeWordResumeTimer() {
+  if (wakeWordResumeTimer !== null) {
+    clearTimeout(wakeWordResumeTimer);
+    wakeWordResumeTimer = null;
+  }
+}
+
+async function broadcastWakeWordEvent(enabledOverride = undefined) {
+  let enabled = enabledOverride;
+  if (enabled === undefined) {
+    const sync = await chrome.storage?.sync?.get?.(['wakeWordEnabled']).catch(() => ({}));
+    enabled = Boolean(sync?.wakeWordEnabled);
+  }
+  chrome.runtime?.sendMessage?.({
+    type: 'YOGI_WAKEWORD_EVENT',
+    enabled: Boolean(enabled),
+    state: wakeWordState,
+    ...(wakeWordError ? { error: wakeWordError } : {}),
+  })?.catch?.(() => {});
+}
+
+async function resolveLocalePref(explicitLocale) {
+  if (explicitLocale === 'en' || explicitLocale === 'ko') return explicitLocale;
+  const sync = await chrome.storage?.sync?.get?.(['locale']).catch(() => ({}));
+  if (sync?.locale === 'en' || sync?.locale === 'ko') return sync.locale;
+  const uiLang = chrome.i18n?.getUILanguage?.() || 'ko';
+  return /^en\b/i.test(uiLang) ? 'en' : 'ko';
+}
+
+async function startWakeWordListening({ locale } = {}) {
+  clearWakeWordResumeTimer();
+  if (voiceSessionState !== 'idle') {
+    wakeWordState = 'paused_for_voice';
+    wakeWordError = '';
+    await broadcastWakeWordEvent(true);
+    return { ok: true, state: wakeWordState };
+  }
+  if (wakeWordState === 'listening') {
+    return { ok: true, state: 'listening' };
+  }
+  if (wakeWordStartingPromise) {
+    return wakeWordStartingPromise;
+  }
+
+  const seq = ++wakeWordControlSeq;
+  wakeWordStartingPromise = (async () => {
+    const resolvedLocale = await resolveLocalePref(locale);
+    if (seq !== wakeWordControlSeq || voiceSessionState !== 'idle') {
+      return { ok: true, state: wakeWordState };
+    }
+    try {
+      await ensureOffscreenVoiceDoc();
+      if (seq !== wakeWordControlSeq || voiceSessionState !== 'idle') {
+        return { ok: true, state: wakeWordState };
+      }
+      const res = await chrome.runtime.sendMessage({
+        target: 'offscreen',
+        type: 'OFFSCREEN_WAKEWORD_START',
+        locale: resolvedLocale,
+      }).catch((err) => ({ ok: false, state: 'error', error: err?.message || 'Wake-word start failed' }));
+      if (seq !== wakeWordControlSeq) {
+        return { ok: true, state: wakeWordState };
+      }
+      wakeWordState = res?.state || (res?.ok ? 'listening' : 'error');
+      wakeWordError = res?.error || '';
+      await broadcastWakeWordEvent(true);
+      return {
+        ok: true,
+        state: wakeWordState,
+        ...(wakeWordError ? { error: wakeWordError } : {}),
+      };
+    } catch (err) {
+      if (seq !== wakeWordControlSeq) {
+        return { ok: true, state: wakeWordState };
+      }
+      wakeWordState = 'error';
+      wakeWordError = err?.message || 'Wake-word initialization failed';
+      await broadcastWakeWordEvent(true);
+      return { ok: true, state: 'error', error: wakeWordError };
+    } finally {
+      wakeWordStartingPromise = null;
+    }
+  })();
+
+  return wakeWordStartingPromise;
+}
+
+async function stopWakeWordListening({ closeIfIdle = true } = {}) {
+  wakeWordControlSeq += 1;
+  clearWakeWordResumeTimer();
+  wakeWordState = 'off';
+  wakeWordError = '';
+  await chrome.runtime?.sendMessage?.({
+    target: 'offscreen',
+    type: 'OFFSCREEN_WAKEWORD_STOP',
+  })?.catch?.(() => {});
+  if (closeIfIdle && voiceSessionState === 'idle') {
+    await closeOffscreenVoiceDoc();
+  }
+  await broadcastWakeWordEvent(false);
+}
+
+function scheduleWakeWordResume(delayMs = 800) {
+  clearWakeWordResumeTimer();
+  wakeWordResumeTimer = setTimeout(async () => {
+    wakeWordResumeTimer = null;
+    if (voiceSessionState !== 'idle') return;
+    const sync = await chrome.storage?.sync?.get?.(['wakeWordEnabled', 'locale']).catch(() => ({}));
+    if (!sync?.wakeWordEnabled) {
+      wakeWordState = 'off';
+      wakeWordError = '';
+      await closeOffscreenVoiceDoc();
+      await broadcastWakeWordEvent(false);
+      return;
+    }
+    const signedIn = await hasSignedInSession().catch(() => false);
+    if (!signedIn) {
+      wakeWordState = 'permission_required';
+      wakeWordError = 'sign_in_required';
+      await broadcastWakeWordEvent(true);
+      return;
+    }
+    await startWakeWordListening({ locale: sync.locale }).catch(() => {});
+  }, delayMs);
+  wakeWordResumeTimer?.unref?.();
+}
+
+async function maybeAutoStartWakeWord() {
+  if (wakeWordState === 'listening' || wakeWordStartingPromise || voiceSessionState !== 'idle') return;
+  const sync = await chrome.storage?.sync?.get?.(['wakeWordEnabled', 'locale']).catch(() => ({}));
+  if (!sync?.wakeWordEnabled || voiceSessionState !== 'idle') return;
+  const signedIn = await hasSignedInSession().catch(() => false);
+  if (!signedIn) return;
+  await startWakeWordListening({ locale: sync.locale }).catch(() => {});
+}
+
+async function closeOrResumeOffscreenAfterVoice() {
+  const sync = await chrome.storage?.sync?.get?.(['wakeWordEnabled']).catch(() => ({}));
+  if (sync?.wakeWordEnabled) {
+    scheduleWakeWordResume(800);
+    return;
+  }
+  await closeOffscreenVoiceDoc();
+}
+
+async function syncFirstUseGuide(guide, { tabIdOverride = null, injectIfNeeded = true } = {}) {
+  if (!guide) return;
+  const sync = await chrome.storage?.sync?.get?.(['locale', 'yogiCharacter']).catch(() => ({}));
+  const uiLang = chrome.i18n?.getUILanguage?.() || 'ko';
+  const locale = sync?.locale === 'en' || sync?.locale === 'ko' ? sync.locale : (/^en\b/i.test(uiLang) ? 'en' : 'ko');
+  const payload = {
+    type: 'YOGI_FIRST_USE_GUIDE_SYNC',
+    guide,
+    locale,
+    character: sync?.yogiCharacter || null,
+  };
+  chrome.runtime?.sendMessage?.(payload)?.catch?.(() => {});
+
+  const targetTabId = tabIdOverride ?? guide.targetTabId;
+  if (!targetTabId) return;
+  const tab = await chrome.tabs?.get?.(targetTabId).catch(() => null);
+  if (!tab || isRestrictedUrl(tab.url)) return;
+  try {
+    await chrome.tabs.sendMessage(targetTabId, payload);
+  } catch {
+    if (!injectIfNeeded) return;
+    const hasOriginPerm = await chrome.permissions?.contains?.({ origins: ['https://*/*', 'http://*/*'] }).catch(() => false);
+    if (hasOriginPerm && chrome.scripting?.executeScript) {
+      await chrome.scripting.executeScript({
+        target: { tabId: targetTabId },
+        files: ['ui/theme-sync.js', 'content/first-use-guide.js'],
+      }).catch(() => {});
+      await chrome.tabs.sendMessage(targetTabId, payload).catch(() => {});
+    }
+  }
+}
+
+async function advanceFirstUseGuideStep(nextStep) {
+  try {
+    const local = await chrome.storage?.local?.get?.([FIRST_USE_GUIDE_KEY]).catch(() => ({}));
+    const guide = local?.[FIRST_USE_GUIDE_KEY];
+    if (!guide || !guide.active || guide.dismissed || guide.step >= nextStep) return null;
+    const updated = { ...guide, step: nextStep };
+    await chrome.storage?.local?.set?.({ [FIRST_USE_GUIDE_KEY]: updated }).catch(() => {});
+    await syncFirstUseGuide(updated, { injectIfNeeded: [1, 3, 4].includes(nextStep) });
+    return updated;
+  } catch {
+    return null;
+  }
+}
+
+async function resolveGuideTargetTab({ tabId, url, locale } = {}) {
+  if (Number.isInteger(Number(tabId))) {
+    const candidate = await chrome.tabs?.get?.(Number(tabId)).catch(() => null);
+    if (candidate && !isRestrictedUrl(candidate.url)) {
+      if (Number.isInteger(candidate.windowId)) {
+        await chrome.windows?.update?.(candidate.windowId, { focused: true }).catch?.(() => {});
+      }
+      await chrome.tabs?.update?.(candidate.id, { active: true }).catch?.(() => {});
+      return candidate;
+    }
+  }
+
+  const normalTabs = await chrome.tabs?.query?.({ windowType: 'normal' }).catch(() => []);
+  const activeCandidate = (normalTabs || []).find((t) => t?.active && t?.id && !isRestrictedUrl(t.url));
+  const anyCandidate = activeCandidate || (normalTabs || []).find((t) => t?.id && !isRestrictedUrl(t.url));
+  if (anyCandidate) {
+    if (Number.isInteger(anyCandidate.windowId)) {
+      await chrome.windows?.update?.(anyCandidate.windowId, { focused: true }).catch?.(() => {});
+    }
+    await chrome.tabs?.update?.(anyCandidate.id, { active: true }).catch?.(() => {});
+    return anyCandidate;
+  }
+
+  const defaultUrl = typeof url === 'string' && /^https?:\/\//i.test(url)
+    ? url
+    : (locale === 'en' ? 'https://www.google.com/' : 'https://www.naver.com/');
+  const created = await chrome.tabs?.create?.({ url: defaultUrl, active: true }).catch(() => null);
+  return created;
+}
+
 async function startVoiceSessionForTab(tabId) {
   const seq = ++voiceSessionSeq;
+  clearWakeWordResumeTimer();
+  if (wakeWordState === 'listening') {
+    wakeWordState = 'paused_for_voice';
+    chrome.runtime?.sendMessage?.({ target: 'offscreen', type: 'OFFSCREEN_WAKEWORD_STOP' })?.catch?.(() => {});
+    void broadcastWakeWordEvent(true);
+  }
   voiceSessionState = 'connecting';
   voiceLastError = '';
   voiceMuted = false;
@@ -498,7 +780,7 @@ async function startVoiceSessionForTab(tabId) {
 
     await ensureOffscreenVoiceDoc();
     if (seq !== voiceSessionSeq) {
-      if (voiceSessionState === 'idle') await closeOffscreenVoiceDoc();
+      if (voiceSessionState === 'idle') await closeOrResumeOffscreenAfterVoice();
       return { cancelled: true };
     }
 
@@ -511,7 +793,7 @@ async function startVoiceSessionForTab(tabId) {
     if (seq !== voiceSessionSeq) {
       if (voiceSessionState === 'idle') {
         await chrome.runtime.sendMessage({ target: 'offscreen', type: 'OFFSCREEN_VOICE_DISCONNECT' }).catch(() => {});
-        await closeOffscreenVoiceDoc();
+        await closeOrResumeOffscreenAfterVoice();
       }
       return { cancelled: true };
     }
@@ -529,7 +811,7 @@ async function startVoiceSessionForTab(tabId) {
     return { ok: true };
   } catch (err) {
     if (seq !== voiceSessionSeq) {
-      if (voiceSessionState === 'idle') await closeOffscreenVoiceDoc();
+      if (voiceSessionState === 'idle') await closeOrResumeOffscreenAfterVoice();
       return { cancelled: true };
     }
     const errorMsg = err?.message || '마이크 연결을 시작하지 못했어요.';
@@ -538,7 +820,7 @@ async function startVoiceSessionForTab(tabId) {
     voiceMuted = false;
     voiceLastError = errorMsg;
     await notifyVoiceListeners({ state: 'error', error: errorMsg }, prevTabId);
-    await closeOffscreenVoiceDoc();
+    await closeOrResumeOffscreenAfterVoice();
     throw err;
   }
 }
@@ -553,7 +835,7 @@ async function stopVoiceSession() {
   void notifyVoiceListeners({ state: 'ended' }, prevTabId);
   await chrome.runtime.sendMessage({ target: 'offscreen', type: 'OFFSCREEN_VOICE_DISCONNECT' }).catch(() => {});
   if (stopSeq === voiceSessionSeq && voiceSessionState === 'idle') {
-    await closeOffscreenVoiceDoc();
+    await closeOrResumeOffscreenAfterVoice();
   }
 }
 
@@ -562,6 +844,21 @@ chrome.tabs.onRemoved.addListener((tabId) => {
   if (tabId === voiceActiveTabId) {
     voiceActiveTabId = null;
   }
+});
+
+chrome.tabs?.onUpdated?.addListener((tabId, changeInfo, tab) => {
+  if (changeInfo?.status !== 'complete') return;
+  void (async () => {
+    const local = await chrome.storage?.local?.get?.([FIRST_USE_GUIDE_KEY]).catch(() => ({}));
+    const guide = local?.[FIRST_USE_GUIDE_KEY];
+    if (!guide || !guide.active || guide.dismissed) return;
+    if (tabId !== guide.targetTabId || ![1, 3, 4].includes(guide.step)) return;
+    const url = tab?.url || changeInfo?.url || '';
+    if (url && isRestrictedUrl(url)) return;
+    const hasOriginPerm = await chrome.permissions?.contains?.({ origins: ['https://*/*', 'http://*/*'] }).catch(() => false);
+    if (!hasOriginPerm) return;
+    await syncFirstUseGuide(guide, { tabIdOverride: tabId, injectIfNeeded: true });
+  })();
 });
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
@@ -603,12 +900,21 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       }
 
       case 'YOGI_SIGN_OUT':
+        clearWakeWordResumeTimer();
         await signOut();
         invalidateAccountCapCache();
         cachedStatusEntry = { status: { state: 'signed_out' }, fetchedAt: Date.now() };
         await persistPlanFlagAndSyncIcon(false);
+        await stopWakeWordListening({ closeIfIdle: false });
         await stopVoiceSession();
+        await closeOffscreenVoiceDoc();
         return { ok: true };
+
+      case 'YOGI_OPEN_BILLING_PORTAL':
+        return {
+          ok: true,
+          data: await requestBillingPortal(),
+        };
 
       case 'YOGI_START_CHECKOUT':
         return {
@@ -664,6 +970,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           data: {
             teammates,
             cap: getTeammateCapForPlan(plan),
+            savedCap: plan === 'free' ? 1 : null,
+            concurrencyCap: getConcurrencyCapForPlan(plan),
             plan,
           },
         };
@@ -705,6 +1013,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
             type: 'YOGI_TEAMMATES_UPDATED',
             teammates: all,
             cap: getTeammateCapForPlan(plan),
+            savedCap: plan === 'free' ? 1 : null,
+            concurrencyCap: getConcurrencyCapForPlan(plan),
             plan,
           }).catch(() => {});
         }
@@ -963,6 +1273,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         const canSpawnWithoutTab = msg.executionMode === 'background' || (msg.teammateId && msg.teammateId !== 'tm_default');
         if (!targetTabId && !canSpawnWithoutTab) throw new Error('활성 탭을 찾지 못했어요.');
         const fromContentPanel = Boolean(sender?.tab?.id && !msg.fromSidePanel);
+        void advanceFirstUseGuideStep(3);
         return {
           ok: true,
           data: await startTask({
@@ -1018,8 +1329,132 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         };
 
       case 'YOGI_VOICE_START': {
+        void advanceFirstUseGuideStep(3);
         await startVoiceSessionForTab(senderTabId || null);
         return { ok: true };
+      }
+
+      case 'YOGI_WAKEWORD_ENABLE': {
+        clearWakeWordResumeTimer();
+        await chrome.storage?.sync?.set?.({ wakeWordEnabled: true }).catch(() => {});
+        return await startWakeWordListening({ locale: msg.locale });
+      }
+
+      case 'YOGI_WAKEWORD_DISABLE': {
+        clearWakeWordResumeTimer();
+        await chrome.storage?.sync?.set?.({ wakeWordEnabled: false }).catch(() => {});
+        await stopWakeWordListening({ closeIfIdle: true });
+        return { ok: true, state: 'off' };
+      }
+
+      case 'YOGI_GET_WAKEWORD_STATE': {
+        const sync = await chrome.storage?.sync?.get?.(['wakeWordEnabled']).catch(() => ({}));
+        return {
+          ok: true,
+          data: {
+            enabled: Boolean(sync?.wakeWordEnabled),
+            state: wakeWordState,
+            ...(wakeWordError ? { error: wakeWordError } : {}),
+          },
+        };
+      }
+
+      case 'OFFSCREEN_WAKEWORD_STATE': {
+        if (typeof msg.state === 'string') {
+          wakeWordState = msg.state;
+        }
+        wakeWordError = msg.error || '';
+        void broadcastWakeWordEvent();
+        return { ok: true };
+      }
+
+      case 'OFFSCREEN_WAKEWORD_DETECTED': {
+        clearWakeWordResumeTimer();
+        wakeWordState = 'paused_for_voice';
+        wakeWordError = '';
+
+        let status = null;
+        try {
+          status = await getCachedAccountStatus();
+        } catch {}
+
+        if (status?.state !== 'signed_in') {
+          wakeWordState = 'permission_required';
+          wakeWordError = 'sign_in_required';
+          await broadcastWakeWordEvent();
+          const [activeTab] = await chrome.tabs?.query?.({ active: true, lastFocusedWindow: true }).catch(() => []);
+          if (activeTab?.windowId && chrome.sidePanel?.open) {
+            chrome.sidePanel.open({ windowId: activeTab.windowId }).catch(() => {});
+          }
+          return { ok: false, code: 'login', state: wakeWordState };
+        }
+
+        await broadcastWakeWordEvent(true);
+        const [activeTab] = await chrome.tabs?.query?.({ active: true, lastFocusedWindow: true }).catch(() => []);
+        if (activeTab?.windowId && chrome.sidePanel?.open) {
+          chrome.sidePanel.open({ windowId: activeTab.windowId }).catch(() => {});
+        }
+        await startVoiceSessionForTab(activeTab?.id || null);
+        return { ok: true };
+      }
+
+      case 'YOGI_START_FIRST_USE_GUIDE': {
+        const locale = await resolveLocalePref();
+        const targetTab = await resolveGuideTargetTab({ tabId: msg.tabId, url: msg.url, locale });
+        const hasOriginPerm = await chrome.permissions?.contains?.({ origins: ['https://*/*', 'http://*/*'] }).catch(() => false);
+        const initialStep = hasOriginPerm ? 1 : 2;
+        const guide = {
+          active: true,
+          step: initialStep,
+          targetTabId: targetTab?.id ?? null,
+          completedAt: null,
+          dismissed: false,
+        };
+        await chrome.storage?.local?.set?.({ [FIRST_USE_GUIDE_KEY]: guide }).catch(() => {});
+        if (!hasOriginPerm && targetTab?.windowId && chrome.sidePanel?.open) {
+          chrome.sidePanel.open({ windowId: targetTab.windowId }).catch(() => {});
+        }
+        await syncFirstUseGuide(guide, {
+          tabIdOverride: targetTab?.id ?? null,
+          injectIfNeeded: hasOriginPerm,
+        });
+        return { ok: true, data: guide };
+      }
+
+      case 'YOGI_FIRST_USE_GUIDE_UPDATE': {
+        const local = await chrome.storage?.local?.get?.([FIRST_USE_GUIDE_KEY]).catch(() => ({}));
+        const current = local?.[FIRST_USE_GUIDE_KEY] || {
+          active: false,
+          step: 1,
+          targetTabId: null,
+          completedAt: null,
+          dismissed: false,
+        };
+        let nextGuide = { ...current };
+        if (msg.dismissed) {
+          nextGuide = {
+            ...current,
+            active: false,
+            dismissed: true,
+          };
+        } else if (msg.completed) {
+          nextGuide = {
+            ...current,
+            active: false,
+            step: 4,
+            completedAt: Date.now(),
+            dismissed: false,
+          };
+        } else if (Number.isInteger(Number(msg.step))) {
+          nextGuide = {
+            ...current,
+            active: true,
+            step: Number(msg.step),
+          };
+        }
+        await chrome.storage?.local?.set?.({ [FIRST_USE_GUIDE_KEY]: nextGuide }).catch(() => {});
+        await syncFirstUseGuide(nextGuide, { injectIfNeeded: Boolean(nextGuide.active && [1, 3, 4].includes(nextGuide.step)) });
+        return { ok: true, data: nextGuide };
       }
 
       case 'YOGI_VOICE_MUTE': {
@@ -1044,7 +1479,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         }
         if (msg.state === 'ended') {
           if (voiceSessionState === 'idle') {
-            await closeOffscreenVoiceDoc();
+            await closeOrResumeOffscreenAfterVoice();
             return { ok: true };
           }
           const prevTabId = voiceActiveTabId;
@@ -1055,7 +1490,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
             muted: false,
             error: msg.error,
           }, prevTabId);
-          await closeOffscreenVoiceDoc();
+          await closeOrResumeOffscreenAfterVoice();
           return { ok: true };
         }
         if (msg.state === 'error') {
@@ -1068,7 +1503,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
             muted: false,
             error: msg.error,
           }, prevTabId);
-          await closeOffscreenVoiceDoc();
+          await closeOrResumeOffscreenAfterVoice();
           return { ok: true };
         }
         if (['connecting', 'listening', 'speaking'].includes(msg.state)) {

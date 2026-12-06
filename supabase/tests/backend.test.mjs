@@ -6,6 +6,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import {
+  GROBLE_PORTAL_FALLBACK_URL,
+  POLAR_PORTAL_FALLBACK_URL,
   PRESERVED_PRICING,
   V22_PRICING,
   V24_MEDIA_PRICING,
@@ -14,6 +16,7 @@ import {
   pricingSchedule,
   reserveCostMicro,
   resolveCodeInterpreterSessionMicro,
+  resolveGroblePortalUrl,
   resolveImageGenCostMicro,
   resolveOpenAIConfig,
 } from '../functions/yogi-api/billing.mjs';
@@ -2352,4 +2355,323 @@ test('v2.4 migration 0004 & Polar webhook edge cases (discounted renewal metadat
   assert.equal(chkRes.status, 200);
   assert.equal(capturedCheckoutPayload.success_url, 'https://yogi-yogi.vercel.app/?checkout=success&checkout_id={CHECKOUT_ID}');
   assert.equal(capturedCheckoutPayload.discount_id, 'disc_exit_20pct');
+});
+
+test('v2.5 billing_portal handles unauthenticated (401), free (404), Polar (subscription/external/email/fallback), and Groble (custom & default)', async () => {
+  const baseEnv = makeEnv({
+    POLAR_ACCESS_TOKEN: 'polar_oat_v25_portal',
+    POLAR_WEBHOOK_SECRET: 'polar_whs_v25_portal',
+  });
+  const callPortal = (handler, authHeader = 'Bearer valid.jwt') => handler(
+    new Request('https://zozcmydtvlqinyvevigs.supabase.co/functions/v1/yogi-api', {
+      method: 'POST',
+      headers: {
+        origin: EXT_ORIGIN,
+        ...(authHeader ? { authorization: authHeader } : {}),
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({ action: 'billing_portal' }),
+    })
+  );
+
+  // 1. Unauthenticated -> 401 login
+  const unauthHandler = createHandler(baseEnv, async (url) => {
+    if (String(url).endsWith('/auth/v1/user')) {
+      return new Response(JSON.stringify({ message: 'invalid token' }), { status: 401 });
+    }
+    throw new Error('Must not fetch ' + url);
+  });
+  const unauthRes = await callPortal(unauthHandler, '');
+  assert.equal(unauthRes.status, 401);
+  assert.equal((await unauthRes.json()).code, 'login');
+
+  // 2. Free / unpaid (isPaid: false, including active trial) -> 404 no_subscription
+  for (const trialFlag of [false, true]) {
+    const freeHandler = createHandler(baseEnv, async (url) => {
+      const href = String(url);
+      if (href.endsWith('/auth/v1/user')) {
+        return Response.json({ id: USER_ID, email: 'free@example.com', identities: [{ provider: 'google' }] });
+      }
+      if (href.endsWith('/rest/v1/rpc/yogi_status')) {
+        return Response.json({ plan: trialFlag ? 'pro' : 'free', isPaid: false, trial: trialFlag, provider: null });
+      }
+      throw new Error('Unexpected fetch: ' + href);
+    });
+    const freeRes = await callPortal(freeHandler);
+    assert.equal(freeRes.status, 404);
+    assert.equal((await freeRes.json()).code, 'no_subscription');
+  }
+
+  // 3a. Polar subscriber via external_subscription_id (via yogi_status.externalSubscriptionId & entitlements lookup)
+  {
+    const polarCalls = [];
+    const subHandler = createHandler(baseEnv, async (url, init) => {
+      const href = String(url);
+      if (href.endsWith('/auth/v1/user')) {
+        return Response.json({ id: USER_ID, email: 'sub@example.com', identities: [{ provider: 'google' }] });
+      }
+      if (href.endsWith('/rest/v1/rpc/yogi_status')) {
+        return Response.json({ plan: 'pro', isPaid: true, provider: 'polar', externalSubscriptionId: 'sub_polar_ext_1' });
+      }
+      if (href === 'https://api.polar.sh/v1/subscriptions/sub_polar_ext_1') {
+        polarCalls.push('sub');
+        return Response.json({ id: 'sub_polar_ext_1', customer_id: 'cust_from_sub' });
+      }
+      if (href === 'https://api.polar.sh/v1/customer-sessions') {
+        polarCalls.push('session');
+        assert.deepEqual(JSON.parse(init.body), { customer_id: 'cust_from_sub' });
+        return Response.json({ customer_portal_url: 'https://polar.sh/portal/session_sub_1' });
+      }
+      throw new Error('Unexpected fetch: ' + href);
+    });
+    const res = await callPortal(subHandler);
+    assert.equal(res.status, 200);
+    assert.deepEqual(await res.json(), { url: 'https://polar.sh/portal/session_sub_1', provider: 'polar' });
+    assert.deepEqual(polarCalls, ['sub', 'session']);
+
+    // Also verify entitlements PostgREST lookup resolves external_subscription_id when omitted from yogi_status
+    const entCalls = [];
+    const entHandler = createHandler(baseEnv, async (url, init) => {
+      const href = String(url);
+      if (href.endsWith('/auth/v1/user')) {
+        return Response.json({ id: USER_ID, email: 'ent@example.com', identities: [{ provider: 'google' }] });
+      }
+      if (href.endsWith('/rest/v1/rpc/yogi_status')) {
+        return Response.json({ plan: 'max', isPaid: true, provider: 'polar' });
+      }
+      if (href.includes('/rest/v1/entitlements')) {
+        entCalls.push(init.headers['Accept-Profile']);
+        return Response.json([{ external_subscription_id: 'sub_from_entitlements' }]);
+      }
+      if (href === 'https://api.polar.sh/v1/subscriptions/sub_from_entitlements') {
+        return Response.json({ id: 'sub_from_entitlements', customer: { id: 'cust_from_ent' } });
+      }
+      if (href === 'https://api.polar.sh/v1/customer-sessions') {
+        assert.deepEqual(JSON.parse(init.body), { customer_id: 'cust_from_ent' });
+        return Response.json({ customer_portal_url: 'https://polar.sh/portal/session_ent' });
+      }
+      throw new Error('Unexpected fetch: ' + href);
+    });
+    const entRes = await callPortal(entHandler);
+    assert.equal(entRes.status, 200);
+    assert.equal(entCalls[0], 'yogi');
+    assert.deepEqual(await entRes.json(), { url: 'https://polar.sh/portal/session_ent', provider: 'polar' });
+  }
+
+  // 3b. Polar subscriber via /customers/external/{userId}
+  {
+    const extHandler = createHandler(baseEnv, async (url, init) => {
+      const href = String(url);
+      if (href.endsWith('/auth/v1/user')) {
+        return Response.json({ id: USER_ID, email: 'extuser@example.com', identities: [{ provider: 'google' }] });
+      }
+      if (href.endsWith('/rest/v1/rpc/yogi_status')) {
+        return Response.json({ plan: 'pro', isPaid: true, provider: 'polar' });
+      }
+      if (href.includes('/rest/v1/entitlements')) {
+        return Response.json([]);
+      }
+      if (href === `https://api.polar.sh/v1/customers/external/${USER_ID}`) {
+        return Response.json({ id: 'cust_external_1' });
+      }
+      if (href === 'https://api.polar.sh/v1/customer-sessions') {
+        assert.deepEqual(JSON.parse(init.body), { customer_id: 'cust_external_1' });
+        return Response.json({ customer_portal_url: 'https://polar.sh/portal/session_ext_1' });
+      }
+      throw new Error('Unexpected fetch: ' + href);
+    });
+    const res = await callPortal(extHandler);
+    assert.equal(res.status, 200);
+    assert.deepEqual(await res.json(), { url: 'https://polar.sh/portal/session_ext_1', provider: 'polar' });
+  }
+
+  // 3b-regression. Stale external_subscription_id (404 from /subscriptions/sub_stale) falls back to /customers/external/{userId} before email
+  {
+    const calls = [];
+    const staleSubHandler = createHandler(baseEnv, async (url, init) => {
+      const href = String(url);
+      if (href.endsWith('/auth/v1/user')) {
+        return Response.json({ id: USER_ID, email: 'stale@example.com', identities: [{ provider: 'google' }] });
+      }
+      if (href.endsWith('/rest/v1/rpc/yogi_status')) {
+        return Response.json({ plan: 'pro', isPaid: true, provider: 'polar', externalSubscriptionId: 'sub_stale' });
+      }
+      if (href === 'https://api.polar.sh/v1/subscriptions/sub_stale') {
+        calls.push('subscriptions/sub_stale');
+        return new Response('Not Found', { status: 404 });
+      }
+      if (href === `https://api.polar.sh/v1/customers/external/${USER_ID}`) {
+        calls.push('customers/external');
+        return Response.json({ id: 'cust_after_stale_sub' });
+      }
+      if (href.includes('/customers/?email=')) {
+        calls.push('customers/email');
+        throw new Error('Must NOT fall back to email lookup when /customers/external/{userId} succeeds');
+      }
+      if (href === 'https://api.polar.sh/v1/customer-sessions') {
+        calls.push('customer-sessions');
+        assert.deepEqual(JSON.parse(init.body), { customer_id: 'cust_after_stale_sub' });
+        return Response.json({ customer_portal_url: 'https://polar.sh/portal/session_stale_fallback' });
+      }
+      throw new Error('Unexpected fetch: ' + href);
+    });
+    const res = await callPortal(staleSubHandler);
+    assert.equal(res.status, 200);
+    assert.deepEqual(await res.json(), { url: 'https://polar.sh/portal/session_stale_fallback', provider: 'polar' });
+    assert.deepEqual(calls, ['subscriptions/sub_stale', 'customers/external', 'customer-sessions']);
+  }
+
+  // 3c. Polar subscriber via /customers/?email=... when external ID lookup returns 404
+  {
+    const emailHandler = createHandler(baseEnv, async (url, init) => {
+      const href = String(url);
+      if (href.endsWith('/auth/v1/user')) {
+        return Response.json({ id: USER_ID, email: 'lookup+polar@example.com', identities: [{ provider: 'google' }] });
+      }
+      if (href.endsWith('/rest/v1/rpc/yogi_status')) {
+        return Response.json({ plan: 'pro', isPaid: true, provider: 'polar' });
+      }
+      if (href.includes('/rest/v1/entitlements')) {
+        return Response.json([]);
+      }
+      if (href === `https://api.polar.sh/v1/customers/external/${USER_ID}`) {
+        return new Response('Not Found', { status: 404 });
+      }
+      if (href === `https://api.polar.sh/v1/customers/?email=${encodeURIComponent('lookup+polar@example.com')}`) {
+        return Response.json({ items: [{ id: 'cust_by_email_1' }] });
+      }
+      if (href === 'https://api.polar.sh/v1/customer-sessions') {
+        assert.deepEqual(JSON.parse(init.body), { customer_id: 'cust_by_email_1' });
+        return Response.json({ customer_portal_url: 'https://polar.sh/portal/session_email_1' });
+      }
+      throw new Error('Unexpected fetch: ' + href);
+    });
+    const res = await callPortal(emailHandler);
+    assert.equal(res.status, 200);
+    assert.deepEqual(await res.json(), { url: 'https://polar.sh/portal/session_email_1', provider: 'polar' });
+  }
+
+  // 3d. Polar fallback URL when customer lookup yields no match or /customer-sessions fails
+  {
+    const fallbackHandler = createHandler(baseEnv, async (url) => {
+      const href = String(url);
+      if (href.endsWith('/auth/v1/user')) {
+        return Response.json({ id: USER_ID, email: 'missing@example.com', identities: [{ provider: 'google' }] });
+      }
+      if (href.endsWith('/rest/v1/rpc/yogi_status')) {
+        return Response.json({ plan: 'pro', isPaid: true, provider: 'polar' });
+      }
+      if (href.includes('/rest/v1/entitlements')) return Response.json([]);
+      if (href.includes('/customers/external/')) return new Response('Not Found', { status: 404 });
+      if (href.includes('/customers/?email=')) return Response.json({ items: [] });
+      throw new Error('Unexpected fetch: ' + href);
+    });
+    const res = await callPortal(fallbackHandler);
+    assert.equal(res.status, 200);
+    assert.equal(POLAR_PORTAL_FALLBACK_URL, 'https://polar.sh/purchases/subscriptions');
+    assert.deepEqual(await res.json(), {
+      url: 'https://polar.sh/purchases/subscriptions',
+      provider: 'polar',
+      fallback: true,
+    });
+  }
+
+  // 4. Groble subscriber returns GROBLE_MANAGE_SUBSCRIPTION_URL or default https://www.groble.im/manage/purchase
+  assert.equal(GROBLE_PORTAL_FALLBACK_URL, 'https://www.groble.im/manage/purchase');
+  assert.equal(resolveGroblePortalUrl(baseEnv), 'https://www.groble.im/manage/purchase');
+  assert.equal(
+    resolveGroblePortalUrl(makeEnv({ GROBLE_MANAGE_SUBSCRIPTION_URL: 'https://www.groble.im/users/custom-portal' })),
+    'https://www.groble.im/users/custom-portal'
+  );
+
+  for (const [envOverride, expectedUrl] of [
+    [{}, 'https://www.groble.im/manage/purchase'],
+    [{ GROBLE_MANAGE_SUBSCRIPTION_URL: 'https://www.groble.im/users/subscriptions' }, 'https://www.groble.im/users/subscriptions'],
+  ]) {
+    const grobleHandler = createHandler(makeEnv(envOverride), async (url) => {
+      const href = String(url);
+      if (href.endsWith('/auth/v1/user')) {
+        return Response.json({ id: USER_ID, email: 'kr@example.com', identities: [{ provider: 'google' }] });
+      }
+      if (href.endsWith('/rest/v1/rpc/yogi_status')) {
+        return Response.json({ plan: 'pro', isPaid: true, provider: 'groble', currency: 'KRW' });
+      }
+      throw new Error('Unexpected fetch: ' + href);
+    });
+    const gRes = await callPortal(grobleHandler);
+    assert.equal(gRes.status, 200);
+    assert.deepEqual(await gRes.json(), { url: expectedUrl, provider: 'groble' });
+  }
+});
+
+test('v2.5 dual exit-intent discounts: Polar POLAR_EXIT_DISCOUNT_ID & Groble GROBLE_PRO_MONTHLY_DISCOUNT_URL preserve USD=Polar / KRW=Groble & legacy 4,900 KRW', async () => {
+  const dualEnv = makeEnv({
+    GROBLE_PRO_MONTHLY_CHECKOUT_URL: 'https://www.groble.im/products/pro_m_v25',
+    GROBLE_PRO_MONTHLY_PRODUCT_ID: 'pro_m_v25',
+    GROBLE_PRO_MONTHLY_PRICE_KRW: '9900',
+    GROBLE_PRO_MONTHLY_DISCOUNT_URL: 'https://www.groble.im/products/pro_m_exit20',
+    POLAR_ACCESS_TOKEN: 'polar_oat_v25',
+    POLAR_WEBHOOK_SECRET: 'polar_whs_v25',
+    POLAR_PRO_MONTHLY_PRODUCT_ID: 'prod_polar_pro_m',
+    POLAR_EXIT_DISCOUNT_ID: 'disc_polar_exit20',
+  });
+
+  // Preserve legacy 4,900 KRW constants
+  assert.equal(PRESERVED_PRICING.PRO_MONTHLY_PRICE_KRW, 4900);
+  assert.equal(PRESERVED_PRICING.PRO_MONTHLY_BUDGET_KRW, 4500);
+
+  const polarBodies = [];
+  const rpcProviders = [];
+  const handler = createHandler(dualEnv, async (url, init) => {
+    const href = String(url);
+    if (href.endsWith('/auth/v1/user')) {
+      return Response.json({ id: USER_ID, email: 'dual@example.com', identities: [{ provider: 'google' }] });
+    }
+    if (href.endsWith('/rest/v1/rpc/yogi_create_checkout')) {
+      const args = JSON.parse(init.body);
+      rpcProviders.push({ provider: args.p_provider, currency: args.p_currency });
+      return Response.json({ ref: ORDER_REF });
+    }
+    if (href === 'https://api.polar.sh/v1/checkouts/') {
+      polarBodies.push(JSON.parse(init.body));
+      return Response.json({ id: 'chk_dual', url: 'https://buy.polar.sh/polar_exit20' });
+    }
+    throw new Error('Unexpected fetch: ' + href);
+  });
+
+  const postCheckout = (payload) => handler(new Request('https://zozcmydtvlqinyvevigs.supabase.co/functions/v1/yogi-api', {
+    method: 'POST',
+    headers: { origin: EXT_ORIGIN, authorization: 'Bearer valid.jwt', 'content-type': 'application/json' },
+    body: JSON.stringify({ action: 'checkout', tier: 'pro', months: 1, ...payload }),
+  }));
+
+  // 1. USD + applyExitOffer: true -> Polar with discount_id & allow_discount_codes: true
+  const polarExitRes = await postCheckout({ currency: 'USD', applyExitOffer: true });
+  assert.equal(polarExitRes.status, 200);
+  const polarExitData = await polarExitRes.json();
+  assert.equal(polarExitData.url, 'https://buy.polar.sh/polar_exit20');
+  assert.equal(polarExitData.offer.provider, 'polar');
+  assert.equal(polarExitData.offer.hasExitOffer, true);
+  assert.equal(polarBodies[0].discount_id, 'disc_polar_exit20');
+  assert.equal(polarBodies[0].allow_discount_codes, true);
+
+  // 2. KRW + applyExitOffer: true -> Groble discount URL with ?ref=
+  const grobleExitRes = await postCheckout({ currency: 'KRW', applyExitOffer: true });
+  assert.equal(grobleExitRes.status, 200);
+  const grobleExitData = await grobleExitRes.json();
+  assert.equal(grobleExitData.url, `https://www.groble.im/products/pro_m_exit20?ref=${ORDER_REF}`);
+  assert.equal(grobleExitData.offer.provider, 'groble');
+  assert.equal(grobleExitData.offer.hasExitOffer, true);
+
+  // 3. KRW + applyExitOffer: false -> standard Groble URL with ?ref=
+  const grobleStdRes = await postCheckout({ currency: 'KRW', applyExitOffer: false });
+  assert.equal(grobleStdRes.status, 200);
+  const grobleStdData = await grobleStdRes.json();
+  assert.equal(grobleStdData.url, `https://www.groble.im/products/pro_m_v25?ref=${ORDER_REF}`);
+
+  assert.deepEqual(rpcProviders, [
+    { provider: 'polar', currency: 'USD' },
+    { provider: 'groble', currency: 'KRW' },
+    { provider: 'groble', currency: 'KRW' },
+  ]);
 });

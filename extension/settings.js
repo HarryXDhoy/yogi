@@ -1,13 +1,18 @@
-// Grok Bot Settings v2.2 Controller:
-// Dual KRW/USD Free/Pro/Max billing, Superwall 4-stage paywall & retention,
-// embedded Dots Character Studio + Pro/Max ChatGPT Pets loader, live subtitles toggle.
+// Yogi v2.5 Settings Controller:
+// Dynamic character theme sync, Dual KRW/USD Free/Pro/Max billing with sign-in-first checkout,
+// interactive billing portal, wake-word & confetti toggles, and embedded Character Studio.
 (() => {
   const i18n = globalThis.YogiI18n;
   let locale = 'ko';
   let currentStatus = null;
   let selectedCurrency = 'KRW';
   let selectedMonths = 12;
+  let activeTheme = 'system';
+  let activeCharColor = '#885cf5';
+  let wakeWordState = { enabled: false, state: 'off', error: '' };
+  let confettiEnabled = true;
   let toastTimer = null;
+  let highlightTimer = null;
   let studioCtrl = null;
   let legacyBannerDismissed = false;
 
@@ -18,6 +23,7 @@
   const signedInCard = document.getElementById('signedInCard');
   const accountName = document.getElementById('accountName');
   const accountEmail = document.getElementById('accountEmail');
+  const openBillingPortalBtn = document.getElementById('openBillingPortalBtn');
   const manageSubBtn = document.getElementById('manageSubBtn');
   const activePlanLabel = document.getElementById('activePlanLabel');
   const allowanceNumbers = document.getElementById('allowanceNumbers');
@@ -32,6 +38,11 @@
   const upgradeMaxBtn = document.getElementById('upgradeMaxBtn');
   const billingError = document.getElementById('billingError');
   const voiceSelect = document.getElementById('voiceSelect');
+  const wakeWordRow = document.getElementById('wakeword');
+  const wakeWordToggle = document.getElementById('wakeWordToggle');
+  const wakeWordStatusLabel = document.getElementById('wakeWordStatusLabel');
+  const confettiToggle = document.getElementById('confettiToggle');
+  const confettiStatusLabel = document.getElementById('confettiStatusLabel');
   const currBtns = [...document.querySelectorAll('[data-curr-val]')];
   const intBtns = [...document.querySelectorAll('[data-int-val]')];
   const cornerBtns = [...document.querySelectorAll('[data-corner-val]')];
@@ -41,16 +52,113 @@
   const modeRadios = [...document.querySelectorAll('input[name="actionMode"]')];
   const studioMount = document.getElementById('characterStudioMount');
 
+  const FALLBACK_I18N = {
+    wakeWordLabel: ['"요기야" 음성 호출 대기', 'Wake word ("Hey Yogi")'],
+    wakeWordHint: ['마이크 대기 중 비용 0원 · 호출 시 실시간 음성 자동 연결', 'Zero cost while waiting · auto-starts live voice'],
+    wakeWordListening: ['"요기야" 대기 중', 'Listening for "Hey Yogi"'],
+    wakeWordOff: ['웨이크워드 꺼짐', 'Wake word off'],
+    wakeWordUnsupported: ['이 브라우저에서 음성 인식을 사용할 수 없어요', 'Speech recognition unavailable'],
+    confettiLabel: ['작업 완료 축하 효과 (Confetti)', 'Task completion confetti'],
+    confettiOn: ['켜짐', 'On'],
+    confettiOff: ['꺼짐', 'Off'],
+    websiteBtn: ['요기 홈페이지', 'Yogi Website'],
+    billingPortalBtn: ['구독 관리 포털 열기', 'Open billing portal'],
+    billingPortalOpening: ['구독 관리 페이지 여는 중...', 'Opening billing portal...'],
+    billingPortalErr: ['구독 관리 페이지를 열지 못했어요.', 'Could not open billing portal.'],
+    signingInLabel: ['Google 로그인 중...', 'Signing in with Google...'],
+    signInRequired: ['Google로 로그인하면 바로 시작할 수 있어요.', 'Sign in with Google to get started right away.'],
+    signInCancelledErr: ['로그인이 취소되었어요. 다시 눌러 진행할 수 있어요.', 'Sign-in cancelled. Click again whenever ready.'],
+    alreadySubscribedNotice: ['이미 해당 이용권 이상을 사용 중이에요!', 'You already have this plan or higher!'],
+  };
+
+  function t(key, fallback = null, vars = null) {
+    const raw = i18n?.t?.(locale, key, vars);
+    if (raw && raw !== key) return raw;
+    if (typeof fallback === 'string') return fallback;
+    const pair = FALLBACK_I18N[key];
+    if (pair) return locale === 'en' ? pair[1] : pair[0];
+    return raw || key;
+  }
+
+  function syncAccentTheme(hexColor = activeCharColor, themePref = activeTheme) {
+    if (hexColor) activeCharColor = hexColor;
+    if (themePref) activeTheme = themePref;
+    const darkMode = globalThis.YogiThemeSync?.resolveThemeIsDark?.(activeTheme);
+    globalThis.YogiThemeSync?.applyAccentTheme?.(document.documentElement, activeCharColor, { darkMode });
+  }
+
   function flashSaved() {
     savedToast.hidden = false;
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => { savedToast.hidden = true; }, 1600);
   }
 
+  function showBillingFeedback(message, { isNotice = false } = {}) {
+    if (!billingError) return;
+    billingError.className = isNotice ? 'settings-notice' : 'settings-error';
+    billingError.textContent = message;
+    billingError.hidden = false;
+  }
+
+  function clearBillingFeedback() {
+    if (!billingError) return;
+    billingError.hidden = true;
+    billingError.className = 'settings-error';
+    billingError.textContent = '';
+  }
+
+  function renderWakeWordStatus(next = wakeWordState) {
+    wakeWordState = { ...wakeWordState, ...next };
+    if (wakeWordToggle && next.enabled !== undefined) {
+      wakeWordToggle.checked = Boolean(next.enabled);
+    }
+    if (!wakeWordStatusLabel) return;
+    delete wakeWordStatusLabel.dataset.error;
+    delete wakeWordStatusLabel.dataset.state;
+
+    if (wakeWordState.error === 'sign_in_required' || wakeWordState.state === 'signed_out') {
+      wakeWordStatusLabel.dataset.error = 'true';
+      wakeWordStatusLabel.textContent = t(
+        'signInRequired',
+        locale === 'en' ? 'Sign in with Google to get started right away.' : 'Google로 로그인하면 바로 시작할 수 있어요.',
+      );
+      return;
+    }
+    if (wakeWordState.state === 'permission_required' || wakeWordState.error === 'permission_required') {
+      wakeWordStatusLabel.dataset.error = 'true';
+      wakeWordStatusLabel.textContent = t('voiceMicDenied');
+      return;
+    }
+    if (wakeWordState.state === 'unsupported') {
+      wakeWordStatusLabel.dataset.error = 'true';
+      wakeWordStatusLabel.textContent = t('wakeWordUnsupported');
+      return;
+    }
+    if (wakeWordState.error) {
+      wakeWordStatusLabel.dataset.error = 'true';
+      wakeWordStatusLabel.textContent = wakeWordState.error;
+      return;
+    }
+    if (wakeWordState.state === 'listening' || (wakeWordState.enabled && wakeWordState.state !== 'off')) {
+      wakeWordStatusLabel.dataset.state = 'listening';
+      wakeWordStatusLabel.textContent = t('wakeWordListening');
+      return;
+    }
+    wakeWordStatusLabel.textContent = t('wakeWordOff');
+  }
+
+  function renderConfettiStatus(enabled = confettiEnabled) {
+    confettiEnabled = Boolean(enabled);
+    if (confettiToggle) confettiToggle.checked = confettiEnabled;
+    if (!confettiStatusLabel) return;
+    confettiStatusLabel.dataset.state = confettiEnabled ? 'on' : 'off';
+    confettiStatusLabel.textContent = confettiEnabled ? t('confettiOn') : t('confettiOff');
+  }
+
   function renderPrices() {
     const isUsd = selectedCurrency === 'USD';
     const isAnnual = selectedMonths === 12;
-    const discountBadge = i18n.t(locale, 'annualDiscountBadge');
+    const discountBadge = t('annualDiscountBadge');
     currBtns.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.currVal === selectedCurrency)));
     intBtns.forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.intVal) === selectedMonths)));
 
@@ -86,19 +194,23 @@
 
   function applyStrings() {
     document.documentElement.lang = locale;
-    document.title = i18n.t(locale, 'settingsTitle');
+    document.title = t('settingsTitle');
     for (const el of document.querySelectorAll('[data-i18n]')) {
-      el.textContent = i18n.t(locale, el.dataset.i18n);
+      el.textContent = t(el.dataset.i18n);
     }
     langBtns.forEach((btn) => btn.setAttribute('aria-pressed', String(btn.dataset.langVal === locale)));
     renderPrices();
+    renderWakeWordStatus();
+    renderConfettiStatus();
     if (currentStatus) renderAccount(currentStatus);
     studioCtrl?.update({ locale });
   }
 
   function applyTheme(next) {
-    document.documentElement.dataset.theme = next;
-    themeBtns.forEach((btn) => btn.setAttribute('aria-pressed', String(btn.dataset.themeVal === next)));
+    activeTheme = next || 'system';
+    document.documentElement.dataset.theme = activeTheme;
+    themeBtns.forEach((btn) => btn.setAttribute('aria-pressed', String(btn.dataset.themeVal === activeTheme)));
+    syncAccentTheme(activeCharColor, activeTheme);
   }
 
   function applyCornerLauncher(enabled) {
@@ -119,6 +231,9 @@
       initialStep,
       triggerFeature,
       i18n,
+      onStatusUpdated: (freshStatus) => {
+        if (freshStatus) renderAccount(freshStatus);
+      },
       onStartedTrial: () => {
         flashSaved();
         loadAccount();
@@ -128,7 +243,7 @@
 
   function renderAccount(data) {
     currentStatus = data;
-    billingError.hidden = true;
+    clearBillingFeedback();
     const isProOrMax = data?.state === 'signed_in' && (data.plan === 'pro' || data.plan === 'max');
     chrome.storage?.local?.set({ yogiPlanIsPaid: isProOrMax }).catch(() => {});
     studioCtrl?.update({ isProOrMax });
@@ -153,6 +268,8 @@
     if (!data || data.state !== 'signed_in') {
       signedOutCard.hidden = false;
       signedInCard.hidden = true;
+      if (openBillingPortalBtn) openBillingPortalBtn.hidden = true;
+      if (manageSubBtn) manageSubBtn.hidden = true;
       return;
     }
 
@@ -160,7 +277,8 @@
     signedInCard.hidden = false;
     accountName.textContent = data.account?.name || 'Google';
     accountEmail.textContent = data.account?.email || '';
-    manageSubBtn.hidden = !data.isPaid;
+    if (openBillingPortalBtn) openBillingPortalBtn.hidden = !data.isPaid;
+    if (manageSubBtn) manageSubBtn.hidden = !data.isPaid;
 
     const used = data.usage?.used ?? 0;
     const limit = Math.max(1, data.usage?.limit ?? 10);
@@ -173,18 +291,18 @@
       plansSection.hidden = false;
     } else if (data.plan === 'max') {
       activePlanLabel.textContent = data.billingMonths === 12
-        ? i18n.t(locale, 'planMaxAnnualName')
-        : i18n.t(locale, 'planMaxMonthlyName');
+        ? t('planMaxAnnualName')
+        : t('planMaxMonthlyName');
       allowanceNumbers.textContent = `₩${i18n.formatKrw(used)} / ₩${i18n.formatKrw(limit)}`;
       plansSection.hidden = data.isPaid === true;
     } else if (data.plan === 'pro') {
       activePlanLabel.textContent = data.billingMonths === 12
-        ? i18n.t(locale, 'planProAnnualName')
-        : i18n.t(locale, 'planProMonthlyName');
+        ? t('planProAnnualName')
+        : t('planProMonthlyName');
       allowanceNumbers.textContent = `₩${i18n.formatKrw(used)} / ₩${i18n.formatKrw(limit)}`;
       plansSection.hidden = false; // Allow Pro users to upgrade to Max!
     } else {
-      activePlanLabel.textContent = i18n.t(locale, 'planFreeName');
+      activePlanLabel.textContent = t('planFreeName');
       allowanceNumbers.textContent = locale === 'en' ? `${used} / ${limit} tasks` : `${used} / ${limit}건`;
       plansSection.hidden = false;
     }
@@ -192,50 +310,133 @@
     openPaywallBtn.hidden = data.trialEligible === false || data.isPaid === true || data.trial === true;
 
     allowanceReset.textContent = data.usage?.resetsAt
-      ? i18n.t(locale, 'resetsAtLabel', { date: i18n.formatResetDate(data.usage.resetsAt, locale) })
+      ? t('resetsAtLabel', null, { date: i18n.formatResetDate(data.usage.resetsAt, locale) })
       : '';
   }
 
   async function loadAccount() {
-    billingError.hidden = true;
+    clearBillingFeedback();
     try {
       const resp = await chrome.runtime.sendMessage({ type: 'YOGI_GET_STATUS' });
-      renderAccount(resp?.ok ? resp.data : { state: 'signed_out' });
+      const next = resp?.ok ? resp.data : { state: 'signed_out' };
+      renderAccount(next);
+      return next;
     } catch {
-      renderAccount({ state: 'signed_out' });
+      const fallback = { state: 'signed_out' };
+      renderAccount(fallback);
+      return fallback;
     }
   }
 
-  async function startCheckout(tier) {
-    billingError.hidden = true;
+  function isTierAlreadyCovered(status, tier) {
+    if (!status || status.state !== 'signed_in' || !status.isPaid || status.trial) return false;
+    if (tier === 'pro') return status.plan === 'pro' || status.plan === 'max';
+    if (tier === 'max') return status.plan === 'max';
+    return false;
+  }
+
+  async function ensureSignedInForBilling(triggerBtn = null) {
+    const prevLabel = triggerBtn?.textContent || '';
+    if (triggerBtn) {
+      triggerBtn.disabled = true;
+      triggerBtn.textContent = t('signingInLabel');
+    }
     try {
-      const resp = await chrome.runtime.sendMessage({
+      const signResp = await chrome.runtime.sendMessage({ type: 'YOGI_SIGN_IN' });
+      if (!signResp?.ok) {
+        throw new Error(signResp?.error || t('signInCancelledErr'));
+      }
+      const freshStatus = await loadAccount();
+      return freshStatus?.state === 'signed_in' ? freshStatus : (signResp.data || { state: 'signed_in' });
+    } finally {
+      if (triggerBtn) {
+        triggerBtn.disabled = false;
+        triggerBtn.textContent = prevLabel;
+      }
+    }
+  }
+
+  async function startCheckout(tier, triggerBtn = null) {
+    clearBillingFeedback();
+    try {
+      let activeStatus = currentStatus;
+      if (!activeStatus || activeStatus.state !== 'signed_in') {
+        activeStatus = await ensureSignedInForBilling(triggerBtn);
+      }
+
+      if (isTierAlreadyCovered(activeStatus, tier)) {
+        showBillingFeedback(t('alreadySubscribedNotice'), { isNotice: true });
+        return;
+      }
+
+      if (triggerBtn) triggerBtn.disabled = true;
+      let resp = await chrome.runtime.sendMessage({
         type: 'YOGI_START_CHECKOUT',
         tier,
         months: selectedMonths,
         currency: selectedCurrency,
       });
+
+      if (!resp?.ok && resp?.code === 'login') {
+        activeStatus = await ensureSignedInForBilling(triggerBtn);
+        if (isTierAlreadyCovered(activeStatus, tier)) {
+          showBillingFeedback(t('alreadySubscribedNotice'), { isNotice: true });
+          return;
+        }
+        resp = await chrome.runtime.sendMessage({
+          type: 'YOGI_START_CHECKOUT',
+          tier,
+          months: selectedMonths,
+          currency: selectedCurrency,
+        });
+      }
+
       if (!resp?.ok || !resp.data?.url) {
-        throw new Error(resp?.error || '결제 페이지를 열지 못했어요.');
+        throw new Error(resp?.error || (locale === 'en' ? 'Could not open checkout.' : '결제 페이지를 열지 못했어요.'));
       }
       chrome.tabs.create({ url: resp.data.url });
     } catch (err) {
-      billingError.textContent = err?.message || '결제 페이지를 열지 못했어요.';
-      billingError.hidden = false;
+      showBillingFeedback(err?.message || (locale === 'en' ? 'Checkout unavailable right now.' : '결제 페이지를 열지 못했어요.'));
+    } finally {
+      if (triggerBtn) triggerBtn.disabled = false;
+    }
+  }
+
+  async function openBillingPortal(triggerBtn = openBillingPortalBtn) {
+    clearBillingFeedback();
+    const prevLabel = triggerBtn?.textContent || t('billingPortalBtn');
+    if (triggerBtn) {
+      triggerBtn.disabled = true;
+      triggerBtn.textContent = t('billingPortalOpening');
+    }
+    try {
+      const resp = await chrome.runtime.sendMessage({ type: 'YOGI_OPEN_BILLING_PORTAL' });
+      if (!resp?.ok || !resp.data?.url) {
+        throw new Error(resp?.error || t('billingPortalErr'));
+      }
+      chrome.tabs.create({ url: resp.data.url });
+    } catch (err) {
+      showBillingFeedback(err?.message || t('billingPortalErr'));
+    } finally {
+      if (triggerBtn) {
+        triggerBtn.disabled = false;
+        triggerBtn.textContent = prevLabel;
+      }
     }
   }
 
   document.getElementById('settingsSignInBtn').addEventListener('click', async (e) => {
-    e.currentTarget.disabled = true;
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    clearBillingFeedback();
     try {
       const resp = await chrome.runtime.sendMessage({ type: 'YOGI_SIGN_IN' });
-      if (!resp?.ok) throw new Error(resp?.error || '로그인 실패');
+      if (!resp?.ok) throw new Error(resp?.error || t('signInCancelledErr'));
       await loadAccount();
     } catch (err) {
-      billingError.textContent = err?.message || '로그인을 완료하지 못했어요.';
-      billingError.hidden = false;
+      showBillingFeedback(err?.message || t('signInCancelledErr'));
     } finally {
-      e.currentTarget.disabled = false;
+      btn.disabled = false;
     }
   });
 
@@ -244,18 +445,24 @@
     renderAccount({ state: 'signed_out' });
   });
 
-  manageSubBtn.addEventListener('click', () => {
-    globalThis.YogiPaywall?.openRetentionModal({
-      locale,
-      status: currentStatus,
-      i18n,
-    });
+  openBillingPortalBtn?.addEventListener('click', () => openBillingPortal(openBillingPortalBtn));
+
+  manageSubBtn?.addEventListener('click', () => {
+    if (globalThis.YogiPaywall?.openRetentionModal) {
+      globalThis.YogiPaywall.openRetentionModal({
+        locale,
+        status: currentStatus,
+        i18n,
+      });
+    } else {
+      openBillingPortal(manageSubBtn);
+    }
   });
 
   document.getElementById('refreshStatusBtn').addEventListener('click', loadAccount);
   openPaywallBtn.addEventListener('click', () => openPaywall(1));
-  upgradeProBtn.addEventListener('click', () => startCheckout('pro'));
-  upgradeMaxBtn.addEventListener('click', () => startCheckout('max'));
+  upgradeProBtn.addEventListener('click', () => startCheckout('pro', upgradeProBtn));
+  upgradeMaxBtn.addEventListener('click', () => startCheckout('max', upgradeMaxBtn));
 
   currBtns.forEach((b) => b.addEventListener('click', () => {
     selectedCurrency = b.dataset.currVal;
@@ -277,6 +484,53 @@
 
   voiceSelect.addEventListener('change', async () => {
     await chrome.storage.sync.set({ voiceStyle: voiceSelect.value });
+    flashSaved();
+  });
+
+  wakeWordToggle?.addEventListener('change', async () => {
+    const enable = Boolean(wakeWordToggle.checked);
+    wakeWordToggle.disabled = true;
+    try {
+      if (enable) {
+        try {
+          if (!navigator.mediaDevices?.getUserMedia) {
+            throw new Error('mic_unavailable');
+          }
+          const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          stream.getTracks().forEach((tr) => tr.stop());
+        } catch {
+          wakeWordToggle.checked = false;
+          await chrome.storage.sync.set({ wakeWordEnabled: false }).catch(() => {});
+          renderWakeWordStatus({ enabled: false, state: 'permission_required', error: 'permission_required' });
+          return;
+        }
+
+        await chrome.storage.sync.set({ wakeWordEnabled: true });
+        const resp = await chrome.runtime.sendMessage({ type: 'YOGI_WAKEWORD_ENABLE', locale }).catch(() => null);
+        const state = resp?.state || (resp?.ok ? 'listening' : 'error');
+        if (state === 'unsupported' || state === 'permission_required') {
+          wakeWordToggle.checked = false;
+          await chrome.storage.sync.set({ wakeWordEnabled: false }).catch(() => {});
+          renderWakeWordStatus({ enabled: false, state, error: resp?.error || '' });
+          return;
+        }
+        renderWakeWordStatus({ enabled: true, state, error: '' });
+        flashSaved();
+      } else {
+        await chrome.storage.sync.set({ wakeWordEnabled: false });
+        await chrome.runtime.sendMessage({ type: 'YOGI_WAKEWORD_DISABLE' }).catch(() => null);
+        renderWakeWordStatus({ enabled: false, state: 'off', error: '' });
+        flashSaved();
+      }
+    } finally {
+      wakeWordToggle.disabled = false;
+    }
+  });
+
+  confettiToggle?.addEventListener('change', async () => {
+    const enable = Boolean(confettiToggle.checked);
+    renderConfettiStatus(enable);
+    await chrome.storage.sync.set({ confettiEnabled: enable }).catch(() => {});
     flashSaved();
   });
 
@@ -337,12 +591,71 @@
     chrome.tabs.create({ url: chrome.runtime.getURL('welcome.html') });
   });
 
+  chrome.runtime?.onMessage?.addListener?.((msg) => {
+    if (msg?.type === 'YOGI_WAKEWORD_EVENT') {
+      renderWakeWordStatus({
+        enabled: msg.enabled !== undefined ? Boolean(msg.enabled) : wakeWordState.enabled,
+        state: msg.state || (msg.enabled ? 'listening' : 'off'),
+        error: msg.error || '',
+      });
+    }
+  });
+
+  chrome.storage?.onChanged?.addListener?.((changes, area) => {
+    if (area !== 'sync') return;
+    if (changes.yogiCharacter?.newValue?.color) {
+      syncAccentTheme(changes.yogiCharacter.newValue.color, activeTheme);
+    }
+    if (changes.theme?.newValue) {
+      applyTheme(changes.theme.newValue);
+    }
+    if (changes.confettiEnabled && changes.confettiEnabled.newValue !== undefined) {
+      renderConfettiStatus(changes.confettiEnabled.newValue !== false);
+    }
+    if (changes.wakeWordEnabled && changes.wakeWordEnabled.newValue !== undefined) {
+      renderWakeWordStatus({ enabled: Boolean(changes.wakeWordEnabled.newValue) });
+    }
+  });
+
+  try {
+    globalThis.matchMedia?.('(prefers-color-scheme: dark)')?.addEventListener?.('change', () => {
+      if (activeTheme === 'system') syncAccentTheme(activeCharColor, activeTheme);
+    });
+  } catch {}
+
+  function focusWakeWordSectionIfRequested() {
+    let sectionParam = '';
+    try {
+      sectionParam = new URLSearchParams(location.search).get('section') || '';
+    } catch {}
+    if (location.hash === '#wakeword' || sectionParam === 'wakeword') {
+      const target = wakeWordRow || document.getElementById('wakeWordSection');
+      target?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+      if (target) {
+        target.dataset.highlighted = 'true';
+        clearTimeout(highlightTimer);
+        highlightTimer = setTimeout(() => { delete target.dataset.highlighted; }, 3200);
+      }
+    } else if (location.hash === '#character-studio') {
+      document.getElementById('character-studio')?.scrollIntoView?.({ behavior: 'smooth' });
+    }
+  }
+
   (async function init() {
     locale = await i18n.getLocale();
     selectedCurrency = locale === 'en' ? 'USD' : 'KRW';
     try {
       const [prefs, local] = await Promise.all([
-        chrome.storage.sync.get(['actionMode', 'voiceStyle', 'theme', 'cornerLauncherEnabled', 'subtitlesEnabled']),
+        chrome.storage.sync.get([
+          'actionMode',
+          'voiceStyle',
+          'theme',
+          'cornerLauncherEnabled',
+          'subtitlesEnabled',
+          'yogiCharacter',
+          'wakeWordEnabled',
+          'confettiEnabled',
+        ]),
         chrome.storage.local.get(['yogiLegacyProBannerDismissed']),
       ]);
       legacyBannerDismissed = Boolean(local?.yogiLegacyProBannerDismissed);
@@ -350,9 +663,24 @@
       const checkedRadio = modeRadios.find((r) => r.value === mode);
       if (checkedRadio) checkedRadio.checked = true;
       voiceSelect.value = ['gentle', 'calm', 'bright', 'warm'].includes(prefs?.voiceStyle) ? prefs.voiceStyle : 'gentle';
+      activeCharColor = prefs?.yogiCharacter?.color || '#885cf5';
       applyTheme(prefs?.theme || 'system');
       applyCornerLauncher(prefs?.cornerLauncherEnabled !== false);
       applySubtitles(prefs?.subtitlesEnabled !== false);
+      renderConfettiStatus(prefs?.confettiEnabled !== false);
+      renderWakeWordStatus({
+        enabled: Boolean(prefs?.wakeWordEnabled),
+        state: prefs?.wakeWordEnabled ? 'listening' : 'off',
+      });
+    } catch {
+      syncAccentTheme(activeCharColor, activeTheme);
+    }
+
+    try {
+      const wwResp = await chrome.runtime.sendMessage({ type: 'YOGI_GET_WAKEWORD_STATE' }).catch(() => null);
+      if (wwResp?.ok && wwResp.data) {
+        renderWakeWordStatus(wwResp.data);
+      }
     } catch {}
 
     if (globalThis.YogiCharacterStudio && studioMount) {
@@ -360,16 +688,17 @@
         locale,
         isProOrMax: false,
         i18n,
-        onSaved: flashSaved,
+        onColorPreview: (colorHex) => syncAccentTheme(colorHex, activeTheme),
+        onSaved: (normalized) => {
+          if (normalized?.color) syncAccentTheme(normalized.color, activeTheme);
+          flashSaved();
+        },
         onRequestUpgrade: () => openPaywall(1),
       });
     }
 
     applyStrings();
     await loadAccount();
-
-    if (location.hash === '#character-studio') {
-      document.getElementById('character-studio')?.scrollIntoView({ behavior: 'smooth' });
-    }
+    focusWakeWordSectionIfRequested();
   })();
 })();

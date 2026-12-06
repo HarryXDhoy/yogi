@@ -97,6 +97,12 @@ test('v2.4 Teammates Registry: persistent CRUD, distinct non-colliding Slot 0 ap
     assert.equal(mod.getTeammateCapForPlan('free'), 1);
     assert.equal(mod.getTeammateCapForPlan('pro'), 2);
     assert.equal(mod.getTeammateCapForPlan('max'), 6);
+    assert.equal(mod.getConcurrencyCapForPlan('free'), 1);
+    assert.equal(mod.getConcurrencyCapForPlan('pro'), 2);
+    assert.equal(mod.getConcurrencyCapForPlan('max'), 6);
+    assert.equal(mod.getSavedTeammateCapForPlan('free'), 1);
+    assert.equal(mod.getSavedTeammateCapForPlan('pro'), Infinity);
+    assert.equal(mod.getSavedTeammateCapForPlan('max'), Infinity);
 
     const initial = await mod.listTeammates({
       primaryCharacter: { name: '레드 요기', shape: 'orb', color: '#ef4444', eyes: 'wink', accessory: 'glasses' },
@@ -119,19 +125,19 @@ test('v2.4 Teammates Registry: persistent CRUD, distinct non-colliding Slot 0 ap
     assert.notEqual(`${second.color}:${second.shape}`, '#ef4444:orb', 'New teammate must never collide with Slot 0');
     assert.equal(second.isDefault, false);
 
-    // Pro user creating 3rd teammate is capped at 2
-    await assert.rejects(
-      () => mod.createTeammate({ name: '정리 요기' }, { plan: 'pro', isProOrMax: true }),
-      (err) => err.code === 'paywall_required' && err.feature === 'teammates' && err.cap === 2
-    );
+    // v2.5: Pro user has unlimited saved teammates (3rd+ teammate succeeds with sequential slot, while concurrency cap remains 2)
+    const thirdPro = await mod.createTeammate({ name: '정리 요기' }, { plan: 'pro', isProOrMax: true });
+    assert.equal(thirdPro.slot, 2);
+    assert.notEqual(`${thirdPro.color}:${thirdPro.shape}`, '#ef4444:orb');
 
-    // Max user can create up to 6 teammates total, every slot distinct from Slot 0 (#ef4444 orb)
+    // Max user can create 6+ saved teammates (slots 3, 4, 5, 6), every slot distinct from Slot 0 (#ef4444 orb)
     for (let i = 0; i < 4; i++) {
-      const tm = await mod.createTeammate({ name: `팀메이트 ${i + 3}` }, { plan: 'max', isProOrMax: true });
+      const tm = await mod.createTeammate({ name: `팀메이트 ${i + 4}` }, { plan: 'max', isProOrMax: true });
+      assert.equal(tm.slot, i + 3);
       assert.notEqual(`${tm.color}:${tm.shape}`, '#ef4444:orb');
     }
-    const allSix = await mod.listTeammates({ isProOrMax: true });
-    assert.equal(allSix.length, 6);
+    const allSeven = await mod.listTeammates({ isProOrMax: true });
+    assert.equal(allSeven.length, 7);
 
     // Update and delete non-default teammate; refuse deleting default
     const updated = await mod.updateTeammate(second.id, { role: '가격 비교', pinned: true }, { isProOrMax: true });
@@ -143,7 +149,7 @@ test('v2.4 Teammates Registry: persistent CRUD, distinct non-colliding Slot 0 ap
     const deleted = await mod.deleteTeammate(second.id);
     assert.equal(deleted, true);
     const afterDelete = await mod.listTeammates({ isProOrMax: true });
-    assert.equal(afterDelete.length, 5);
+    assert.equal(afterDelete.length, 6);
   } finally {
     globalThis.chrome = prevChrome;
   }

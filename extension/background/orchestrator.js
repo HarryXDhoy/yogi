@@ -28,6 +28,7 @@ import {
 import { cdpClick, cdpDrag, cdpDrawStrokes, cdpHover, cdpPressKey, cdpTypeText } from './debugger-input.js';
 import { getConversationThread, saveConversationThread } from './history.js';
 import { evaluateActionSafety } from './safety.js';
+import { syncToolbarIcon } from './icon-sync.js';
 import {
   DEFAULT_TEAMMATE_ID,
   getTeammate,
@@ -42,6 +43,7 @@ const CONTENT_FILES = [
   'i18n/en.js',
   'i18n/index.js',
   'ui/markdown.js',
+  'ui/theme-sync.js',
   'content/pet-renderer.js',
   'content/observer.js',
   'content/som-overlay.js',
@@ -49,6 +51,7 @@ const CONTENT_FILES = [
   'content/executor.js',
   'content/voice-client.js',
   'content/companion-panel.js',
+  'content/confetti.js',
   'content/index.js',
 ];
 
@@ -824,14 +827,17 @@ export async function syncYogiTabGroup({ tabId, plan, locale = 'ko', teammate = 
   }
 }
 
-async function ungroupYogiTabIfIdle(tabId) {
+export async function ungroupYogiTabIfIdle(tabId) {
   if (!tabId || !chrome.tabs?.ungroup) return;
   try {
     const store = await ensureStoreLoaded();
-    const hasRunningOnTab = Object.values(store.tasksById).some(
-      (t) => t && t.status === 'running' && (t.activeTabId === tabId || t.childTabIds?.includes(tabId))
+    const hasActiveOnTab = Object.values(store.tasksById).some(
+      (t) =>
+        t &&
+        (t.status === 'running' || t.status === 'awaiting_approval') &&
+        (t.activeTabId === tabId || t.childTabIds?.includes(tabId))
     );
-    if (hasRunningOnTab) return;
+    if (hasActiveOnTab) return;
 
     const tab = await chrome.tabs.get(tabId).catch(() => null);
     if (!tab || !Number.isInteger(tab.groupId) || tab.groupId === -1) return;
@@ -856,6 +862,123 @@ async function ungroupYogiTabIfIdle(tabId) {
     if (!anyTaskInWindow) {
       yogiTabGroupIdByWindow.delete(tab.windowId);
     }
+  } catch {}
+}
+
+export async function cleanupFinishedTaskTabs(state) {
+  if (!state) return;
+  const tabIds = [
+    ...new Set([state.activeTabId, ...(Array.isArray(state.childTabIds) ? state.childTabIds : [])].filter(Boolean)),
+  ];
+  if (tabIds.length === 0) return;
+
+  const store = await ensureStoreLoaded();
+  for (const tid of tabIds) {
+    const otherActive = Object.values(store.tasksById).some(
+      (t) =>
+        t &&
+        t.taskId !== state.taskId &&
+        ACTIVE_TEAMMATE_STATUSES.has(t.status) &&
+        (t.activeTabId === tid || t.childTabIds?.includes(tid))
+    );
+    if (otherActive) continue;
+    await syncTabFaviconBadge(tid, { active: false }).catch(() => {});
+    await ungroupYogiTabIfIdle(tid).catch(() => {});
+  }
+}
+
+export async function maybeTriggerTaskConfetti(state) {
+  if (!state || state.status !== 'done') return false;
+  try {
+    const sync = await chrome.storage?.sync?.get?.(['confettiEnabled']).catch(() => ({}));
+    if (sync?.confettiEnabled === false) return false;
+
+    const payload = {
+      type: 'YOGI_TASK_CONFETTI',
+      taskId: state.taskId,
+      color: state.teammate?.color || '#885cf5',
+    };
+    chrome.runtime?.sendMessage?.(payload).catch?.(() => {});
+
+    if (state.activeTabId) {
+      const tab = await chrome.tabs?.get?.(state.activeTabId).catch(() => null);
+      if (tab && !isRestrictedUrl(tab.url)) {
+        try {
+          await chrome.tabs.sendMessage(state.activeTabId, payload);
+        } catch {
+          const hasOriginPerm = await chrome.permissions?.contains?.({ origins: ['https://*/*', 'http://*/*'] }).catch(() => false);
+          if (hasOriginPerm && chrome.scripting?.executeScript) {
+            await chrome.scripting.executeScript({
+              target: { tabId: state.activeTabId },
+              files: ['content/confetti.js'],
+            }).catch(() => {});
+            await chrome.scripting.executeScript({
+              target: { tabId: state.activeTabId },
+              func: (color) => {
+                globalThis.YogiConfetti?.burst?.({ color });
+              },
+              args: [payload.color],
+            }).catch(() => {});
+          }
+        }
+      }
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function completeFirstUseGuideIfActive(state) {
+  try {
+    const local = await chrome.storage?.local?.get?.(['yogiFirstUseGuide']).catch(() => ({}));
+    const guide = local?.yogiFirstUseGuide;
+    if (!guide || !guide.active) return null;
+    const nextGuide = {
+      ...guide,
+      active: false,
+      step: 4,
+      completedAt: Date.now(),
+    };
+    await chrome.storage?.local?.set?.({ yogiFirstUseGuide: nextGuide }).catch(() => {});
+    const prefs = await getPrefs();
+    const syncPayload = {
+      type: 'YOGI_FIRST_USE_GUIDE_SYNC',
+      guide: nextGuide,
+      locale: state?.locale || prefs.locale,
+      character: prefs.character || null,
+    };
+    chrome.runtime?.sendMessage?.(syncPayload).catch?.(() => {});
+
+    const targetTabId = state?.activeTabId || guide.targetTabId;
+    if (targetTabId) {
+      const tab = await chrome.tabs?.get?.(targetTabId).catch(() => null);
+      if (tab && !isRestrictedUrl(tab.url)) {
+        try {
+          await chrome.tabs.sendMessage(targetTabId, syncPayload);
+        } catch {
+          const hasOriginPerm = await chrome.permissions?.contains?.({ origins: ['https://*/*', 'http://*/*'] }).catch(() => false);
+          if (hasOriginPerm && chrome.scripting?.executeScript) {
+            await chrome.scripting.executeScript({
+              target: { tabId: targetTabId },
+              files: ['ui/theme-sync.js', 'content/first-use-guide.js'],
+            }).catch(() => {});
+            await chrome.tabs.sendMessage(targetTabId, syncPayload).catch(() => {});
+          }
+        }
+      }
+    }
+    return nextGuide;
+  } catch {
+    return null;
+  }
+}
+
+async function syncToolbarWorkingState() {
+  try {
+    const store = await ensureStoreLoaded();
+    const anyRunning = Object.values(store.tasksById).some((t) => t && t.status === 'running');
+    await syncToolbarIcon({ state: anyRunning ? 'running' : 'idle' }).catch(() => {});
   } catch {}
 }
 
@@ -894,6 +1017,7 @@ export async function ensureMounted(tabId, { expand = false, startVoice = false,
 async function pushStateToTab(state) {
   if (!state) return;
   await broadcastTasks(state.taskId);
+  void syncToolbarWorkingState();
   if (!state.activeTabId) return;
   const tab = await chrome.tabs.get(state.activeTabId).catch(() => null);
   if (!tab || isRestrictedUrl(tab.url)) return;
@@ -1457,6 +1581,9 @@ async function runLoop(taskId) {
           return s;
         });
         await pushStateToTab(state);
+        await cleanupFinishedTaskTabs(state);
+        await completeFirstUseGuideIfActive(state);
+        await maybeTriggerTaskConfetti(state);
         await maybeNotifyTaskEvent(state, 'done', state?.messages?.at(-1)?.text || '');
         break;
       }
@@ -1815,6 +1942,9 @@ async function runLoop(taskId) {
         await persistTaskToHistory(state, { syncRemote: true });
         updateRemoteProfile({ incrementCompleted: true }).catch(() => {});
         await pushStateToTab(state);
+        await cleanupFinishedTaskTabs(state);
+        await completeFirstUseGuideIfActive(state);
+        await maybeTriggerTaskConfetti(state);
         await maybeNotifyTaskEvent(state, 'done', action.args.summary || state?.messages?.at(-1)?.text || '');
         break;
       }
@@ -1917,6 +2047,9 @@ async function runLoop(taskId) {
           return s;
         });
         await pushStateToTab(state);
+        await cleanupFinishedTaskTabs(state);
+        await completeFirstUseGuideIfActive(state);
+        await maybeTriggerTaskConfetti(state);
         await maybeNotifyTaskEvent(state, 'done', state?.messages?.at(-1)?.text || '');
         break;
       }
@@ -1965,6 +2098,7 @@ async function runLoop(taskId) {
           return s;
         });
         await pushStateToTab(state);
+        await cleanupFinishedTaskTabs(state);
         await maybeNotifyTaskEvent(state, 'error', state?.error || '');
       }
     }
@@ -2317,6 +2451,7 @@ export async function stopTask({ taskId, tabId } = {}) {
     return s;
   });
   await pushStateToTab(state);
+  await cleanupFinishedTaskTabs(state);
   return state;
 }
 

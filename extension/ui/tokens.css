@@ -47,7 +47,11 @@
   --gb-accent-blue-hover: #0475e6;
   --gb-accent-orange: #ff6008;
   --gb-accent-yogi: #885cf5;
+  --gb-accent-yogi-hover: #754ee0;
   --gb-accent-yogi-soft: rgba(136, 92, 245, 0.12);
+  --gb-accent-yogi-border: rgba(136, 92, 245, 0.34);
+  --gb-accent-yogi-glow: rgba(136, 92, 245, 0.28);
+  --gb-accent-on-yogi: #ffffff;
   --gb-success: #00854a;
   --gb-success-soft: rgba(0, 133, 74, 0.10);
   --gb-warning: #b26a00;
@@ -119,7 +123,11 @@
   --gb-accent-blue-hover: #8ac8ff;
   --gb-accent-orange: #ff7a2f;
   --gb-accent-yogi: #a98bff;
+  --gb-accent-yogi-hover: #b89eff;
   --gb-accent-yogi-soft: rgba(169, 139, 255, 0.16);
+  --gb-accent-yogi-border: rgba(169, 139, 255, 0.42);
+  --gb-accent-yogi-glow: rgba(169, 139, 255, 0.34);
+  --gb-accent-on-yogi: #ffffff;
   --gb-success: #34d399;
   --gb-success-soft: rgba(52, 211, 153, 0.14);
   --gb-warning: #fbbf24;

@@ -15,7 +15,7 @@
 <meta property="og:image:type" content="image/png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="요기 v2.4 크롬 AI 동반자">
+<meta property="og:image:alt" content="요기 v2.5 크롬 AI 동반자">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="요기 · 크롬 AI 브라우저 동반자">
 <meta name="twitter:description" content="말로 부탁하면 크롬에서 직접 찾고, 그리고, 정리하는 AI 동반자">
@@ -855,6 +855,32 @@
     color: var(--btn-fg);
     border-color: var(--btn-bg);
   }
+  .studio-state-row {
+    display: inline-flex;
+    padding: 3px;
+    border-radius: 9999px;
+    background: var(--stage);
+    border: 1px solid var(--border);
+    gap: 2px;
+  }
+  .studio-state-btn {
+    height: 28px;
+    padding: 0 11px;
+    border-radius: 9999px;
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 150ms ease, color 150ms ease;
+  }
+  .studio-state-btn[aria-pressed="true"] {
+    background: var(--elevated);
+    color: var(--ink);
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.18);
+  }
   .swatch-btn {
     width: 30px;
     height: 30px;
@@ -1113,7 +1139,7 @@
           <div>
             <div class="kicker">
               <span class="kicker-dot"></span>
-              <span>YOGI V2.4 | 크롬 브라우저 AI 동반자</span>
+              <span>YOGI V2.5 | 크롬 브라우저 AI 동반자</span>
             </div>
             <h1>말로 부탁하면, 요기가 크롬에서 직접 해결해요.</h1>
             <div class="hero-cta">
@@ -1132,7 +1158,7 @@
         <div class="stage-shell" id="babyYogiStage">
           <div class="stage-topbar">
             <span class="chrome-dots"><i></i><i></i><i></i></span>
-            <span class="chrome-url">encyclopedia.example · Yogi v2.4 멀티 팀메이트 워크스페이스</span>
+            <span class="chrome-url">encyclopedia.example · Yogi v2.5 멀티 팀메이트 워크스페이스</span>
             <span class="live-badge"><i></i>요기 프로모 필름</span>
           </div>
 
@@ -1178,7 +1204,7 @@
                 </svg>
                 <span class="stage-tab-meta">
                   <span>음성 요기</span>
-                  <span class="stage-tab-sub">Alt+Shift+V Live</span>
+                  <span class="stage-tab-sub">"요기야" · Alt+Shift+V</span>
                 </span>
               </button>
             </aside>
@@ -1219,71 +1245,108 @@
 
         <div class="parade-stage" data-reveal>
           <div class="parade-track" id="petParadeTrack">
-            <!-- 1. Terracotta Cursor -->
+            <!-- 1. Terracotta Cursor + Beret -->
             <button type="button" class="parade-pet" aria-label="Terracotta Cursor Yogi">
               <svg width="64" height="64" viewBox="0 0 32 32" fill="none">
                 <path d="M 6.2 5.0 C 5.2 4.6 4.4 5.4 4.8 6.4 L 11.4 26.2 C 11.9 27.5 13.7 27.6 14.4 26.4 L 17.6 19.8 C 18.0 19.0 18.7 18.4 19.6 18.0 L 26.4 14.9 C 27.7 14.3 27.6 12.4 26.3 11.9 Z" fill="#E06D53"/>
                 <g data-track-eyes><rect x="10.45" y="10.7" width="2.3" height="4.6" rx="1.15" fill="#131211"/><rect x="14.65" y="10.7" width="2.3" height="4.6" rx="1.15" fill="#131211"/></g>
+                <path d="M 5.6 7.6 C 4.6 3.2 15.4 1.6 19.0 6.2 C 19.4 7.8 8.0 8.4 5.6 7.6 Z" fill="#e11d48"/>
+                <path d="M 12.6 3.0 L 13.4 1.7" stroke="#9f1239" stroke-width="1.3" stroke-linecap="round"/>
               </svg>
               <span class="parade-shadow"></span>
             </button>
-            <!-- 2. Coral Orb -->
+            <!-- 2. Coral Orb + Bigger Glasses -->
             <button type="button" class="parade-pet" aria-label="Coral Orb Yogi">
               <svg width="64" height="64" viewBox="0 0 32 32" fill="none">
                 <circle cx="16" cy="16" r="12" fill="#EF4444"/>
-                <g data-track-eyes><rect x="11.5" y="13.5" width="2.4" height="4.8" rx="1.2" fill="#131211"/><rect x="18.1" y="13.5" width="2.4" height="4.8" rx="1.2" fill="#131211"/></g>
-              </svg>
-              <span class="parade-shadow"></span>
-            </button>
-            <!-- 3. Tangerine Bean -->
-            <button type="button" class="parade-pet" aria-label="Tangerine Bean Yogi">
-              <svg width="64" height="64" viewBox="0 0 32 32" fill="none">
-                <g transform="rotate(-14 16 16)">
-                  <rect x="6" y="4.5" width="20" height="23" rx="10" fill="#F97316"/>
-                  <g data-track-eyes><rect x="11.6" y="13.3" width="2.3" height="4.6" rx="1.15" fill="#131211"/><rect x="18.1" y="13.3" width="2.3" height="4.6" rx="1.15" fill="#131211"/></g>
+                <g data-yogi-gaze data-track-eyes>
+                  <g data-yogi-eyes>
+                    <rect x="10.8" y="13.7" width="2.3" height="4.6" rx="1.15" fill="#131211"/>
+                    <rect x="18.9" y="13.7" width="2.3" height="4.6" rx="1.15" fill="#131211"/>
+                  </g>
+                  <circle cx="11.95" cy="16" r="3.55" stroke="#131211" stroke-width="1.65" fill="rgba(255,255,255,0.22)"/>
+                  <circle cx="20.05" cy="16" r="3.55" stroke="#131211" stroke-width="1.65" fill="rgba(255,255,255,0.22)"/>
+                  <path d="M 10.25 14.6 L 11.45 13.7" stroke="#ffffff" stroke-width="1.05" stroke-linecap="round" opacity="0.88"/>
+                  <path d="M 18.35 14.6 L 19.55 13.7" stroke="#ffffff" stroke-width="1.05" stroke-linecap="round" opacity="0.88"/>
+                  <line x1="15.5" y1="16" x2="16.5" y2="16" stroke="#131211" stroke-width="1.65" stroke-linecap="round"/>
                 </g>
               </svg>
               <span class="parade-shadow"></span>
             </button>
-            <!-- 4. Gold Dome -->
+            <!-- 3. Tangerine Bean + Sunglasses -->
+            <button type="button" class="parade-pet" aria-label="Tangerine Bean Yogi">
+              <svg width="64" height="64" viewBox="0 0 32 32" fill="none">
+                <g transform="rotate(-14 16 16)">
+                  <rect x="6" y="4.5" width="20" height="23" rx="10" fill="#F97316"/>
+                  <g data-track-eyes>
+                    <rect x="10.85" y="13.3" width="2.3" height="4.6" rx="1.15" fill="#131211"/>
+                    <rect x="18.85" y="13.3" width="2.3" height="4.6" rx="1.15" fill="#131211"/>
+                    <rect x="8.95" y="13.3" width="6.2" height="4.6" rx="1.6" fill="#131211" stroke="#131211" stroke-width="1.2"/>
+                    <rect x="16.85" y="13.3" width="6.2" height="4.6" rx="1.6" fill="#131211" stroke="#131211" stroke-width="1.2"/>
+                    <path d="M 15.15 15.2 L 16.85 15.2" stroke="#131211" stroke-width="1.5" stroke-linecap="round"/>
+                    <path d="M 10.25 14.7 L 11.55 13.8" stroke="#ffffff" stroke-width="1.0" stroke-linecap="round" opacity="0.55"/>
+                    <path d="M 18.15 14.7 L 19.45 13.8" stroke="#ffffff" stroke-width="1.0" stroke-linecap="round" opacity="0.55"/>
+                  </g>
+                </g>
+              </svg>
+              <span class="parade-shadow"></span>
+            </button>
+            <!-- 4. Gold Dome + Crown -->
             <button type="button" class="parade-pet" aria-label="Gold Dome Yogi">
               <svg width="64" height="64" viewBox="0 0 32 32" fill="none">
                 <path d="M5 18C5 10.2 9.8 5 16 5C22.2 5 27 10.2 27 18V23.5C27 25.4 25.4 27 23.5 27H8.5C6.6 27 5 25.4 5 23.5V18Z" fill="#F59E0B"/>
                 <g data-track-eyes><rect x="11.5" y="13.6" width="2.4" height="4.8" rx="1.2" fill="#131211"/><rect x="18.1" y="13.6" width="2.4" height="4.8" rx="1.2" fill="#131211"/></g>
+                <path d="M 10.8 6.0 L 10.0 1.6 L 13.6 4.0 L 16 0.6 L 18.4 4.0 L 22.0 1.6 L 21.2 6.0 Z" fill="#f59e0b" stroke="#b45309" stroke-width="0.7" stroke-linejoin="round"/>
+                <path d="M 16 3.5 L 16.9 4.5 L 16 5.5 L 15.1 4.5 Z" fill="#fef08a"/>
               </svg>
               <span class="parade-shadow"></span>
             </button>
-            <!-- 5. Mint Bean -->
+            <!-- 5. Mint Bean + Sprout -->
             <button type="button" class="parade-pet" aria-label="Mint Bean Yogi">
               <svg width="64" height="64" viewBox="0 0 32 32" fill="none">
                 <g transform="rotate(12 16 16)">
                   <rect x="6" y="4.5" width="20" height="23" rx="10" fill="#52C47C"/>
                   <g data-track-eyes><rect x="11.6" y="13.3" width="2.3" height="4.6" rx="1.15" fill="#131211"/><rect x="18.1" y="13.3" width="2.3" height="4.6" rx="1.15" fill="#131211"/></g>
                 </g>
+                <path d="M 16 5.4 Q 15.6 2.8 16.4 1.2" stroke="#16a34a" stroke-width="1.6" stroke-linecap="round" fill="none"/>
+                <path d="M 16 2.3 C 12.4 0.2 11.4 3.2 15.8 3.2 Z" fill="#52c47c"/>
+                <path d="M 16.3 1.8 C 19.8 -0.6 20.8 2.8 16.4 3.0 Z" fill="#22c55e"/>
               </svg>
               <span class="parade-shadow"></span>
             </button>
-            <!-- 6. Seafoam Clover -->
+            <!-- 6. Seafoam Clover + Flower -->
             <button type="button" class="parade-pet" aria-label="Seafoam Clover Yogi">
               <svg width="64" height="64" viewBox="0 0 32 32" fill="none">
                 <path d="M16 4C20 4 22.5 6.8 22.5 9.8C25.5 9.8 28 12.2 28 16C28 19.8 25.5 22.2 22.5 22.2C22.5 25.2 20 28 16 28C12 28 9.5 25.2 9.5 22.2C6.5 22.2 4 19.8 4 16C4 12.2 6.5 9.8 9.5 9.8C9.5 6.8 12 4 16 4Z" fill="#4FBBA8"/>
                 <g data-track-eyes><rect x="11.5" y="13.6" width="2.4" height="4.8" rx="1.2" fill="#131211"/><rect x="18.1" y="13.6" width="2.4" height="4.8" rx="1.2" fill="#131211"/></g>
+                <path d="M 23.0 4.0 C 24.4 4.0 24.4 6.2 23.0 6.6 C 21.6 6.2 21.6 4.0 23.0 4.0 Z" fill="#f472b6"/>
+                <path d="M 26.0 6.4 C 26.4 7.8 24.4 8.4 23.6 7.2 C 24.0 5.8 25.6 5.2 26.0 6.4 Z" fill="#f472b6"/>
+                <path d="M 24.8 10.0 C 23.6 10.6 22.6 9.0 23.2 7.8 C 24.4 7.8 25.6 9.0 24.8 10.0 Z" fill="#f472b6"/>
+                <path d="M 21.2 10.0 C 20.4 9.0 21.6 7.8 22.8 7.8 C 23.4 9.0 22.4 10.6 21.2 10.0 Z" fill="#f472b6"/>
+                <path d="M 20.0 6.4 C 20.4 5.2 22.0 5.8 22.4 7.2 C 21.6 8.4 19.6 7.8 20.0 6.4 Z" fill="#f472b6"/>
+                <rect x="21.9" y="6.1" width="2.2" height="2.2" rx="1.1" fill="#fbbf24"/>
               </svg>
               <span class="parade-shadow"></span>
             </button>
-            <!-- 7. Cobalt Squircle -->
+            <!-- 7. Cobalt Squircle + Headphones -->
             <button type="button" class="parade-pet" aria-label="Cobalt Squircle Yogi">
               <svg width="64" height="64" viewBox="0 0 32 32" fill="none">
                 <rect x="4.5" y="4.5" width="23" height="23" rx="8.5" fill="#4080FF"/>
                 <g data-track-eyes><rect x="11.5" y="13.5" width="2.4" height="4.8" rx="1.2" fill="#131211"/><rect x="18.1" y="13.5" width="2.4" height="4.8" rx="1.2" fill="#131211"/></g>
+                <path d="M 4.6 15.2 C 4.6 3.7 27.4 3.7 27.4 15.2" stroke="#27272a" stroke-width="1.9" stroke-linecap="round" fill="none"/>
+                <rect x="3.0" y="12.6" width="3.2" height="5.6" rx="1.6" fill="#27272a" stroke="#38bdf8" stroke-width="0.8"/>
+                <rect x="25.8" y="12.6" width="3.2" height="5.6" rx="1.6" fill="#27272a" stroke="#38bdf8" stroke-width="0.8"/>
               </svg>
               <span class="parade-shadow"></span>
             </button>
-            <!-- 8. Violet Orb -->
+            <!-- 8. Violet Orb + Wizard Hat -->
             <button type="button" class="parade-pet" aria-label="Violet Orb Yogi">
               <svg width="64" height="64" viewBox="0 0 32 32" fill="none">
                 <circle cx="16" cy="16" r="12" fill="#885CF5"/>
                 <g data-track-eyes><rect x="11.5" y="13.5" width="2.4" height="4.8" rx="1.2" fill="#FFFFFF"/><rect x="18.1" y="13.5" width="2.4" height="4.8" rx="1.2" fill="#FFFFFF"/></g>
+                <path d="M 8.4 6.8 Q 16 5.0 23.6 6.8 Q 16 8.0 8.4 6.8 Z" fill="#312e81"/>
+                <path d="M 11.2 6.4 L 17.4 0.6 L 20.8 6.4 Z" fill="#4338ca"/>
+                <path d="M 16.2 3.0 L 16.7 4.1 L 17.8 4.4 L 16.7 4.7 L 16.2 5.8 L 15.7 4.7 L 14.6 4.4 L 15.7 4.1 Z" fill="#fbbf24"/>
               </svg>
               <span class="parade-shadow"></span>
             </button>
@@ -1364,7 +1427,7 @@
 
           <article class="bento-card" data-reveal>
             <h3>실시간 음성과 멀티탭 실행</h3>
-            <p>Alt+Shift+V로 바로 말하고, Pro는 2탭·Max는 최대 6탭에서 요기를 동시에 실행해요.</p>
+            <p>"요기야" 호출 대기 또는 Alt+Shift+V로 바로 말하고, Pro·Max에서 팀메이트를 무제한 저장해 동시 2~6탭으로 실행해요.</p>
             <div class="bento-inner">
               <div class="bento-live-bar">
                 <span class="mini-wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
@@ -1480,6 +1543,11 @@
           <div class="studio-stage">
             <div class="studio-orb" id="landingCharPreview"></div>
             <strong id="landingCharLabel" style="font-size:16px"></strong>
+            <div class="studio-state-row" id="lStateRow" role="group" aria-label="Expression Preview">
+              <button type="button" class="studio-state-btn" data-l-state="idle" aria-pressed="true">대기</button>
+              <button type="button" class="studio-state-btn" data-l-state="running" aria-pressed="false">작업 중</button>
+              <button type="button" class="studio-state-btn" data-l-state="done" aria-pressed="false">완료</button>
+            </div>
             <span style="font-size:12.5px;color:var(--muted)">사이드 패널 · 모서리 펫 · 실시간 커서에 모두 반영돼요</span>
           </div>
 
@@ -1507,6 +1575,7 @@
                 <button type="button" class="swatch-btn" data-l-color="#ef4444" style="background:#ef4444" aria-pressed="false" aria-label="Coral"></button>
                 <button type="button" class="swatch-btn" data-l-color="#4fbba8" style="background:#4fbba8" aria-pressed="false" aria-label="Seafoam"></button>
                 <button type="button" class="swatch-btn" data-l-color="#f59e0b" style="background:#f59e0b" aria-pressed="false" aria-label="Gold"></button>
+                <button type="button" class="swatch-btn" data-l-color="#d9468f" style="background:#d9468f" aria-pressed="false" aria-label="Rose"></button>
               </div>
             </div>
 
@@ -1524,10 +1593,19 @@
             <div>
               <div class="ctrl-group-label">액세서리</div>
               <div class="opt-row" id="lAccRow">
+                <button type="button" class="opt-btn" data-l-acc="none" aria-pressed="true">없음</button>
                 <button type="button" class="opt-btn" data-l-acc="glasses" aria-pressed="false">안경</button>
-                <button type="button" class="opt-btn" data-l-acc="halo" aria-pressed="false">링</button>
+                <button type="button" class="opt-btn" data-l-acc="sprout" aria-pressed="false">새싹</button>
+                <button type="button" class="opt-btn" data-l-acc="ribbon" aria-pressed="false">리본</button>
                 <button type="button" class="opt-btn" data-l-acc="cap" aria-pressed="false">모자</button>
                 <button type="button" class="opt-btn" data-l-acc="sparkles" aria-pressed="false">반짝이</button>
+                <button type="button" class="opt-btn" data-l-acc="halo" aria-pressed="false">링</button>
+                <button type="button" class="opt-btn" data-l-acc="crown" aria-pressed="false">왕관</button>
+                <button type="button" class="opt-btn" data-l-acc="headphones" aria-pressed="false">헤드폰</button>
+                <button type="button" class="opt-btn" data-l-acc="sunglasses" aria-pressed="false">선글라스</button>
+                <button type="button" class="opt-btn" data-l-acc="beret" aria-pressed="false">베레모</button>
+                <button type="button" class="opt-btn" data-l-acc="flower" aria-pressed="false">꽃</button>
+                <button type="button" class="opt-btn" data-l-acc="wizard" aria-pressed="false">마법 모자</button>
               </div>
             </div>
 
@@ -1576,7 +1654,7 @@
             <ul class="price-list">
               <li>월 10건 브라우저 작업 · 동시 1탭</li>
               <li>마크다운 요약 · 캔버스 그리기 · 대화 기록</li>
-              <li>기본 도트 캐릭터 (4색 + 안경)</li>
+              <li>기본 도트 캐릭터 (4색 · 안경·새싹·리본)</li>
               <li>7일 무료 Pro 체험 1회 제공</li>
             </ul>
             <a class="btn btn-secondary" href="https://chromewebstore.google.com/detail/klhgppkgfeldolidgodhgfnchoakdbol" target="_blank" rel="noopener noreferrer">무료로 시작하기</a>
@@ -1591,7 +1669,7 @@
             <div class="price-savings" id="lpProSave"></div>
             <ul class="price-list">
               <li>월 AI 예산 8,900원 · 초과 과금 없음</li>
-              <li>최대 2개 탭 동시 실행</li>
+              <li>최대 2개 탭 동시 실행 · 팀메이트 무제한 저장</li>
               <li>최대 256단계 · 음성 한도 2배</li>
               <li>전체 6종 캐릭터 + 커스텀 펫 업로드</li>
             </ul>
@@ -1607,7 +1685,7 @@
             <div class="price-savings" id="lpMaxSave"></div>
             <ul class="price-list">
               <li>월 AI 예산 18,900원 · 초과 과금 없음</li>
-              <li>최대 6개 탭 동시 실행</li>
+              <li>최대 6개 탭 동시 실행 · 팀메이트 무제한 저장</li>
               <li>최대 512단계 · 음성 한도 6배</li>
               <li>전체 스튜디오 + 커스텀 펫 무제한</li>
             </ul>
@@ -1752,14 +1830,14 @@
         },
         voice: {
           ko: {
-            title: '음성 요기 · 어느 탭에서나 Alt+Shift+V 실시간 음성',
-            desc: '새 탭이나 웹페이지 어디서든 말로 지시하고, 말하는 중간에 자연스럽게 끼어들 수 있어요.',
-            badge: 'Alt+Shift+V · Live',
+            title: '음성 요기 · "요기야" 호출 대기 & Alt+Shift+V 실시간 음성',
+            desc: '"요기야"라고 부르거나 단축키를 눌러 바로 말하고, 말하는 중간에 자연스럽게 끼어들 수 있어요.',
+            badge: '"요기야" · Alt+Shift+V',
           },
           en: {
-            title: 'Voice Yogi · Cross-Tab Live Voice via Alt+Shift+V',
-            desc: 'Speak naturally from any tab or New Tab and interrupt Yogi anytime mid-sentence.',
-            badge: 'Alt+Shift+V · Live',
+            title: 'Voice Yogi · "Hey Yogi" Wake Word & Alt+Shift+V Live Voice',
+            desc: 'Say "Hey Yogi" hands-free or press Alt+Shift+V to speak naturally and interrupt mid-sentence.',
+            badge: '"Hey Yogi" · Alt+Shift+V',
           },
         },
       };
@@ -1839,24 +1917,27 @@
         }, 125);
       }, 1700);
 
-      // Interactive 6-Shape Dots Character Preview
-      const charState = { shape: 'cursor', color: '#885cf5', eyes: 'classic', acc: 'none' };
+      // Interactive 6-Shape Dots Character Preview (matches YogiPetRenderer v2.5)
+      const charState = { shape: 'cursor', color: '#885cf5', eyes: 'classic', acc: 'none', state: 'idle' };
       const previewEl = document.getElementById('landingCharPreview');
       const labelEl = document.getElementById('landingCharLabel');
 
-      function isBrightHex(hex) {
+      function hexLuminance(hex) {
         const clean = String(hex || '#885cf5').replace('#', '');
         const toLin = (c) => {
           const s = (parseInt(c, 16) || 0) / 255;
           return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
         };
-        const lum = 0.2126 * toLin(clean.slice(0, 2)) + 0.7152 * toLin(clean.slice(2, 4)) + 0.0722 * toLin(clean.slice(4, 6));
-        return lum >= 0.25;
+        return 0.2126 * toLin(clean.slice(0, 2)) + 0.7152 * toLin(clean.slice(2, 4)) + 0.0722 * toLin(clean.slice(4, 6));
       }
 
       function renderLandingChar() {
         const col = charState.color;
-        const eyeFill = isBrightHex(col) ? '#131211' : '#ffffff';
+        const lum = hexLuminance(col);
+        const eyeFill = lum >= 0.25 ? '#131211' : '#ffffff';
+        const isDarkBody = lum < 0.08;
+        const rim = isDarkBody ? '#e8e6e1' : '#131211';
+
         let body = '';
         if (charState.shape === 'orb' || charState.shape === 'dot') {
           body = `<circle cx="16" cy="16" r="12" fill="${col}"/>`;
@@ -1872,11 +1953,13 @@
           body = `<defs><radialGradient id="studioSheen" cx="8.5" cy="7.5" r="14" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#ffffff" stop-opacity="0.28"/><stop offset="100%" stop-color="#ffffff" stop-opacity="0"/></radialGradient></defs><path d="M 6.2 5.0 C 5.2 4.6 4.4 5.4 4.8 6.4 L 11.4 26.2 C 11.9 27.5 13.7 27.6 14.4 26.4 L 17.6 19.8 C 18.0 19.0 18.7 18.4 19.6 18.0 L 26.4 14.9 C 27.7 14.3 27.6 12.4 26.3 11.9 Z" fill="${col}"/><path d="M 6.2 5.0 C 5.2 4.6 4.4 5.4 4.8 6.4 L 11.4 26.2 C 11.9 27.5 13.7 27.6 14.4 26.4 L 17.6 19.8 C 18.0 19.0 18.7 18.4 19.6 18.0 L 26.4 14.9 C 27.7 14.3 27.6 12.4 26.3 11.9 Z" fill="url(#studioSheen)"/>`;
         }
 
-        const cxL = charState.shape === 'cursor' ? 11.6 : 12.6;
-        const cxR = charState.shape === 'cursor' ? 15.8 : 19.4;
-        const cy = charState.shape === 'cursor' ? 13.0 : 16;
+        const cxL = charState.shape === 'cursor' ? 11.6 : (charState.shape === 'dome' ? 12.5 : 12.6);
+        const cxR = charState.shape === 'cursor' ? 15.8 : (charState.shape === 'dome' ? 19.5 : 19.4);
+        const cy = charState.shape === 'cursor' ? 13.0 : (charState.shape === 'dome' ? 15.4 : (charState.shape === 'bean' ? 15.8 : 16.0));
+        const st = charState.state || 'idle';
+
         let eyes = `<rect x="${cxL - 1.15}" y="${cy - 2.3}" width="2.3" height="4.6" rx="1.15" fill="${eyeFill}"/><rect x="${cxR - 1.15}" y="${cy - 2.3}" width="2.3" height="4.6" rx="1.15" fill="${eyeFill}"/>`;
-        if (charState.eyes === 'happy') {
+        if (st === 'done' || charState.eyes === 'happy') {
           eyes = `<path d="M ${cxL - 2} ${cy + 0.8} Q ${cxL} ${cy - 2.3} ${cxL + 2} ${cy + 0.8}" stroke="${eyeFill}" stroke-width="1.9" stroke-linecap="round" fill="none"/><path d="M ${cxR - 2} ${cy + 0.8} Q ${cxR} ${cy - 2.3} ${cxR + 2} ${cy + 0.8}" stroke="${eyeFill}" stroke-width="1.9" stroke-linecap="round" fill="none"/>`;
         } else if (charState.eyes === 'wink') {
           eyes = `<rect x="${cxL - 1.1}" y="${cy - 2.2}" width="2.2" height="4.4" rx="1.1" fill="${eyeFill}"/><path d="M ${cxR - 2} ${cy + 0.3} Q ${cxR} ${cy - 1.8} ${cxR + 2} ${cy + 0.3}" stroke="${eyeFill}" stroke-width="1.9" stroke-linecap="round" fill="none"/>`;
@@ -1885,32 +1968,89 @@
         } else if (charState.eyes === 'dot') {
           eyes = `<circle cx="${cxL}" cy="${cy}" r="1.5" fill="${eyeFill}"/><circle cx="${cxR}" cy="${cy}" r="1.5" fill="${eyeFill}"/>`;
         }
+        const browMarkup = st === 'running'
+          ? `<path d="M ${cxL - 2.3} ${cy - 3.6} L ${cxL + 1.8} ${cy - 2.4}" stroke="${eyeFill}" stroke-width="1.45" stroke-linecap="round"/><path d="M ${cxR + 2.3} ${cy - 3.6} L ${cxR - 1.8} ${cy - 2.4}" stroke="${eyeFill}" stroke-width="1.45" stroke-linecap="round"/>`
+          : '';
+        const workFx = st === 'running'
+          ? (() => {
+              const fxColor = isDarkBody ? '#e8e6e1' : col;
+              return charState.shape === 'cursor'
+                ? `<g data-yogi-work-fx aria-hidden="true"><path d="M 3.2 18.8 A 13.5 13.5 0 0 1 11.2 3.2" stroke="${fxColor}" stroke-width="1.4" stroke-linecap="round" opacity="0.72" fill="none"/><path d="M 27.6 5.4 L 28.3 7.2 L 30.1 7.9 L 28.3 8.6 L 27.6 10.4 L 26.9 8.6 L 25.1 7.9 L 26.9 7.2 Z" fill="${fxColor}"/><path d="M 5.4 23.6 L 5.9 25.0 L 7.3 25.5 L 5.9 26.0 L 5.4 27.4 L 4.9 26.0 L 3.5 25.5 L 4.9 25.0 Z" fill="#fde68a"/></g>`
+                : `<g data-yogi-work-fx aria-hidden="true"><path d="M 3.2 15.6 A 13.0 13.0 0 0 1 15.6 3.0" stroke="${fxColor}" stroke-width="1.4" stroke-linecap="round" opacity="0.72" fill="none"/><path d="M 28.8 16.4 A 13.0 13.0 0 0 1 16.4 29.0" stroke="${fxColor}" stroke-width="1.4" stroke-linecap="round" opacity="0.58" fill="none"/><path d="M 27.2 4.2 L 27.9 6.0 L 29.7 6.7 L 27.9 7.4 L 27.2 9.2 L 26.5 7.4 L 24.7 6.7 L 26.5 6.0 Z" fill="${fxColor}"/><path d="M 4.8 23.2 L 5.3 24.6 L 6.7 25.1 L 5.3 25.6 L 4.8 27.0 L 4.3 25.6 L 2.9 25.1 L 4.3 24.6 Z" fill="#fde68a"/></g>`;
+            })()
+          : '';
 
-        let glassesAcc = '';
+        let gazeAcc = '';
         let otherAcc = '';
         if (charState.acc === 'glasses') {
-          const gr = charState.shape === 'cursor' ? 2.0 : 2.7;
-          const bridge = cxR - gr > cxL + gr
-            ? `<line x1="${(cxL + gr).toFixed(2)}" y1="${cy}" x2="${(cxR - gr).toFixed(2)}" y2="${cy}" stroke="#131211" stroke-width="1.35"/>`
+          const gCxL = charState.shape === 'cursor' ? cxL - 1.65 : cxL - 0.65;
+          const gCxR = charState.shape === 'cursor' ? cxR + 1.65 : cxR + 0.65;
+          const bridge = gCxR - 3.55 > gCxL + 3.55
+            ? `<line x1="${(gCxL + 3.55).toFixed(2)}" y1="${cy}" x2="${(gCxR - 3.55).toFixed(2)}" y2="${cy}" stroke="${rim}" stroke-width="1.65" stroke-linecap="round"/>`
             : '';
-          glassesAcc = `<circle cx="${cxL}" cy="${cy}" r="${gr}" stroke="#131211" stroke-width="1.35" fill="rgba(255,255,255,0.16)"/><circle cx="${cxR}" cy="${cy}" r="${gr}" stroke="#131211" stroke-width="1.35" fill="rgba(255,255,255,0.16)"/>${bridge}`;
+          gazeAcc = `<circle cx="${gCxL}" cy="${cy}" r="3.55" stroke="${rim}" stroke-width="1.65" fill="rgba(255,255,255,0.22)"/><circle cx="${gCxR}" cy="${cy}" r="3.55" stroke="${rim}" stroke-width="1.65" fill="rgba(255,255,255,0.22)"/><path d="M ${gCxL - 1.7} ${cy - 1.4} L ${gCxL - 0.5} ${cy - 2.3}" stroke="#ffffff" stroke-width="1.05" stroke-linecap="round" opacity="0.88"/><path d="M ${gCxR - 1.7} ${cy - 1.4} L ${gCxR - 0.5} ${cy - 2.3}" stroke="#ffffff" stroke-width="1.05" stroke-linecap="round" opacity="0.88"/>${bridge}`;
+        } else if (charState.acc === 'sunglasses') {
+          const gCxL = charState.shape === 'cursor' ? cxL - 1.45 : cxL - 0.55;
+          const gCxR = charState.shape === 'cursor' ? cxR + 1.45 : cxR + 0.55;
+          const lensW = 6.2;
+          const lensH = 4.6;
+          const lensTop = cy - lensH / 2;
+          gazeAcc = `<rect x="${gCxL - lensW / 2}" y="${lensTop}" width="${lensW}" height="${lensH}" rx="1.6" fill="#131211" stroke="${rim}" stroke-width="1.2"/><rect x="${gCxR - lensW / 2}" y="${lensTop}" width="${lensW}" height="${lensH}" rx="1.6" fill="#131211" stroke="${rim}" stroke-width="1.2"/><path d="M ${gCxL + lensW / 2} ${cy - 0.4} L ${gCxR - lensW / 2} ${cy - 0.4}" stroke="${rim}" stroke-width="1.5" stroke-linecap="round"/><path d="M ${gCxL - 1.8} ${cy - 0.9} L ${gCxL - 0.5} ${cy - 1.8}" stroke="#ffffff" stroke-width="1.0" stroke-linecap="round" opacity="0.55"/><path d="M ${gCxR - 1.8} ${cy - 0.9} L ${gCxR - 0.5} ${cy - 1.8}" stroke="#ffffff" stroke-width="1.0" stroke-linecap="round" opacity="0.55"/>`;
+        } else if (charState.acc === 'sprout') {
+          const cx = charState.shape === 'cursor' ? 9.6 : 16;
+          const baseY = charState.shape === 'cursor' ? 6.2 : 5.4;
+          otherAcc = `<path d="M ${cx} ${baseY} Q ${cx - 0.4} ${baseY - 2.6} ${cx + 0.4} ${baseY - 4.2}" stroke="#16a34a" stroke-width="1.6" stroke-linecap="round" fill="none"/><path d="M ${cx} ${baseY - 3.1} C ${cx - 3.6} ${baseY - 5.2} ${cx - 4.6} ${baseY - 2.2} ${cx - 0.2} ${baseY - 2.2} Z" fill="#52c47c"/><path d="M ${cx + 0.3} ${baseY - 3.6} C ${cx + 3.8} ${baseY - 6.0} ${cx + 4.8} ${baseY - 2.6} ${cx + 0.4} ${baseY - 2.4} Z" fill="#22c55e"/>`;
+        } else if (charState.acc === 'ribbon') {
+          const rx = charState.shape === 'cursor' ? 14.6 : 21.4;
+          const ry = charState.shape === 'cursor' ? 7.4 : 6.8;
+          otherAcc = `<path d="M ${rx} ${ry} L ${rx - 3.4} ${ry - 2.2} Q ${rx - 4.2} ${ry} ${rx - 3.2} ${ry + 2.2} Z" fill="#f43f5e"/><path d="M ${rx} ${ry} L ${rx + 3.4} ${ry - 2.2} Q ${rx + 4.2} ${ry} ${rx + 3.2} ${ry + 2.2} Z" fill="#fb7185"/><rect x="${rx - 1.1}" y="${ry - 1.1}" width="2.2" height="2.2" rx="1.1" fill="#be123c"/>`;
         } else if (charState.acc === 'halo') {
-          otherAcc = `<ellipse cx="${charState.shape === 'cursor' ? 13.5 : 16}" cy="${charState.shape === 'cursor' ? 4.4 : 4.2}" rx="6.2" ry="1.9" stroke="#f59e0b" stroke-width="1.7" fill="none"/>`;
+          otherAcc = `<ellipse cx="${charState.shape === 'cursor' ? 13.7 : 16}" cy="${charState.shape === 'cursor' ? 4.4 : 4.2}" rx="6.2" ry="1.9" stroke="#f59e0b" stroke-width="1.7" fill="none"/>`;
         } else if (charState.acc === 'cap') {
           const x = charState.shape === 'cursor' ? 8 : 8.5;
           const y = charState.shape === 'cursor' ? 6.5 : 5.5;
-          otherAcc = `<path d="M ${x} ${y + 3} C ${x + 1.5} ${y - 2} ${x + 13} ${y - 2} ${x + 14.5} ${y + 3} Z" fill="#131211"/><path d="M ${x - 1} ${y + 3} L ${x + 17.5} ${y + 3}" stroke="#131211" stroke-width="2" stroke-linecap="round"/>`;
+          const capFill = isDarkBody ? '#4b5563' : '#1b1a18';
+          otherAcc = `<path d="M ${x} ${y + 3} C ${x + 1.5} ${y - 2} ${x + 13} ${y - 2} ${x + 14.5} ${y + 3} Z" fill="${capFill}"/><path d="M ${x - 1} ${y + 3} L ${x + 17.5} ${y + 3}" stroke="${capFill}" stroke-width="2" stroke-linecap="round"/>`;
         } else if (charState.acc === 'sparkles') {
-          otherAcc = `<path d="M 25.5 4 L 26.3 6.2 L 28.5 7 L 26.3 7.8 L 25.5 10 L 24.7 7.8 L 22.5 7 L 24.7 6.2 Z" fill="#f59e0b"/><circle cx="5.5" cy="24.5" r="1.4" fill="#a98bff"/>`;
+          otherAcc = `<path d="M 25.5 4 L 26.3 6.2 L 28.5 7 L 26.3 7.8 L 25.5 10 L 24.7 7.8 L 22.5 7 L 24.7 6.2 Z" fill="#f59e0b"/><path d="M 5.6 21.8 L 6.2 23.4 L 7.8 24.0 L 6.2 24.6 L 5.6 26.2 L 5.0 24.6 L 3.4 24.0 L 5.0 23.4 Z" fill="#38bdf8"/>`;
+        } else if (charState.acc === 'crown') {
+          const cx = charState.shape === 'cursor' ? 11.4 : 16;
+          const baseY = charState.shape === 'cursor' ? 6.8 : 6.0;
+          otherAcc = `<path d="M ${cx - 5.2} ${baseY} L ${cx - 6.0} ${baseY - 4.4} L ${cx - 2.4} ${baseY - 2.0} L ${cx} ${baseY - 5.4} L ${cx + 2.4} ${baseY - 2.0} L ${cx + 6.0} ${baseY - 4.4} L ${cx + 5.2} ${baseY} Z" fill="#f59e0b" stroke="#b45309" stroke-width="0.7" stroke-linejoin="round"/><path d="M ${cx} ${baseY - 2.5} L ${cx + 0.9} ${baseY - 1.5} L ${cx} ${baseY - 0.5} L ${cx - 0.9} ${baseY - 1.5} Z" fill="#fef08a"/>`;
+        } else if (charState.acc === 'headphones') {
+          const cx = charState.shape === 'cursor' ? 14.0 : 16;
+          const bandY = charState.shape === 'cursor' ? 13.5 : 15.2;
+          const rx = charState.shape === 'cursor' ? 9.8 : 11.4;
+          const bandCol = isDarkBody ? '#e8e6e1' : '#27272a';
+          otherAcc = `<path d="M ${cx - rx} ${bandY} C ${cx - rx} ${bandY - 11.5} ${cx + rx} ${bandY - 11.5} ${cx + rx} ${bandY}" stroke="${bandCol}" stroke-width="1.9" stroke-linecap="round" fill="none"/><rect x="${cx - rx - 1.6}" y="${bandY - 2.6}" width="3.2" height="5.6" rx="1.6" fill="${bandCol}" stroke="#38bdf8" stroke-width="0.8"/><rect x="${cx + rx - 1.6}" y="${bandY - 2.6}" width="3.2" height="5.6" rx="1.6" fill="${bandCol}" stroke="#38bdf8" stroke-width="0.8"/>`;
+        } else if (charState.acc === 'beret') {
+          const cx = charState.shape === 'cursor' ? 12.2 : 16.4;
+          const y = charState.shape === 'cursor' ? 6.8 : 6.0;
+          otherAcc = `<path d="M ${cx - 6.6} ${y + 0.8} C ${cx - 7.6} ${y - 3.6} ${cx + 3.2} ${y - 5.2} ${cx + 6.8} ${y - 0.6} C ${cx + 7.2} ${y + 1.0} ${cx - 4.2} ${y + 1.6} ${cx - 6.6} ${y + 0.8} Z" fill="#e11d48"/><path d="M ${cx + 0.4} ${y - 3.8} L ${cx + 1.2} ${y - 5.1}" stroke="#9f1239" stroke-width="1.3" stroke-linecap="round"/>`;
+        } else if (charState.acc === 'flower') {
+          const fx = charState.shape === 'cursor' ? 17.8 : 23.0;
+          const fy = charState.shape === 'cursor' ? 8.0 : 7.2;
+          otherAcc = `<path d="M ${fx} ${fy - 3.2} C ${fx + 1.4} ${fy - 3.2} ${fx + 1.4} ${fy - 1.0} ${fx} ${fy - 0.6} C ${fx - 1.4} ${fy - 1.0} ${fx - 1.4} ${fy - 3.2} ${fx} ${fy - 3.2} Z" fill="#f472b6"/><path d="M ${fx + 3.0} ${fy - 0.8} C ${fx + 3.4} ${fy + 0.6} ${fx + 1.4} ${fy + 1.2} ${fx + 0.6} ${fy} C ${fx + 1.0} ${fy - 1.4} ${fx + 2.6} ${fy - 2.0} ${fx + 3.0} ${fy - 0.8} Z" fill="#f472b6"/><path d="M ${fx + 1.8} ${fy + 2.8} C ${fx + 0.6} ${fy + 3.4} ${fx - 0.4} ${fy + 1.8} ${fx + 0.2} ${fy + 0.6} C ${fx + 1.4} ${fy + 0.6} ${fx + 2.6} ${fy + 1.8} ${fx + 1.8} ${fy + 2.8} Z" fill="#f472b6"/><path d="M ${fx - 1.8} ${fy + 2.8} C ${fx - 2.6} ${fy + 1.8} ${fx - 1.4} ${fy + 0.6} ${fx - 0.2} ${fy + 0.6} C ${fx + 0.4} ${fy + 1.8} ${fx - 0.6} ${fy + 3.4} ${fx - 1.8} ${fy + 2.8} Z" fill="#f472b6"/><path d="M ${fx - 3.0} ${fy - 0.8} C ${fx - 2.6} ${fy - 2.0} ${fx - 1.0} ${fy - 1.4} ${fx - 0.6} ${fy} C ${fx - 1.4} ${fy + 1.2} ${fx - 3.4} ${fy + 0.6} ${fx - 3.0} ${fy - 0.8} Z" fill="#f472b6"/><rect x="${fx - 1.1}" y="${fy - 1.1}" width="2.2" height="2.2" rx="1.1" fill="#fbbf24"/>`;
+        } else if (charState.acc === 'wizard') {
+          const cx = charState.shape === 'cursor' ? 11.4 : 16;
+          const y = charState.shape === 'cursor' ? 7.2 : 6.4;
+          otherAcc = `<path d="M ${cx - 7.6} ${y + 0.4} Q ${cx} ${y - 1.4} ${cx + 7.6} ${y + 0.4} Q ${cx} ${y + 1.6} ${cx - 7.6} ${y + 0.4} Z" fill="#312e81"/><path d="M ${cx - 4.8} ${y} L ${cx + 1.4} ${y - 6.8} L ${cx + 4.8} ${y} Z" fill="#4338ca"/><path d="M ${cx + 0.2} ${y - 3.4} L ${cx + 0.7} ${y - 2.3} L ${cx + 1.8} ${y - 2.0} L ${cx + 0.7} ${y - 1.7} L ${cx + 0.2} ${y - 0.6} L ${cx - 0.3} ${y - 1.7} L ${cx - 1.4} ${y - 2.0} L ${cx - 0.3} ${y - 2.3} Z" fill="#fbbf24"/>`;
         }
 
-        const skipBlink = charState.eyes === 'happy' || charState.eyes === 'wink';
-        previewEl.innerHTML = `<svg width="78" height="78" viewBox="0 0 32 32" fill="none">${body}<g data-yogi-gaze data-track-eyes><g data-yogi-eyes${skipBlink ? ' data-skip-blink="true"' : ''}>${eyes}</g>${glassesAcc}</g>${otherAcc}</svg>`;
+        const skipBlink = st === 'done' || charState.eyes === 'happy' || charState.eyes === 'wink';
+        const workingAttr = st === 'running' ? ' data-yogi-working-eyes="true"' : '';
+        previewEl.innerHTML = `<svg width="78" height="78" viewBox="0 0 32 32" fill="none">${body}${workFx}<g data-yogi-gaze data-track-eyes><g data-yogi-eyes${workingAttr}${skipBlink ? ' data-skip-blink="true"' : ''}>${eyes}${browMarkup}</g>${gazeAcc}</g>${otherAcc}</svg>`;
         const names = isEn()
           ? { cursor: 'Yogi Cursor', orb: 'Orb', clover: 'Clover', bean: 'Bean', squircle: 'Squircle', dome: 'Dome' }
           : { cursor: '요기 커서', orb: '오브', clover: '클로버', bean: '빈', squircle: '라운드 배지', dome: '돔' };
         labelEl.textContent = `${isEn() ? 'Yogi' : '요기'} · ${names[charState.shape] || names.cursor}`;
       }
+
+      document.querySelectorAll('[data-l-state]').forEach((b) => b.addEventListener('click', () => {
+        charState.state = b.dataset.lState;
+        document.querySelectorAll('[data-l-state]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+        renderLandingChar();
+      }));
 
       document.querySelectorAll('[data-l-shape]').forEach((b) => b.addEventListener('click', () => {
         charState.shape = b.dataset.lShape;

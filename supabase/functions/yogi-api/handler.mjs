@@ -9,10 +9,12 @@ import {
   actualCostMicro,
   buildOfferCatalog,
   createPolarCheckoutSession,
+  createPolarCustomerPortalSession,
   pricingSchedule,
   publicOffer,
   reserveCostMicro,
   resolveCodeInterpreterSessionMicro,
+  resolveGroblePortalUrl,
   resolveImageGenCostMicro,
   resolveOpenAIConfig,
 } from './billing.mjs';
@@ -769,6 +771,74 @@ export function createHandler(env, send = fetch) {
           });
           if (started !== true) throw problem(409, 'trial_used', '이미 체험을 이용한 계정이에요.');
           return json({ started: true, trial });
+        }
+
+        case 'billing_portal': {
+          const status = await db.rpc('yogi_status', { p_user_id: user.userId });
+          if (!status?.isPaid) {
+            throw problem(404, 'no_subscription', '활성화된 유료 구독이 없어요.');
+          }
+          if (status.provider === 'polar') {
+            let subscriptionId = typeof status.externalSubscriptionId === 'string'
+              ? status.externalSubscriptionId.trim() || null
+              : null;
+            if (!subscriptionId) {
+              try {
+                const supabaseUrl = env('SUPABASE_URL')?.trim()?.replace(/\/+$/, '');
+                const rawModern = env('SUPABASE_SECRET_KEYS');
+                let secret = '';
+                if (rawModern) {
+                  try {
+                    const parsed = JSON.parse(rawModern);
+                    if (typeof parsed?.default === 'string' && parsed.default) secret = parsed.default;
+                  } catch {
+                    if (typeof rawModern === 'string' && rawModern.trim()) secret = rawModern.trim();
+                  }
+                }
+                if (!secret) secret = env('SUPABASE_SERVICE_ROLE_KEY')?.trim() || '';
+                if (supabaseUrl && secret) {
+                  const restHeaders = {
+                    apikey: secret,
+                    'Accept-Profile': 'yogi',
+                  };
+                  if (!secret.startsWith('sb_secret_')) restHeaders.authorization = 'Bearer ' + secret;
+                  const entRes = await send(
+                    `${supabaseUrl}/rest/v1/entitlements?user_id=eq.${encodeURIComponent(user.userId)}&select=external_subscription_id`,
+                    {
+                      method: 'GET',
+                      headers: restHeaders,
+                      redirect: 'error',
+                      cache: 'no-store',
+                      signal: request.signal
+                        ? AbortSignal.any([request.signal, AbortSignal.timeout(8_000)])
+                        : AbortSignal.timeout(8_000),
+                    }
+                  );
+                  if (entRes.ok) {
+                    const rows = await entRes.json().catch(() => null);
+                    const row = Array.isArray(rows) ? rows[0] : rows;
+                    if (typeof row?.external_subscription_id === 'string' && row.external_subscription_id.trim()) {
+                      subscriptionId = row.external_subscription_id.trim();
+                    }
+                  }
+                }
+              } catch {
+                // Best-effort lookup; Polar portal helper falls back to external_customer_id / email
+              }
+            }
+            const portal = await createPolarCustomerPortalSession({
+              env,
+              send,
+              user,
+              subscriptionId,
+              signal: request.signal,
+            });
+            return json(portal);
+          }
+          return json({
+            url: resolveGroblePortalUrl(env),
+            provider: 'groble',
+          });
         }
 
         case 'history_list': {

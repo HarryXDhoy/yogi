@@ -9,8 +9,8 @@
     '#1084fe': '#4080ff',
     '#00c853': '#52c47c',
   });
-  const FREE_ACCESSORIES = Object.freeze(['none', 'glasses']);
-  const PRO_ACCESSORIES = Object.freeze(['cap', 'sparkles', 'halo']);
+  const FREE_ACCESSORIES = Object.freeze(['none', 'glasses', 'sprout', 'ribbon']);
+  const PRO_ACCESSORIES = Object.freeze(['cap', 'sparkles', 'halo', 'crown', 'headphones', 'sunglasses', 'beret', 'flower', 'wizard']);
   const VALID_SHAPES = new Set(['cursor', 'orb', 'clover', 'bean', 'squircle', 'dome']);
   const VALID_EYES = new Set(['classic', 'happy', 'wink', 'star', 'dot']);
   const VALID_PERSONAS = new Set(['warm_polite', 'friendly_casual', 'concise_pro', 'energetic_coach']);
@@ -141,16 +141,86 @@
       `;
     }
 
-    return `<g data-yogi-eyes style="transform-origin: center; transition: transform 70ms ease-out;">${inner}</g>`;
+    const workingAttr = state === 'running' ? ' data-yogi-working-eyes="true"' : '';
+    const browMarkup = state === 'running'
+      ? `
+        <path d="M ${cxL - 2.3} ${cy - 3.6} L ${cxL + 1.8} ${cy - 2.4}" stroke="${eyeFill}" stroke-width="1.45" stroke-linecap="round"/>
+        <path d="M ${cxR + 2.3} ${cy - 3.6} L ${cxR - 1.8} ${cy - 2.4}" stroke="${eyeFill}" stroke-width="1.45" stroke-linecap="round"/>
+      `
+      : '';
+
+    return `<g data-yogi-eyes${workingAttr} style="transform-origin: center; transition: transform 70ms ease-out;">${inner}${browMarkup}</g>`;
   }
 
-  function renderAccessoryMarkup(accessory, shape) {
-    const { cxL, cxR, cy } = getEyeAnchor(shape);
-    if (accessory === 'glasses') {
+  function renderWorkFxMarkup(shape, color, state) {
+    if (state !== 'running') return '';
+    const fxColor = hexLuminance(color) < 0.08 ? '#e8e6e1' : color;
+    const sparkSecondary = '#fde68a';
+    if (shape === 'cursor') {
       return `
-        <circle cx="${cxL}" cy="${cy}" r="2.7" stroke="#1b1a18" stroke-width="1.35" fill="rgba(255,255,255,0.16)"/>
-        <circle cx="${cxR}" cy="${cy}" r="2.7" stroke="#1b1a18" stroke-width="1.35" fill="rgba(255,255,255,0.16)"/>
-        <line x1="${cxL + 2.7}" y1="${cy}" x2="${cxR - 2.7}" y2="${cy}" stroke="#1b1a18" stroke-width="1.35"/>
+        <g data-yogi-work-fx aria-hidden="true">
+          <path d="M 3.2 18.8 A 13.5 13.5 0 0 1 11.2 3.2" stroke="${fxColor}" stroke-width="1.4" stroke-linecap="round" opacity="0.72" fill="none"/>
+          <path d="M 27.6 5.4 L 28.3 7.2 L 30.1 7.9 L 28.3 8.6 L 27.6 10.4 L 26.9 8.6 L 25.1 7.9 L 26.9 7.2 Z" fill="${fxColor}"/>
+          <path d="M 5.4 23.6 L 5.9 25.0 L 7.3 25.5 L 5.9 26.0 L 5.4 27.4 L 4.9 26.0 L 3.5 25.5 L 4.9 25.0 Z" fill="${sparkSecondary}"/>
+        </g>
+      `;
+    }
+    return `
+      <g data-yogi-work-fx aria-hidden="true">
+        <path d="M 3.2 15.6 A 13.0 13.0 0 0 1 15.6 3.0" stroke="${fxColor}" stroke-width="1.4" stroke-linecap="round" opacity="0.72" fill="none"/>
+        <path d="M 28.8 16.4 A 13.0 13.0 0 0 1 16.4 29.0" stroke="${fxColor}" stroke-width="1.4" stroke-linecap="round" opacity="0.58" fill="none"/>
+        <path d="M 27.2 4.2 L 27.9 6.0 L 29.7 6.7 L 27.9 7.4 L 27.2 9.2 L 26.5 7.4 L 24.7 6.7 L 26.5 6.0 Z" fill="${fxColor}"/>
+        <path d="M 4.8 23.2 L 5.3 24.6 L 6.7 25.1 L 5.3 25.6 L 4.8 27.0 L 4.3 25.6 L 2.9 25.1 L 4.3 24.6 Z" fill="${sparkSecondary}"/>
+      </g>
+    `;
+  }
+
+  function renderAccessoryMarkup(accessory, shape, color = '#885cf5') {
+    const { cxL, cxR, cy } = getEyeAnchor(shape);
+    const isDarkBody = hexLuminance(color) < 0.08;
+    const rim = isDarkBody ? '#e8e6e1' : '#131211';
+
+    if (accessory === 'glasses') {
+      const gCxL = shape === 'cursor' ? cxL - 1.65 : cxL - 0.65;
+      const gCxR = shape === 'cursor' ? cxR + 1.65 : cxR + 0.65;
+      return `
+        <circle cx="${gCxL}" cy="${cy}" r="3.55" stroke="${rim}" stroke-width="1.65" fill="rgba(255,255,255,0.22)"/>
+        <circle cx="${gCxR}" cy="${cy}" r="3.55" stroke="${rim}" stroke-width="1.65" fill="rgba(255,255,255,0.22)"/>
+        <path d="M ${gCxL - 1.7} ${cy - 1.4} L ${gCxL - 0.5} ${cy - 2.3}" stroke="#ffffff" stroke-width="1.05" stroke-linecap="round" opacity="0.88"/>
+        <path d="M ${gCxR - 1.7} ${cy - 1.4} L ${gCxR - 0.5} ${cy - 2.3}" stroke="#ffffff" stroke-width="1.05" stroke-linecap="round" opacity="0.88"/>
+        <line x1="${gCxL + 3.55}" y1="${cy}" x2="${gCxR - 3.55}" y2="${cy}" stroke="${rim}" stroke-width="1.65" stroke-linecap="round"/>
+      `;
+    }
+    if (accessory === 'sunglasses') {
+      const gCxL = shape === 'cursor' ? cxL - 1.45 : cxL - 0.55;
+      const gCxR = shape === 'cursor' ? cxR + 1.45 : cxR + 0.55;
+      const lensW = 6.2;
+      const lensH = 4.6;
+      const lensTop = cy - lensH / 2;
+      return `
+        <rect x="${gCxL - lensW / 2}" y="${lensTop}" width="${lensW}" height="${lensH}" rx="1.6" fill="#131211" stroke="${rim}" stroke-width="1.2"/>
+        <rect x="${gCxR - lensW / 2}" y="${lensTop}" width="${lensW}" height="${lensH}" rx="1.6" fill="#131211" stroke="${rim}" stroke-width="1.2"/>
+        <path d="M ${gCxL + lensW / 2} ${cy - 0.4} L ${gCxR - lensW / 2} ${cy - 0.4}" stroke="${rim}" stroke-width="1.5" stroke-linecap="round"/>
+        <path d="M ${gCxL - 1.8} ${cy - 0.9} L ${gCxL - 0.5} ${cy - 1.8}" stroke="#ffffff" stroke-width="1.0" stroke-linecap="round" opacity="0.55"/>
+        <path d="M ${gCxR - 1.8} ${cy - 0.9} L ${gCxR - 0.5} ${cy - 1.8}" stroke="#ffffff" stroke-width="1.0" stroke-linecap="round" opacity="0.55"/>
+      `;
+    }
+    if (accessory === 'sprout') {
+      const cx = shape === 'cursor' ? 9.6 : 16;
+      const baseY = shape === 'cursor' ? 6.2 : 5.4;
+      return `
+        <path d="M ${cx} ${baseY} Q ${cx - 0.4} ${baseY - 2.6} ${cx + 0.4} ${baseY - 4.2}" stroke="#16a34a" stroke-width="1.6" stroke-linecap="round" fill="none"/>
+        <path d="M ${cx} ${baseY - 3.1} C ${cx - 3.6} ${baseY - 5.2} ${cx - 4.6} ${baseY - 2.2} ${cx - 0.2} ${baseY - 2.2} Z" fill="#52c47c"/>
+        <path d="M ${cx + 0.3} ${baseY - 3.6} C ${cx + 3.8} ${baseY - 6.0} ${cx + 4.8} ${baseY - 2.6} ${cx + 0.4} ${baseY - 2.4} Z" fill="#22c55e"/>
+      `;
+    }
+    if (accessory === 'ribbon') {
+      const rx = shape === 'cursor' ? 14.6 : 21.4;
+      const ry = shape === 'cursor' ? 7.4 : 6.8;
+      return `
+        <path d="M ${rx} ${ry} L ${rx - 3.4} ${ry - 2.2} Q ${rx - 4.2} ${ry} ${rx - 3.2} ${ry + 2.2} Z" fill="#f43f5e"/>
+        <path d="M ${rx} ${ry} L ${rx + 3.4} ${ry - 2.2} Q ${rx + 4.2} ${ry} ${rx + 3.2} ${ry + 2.2} Z" fill="#fb7185"/>
+        <rect x="${rx - 1.1}" y="${ry - 1.1}" width="2.2" height="2.2" rx="1.1" fill="#be123c"/>
       `;
     }
     if (accessory === 'halo') {
@@ -161,15 +231,64 @@
     if (accessory === 'cap') {
       const x = shape === 'cursor' ? 8 : 8.5;
       const y = shape === 'cursor' ? 6.5 : 5.5;
+      const capFill = isDarkBody ? '#4b5563' : '#1b1a18';
       return `
-        <path d="M ${x} ${y + 3} C ${x + 1.5} ${y - 2} ${x + 13} ${y - 2} ${x + 14.5} ${y + 3} Z" fill="#1b1a18"/>
-        <path d="M ${x - 1} ${y + 3} L ${x + 17.5} ${y + 3}" stroke="#1b1a18" stroke-width="2" stroke-linecap="round"/>
+        <path d="M ${x} ${y + 3} C ${x + 1.5} ${y - 2} ${x + 13} ${y - 2} ${x + 14.5} ${y + 3} Z" fill="${capFill}"/>
+        <path d="M ${x - 1} ${y + 3} L ${x + 17.5} ${y + 3}" stroke="${capFill}" stroke-width="2" stroke-linecap="round"/>
       `;
     }
     if (accessory === 'sparkles') {
       return `
         <path d="M 25.5 4 L 26.3 6.2 L 28.5 7 L 26.3 7.8 L 25.5 10 L 24.7 7.8 L 22.5 7 L 24.7 6.2 Z" fill="#f59e0b"/>
-        <circle cx="5.5" cy="24.5" r="1.4" fill="#a98bff"/>
+        <path d="M 5.6 21.8 L 6.2 23.4 L 7.8 24.0 L 6.2 24.6 L 5.6 26.2 L 5.0 24.6 L 3.4 24.0 L 5.0 23.4 Z" fill="#38bdf8"/>
+      `;
+    }
+    if (accessory === 'crown') {
+      const cx = shape === 'cursor' ? 11.4 : 16;
+      const baseY = shape === 'cursor' ? 6.8 : 6.0;
+      return `
+        <path d="M ${cx - 5.2} ${baseY} L ${cx - 6.0} ${baseY - 4.4} L ${cx - 2.4} ${baseY - 2.0} L ${cx} ${baseY - 5.4} L ${cx + 2.4} ${baseY - 2.0} L ${cx + 6.0} ${baseY - 4.4} L ${cx + 5.2} ${baseY} Z" fill="#f59e0b" stroke="#b45309" stroke-width="0.7" stroke-linejoin="round"/>
+        <path d="M ${cx} ${baseY - 2.5} L ${cx + 0.9} ${baseY - 1.5} L ${cx} ${baseY - 0.5} L ${cx - 0.9} ${baseY - 1.5} Z" fill="#fef08a"/>
+      `;
+    }
+    if (accessory === 'headphones') {
+      const cx = shape === 'cursor' ? 14.0 : 16;
+      const bandY = shape === 'cursor' ? 13.5 : 15.2;
+      const rx = shape === 'cursor' ? 9.8 : 11.4;
+      const bandCol = isDarkBody ? '#e8e6e1' : '#27272a';
+      return `
+        <path d="M ${cx - rx} ${bandY} C ${cx - rx} ${bandY - 11.5} ${cx + rx} ${bandY - 11.5} ${cx + rx} ${bandY}" stroke="${bandCol}" stroke-width="1.9" stroke-linecap="round" fill="none"/>
+        <rect x="${cx - rx - 1.6}" y="${bandY - 2.6}" width="3.2" height="5.6" rx="1.6" fill="${bandCol}" stroke="#38bdf8" stroke-width="0.8"/>
+        <rect x="${cx + rx - 1.6}" y="${bandY - 2.6}" width="3.2" height="5.6" rx="1.6" fill="${bandCol}" stroke="#38bdf8" stroke-width="0.8"/>
+      `;
+    }
+    if (accessory === 'beret') {
+      const cx = shape === 'cursor' ? 12.2 : 16.4;
+      const y = shape === 'cursor' ? 6.8 : 6.0;
+      return `
+        <path d="M ${cx - 6.6} ${y + 0.8} C ${cx - 7.6} ${y - 3.6} ${cx + 3.2} ${y - 5.2} ${cx + 6.8} ${y - 0.6} C ${cx + 7.2} ${y + 1.0} ${cx - 4.2} ${y + 1.6} ${cx - 6.6} ${y + 0.8} Z" fill="#e11d48"/>
+        <path d="M ${cx + 0.4} ${y - 3.8} L ${cx + 1.2} ${y - 5.1}" stroke="#9f1239" stroke-width="1.3" stroke-linecap="round"/>
+      `;
+    }
+    if (accessory === 'flower') {
+      const fx = shape === 'cursor' ? 17.8 : 23.0;
+      const fy = shape === 'cursor' ? 8.0 : 7.2;
+      return `
+        <path d="M ${fx} ${fy - 3.2} C ${fx + 1.4} ${fy - 3.2} ${fx + 1.4} ${fy - 1.0} ${fx} ${fy - 0.6} C ${fx - 1.4} ${fy - 1.0} ${fx - 1.4} ${fy - 3.2} ${fx} ${fy - 3.2} Z" fill="#f472b6"/>
+        <path d="M ${fx + 3.0} ${fy - 0.8} C ${fx + 3.4} ${fy + 0.6} ${fx + 1.4} ${fy + 1.2} ${fx + 0.6} ${fy} C ${fx + 1.0} ${fy - 1.4} ${fx + 2.6} ${fy - 2.0} ${fx + 3.0} ${fy - 0.8} Z" fill="#f472b6"/>
+        <path d="M ${fx + 1.8} ${fy + 2.8} C ${fx + 0.6} ${fy + 3.4} ${fx - 0.4} ${fy + 1.8} ${fx + 0.2} ${fy + 0.6} C ${fx + 1.4} ${fy + 0.6} ${fx + 2.6} ${fy + 1.8} ${fx + 1.8} ${fy + 2.8} Z" fill="#f472b6"/>
+        <path d="M ${fx - 1.8} ${fy + 2.8} C ${fx - 2.6} ${fy + 1.8} ${fx - 1.4} ${fy + 0.6} ${fx - 0.2} ${fy + 0.6} C ${fx + 0.4} ${fy + 1.8} ${fx - 0.6} ${fy + 3.4} ${fx - 1.8} ${fy + 2.8} Z" fill="#f472b6"/>
+        <path d="M ${fx - 3.0} ${fy - 0.8} C ${fx - 2.6} ${fy - 2.0} ${fx - 1.0} ${fy - 1.4} ${fx - 0.6} ${fy} C ${fx - 1.4} ${fy + 1.2} ${fx - 3.4} ${fy + 0.6} ${fx - 3.0} ${fy - 0.8} Z" fill="#f472b6"/>
+        <rect x="${fx - 1.1}" y="${fy - 1.1}" width="2.2" height="2.2" rx="1.1" fill="#fbbf24"/>
+      `;
+    }
+    if (accessory === 'wizard') {
+      const cx = shape === 'cursor' ? 11.4 : 16;
+      const y = shape === 'cursor' ? 7.2 : 6.4;
+      return `
+        <path d="M ${cx - 7.6} ${y + 0.4} Q ${cx} ${y - 1.4} ${cx + 7.6} ${y + 0.4} Q ${cx} ${y + 1.6} ${cx - 7.6} ${y + 0.4} Z" fill="#312e81"/>
+        <path d="M ${cx - 4.8} ${y} L ${cx + 1.4} ${y - 6.8} L ${cx + 4.8} ${y} Z" fill="#4338ca"/>
+        <path d="M ${cx + 0.2} ${y - 3.4} L ${cx + 0.7} ${y - 2.3} L ${cx + 1.8} ${y - 2.0} L ${cx + 0.7} ${y - 1.7} L ${cx + 0.2} ${y - 0.6} L ${cx - 0.3} ${y - 1.7} L ${cx - 1.4} ${y - 2.0} L ${cx - 0.3} ${y - 2.3} Z" fill="#fbbf24"/>
       `;
     }
     return '';
@@ -240,11 +359,13 @@
     const sheenId = `ys_${svgGradSeq}`;
     const eyeFill = hexLuminance(ch.color) >= 0.25 ? '#131211' : '#ffffff';
     const body = buildBodyMarkup(ch.shape, ch.color, gradId, sheenId);
+    const workFxMarkup = renderWorkFxMarkup(ch.shape, ch.color, state);
     const eyesMarkup = renderEyesMarkup(ch.eyes, ch.shape, state, eyeFill);
-    const glassesMarkup = ch.accessory === 'glasses' ? renderAccessoryMarkup('glasses', ch.shape) : '';
-    const accMarkup = ch.accessory === 'glasses' ? '' : renderAccessoryMarkup(ch.accessory, ch.shape);
-    const gazeLayer = `<g data-yogi-gaze style="transform-origin: center; transition: transform 80ms ease-out;">${eyesMarkup}${glassesMarkup}</g>`;
-    return `<svg width="${size}" height="${size}" viewBox="0 0 32 32" fill="none" aria-hidden="true">${body}${gazeLayer}${accMarkup}</svg>`;
+    const isGazeAcc = ch.accessory === 'glasses' || ch.accessory === 'sunglasses';
+    const gazeAccMarkup = isGazeAcc ? renderAccessoryMarkup(ch.accessory, ch.shape, ch.color) : '';
+    const accMarkup = isGazeAcc ? '' : renderAccessoryMarkup(ch.accessory, ch.shape, ch.color);
+    const gazeLayer = `<g data-yogi-gaze style="transform-origin: center; transition: transform 80ms ease-out;">${eyesMarkup}${gazeAccMarkup}</g>`;
+    return `<svg width="${size}" height="${size}" viewBox="0 0 32 32" fill="none" aria-hidden="true">${body}${workFxMarkup}${gazeLayer}${accMarkup}</svg>`;
   }
 
   // Universal Living Pet & Sprite-Sheet Controller

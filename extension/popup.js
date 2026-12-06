@@ -2,6 +2,16 @@
 (() => {
   const i18n = globalThis.YogiI18n;
   let locale = 'ko';
+  let activeTheme = 'system';
+  let activeCharColor = '#885cf5';
+
+  function syncAccentTheme(hexColor = activeCharColor, themePref = activeTheme) {
+    if (hexColor) activeCharColor = hexColor;
+    if (themePref) activeTheme = themePref;
+    document.documentElement.dataset.theme = activeTheme;
+    const darkMode = globalThis.YogiThemeSync?.resolveThemeIsDark?.(activeTheme);
+    globalThis.YogiThemeSync?.applyAccentTheme?.(document.documentElement, activeCharColor, { darkMode });
+  }
 
   const planChip = document.getElementById('planChip');
   const planText = document.getElementById('planText');
@@ -107,12 +117,24 @@
     window.close();
   });
 
+  chrome.storage?.onChanged?.addListener?.((changes, area) => {
+    if (area !== 'sync') return;
+    if (changes.yogiCharacter?.newValue?.color || changes.theme?.newValue) {
+      syncAccentTheme(
+        changes.yogiCharacter?.newValue?.color || activeCharColor,
+        changes.theme?.newValue || activeTheme,
+      );
+    }
+  });
+
   (async function init() {
     locale = await i18n.getLocale();
     try {
-      const sync = await chrome.storage.sync.get(['theme']);
-      document.documentElement.dataset.theme = sync?.theme || 'system';
-    } catch {}
+      const sync = await chrome.storage.sync.get(['theme', 'yogiCharacter']);
+      syncAccentTheme(sync?.yogiCharacter?.color || '#885cf5', sync?.theme || 'system');
+    } catch {
+      syncAccentTheme('#885cf5', 'system');
+    }
     applyStrings();
     await loadStatus();
   })();

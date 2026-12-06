@@ -85,7 +85,7 @@
         transform: scale(0.93);
       }
       .launcher:focus-visible .pet-stage {
-        outline: 2px solid #885cf5;
+        outline: 2px solid var(--gb-accent-yogi);
         outline-offset: 3px;
         border-radius: 50%;
       }
@@ -115,7 +115,7 @@
         transition: filter 180ms ease;
       }
       .launcher[data-panel-open="true"] .pet-stage {
-        filter: drop-shadow(0 5px 14px rgba(136, 92, 245, 0.34));
+        filter: drop-shadow(0 5px 14px var(--gb-accent-yogi-glow));
       }
       .yogi-pet-living {
         animation: yl-pet-float 3.2s ease-in-out infinite;
@@ -198,7 +198,7 @@
       <span class="pet-shadow" aria-hidden="true"></span>
       <span class="pet-stage" aria-hidden="true">
         <svg width="42" height="42" viewBox="0 0 32 32" fill="none">
-          <path d="M 6.2 5.0 C 5.2 4.6 4.4 5.4 4.8 6.4 L 11.4 26.2 C 11.9 27.5 13.7 27.6 14.4 26.4 L 17.6 19.8 C 18.0 19.0 18.7 18.4 19.6 18.0 L 26.4 14.9 C 27.7 14.3 27.6 12.4 26.3 11.9 Z" fill="#885cf5"/>
+          <path d="M 6.2 5.0 C 5.2 4.6 4.4 5.4 4.8 6.4 L 11.4 26.2 C 11.9 27.5 13.7 27.6 14.4 26.4 L 17.6 19.8 C 18.0 19.0 18.7 18.4 19.6 18.0 L 26.4 14.9 C 27.7 14.3 27.6 12.4 26.3 11.9 Z" fill="var(--gb-accent-yogi, currentColor)"/>
           <rect x="10.45" y="10.7" width="2.3" height="4.6" rx="1.15" fill="#ffffff"/>
           <rect x="14.65" y="10.7" width="2.3" height="4.6" rx="1.15" fill="#ffffff"/>
         </svg>
@@ -272,8 +272,17 @@
       syncVisibility();
     }
 
+    function syncHostAccentTheme() {
+      const normalized = globalThis.YogiPetRenderer?.normalizeCharacter?.(character || {}, { isProOrMax });
+      const activeColor = normalized?.color || character?.color;
+      const themePref = host.getAttribute('data-theme') || 'system';
+      const darkMode = globalThis.YogiThemeSync?.resolveThemeIsDark?.(themePref) ?? false;
+      globalThis.YogiThemeSync?.applyAccentTheme?.(host, activeColor, { darkMode });
+    }
+
     function renderCharacterAvatar() {
       syncTooltipLabel();
+      syncHostAccentTheme();
 
       if (globalThis.YogiPetRenderer) {
         avatarCtrl?.destroy();
@@ -296,6 +305,15 @@
       renderCharacterAvatar();
       syncVisibility();
     }
+
+    try {
+      const mq = globalThis.matchMedia?.('(prefers-color-scheme: dark)');
+      mq?.addEventListener?.('change', () => {
+        if ((host.getAttribute('data-theme') || 'system') === 'system') {
+          syncHostAccentTheme();
+        }
+      });
+    } catch {}
 
     // Smooth vertical dragging
     launcher.addEventListener('pointerdown', (e) => {

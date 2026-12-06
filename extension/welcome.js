@@ -29,6 +29,9 @@
     welcomeVoiceShortcutLabel: ['어느 탭에서나 실시간 음성 켜기/끄기', 'Toggle live voice on any tab'],
     welcomeTrialCta: ['7일 무료 Pro 체험 시작', 'Start 7-day free Pro trial'],
     welcomeStartFreeCta: ['무료로 바로 시작하기', 'Start free right away'],
+    signingInLabel: ['Google 로그인 중...', 'Signing in with Google...'],
+    signInCancelledErr: ['로그인이 취소되었어요. 다시 눌러 진행할 수 있어요.', 'Sign-in cancelled. Click again whenever ready.'],
+    alreadySubscribedNotice: ['이미 해당 이용권 이상을 사용 중이에요!', 'You already have this plan or higher!'],
     shapeOrb: ['오브', 'Orb'],
     shapeClover: ['클로버', 'Clover'],
     shapeBean: ['빈', 'Bean'],
@@ -247,9 +250,15 @@
     renderDemoArticleMarkdown();
   }
 
+  function syncAccentTheme(hexColor = character.color, themePref = theme) {
+    const darkMode = globalThis.YogiThemeSync?.resolveThemeIsDark?.(themePref);
+    globalThis.YogiThemeSync?.applyAccentTheme?.(document.documentElement, hexColor || '#885cf5', { darkMode });
+  }
+
   function applyTheme(next) {
-    theme = next;
-    document.documentElement.dataset.theme = next;
+    theme = next || 'system';
+    document.documentElement.dataset.theme = theme;
+    syncAccentTheme(character.color, theme);
   }
 
   function showStep(step) {
@@ -556,6 +565,7 @@
 
   colorBtns.forEach((btn) => btn.addEventListener('click', () => {
     character.color = btn.dataset.welcomeColor;
+    syncAccentTheme(character.color, theme);
     syncCustomizerUi();
     mountAllPets();
     persistCharacter({ immediate: true });
@@ -631,19 +641,29 @@
   startTrialBtn.addEventListener('click', async () => {
     trialStatusBanner.hidden = true;
     trialStatusBanner.dataset.error = 'false';
+    const origBtnText = startTrialBtn.textContent;
     startTrialBtn.disabled = true;
     try {
-      const statusResp = await chrome.runtime.sendMessage({ type: 'YOGI_GET_STATUS' }).catch(() => null);
+      let statusResp = await chrome.runtime.sendMessage({ type: 'YOGI_GET_STATUS' }).catch(() => null);
       if (!statusResp?.ok || statusResp.data?.state !== 'signed_in') {
+        startTrialBtn.textContent = tr('signingInLabel');
         const signResp = await chrome.runtime.sendMessage({ type: 'YOGI_SIGN_IN' });
         if (!signResp?.ok) {
-          throw new Error(
-            signResp?.error ||
-              (locale === 'en' ? 'Sign in with Google first to activate your 7-day Pro trial.' : '7일 Pro 체험을 시작하려면 먼저 Google 로그인이 필요해요.'),
-          );
+          throw new Error(signResp?.error || tr('signInCancelledErr'));
         }
         await refreshAuthStatus();
+        statusResp = await chrome.runtime.sendMessage({ type: 'YOGI_GET_STATUS' }).catch(() => null);
       }
+
+      if (statusResp?.data?.isPaid && !statusResp?.data?.trial) {
+        trialStatusBanner.textContent = tr('alreadySubscribedNotice');
+        trialStatusBanner.hidden = false;
+        startTrialBtn.textContent = origBtnText;
+        startTrialBtn.disabled = false;
+        return;
+      }
+
+      startTrialBtn.textContent = origBtnText;
       const trialResp = await chrome.runtime.sendMessage({
         type: 'YOGI_START_TRIAL',
         tier: 'pro',
@@ -661,6 +681,7 @@
       trialStatusBanner.textContent = err?.message || (locale === 'en' ? 'Could not activate Pro trial.' : '체험을 시작하지 못했어요.');
       trialStatusBanner.dataset.error = 'true';
       trialStatusBanner.hidden = false;
+      startTrialBtn.textContent = origBtnText;
       startTrialBtn.disabled = false;
     }
   });
@@ -670,32 +691,38 @@
   });
 
   finishWelcomeBtn.addEventListener('click', async () => {
+    finishWelcomeBtn.disabled = true;
     try {
+      persistCharacter({ immediate: true });
       await chrome.storage.local.set({ onboardingComplete: true });
-      const tabs = await chrome.tabs.query({ currentWindow: true });
-      if (tabs.length > 1) {
-        window.close();
-      } else {
-        await chrome.tabs.create({ url: 'https://www.google.com' });
-        window.close();
-      }
+      await chrome.runtime.sendMessage({ type: 'YOGI_START_FIRST_USE_GUIDE' }).catch(() => {});
     } catch {
+      // Best-effort guide launch before closing onboarding tab
+    } finally {
       window.close();
     }
   });
+
+  try {
+    globalThis.matchMedia?.('(prefers-color-scheme: dark)')?.addEventListener?.('change', () => {
+      if (theme === 'system') syncAccentTheme(character.color, theme);
+    });
+  } catch {}
 
   (async function init() {
     locale = await i18n.getLocale();
     try {
       const sync = await chrome.storage.sync.get(['theme', 'yogiCharacter', 'yogiGoalTag']);
-      applyTheme(sync?.theme || 'system');
       if (sync?.yogiCharacter) {
         character = { ...character, ...sync.yogiCharacter };
       }
       if (sync?.yogiGoalTag) {
         goalTag = sync.yogiGoalTag;
       }
-    } catch {}
+      applyTheme(sync?.theme || 'system');
+    } catch {
+      syncAccentTheme(character.color, theme);
+    }
     await refreshAuthStatus();
     character = PetRenderer?.normalizeCharacter
       ? PetRenderer.normalizeCharacter(character, { isProOrMax })

@@ -97,6 +97,16 @@ export function requestStartTrial({ tier = 'pro', days = 7, tasks = 30 } = {}) {
   );
 }
 
+export function requestBillingPortal() {
+  return authenticatedPost(
+    API_PATH,
+    {
+      action: 'billing_portal',
+    },
+    { timeout: 20_000 }
+  );
+}
+
 export async function listRemoteConversations({ limit = 50, query = '' } = {}) {
   if (!getServiceConfig() || !(await hasSignedInSession())) return { conversations: [] };
   return authenticatedPost(

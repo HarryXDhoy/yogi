@@ -26,7 +26,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, '../..');
 const extDir = path.join(rootDir, 'extension');
 const landingDir = path.join(rootDir, 'landing');
-const shotsDir = process.env.YOGI_SHOTS_DIR || path.join(os.tmpdir(), 'yogi-v22-e2e-shots');
+const shotsDir = process.env.YOGI_E2E_SCREENSHOT_DIR || process.env.YOGI_SHOTS_DIR || path.join(os.tmpdir(), 'yogi-v25-e2e-shots');
 fs.mkdirSync(shotsDir, { recursive: true });
 
 const EXPECTED_EXT_ID = 'pkdhonmhnimkehmfdklgkgjieaeiiolc';
@@ -307,7 +307,7 @@ async function main() {
         hasAlarms: (m.permissions || []).includes('alarms'),
       };
     })()`);
-    assert.equal(swManifestCheck.version, '2.4.0');
+    assert.equal(swManifestCheck.version, '2.5.0');
     assert.equal(swManifestCheck.hasNotifications, true);
     assert.equal(swManifestCheck.hasDownloads, true);
     assert.equal(swManifestCheck.hasAlarms, false);
@@ -662,6 +662,7 @@ async function main() {
         onChanged: { addListener: () => {} },
       };
     })()`);
+    await appPage.client.eval(fs.readFileSync(path.join(extDir, 'ui/theme-sync.js'), 'utf8'));
     await appPage.client.eval(fs.readFileSync(path.join(extDir, 'content/pet-renderer.js'), 'utf8'));
     await appPage.client.eval(fs.readFileSync(path.join(extDir, 'content/corner-launcher.js'), 'utf8'));
     await sleep(300);
@@ -714,9 +715,9 @@ async function main() {
 
     // Mount full v2.2 content bundle
     const files = [
-      'i18n/ko.js', 'i18n/en.js', 'i18n/index.js', 'ui/markdown.js', 'content/pet-renderer.js',
+      'i18n/ko.js', 'i18n/en.js', 'i18n/index.js', 'ui/markdown.js', 'ui/theme-sync.js', 'content/pet-renderer.js',
       'content/observer.js', 'content/som-overlay.js', 'content/overlay-cursor.js',
-      'content/executor.js', 'content/voice-client.js', 'content/companion-panel.js', 'content/index.js',
+      'content/executor.js', 'content/voice-client.js', 'content/companion-panel.js', 'content/confetti.js', 'content/index.js',
     ];
     await appPage.client.eval(`(() => {
       const listeners = [];
@@ -1131,9 +1132,352 @@ async function main() {
     landingEn.client.close();
     console.log('✓ Gate F: Dark & Light v2.4 Grok-Bot landing page, ?checkout=success KO/EN banner & promo film verified');
 
+    // Gate G: Yogi v2.5.0 E2E (uninstall survey + SW routes, collapsible rail + creator non-auto-close + >2 Pro teammates +
+    //         dynamic Mint/Coral theme + 0-rebuild micLevel, Settings toggles/13 accessories/working preview/portal/footer +
+    //         signed-out checkout sign-in-first, On-page First-Use Guide + Confetti burst & cleanup)
+    const swV25Check = await swClient.eval(`(async () => {
+      const hasSetUninstall = typeof chrome.runtime?.setUninstallURL === 'function';
+      const ww = await chrome.storage.sync.get(['wakeWordEnabled', 'confettiEnabled']);
+      return { hasSetUninstall, ww };
+    })()`);
+    assert.equal(swV25Check.hasSetUninstall, true, 'SW must expose chrome.runtime.setUninstallURL');
+
+    // G1. Side Panel v2.5: dynamic Mint/Coral CSS vars, rail minimize/expand, creator stays open & creates >2 Pro teammates, 0-rebuild micLevel
+    const spV25Page = await openPage(cdpPort, `chrome-extension://${EXPECTED_EXT_ID}/sidepanel.html`);
+    await spV25Page.client.eval(`(async () => {
+      await chrome.storage.local.set({ yogiPlanIsPaid: true, yogiRailCollapsed: false });
+      await chrome.storage.sync.set({
+        theme: 'light',
+        locale: 'ko',
+        yogiCharacter: { name: '민트 요기', shape: 'clover', color: '#52c47c', eyes: 'happy', accessory: 'sprout' },
+      });
+    })()`);
+    await spV25Page.client.send('Page.addScriptToEvaluateOnNewDocument', {
+      source: `(() => {
+        const waitAndWrap = () => {
+          if (!chrome?.runtime?.sendMessage) return;
+          const origSend = chrome.runtime.sendMessage.bind(chrome.runtime);
+          chrome.runtime.sendMessage = async (msg, ...rest) => {
+            if (msg?.type === 'YOGI_GET_STATUS') {
+              return {
+                ok: true,
+                data: {
+                  state: 'signed_in',
+                  plan: 'pro',
+                  isPaid: true,
+                  trial: false,
+                  account: { name: 'Yogi Pro', email: 'pro@example.com' },
+                  usage: { unit: 'krw', used: 800, limit: 8900 },
+                  quotas: { backgroundDailyLimit: null, backgroundUsedToday: 0 },
+                },
+              };
+            }
+            return origSend(msg, ...rest);
+          };
+        };
+        waitAndWrap();
+      })();`,
+    });
+    await spV25Page.client.send('Page.reload');
+    await sleep(600);
+
+    const mintThemeCheck = await spV25Page.client.eval(`(() => {
+      const cs = getComputedStyle(document.documentElement);
+      return {
+        accent: cs.getPropertyValue('--gb-accent-yogi').trim().toLowerCase(),
+        onAccent: cs.getPropertyValue('--gb-accent-on-yogi').trim().toLowerCase(),
+      };
+    })()`);
+    assert.equal(mintThemeCheck.accent, '#52c47c', 'Side Panel must dynamically apply Mint #52c47c accent');
+    assert.equal(mintThemeCheck.onAccent, '#131211', 'Mint accent must use WCAG-safe dark #131211 foreground');
+
+    // Test creator drawer option clicks keep it open & create >2 teammates on Pro
+    const creatorCheck = await spV25Page.client.eval(`(async () => {
+      const multiBtn = document.getElementById('spMultiTabBtn');
+      multiBtn.click();
+      await new Promise(r => setTimeout(r, 80));
+      const creator = document.getElementById('spTeammateCreator');
+      const openInitially = Boolean(creator && !creator.hidden);
+      const orbBtn = document.querySelector('#spTmShapeRow [data-shape="orb"]');
+      const coralBtn = document.querySelector('#spTmColorRow [data-color="#ef4444"]');
+      const crownBtn = document.querySelector('#spTmAccRow [data-accessory="crown"]');
+      const eyesBtn = document.querySelector('#spTmEyesRow [data-eyes="star"]');
+      orbBtn?.click();
+      coralBtn?.click();
+      eyesBtn?.click();
+      crownBtn?.click();
+      await new Promise(r => setTimeout(r, 80));
+      const stillOpenAfterClicks = Boolean(creator && !creator.hidden);
+      const selectionsOk = Boolean(
+        orbBtn?.dataset.selected === 'true' &&
+        coralBtn?.dataset.selected === 'true' &&
+        eyesBtn?.dataset.selected === 'true' &&
+        crownBtn?.dataset.selected === 'true'
+      );
+      return { openInitially, stillOpenAfterClicks, selectionsOk };
+    })()`);
+    assert.equal(creatorCheck.openInitially, true, 'Pro + button must open #spTeammateCreator');
+    assert.equal(creatorCheck.stillOpenAfterClicks, true, 'Clicking options inside #spTeammateCreator MUST NOT auto-close drawer');
+    assert.equal(creatorCheck.selectionsOk, true, 'Creator option selections must update data-selected in-place');
+    await spV25Page.client.screenshot('v25-sidepanel-mint-creator.png');
+
+    // Submit creator to create >2 teammates on Pro (plus verify Coral theme switches cleanly when selected)
+    const unlimitedProCheck = await spV25Page.client.eval(`(async () => {
+      const nameIn = document.getElementById('spTmNameInput');
+      nameIn.value = '세번째 요기';
+      nameIn.dispatchEvent(new Event('input', { bubbles: true }));
+      document.getElementById('spTmSubmitBtn').click();
+      await new Promise(r => setTimeout(r, 250));
+      const listResp = await chrome.runtime.sendMessage({ type: 'YOGI_TEAMMATES_LIST' });
+      const count = listResp?.data?.teammates?.length || 0;
+      const coralAccent = getComputedStyle(document.documentElement).getPropertyValue('--gb-accent-yogi').trim().toLowerCase();
+      return { count, coralAccent };
+    })()`);
+    assert.ok(unlimitedProCheck.count >= 3, `Pro must support >2 saved teammates, got ${unlimitedProCheck.count}`);
+    assert.equal(unlimitedProCheck.coralAccent, '#ef4444', 'Selecting Coral #ef4444 teammate must dynamically update --gb-accent-yogi');
+
+    // Switch back to Mint default teammate & test rail collapse/expand + screenshot
+    const railCheck = await spV25Page.client.eval(`(async () => {
+      const toggleBtn = document.getElementById('spRailToggleBtn');
+      const rail = document.getElementById('spTeammateRail');
+      const shell = document.querySelector('.sp-shell');
+      toggleBtn.click();
+      await new Promise(r => setTimeout(r, 260));
+      const collapsedAttr = shell.getAttribute('data-rail-collapsed');
+      const collapsedWidth = Math.round(rail.getBoundingClientRect().width);
+      const stored = await chrome.storage.local.get(['yogiRailCollapsed']);
+      return { collapsedAttr, collapsedWidth, persisted: stored.yogiRailCollapsed };
+    })()`);
+    assert.equal(railCheck.collapsedAttr, 'true');
+    assert.equal(railCheck.collapsedWidth, 0, 'Collapsed teammate rail width must collapse to 0px');
+    assert.equal(railCheck.persisted, true, 'yogiRailCollapsed must persist in chrome.storage.local');
+    await spV25Page.client.screenshot('v25-sidepanel-rail-collapsed.png');
+    await spV25Page.client.eval(`(async () => {
+      document.getElementById('spRailToggleBtn').click();
+      await new Promise(r => setTimeout(r, 240));
+    })()`);
+
+    // Live Voice micLevel burst causes 0 DOM rebuilds of #spTimeline
+    await spV25Page.client.eval(`(() => {
+      window.__yogiTimelineMutations = 0;
+      const tl = document.getElementById('spTimeline');
+      if (tl.firstElementChild) tl.firstElementChild.__yogiStableMarker = 'keep';
+      window.__yogiTlObs = new MutationObserver((records) => {
+        window.__yogiTimelineMutations += records.length;
+      });
+      window.__yogiTlObs.observe(tl, { childList: true, subtree: true });
+    })()`);
+    await swClient.eval(`chrome.runtime.sendMessage({ type: 'YOGI_VOICE_EVENT', state: 'listening', micLevel: 0.2, transcript: '시작' })`);
+    await sleep(140);
+    await spV25Page.client.eval(`(() => { window.__yogiTimelineMutations = 0; })()`);
+    for (let i = 1; i <= 8; i += 1) {
+      await swClient.eval(`chrome.runtime.sendMessage({ type: 'YOGI_VOICE_EVENT', micLevel: ${(0.25 + i * 0.08).toFixed(2)}, transcript: '음성 인식 ${i}' })`);
+      await sleep(30);
+    }
+    await sleep(100);
+    const voiceNoRebuild = await spV25Page.client.eval(`(() => {
+      window.__yogiTlObs?.disconnect();
+      const tl = document.getElementById('spTimeline');
+      const bar = document.getElementById('spVoiceBar');
+      const barText = document.getElementById('spVoiceBarText')?.textContent || '';
+      return {
+        mutations: window.__yogiTimelineMutations,
+        markerPreserved: tl.firstElementChild?.__yogiStableMarker === 'keep',
+        barVisible: Boolean(bar && !bar.hidden),
+        barText,
+      };
+    })()`);
+    await swClient.eval(`chrome.runtime.sendMessage({ type: 'YOGI_VOICE_EVENT', state: 'ended' })`);
+    assert.equal(voiceNoRebuild.barVisible, true);
+    assert.equal(voiceNoRebuild.mutations, 0, 'micLevel/interim YOGI_VOICE_EVENT bursts must cause 0 #spTimeline DOM mutations');
+    assert.equal(voiceNoRebuild.markerPreserved, true, '#spTimeline root child must remain identical');
+    assert.equal(voiceNoRebuild.barText, '음성 인식 8');
+    assert.equal(spV25Page.errors.length, 0);
+    spV25Page.client.close();
+
+    // G2. Settings v2.5: 13 accessories, working preview toggle, Confetti/Wake-word toggles, billing portal, footer link, signed-out sign-in-first
+    const settingsV25 = await openPage(cdpPort, `chrome-extension://${EXPECTED_EXT_ID}/settings.html`);
+    await sleep(350);
+    const settingsV25Check = await settingsV25.client.eval(`(async () => {
+      // Enable Pro preview in Studio by verifying 13 accessory pills & working preview toggle
+      const accPills = document.querySelectorAll('[data-cs="acc"] .cs-opt-pill');
+      const accIds = [...accPills].map((b) => b.dataset.acc);
+      const workBtn = document.querySelector('[data-cs="previewWorkingBtn"]');
+      workBtn?.click();
+      await new Promise(r => setTimeout(r, 80));
+      const previewSvg = document.querySelector('[data-cs="previewAvatar"] svg')?.outerHTML || '';
+      const hasWorkingEyes = previewSvg.includes('data-yogi-working-eyes="true"');
+      const hasWorkFx = previewSvg.includes('data-yogi-work-fx');
+
+      const confettiToggle = document.getElementById('confettiToggle');
+      const wakeWordToggle = document.getElementById('wakeWordToggle');
+      const initialConfetti = confettiToggle?.checked;
+      confettiToggle?.click();
+      await new Promise(r => setTimeout(r, 80));
+      const afterConfetti = (await chrome.storage.sync.get(['confettiEnabled'])).confettiEnabled;
+      confettiToggle?.click(); // restore default true
+
+      const footerLink = document.querySelector('.settings-footer a[href="https://yogi-yogi.vercel.app/"]');
+      const hasPortalBtn = Boolean(document.getElementById('openBillingPortalBtn'));
+
+      // Verify retention modal Open billing portal button wiring + signed-out checkout triggers YOGI_SIGN_IN -> YOGI_START_CHECKOUT
+      const sentCalls = [];
+      const createdUrls = [];
+      const origSend = chrome.runtime.sendMessage;
+      const origTabsCreate = chrome.tabs.create;
+      chrome.runtime.sendMessage = async (msg) => {
+        sentCalls.push(msg?.type);
+        if (msg?.type === 'YOGI_SIGN_IN') return { ok: true, data: { state: 'signed_in', plan: 'free', isPaid: false } };
+        if (msg?.type === 'YOGI_GET_STATUS') return { ok: true, data: { state: 'signed_in', plan: 'free', isPaid: false } };
+        if (msg?.type === 'YOGI_START_CHECKOUT') return { ok: true, data: { url: 'https://buy.polar.sh/e2e_signed_in_first' } };
+        if (msg?.type === 'YOGI_OPEN_BILLING_PORTAL') return { ok: true, data: { url: 'https://polar.sh/portal/e2e' } };
+        return origSend(msg);
+      };
+      chrome.tabs.create = (opts) => { createdUrls.push(opts?.url); };
+
+      window.YogiPaywall.openPaywallModal({
+        locale: 'ko',
+        status: { state: 'signed_out' },
+        initialStep: 3,
+      });
+      await new Promise(r => setTimeout(r, 60));
+      document.querySelector('.sw-plan-cta')?.click();
+      await new Promise(r => setTimeout(r, 120));
+      const signInFirstSeq = sentCalls.filter((t) => t === 'YOGI_SIGN_IN' || t === 'YOGI_START_CHECKOUT');
+
+      sentCalls.length = 0;
+      window.YogiPaywall.openRetentionModal({
+        locale: 'en',
+        status: { state: 'signed_in', plan: 'pro', isPaid: true, usage: { limit: 8900 } },
+      });
+      await new Promise(r => setTimeout(r, 60));
+      document.querySelector('[data-ret="proceed"]')?.click();
+      await new Promise(r => setTimeout(r, 100));
+      const portalCalled = sentCalls.includes('YOGI_OPEN_BILLING_PORTAL');
+      const portalTabUrl = createdUrls.at(-1);
+
+      chrome.runtime.sendMessage = origSend;
+      chrome.tabs.create = origTabsCreate;
+
+      return {
+        accCount: accIds.length,
+        hasNewAccs: ['sprout', 'ribbon', 'crown', 'headphones', 'sunglasses', 'beret', 'flower', 'wizard'].every((k) => accIds.includes(k)),
+        hasWorkingEyes,
+        hasWorkFx,
+        initialConfetti,
+        afterConfetti,
+        hasWakeWordToggle: Boolean(wakeWordToggle),
+        hasFooterLink: Boolean(footerLink),
+        hasPortalBtn,
+        signInFirstSeq,
+        portalCalled,
+        portalTabUrl,
+      };
+    })()`);
+    assert.equal(settingsV25Check.accCount, 13, 'Character Studio must expose all 13 accessories');
+    assert.equal(settingsV25Check.hasNewAccs, true, 'All 8 new v2.5 accessories must be present');
+    assert.equal(settingsV25Check.hasWorkingEyes, true, 'Working preview toggle must render data-yogi-working-eyes');
+    assert.equal(settingsV25Check.hasWorkFx, true, 'Working preview toggle must render data-yogi-work-fx');
+    assert.equal(settingsV25Check.initialConfetti, true);
+    assert.equal(settingsV25Check.afterConfetti, false);
+    assert.equal(settingsV25Check.hasWakeWordToggle, true);
+    assert.equal(settingsV25Check.hasFooterLink, true, 'Settings footer must include https://yogi-yogi.vercel.app/');
+    assert.equal(settingsV25Check.hasPortalBtn, true);
+    assert.deepEqual(settingsV25Check.signInFirstSeq, ['YOGI_SIGN_IN', 'YOGI_START_CHECKOUT'], 'Signed-out checkout must trigger YOGI_SIGN_IN before YOGI_START_CHECKOUT');
+    assert.equal(settingsV25Check.portalCalled, true, 'Billing portal button must dispatch YOGI_OPEN_BILLING_PORTAL');
+    assert.equal(settingsV25Check.portalTabUrl, 'https://polar.sh/portal/e2e');
+    await settingsV25.client.screenshot('v25-settings-studio-working.png');
+    await settingsV25.client.eval('window.scrollTo(0, document.body.scrollHeight)');
+    await sleep(120);
+    await settingsV25.client.screenshot('v25-settings-footer.png');
+    assert.equal(settingsV25.errors.length, 0);
+    settingsV25.client.close();
+
+    // G3. On-Page First-Use Guide + Confetti burst & cleanup on live webpage
+    const guidePage = await openPage(cdpPort, `http://127.0.0.1:${port}/app/`);
+    await guidePage.client.eval(`(() => {
+      const listeners = [];
+      window.__yogiGuideDispatch = (msg) => listeners.forEach((fn) => fn(msg, {}, () => {}));
+      window.__yogiGuideUpdates = [];
+      window.chrome = {
+        runtime: {
+          getURL: (p) => ${JSON.stringify(`chrome-extension://${EXPECTED_EXT_ID}/`)} + p,
+          sendMessage: async (msg) => {
+            window.__yogiGuideUpdates.push(msg);
+            return { ok: true };
+          },
+          onMessage: { addListener: (fn) => listeners.push(fn) },
+        },
+        storage: {
+          local: { get: async () => ({ yogiFirstUseGuide: { active: true, step: 1, targetTabId: 1, completedAt: null, dismissed: false } }), set: async () => {} },
+          sync: { get: async () => ({ locale: 'ko', theme: 'light', yogiCharacter: { color: '#52c47c', shape: 'clover', eyes: 'happy', accessory: 'sprout' } }) },
+          onChanged: { addListener: () => {} },
+        },
+      };
+    })()`);
+    await guidePage.client.eval(fs.readFileSync(path.join(extDir, 'ui/theme-sync.js'), 'utf8'));
+    await guidePage.client.eval(fs.readFileSync(path.join(extDir, 'content/confetti.js'), 'utf8'));
+    await guidePage.client.eval(fs.readFileSync(path.join(extDir, 'content/first-use-guide.js'), 'utf8'));
+    await sleep(200);
+
+    // Trigger confetti burst alongside Step 1 spotlight & capture screenshot
+    const guideStep1Check = await guidePage.client.eval(`(() => {
+      const host = document.getElementById('yogi-first-use-guide-host');
+      const sr = host?.shadowRoot;
+      const ring = sr?.querySelector('.yg-spotlight-ring');
+      const card = sr?.querySelector('.yg-card[data-guide-step="1"]');
+      const confettiRes = window.YogiConfetti.burst({ color: '#52c47c', durationMs: 650 });
+      const canvasMounted = Boolean(document.querySelector('canvas[data-yogi-confetti="true"]'));
+      return {
+        hasHost: Boolean(host),
+        hasRing: Boolean(ring),
+        hasCard1: Boolean(card),
+        cardTitle: card?.querySelector('.yg-title')?.textContent || '',
+        confettiOk: Boolean(confettiRes?.ok),
+        canvasMounted,
+      };
+    })()`);
+    assert.equal(guideStep1Check.hasHost, true);
+    assert.equal(guideStep1Check.hasRing, true, 'First-use guide Step 1 must render spotlight ring');
+    assert.equal(guideStep1Check.hasCard1, true, 'First-use guide Step 1 must render floating coach card');
+    assert.equal(guideStep1Check.confettiOk, true);
+    assert.equal(guideStep1Check.canvasMounted, true, 'Confetti burst must mount <canvas>');
+    await sleep(120);
+    await guidePage.client.screenshot('v25-onpage-guide-confetti.png');
+
+    // Wait for confetti cleanup & verify guide advance + skip cleanup
+    await sleep(950);
+    const guideCleanupCheck = await guidePage.client.eval(`(async () => {
+      const confettiCleaned = !document.querySelector('canvas[data-yogi-confetti="true"]');
+      window.__yogiGuideDispatch({ type: 'YOGI_SIDEPANEL_STATE', open: true });
+      await new Promise(r => setTimeout(r, 40));
+      const hiddenOnStep2 = !document.getElementById('yogi-first-use-guide-host');
+      window.__yogiGuideDispatch({
+        type: 'YOGI_FIRST_USE_GUIDE_SYNC',
+        guide: { active: true, step: 3, targetTabId: 1, completedAt: null, dismissed: false },
+        locale: 'ko',
+      });
+      await new Promise(r => setTimeout(r, 40));
+      const sr3 = document.getElementById('yogi-first-use-guide-host')?.shadowRoot;
+      const hasStep3Card = Boolean(sr3?.querySelector('.yg-card[data-guide-step="3"]'));
+      sr3?.querySelector('[data-guide-skip="true"]')?.click();
+      await new Promise(r => setTimeout(r, 40));
+      const removedAfterSkip = !document.getElementById('yogi-first-use-guide-host');
+      const dismissedSent = window.__yogiGuideUpdates.some((m) => m?.type === 'YOGI_FIRST_USE_GUIDE_UPDATE' && m.dismissed === true);
+      return { confettiCleaned, hiddenOnStep2, hasStep3Card, removedAfterSkip, dismissedSent };
+    })()`);
+    assert.equal(guideCleanupCheck.confettiCleaned, true, 'Confetti canvas must clean up after burst');
+    assert.equal(guideCleanupCheck.hiddenOnStep2, true, 'On-page guide card must hide during Step 2 Side Panel coaching');
+    assert.equal(guideCleanupCheck.hasStep3Card, true, 'Step 3 must render live running coach tip');
+    assert.equal(guideCleanupCheck.removedAfterSkip, true, 'Skip button must remove guide host cleanly');
+    assert.equal(guideCleanupCheck.dismissedSent, true);
+    assert.equal(guidePage.errors.length, 0);
+    guidePage.client.close();
+    console.log('✓ Gate G: Yogi v2.5.0 SW uninstall URL, collapsible rail, >2 Pro teammates, dynamic Mint/Coral theme, 0-rebuild micLevel, Settings portal/footer/toggles, sign-in-first checkout, First-Use Guide & Confetti verified');
+
     assert.equal(swErrors.length, 0, `Service worker errors: ${swErrors.join('; ')}`);
     swClient.close();
-    console.log('ALL YOGI v2.4 REAL CHROME E2E GATES PASSED! Shots:', shotsDir);
+    console.log('ALL YOGI v2.5.0 REAL CHROME E2E GATES PASSED! Shots:', shotsDir);
   } finally {
     chrome.kill('SIGTERM');
     await new Promise((r) => {
