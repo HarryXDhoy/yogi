@@ -19,11 +19,29 @@ globalThis.YogiContent.CompanionPanel = (() => {
   let voiceOrbBtn = null;
   let sendBtn = null;
 
+  // Dedicated compact bottom floating Live Voice Chat dock (v2.6 surface === 'bottom_bar')
+  let liveChatDockEl = null;
+  let liveAvatarEl = null;
+  let liveStatusEl = null;
+  let liveBarsEl = null;
+  let liveUserLineEl = null;
+  let liveYogiLineEl = null;
+  let liveMuteBtn = null;
+  let liveOpenPanelBtn = null;
+  let liveStopBtn = null;
+  let liveAvatarCtrl = null;
+  let liveAvatarKey = '';
+
   let expanded = false;
   let hidden = false;
   let locale = 'ko';
   let taskState = null;
-  let voiceState = { state: 'idle', transcript: '', error: '' };
+  let voiceState = { state: 'idle', transcript: '', userTranscript: '', error: '', muted: false, micLevel: 0, surface: 'sidepanel' };
+  let liveVoiceSurface = 'sidepanel';
+  let liveMuted = false;
+  let liveMicLevel = 0;
+  let liveUserTranscript = '';
+  let liveAssistantTranscript = '';
   let character = null;
   let customPet = null;
   let isProOrMax = false;
@@ -31,8 +49,14 @@ globalThis.YogiContent.CompanionPanel = (() => {
   let panelAvatarCtrl = null;
   let lastAvatarKey = '';
 
+  const ACTIVE_LIVE_VOICE_STATES = new Set(['connecting', 'listening', 'speaking', 'thinking']);
+
   const i18n = () => globalThis.YogiI18n;
   const t = (key, vars) => i18n()?.t(locale, key, vars) || key;
+  const tSafe = (key, fallback, vars) => {
+    const val = i18n()?.t?.(locale, key, vars);
+    return val && val !== key ? val : fallback;
+  };
 
   function syncHostVisibilityAttr() {
     const host = root?.host;
@@ -104,6 +128,118 @@ globalThis.YogiContent.CompanionPanel = (() => {
       }
       render();
     } catch {}
+  }
+
+  function renderLiveAvatar(avatarState = 'running') {
+    if (!globalThis.YogiPetRenderer || !liveAvatarEl) return;
+    const key = JSON.stringify({ character, customPet, isProOrMax });
+    if (key !== liveAvatarKey || !liveAvatarCtrl) {
+      liveAvatarKey = key;
+      liveAvatarCtrl?.destroy?.();
+      liveAvatarCtrl = globalThis.YogiPetRenderer.mountAvatar(liveAvatarEl, {
+        character: character || {},
+        customPet,
+        size: 32,
+        state: avatarState,
+        isProOrMax,
+        interactive: true,
+      });
+    } else {
+      liveAvatarCtrl?.setState?.(avatarState);
+    }
+  }
+
+  function renderLiveChatDock() {
+    if (!liveChatDockEl) return;
+    const showDock = liveVoiceSurface === 'bottom_bar' && ACTIVE_LIVE_VOICE_STATES.has(voiceState.state);
+    liveChatDockEl.hidden = !showDock;
+    liveChatDockEl.dataset.state = voiceState.state || 'idle';
+    liveChatDockEl.dataset.muted = String(liveMuted);
+    liveChatDockEl.setAttribute?.('data-state', voiceState.state || 'idle');
+    liveChatDockEl.setAttribute?.('data-muted', String(liveMuted));
+    liveChatDockEl.setAttribute?.(
+      'aria-label',
+      tSafe('liveDockAriaLabel', locale === 'en' ? 'Yogi live voice chat' : '요기 실시간 음성 대화')
+    );
+
+    if (!showDock) {
+      liveAvatarCtrl?.setState?.('idle');
+      return;
+    }
+
+    syncAccentTheme();
+    const avatarState = ['listening', 'speaking', 'connecting', 'thinking'].includes(voiceState.state)
+      ? 'running'
+      : 'idle';
+    renderLiveAvatar(avatarState);
+
+    if (liveStatusEl) {
+      if (voiceState.state === 'speaking') {
+        liveStatusEl.textContent = t('statusSpeaking');
+      } else if (voiceState.state === 'connecting') {
+        liveStatusEl.textContent = t('voiceConnecting');
+      } else if (voiceState.state === 'thinking') {
+        liveStatusEl.textContent = t('statusThinking');
+      } else {
+        liveStatusEl.textContent = t('statusListening');
+      }
+    }
+
+    if (liveBarsEl) {
+      const level = Math.max(0.15, Math.min(1, Number(liveMicLevel) || 0.2));
+      if (liveBarsEl.style) {
+        liveBarsEl.style.opacity = liveMuted ? '0.28' : String(0.55 + level * 0.45);
+      }
+      const bars = liveBarsEl.querySelectorAll?.('i') || [];
+      const multipliers = [0.68, 1.0, 0.58, 0.88, 0.52];
+      bars.forEach((bar, idx) => {
+        const h = liveMuted ? 5 : Math.round(6 + level * 14 * (multipliers[idx % multipliers.length] || 0.75));
+        if (bar.style) bar.style.height = `${h}px`;
+      });
+    }
+
+    if (liveUserLineEl) {
+      if (liveUserTranscript) {
+        liveUserLineEl.hidden = false;
+        liveUserLineEl.textContent = `${t('voiceYouSaid')}: ${liveUserTranscript}`;
+      } else {
+        liveUserLineEl.hidden = true;
+        liveUserLineEl.textContent = '';
+      }
+    }
+
+    if (liveYogiLineEl) {
+      const brandName = (typeof character?.name === 'string' && character.name.trim()) ? character.name.trim() : t('brand');
+      liveYogiLineEl.textContent = liveAssistantTranscript
+        ? `${brandName}: ${liveAssistantTranscript}`
+        : (voiceState.state === 'connecting' ? t('voiceConnecting') : t('voiceListening'));
+    }
+
+    if (liveMuteBtn) {
+      const muteLabel = liveMuted ? t('voiceUnmute') : t('voiceMute');
+      liveMuteBtn.setAttribute('aria-pressed', String(liveMuted));
+      liveMuteBtn.setAttribute('aria-label', muteLabel);
+      liveMuteBtn.title = muteLabel;
+      liveMuteBtn.dataset.muted = String(liveMuted);
+    }
+
+    if (liveOpenPanelBtn) {
+      const openLabel = tSafe('liveDockOpenPanel', locale === 'en' ? 'Open Panel' : '패널 열기');
+      liveOpenPanelBtn.textContent = openLabel;
+      liveOpenPanelBtn.title = openLabel;
+      liveOpenPanelBtn.setAttribute('aria-label', openLabel);
+    }
+
+    if (liveStopBtn) {
+      const stopLabel = t('voiceStop');
+      liveStopBtn.setAttribute('aria-label', stopLabel);
+      liveStopBtn.title = stopLabel;
+    }
+  }
+
+  function handleSidePanelOpened() {
+    liveVoiceSurface = 'sidepanel';
+    renderLiveChatDock();
   }
 
   function mount(shadowRoot) {
@@ -239,13 +375,112 @@ globalThis.YogiContent.CompanionPanel = (() => {
       submitGoal(goal);
     });
 
+    // Dedicated compact bottom floating Live Voice Chat dock (shown ONLY on surface === 'bottom_bar')
+    liveChatDockEl = document.createElement('section');
+    liveChatDockEl.id = 'yogi-live-chat-dock';
+    liveChatDockEl.className = 'yogi-live-chat-dock gb-root';
+    liveChatDockEl.setAttribute('aria-label', 'Yogi live voice chat');
+    liveChatDockEl.hidden = true;
+    liveChatDockEl.innerHTML = `
+      <div class="yogi-live-dock-avatar" data-role="liveAvatar"></div>
+      <div class="yogi-live-dock-body">
+        <div class="yogi-live-dock-meta">
+          <span class="yogi-live-dock-status" data-role="liveStatus"></span>
+          <span class="yogi-live-dock-bars" data-role="liveBars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+        </div>
+        <div class="yogi-live-dock-transcripts">
+          <div class="yogi-live-dock-line yogi-live-dock-user" data-role="liveUserLine" hidden></div>
+          <div class="yogi-live-dock-line yogi-live-dock-yogi" data-role="liveYogiLine"></div>
+        </div>
+      </div>
+      <div class="yogi-live-dock-controls">
+        <button type="button" class="yogi-live-dock-btn" data-act="liveMute" aria-pressed="false" aria-label="Mute">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>
+        </button>
+        <button type="button" class="yogi-live-dock-open" data-act="liveOpenPanel">패널 열기</button>
+        <button type="button" class="yogi-live-dock-btn yogi-live-dock-stop" data-act="liveStop" aria-label="End voice">×</button>
+      </div>
+    `;
+    liveAvatarEl = liveChatDockEl.querySelector('[data-role="liveAvatar"]');
+    liveStatusEl = liveChatDockEl.querySelector('[data-role="liveStatus"]');
+    liveBarsEl = liveChatDockEl.querySelector('[data-role="liveBars"]');
+    liveUserLineEl = liveChatDockEl.querySelector('[data-role="liveUserLine"]');
+    liveYogiLineEl = liveChatDockEl.querySelector('[data-role="liveYogiLine"]');
+    liveMuteBtn = liveChatDockEl.querySelector('[data-act="liveMute"]');
+    liveOpenPanelBtn = liveChatDockEl.querySelector('[data-act="liveOpenPanel"]');
+    liveStopBtn = liveChatDockEl.querySelector('[data-act="liveStop"]');
+
+    liveMuteBtn.addEventListener('click', () => {
+      const nextMuted = !liveMuted;
+      liveMuted = nextMuted;
+      renderLiveChatDock();
+      globalThis.YogiContent.VoiceClient?.setMuted?.(nextMuted);
+    });
+    liveOpenPanelBtn.addEventListener('click', () => {
+      liveVoiceSurface = 'sidepanel';
+      renderLiveChatDock();
+      chrome.runtime.sendMessage({ type: 'YOGI_OPEN_SIDEPANEL_FROM_VOICE' }).catch(() => {});
+    });
+    liveStopBtn.addEventListener('click', () => {
+      liveVoiceSurface = 'sidepanel';
+      renderLiveChatDock();
+      globalThis.YogiContent.VoiceClient?.stop?.();
+    });
+
     globalThis.YogiContent.VoiceClient?.subscribe((vs) => {
-      voiceState = vs;
-      render();
+      const prevState = voiceState.state;
+      if (vs.ended || vs.state === 'idle' || vs.state === 'error') {
+        liveVoiceSurface = 'sidepanel';
+        liveMuted = false;
+        liveMicLevel = 0;
+        liveUserTranscript = '';
+        liveAssistantTranscript = '';
+        voiceState = {
+          state: vs.state === 'error' ? 'error' : 'idle',
+          transcript: '',
+          userTranscript: '',
+          muted: false,
+          micLevel: 0,
+          surface: 'sidepanel',
+          error: vs.error || '',
+        };
+        renderLiveChatDock();
+        if (!hidden) render();
+        return;
+      }
+
+      if (vs.surface !== undefined) liveVoiceSurface = vs.surface;
+      if (vs.muted !== undefined) liveMuted = Boolean(vs.muted);
+      if (vs.micLevel !== undefined) liveMicLevel = Number(vs.micLevel) || 0;
+      if (typeof vs.userTranscript === 'string' && vs.userTranscript.trim()) {
+        liveUserTranscript = vs.userTranscript.trim();
+      }
+      if (typeof vs.transcript === 'string' && vs.transcript.trim()) {
+        liveAssistantTranscript = vs.transcript.trim();
+      } else if (typeof vs.assistantTranscriptDone === 'string' && vs.assistantTranscriptDone.trim()) {
+        liveAssistantTranscript = vs.assistantTranscriptDone.trim();
+      }
+
+      voiceState = {
+        ...voiceState,
+        state: vs.state || voiceState.state,
+        transcript: vs.transcript !== undefined ? vs.transcript : voiceState.transcript,
+        userTranscript: vs.userTranscript || voiceState.userTranscript,
+        muted: liveMuted,
+        micLevel: liveMicLevel,
+        surface: liveVoiceSurface,
+        error: vs.error !== undefined ? (vs.error || '') : voiceState.error,
+      };
+
+      renderLiveChatDock();
+      // Keep the expanded Companion Panel hidden while only bottom_bar live dock is active.
+      if (!hidden && (vs.state !== prevState || vs.transcript !== undefined || vs.error)) {
+        render();
+      }
     });
 
     dockEl.append(pillEl, panelEl);
-    root.append(dockEl);
+    root.append(dockEl, liveChatDockEl);
     syncHostVisibilityAttr();
     render();
     loadCharacterPrefs();
@@ -348,6 +583,7 @@ globalThis.YogiContent.CompanionPanel = (() => {
     const voiceActive = ['connecting', 'listening', 'speaking'].includes(voiceState.state);
     const avatarState = taskState?.status || (voiceActive ? 'running' : 'idle');
     renderAvatars(avatarState);
+    renderLiveChatDock();
 
     const brandName = (typeof character?.name === 'string' && character.name.trim()) ? character.name.trim() : t('brand');
     pillLabelEl.textContent = badge.state === 'idle' ? brandName : badge.text;
@@ -553,5 +789,5 @@ globalThis.YogiContent.CompanionPanel = (() => {
     timelineEl.scrollTop = timelineEl.scrollHeight;
   }
 
-  return Object.freeze({ mount, sync, applyPrefs, setExpanded, setHidden });
+  return Object.freeze({ mount, sync, applyPrefs, setExpanded, setHidden, handleSidePanelOpened });
 })();

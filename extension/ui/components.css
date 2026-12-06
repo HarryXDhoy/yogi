@@ -1778,3 +1778,157 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* ==================== v2.6 Bottom Floating Live Voice Chat Dock ==================== */
+
+#yogi-live-chat-dock,
+.yogi-live-chat-dock {
+  position: fixed;
+  left: 50%;
+  bottom: 20px;
+  transform: translateX(-50%);
+  z-index: 2147483647;
+  pointer-events: auto;
+  width: min(520px, calc(100vw - 32px));
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: 22px;
+  background: var(--gb-bg-glass-strong);
+  backdrop-filter: var(--gb-blur-glass);
+  -webkit-backdrop-filter: var(--gb-blur-glass);
+  border: 1px solid var(--gb-accent-yogi-border, rgba(136, 92, 245, 0.36));
+  box-shadow: var(--gb-shadow-window), 0 0 28px var(--gb-accent-yogi-glow, rgba(136, 92, 245, 0.22));
+  color: var(--gb-ink-primary);
+  font-family: var(--gb-font-sans);
+}
+
+.yogi-live-dock-avatar {
+  width: 38px;
+  height: 38px;
+  flex: none;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--gb-accent-yogi-soft, rgba(136, 92, 245, 0.14));
+}
+
+.yogi-live-dock-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.yogi-live-dock-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.yogi-live-dock-status {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--gb-accent-yogi);
+  white-space: nowrap;
+}
+
+.yogi-live-dock-bars {
+  display: inline-flex;
+  align-items: center;
+  gap: 2.5px;
+  height: 18px;
+}
+
+.yogi-live-dock-bars i {
+  width: 3px;
+  height: 8px;
+  border-radius: 3px;
+  background: var(--gb-accent-yogi);
+  transition: height 110ms ease-out;
+}
+
+.yogi-live-dock-transcripts {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.yogi-live-dock-line {
+  font-size: 12.5px;
+  line-height: 1.38;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.yogi-live-dock-user {
+  color: var(--gb-ink-secondary);
+  font-size: 11.5px;
+}
+
+.yogi-live-dock-yogi {
+  color: var(--gb-ink-primary);
+  font-weight: 500;
+}
+
+.yogi-live-dock-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
+.yogi-live-dock-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: 0.5px solid var(--gb-border-control);
+  background: var(--gb-bg-elevated);
+  color: var(--gb-ink-primary);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  font-size: 16px;
+  line-height: 1;
+  transition: background var(--gb-dur-micro) var(--gb-ease), color var(--gb-dur-micro) var(--gb-ease);
+}
+
+.yogi-live-dock-btn:hover {
+  background: var(--gb-bg-hover);
+}
+
+.yogi-live-dock-btn[data-muted="true"] {
+  background: var(--gb-danger-soft);
+  color: var(--gb-danger);
+  border-color: transparent;
+}
+
+.yogi-live-dock-stop:hover {
+  background: var(--gb-danger);
+  color: #ffffff;
+  border-color: transparent;
+}
+
+.yogi-live-dock-open {
+  height: 30px;
+  padding: 0 10px;
+  border-radius: var(--gb-radius-pill);
+  border: 0.5px solid var(--gb-border-control);
+  background: transparent;
+  color: var(--gb-ink-secondary);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 550;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--gb-dur-micro) var(--gb-ease), color var(--gb-dur-micro) var(--gb-ease);
+}
+
+.yogi-live-dock-open:hover {
+  background: var(--gb-bg-hover);
+  color: var(--gb-ink-primary);
+}

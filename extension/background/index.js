@@ -13,6 +13,7 @@ import {
   requestCheckout,
   requestRealtimeSession,
   requestStartTrial,
+  requestWakeWordCheck,
   updateRemoteProfile,
 } from './api.js';
 import { signInWithGoogle, signOut, hasSignedInSession } from './auth.js';
@@ -58,6 +59,9 @@ const voiceMountedTabs = new Set(); // tabId -> already attempted subtitle mount
 let cachedStatusEntry = { status: null, fetchedAt: 0 };
 let voiceSessionState = 'idle'; // 'idle' | 'connecting' | 'listening' | 'speaking'
 let voiceActiveTabId = null;
+let voiceActiveWindowId = null;
+let voiceSurface = 'sidepanel'; // 'sidepanel' | 'bottom_bar'
+let voiceBadgeActive = false;
 let voiceLastError = '';
 let voiceMuted = false;
 let voiceSessionSeq = 0;
@@ -157,6 +161,24 @@ function getOpenSidePanelWindowIds() {
   return ids;
 }
 
+function isSidePanelOpenForWindow(windowId) {
+  return Boolean(Number.isInteger(windowId) && (sidePanelPortsByWindow.get(windowId)?.size || 0) > 0);
+}
+
+async function setVoiceToolbarBadge(active) {
+  const next = Boolean(active);
+  if (!next && !voiceBadgeActive) return;
+  voiceBadgeActive = next;
+  try {
+    if (next) {
+      await chrome.action?.setBadgeBackgroundColor?.({ color: '#885cf5' });
+      await chrome.action?.setBadgeText?.({ text: 'LIVE' });
+    } else {
+      await chrome.action?.setBadgeText?.({ text: '' });
+    }
+  } catch {}
+}
+
 async function syncSidePanelOpenWindowsStorage() {
   try {
     await chrome.storage?.session?.set?.({
@@ -217,6 +239,20 @@ chrome.runtime.onConnect?.addListener((port) => {
     void syncSidePanelOpenWindowsStorage();
     if (wasClosed) {
       void broadcastSidePanelStateToWindow(winId, true);
+      if (
+        voiceSessionState !== 'idle' &&
+        voiceSurface === 'bottom_bar' &&
+        (!Number.isInteger(voiceActiveWindowId) || voiceActiveWindowId === winId)
+      ) {
+        voiceSurface = 'sidepanel';
+        void setVoiceToolbarBadge(false);
+        void notifyVoiceListeners({
+          state: voiceSessionState,
+          muted: voiceMuted,
+          surface: 'sidepanel',
+          handoff: true,
+        });
+      }
     }
   };
 
@@ -493,7 +529,11 @@ async function closeOffscreenVoiceDoc() {
 }
 
 async function notifyVoiceListeners(payload, tabIdOverride = null) {
-  chrome.runtime.sendMessage({ type: 'YOGI_VOICE_EVENT', ...payload }).catch(() => {});
+  const eventPayload = {
+    ...payload,
+    surface: payload?.surface ?? voiceSurface,
+  };
+  chrome.runtime.sendMessage({ type: 'YOGI_VOICE_EVENT', ...eventPayload }).catch(() => {});
 
   const targetTabIds = new Set();
   const primaryTabId = tabIdOverride ?? voiceActiveTabId;
@@ -502,7 +542,7 @@ async function notifyVoiceListeners(payload, tabIdOverride = null) {
   }
 
   // Also broadcast to the currently active non-restricted http(s) tab in the focused window
-  // so HeyClicky-style live voice subtitles follow the user across tab switches mid-call.
+  // so live voice dock / subtitles follow the user across tab switches mid-call.
   try {
     const activeTabs = await chrome.tabs.query({ active: true, lastFocusedWindow: true }).catch(() => []);
     const focusedActive = activeTabs?.[0];
@@ -513,19 +553,23 @@ async function notifyVoiceListeners(payload, tabIdOverride = null) {
 
   if (targetTabIds.size === 0) return;
 
-  const shouldMountForSubtitles = Boolean(payload?.transcript || payload?.state === 'speaking');
+  const isBottomBarActive = eventPayload.surface === 'bottom_bar' &&
+    ['connecting', 'listening', 'speaking', 'thinking'].includes(eventPayload.state);
+  const shouldMountForSubtitles = Boolean(
+    eventPayload.transcript || eventPayload.state === 'speaking' || isBottomBarActive
+  );
   await Promise.all(
     [...targetTabIds].map(async (tid) => {
       const tab = await chrome.tabs.get(tid).catch(() => null);
       if (!tab || isRestrictedUrl(tab.url)) return;
       try {
-        await chrome.tabs.sendMessage(tid, { type: 'YOGI_VOICE_EVENT', ...payload });
+        await chrome.tabs.sendMessage(tid, { type: 'YOGI_VOICE_EVENT', ...eventPayload });
       } catch {
         if (shouldMountForSubtitles && !voiceMountedTabs.has(tid)) {
           voiceMountedTabs.add(tid);
           const mounted = await ensureMounted(tid, { expand: false, hidePanel: true }).catch(() => false);
           if (mounted) {
-            await chrome.tabs.sendMessage(tid, { type: 'YOGI_VOICE_EVENT', ...payload }).catch(() => {});
+            await chrome.tabs.sendMessage(tid, { type: 'YOGI_VOICE_EVENT', ...eventPayload }).catch(() => {});
           }
         }
       }
@@ -754,7 +798,7 @@ async function resolveGuideTargetTab({ tabId, url, locale } = {}) {
   return created;
 }
 
-async function startVoiceSessionForTab(tabId) {
+async function startVoiceSessionForTab(tabId, { surface = 'sidepanel', windowId = null } = {}) {
   const seq = ++voiceSessionSeq;
   clearWakeWordResumeTimer();
   if (wakeWordState === 'listening') {
@@ -763,15 +807,20 @@ async function startVoiceSessionForTab(tabId) {
     void broadcastWakeWordEvent(true);
   }
   voiceSessionState = 'connecting';
+  voiceSurface = surface === 'bottom_bar' ? 'bottom_bar' : 'sidepanel';
   voiceLastError = '';
   voiceMuted = false;
   if (tabId) voiceActiveTabId = tabId;
-  void notifyVoiceListeners({ state: 'connecting', muted: false });
+  if (Number.isInteger(windowId)) voiceActiveWindowId = windowId;
 
   try {
     let resolvedTabId = tabId || voiceActiveTabId;
     if (!resolvedTabId) {
-      const [active] = await chrome.tabs.query({ active: true, currentWindow: true }).catch(() => []);
+      let activeList = await chrome.tabs.query({ active: true, lastFocusedWindow: true }).catch(() => []);
+      if (!activeList?.length) {
+        activeList = await chrome.tabs.query({ active: true, currentWindow: true }).catch(() => []);
+      }
+      const active = activeList?.[0];
       resolvedTabId = active?.id || null;
       if (seq === voiceSessionSeq && resolvedTabId) {
         voiceActiveTabId = resolvedTabId;
@@ -784,6 +833,36 @@ async function startVoiceSessionForTab(tabId) {
       resolvedTabId ? chrome.tabs.get(resolvedTabId).catch(() => null) : Promise.resolve(null),
     ]);
     if (seq !== voiceSessionSeq) return { cancelled: true };
+
+    if (Number.isInteger(tab?.windowId)) {
+      voiceActiveWindowId = tab.windowId;
+    }
+
+    // For bottom_bar surface: mount content overlay on non-restricted tabs (keeping companion panel hidden),
+    // or display the active toolbar voice badge on restricted pages / tabs without host permission.
+    if (voiceSurface === 'bottom_bar') {
+      if (tab && !isRestrictedUrl(tab.url)) {
+        let mounted = false;
+        const ping = await chrome.tabs.sendMessage(tab.id, { type: 'YOGI_PING' }).catch(() => null);
+        if (ping?.mounted) {
+          mounted = true;
+          await chrome.tabs.sendMessage(tab.id, { type: 'YOGI_SYNC_UI', hidePanel: true }).catch(() => {});
+        } else {
+          const hasOriginPerm = await chrome.permissions?.contains?.({ origins: ['https://*/*', 'http://*/*'] }).catch(() => false);
+          if (hasOriginPerm) {
+            voiceMountedTabs.add(tab.id);
+            mounted = await ensureMounted(tab.id, { expand: false, hidePanel: true }).catch(() => false);
+          }
+        }
+        await setVoiceToolbarBadge(!mounted);
+      } else {
+        await setVoiceToolbarBadge(true);
+      }
+    } else {
+      await setVoiceToolbarBadge(false);
+    }
+
+    void notifyVoiceListeners({ state: 'connecting', muted: false, surface: voiceSurface });
 
     const uiLang = chrome.i18n?.getUILanguage?.() || 'ko';
     const locale = sync?.locale === 'en' || sync?.locale === 'ko' ? sync.locale : (/^en\b/i.test(uiLang) ? 'en' : 'ko');
@@ -827,9 +906,9 @@ async function startVoiceSessionForTab(tabId) {
       voiceSessionState = 'listening';
     }
     if (voiceSessionState !== 'idle') {
-      void notifyVoiceListeners({ state: voiceSessionState, muted: voiceMuted });
+      void notifyVoiceListeners({ state: voiceSessionState, muted: voiceMuted, surface: voiceSurface });
     }
-    return { ok: true };
+    return { ok: true, surface: voiceSurface };
   } catch (err) {
     if (seq !== voiceSessionSeq) {
       if (voiceSessionState === 'idle') await closeOrResumeOffscreenAfterVoice();
@@ -837,10 +916,14 @@ async function startVoiceSessionForTab(tabId) {
     }
     const errorMsg = err?.message || '마이크 연결을 시작하지 못했어요.';
     const prevTabId = voiceActiveTabId;
+    const prevSurface = voiceSurface;
     voiceSessionState = 'idle';
+    voiceSurface = 'sidepanel';
+    voiceActiveWindowId = null;
     voiceMuted = false;
     voiceLastError = errorMsg;
-    await notifyVoiceListeners({ state: 'error', error: errorMsg }, prevTabId);
+    await setVoiceToolbarBadge(false);
+    await notifyVoiceListeners({ state: 'error', error: errorMsg, surface: prevSurface }, prevTabId);
     await closeOrResumeOffscreenAfterVoice();
     throw err;
   }
@@ -849,11 +932,15 @@ async function startVoiceSessionForTab(tabId) {
 async function stopVoiceSession() {
   const stopSeq = ++voiceSessionSeq;
   const prevTabId = voiceActiveTabId;
+  const prevSurface = voiceSurface;
   voiceSessionState = 'idle';
+  voiceSurface = 'sidepanel';
+  voiceActiveWindowId = null;
   voiceMuted = false;
   voiceLastError = '';
   voiceActiveTabId = null;
-  void notifyVoiceListeners({ state: 'ended' }, prevTabId);
+  await setVoiceToolbarBadge(false);
+  void notifyVoiceListeners({ state: 'ended', surface: prevSurface }, prevTabId);
   await chrome.runtime.sendMessage({ target: 'offscreen', type: 'OFFSCREEN_VOICE_DISCONNECT' }).catch(() => {});
   if (stopSeq === voiceSessionSeq && voiceSessionState === 'idle') {
     await closeOrResumeOffscreenAfterVoice();
@@ -1399,6 +1486,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           ok: true,
           data: {
             state: voiceSessionState,
+            surface: voiceSurface,
             muted: voiceMuted,
             error: voiceLastError,
           },
@@ -1406,8 +1494,37 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
       case 'YOGI_VOICE_START': {
         void advanceFirstUseGuideStep(3);
-        await startVoiceSessionForTab(senderTabId || null);
-        return { ok: true };
+        const requestedSurface = msg.surface === 'bottom_bar' ? 'bottom_bar' : 'sidepanel';
+        await startVoiceSessionForTab(senderTabId || null, { surface: requestedSurface });
+        return { ok: true, surface: voiceSurface };
+      }
+
+      case 'YOGI_OPEN_SIDEPANEL_FROM_VOICE': {
+        let winId = sender?.tab?.windowId ?? msg.windowId ?? voiceActiveWindowId;
+        if (!Number.isInteger(winId) && senderTabId) {
+          const tab = await chrome.tabs.get(senderTabId).catch(() => null);
+          winId = tab?.windowId;
+        }
+        voiceSurface = 'sidepanel';
+        await setVoiceToolbarBadge(false);
+        if (voiceSessionState !== 'idle') {
+          void notifyVoiceListeners({
+            state: voiceSessionState,
+            muted: voiceMuted,
+            surface: 'sidepanel',
+            handoff: true,
+          });
+        }
+        if (chrome.sidePanel?.open && Number.isInteger(winId)) {
+          await chrome.sidePanel.open({ windowId: winId }).catch(async () => {
+            if (senderTabId) await ensureMounted(senderTabId, { expand: true, hidePanel: false });
+          });
+          return { ok: true, action: 'opened', surface: 'sidepanel' };
+        }
+        if (senderTabId) {
+          await ensureMounted(senderTabId, { expand: true, hidePanel: false });
+        }
+        return { ok: true, action: 'opened', surface: 'sidepanel' };
       }
 
       case 'YOGI_WAKEWORD_ENABLE': {
@@ -1444,6 +1561,21 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         return { ok: true };
       }
 
+      case 'OFFSCREEN_WAKEWORD_AUDIO_BURST':
+      case 'YOGI_WAKEWORD_CHECK': {
+        const signedIn = await hasSignedInSession().catch(() => false);
+        if (!signedIn) {
+          return { ok: false, code: 'login', transcript: '' };
+        }
+        const resolvedLocale = await resolveLocalePref(msg.locale);
+        const res = await requestWakeWordCheck({
+          audioBase64: msg.audioBase64,
+          mimeType: msg.mimeType || 'audio/webm',
+          locale: resolvedLocale,
+        });
+        return { ok: true, transcript: res?.transcript || '' };
+      }
+
       case 'OFFSCREEN_WAKEWORD_DETECTED': {
         clearWakeWordResumeTimer();
         wakeWordState = 'paused_for_voice';
@@ -1458,20 +1590,22 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           wakeWordState = 'permission_required';
           wakeWordError = 'sign_in_required';
           await broadcastWakeWordEvent();
-          const [activeTab] = await chrome.tabs?.query?.({ active: true, lastFocusedWindow: true }).catch(() => []);
-          if (activeTab?.windowId && chrome.sidePanel?.open) {
-            chrome.sidePanel.open({ windowId: activeTab.windowId }).catch(() => {});
-          }
           return { ok: false, code: 'login', state: wakeWordState };
         }
 
         await broadcastWakeWordEvent(true);
         const [activeTab] = await chrome.tabs?.query?.({ active: true, lastFocusedWindow: true }).catch(() => []);
-        if (activeTab?.windowId && chrome.sidePanel?.open) {
-          chrome.sidePanel.open({ windowId: activeTab.windowId }).catch(() => {});
-        }
-        await startVoiceSessionForTab(activeTab?.id || null);
-        return { ok: true };
+        const activeWindowId = Number.isInteger(activeTab?.windowId) ? activeTab.windowId : null;
+        const sidePanelOpen = isSidePanelOpenForWindow(activeWindowId);
+        const targetSurface = sidePanelOpen ? 'sidepanel' : 'bottom_bar';
+
+        // Never call chrome.sidePanel.open() from an async wake-word message.
+        // Route to 'sidepanel' when already open, or 'bottom_bar' when closed.
+        await startVoiceSessionForTab(activeTab?.id || null, {
+          surface: targetSurface,
+          windowId: activeWindowId,
+        });
+        return { ok: true, surface: targetSurface };
       }
 
       case 'YOGI_START_FIRST_USE_GUIDE': {
@@ -1555,14 +1689,20 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         }
         if (msg.state === 'ended') {
           if (voiceSessionState === 'idle') {
+            await setVoiceToolbarBadge(false);
             await closeOrResumeOffscreenAfterVoice();
             return { ok: true };
           }
           const prevTabId = voiceActiveTabId;
+          const prevSurface = voiceSurface;
           voiceSessionState = 'idle';
+          voiceSurface = 'sidepanel';
+          voiceActiveWindowId = null;
           voiceMuted = false;
+          await setVoiceToolbarBadge(false);
           await notifyVoiceListeners({
             state: 'ended',
+            surface: prevSurface,
             muted: false,
             error: msg.error,
           }, prevTabId);
@@ -1571,11 +1711,16 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         }
         if (msg.state === 'error') {
           const prevTabId = voiceActiveTabId;
+          const prevSurface = voiceSurface;
           voiceSessionState = 'idle';
+          voiceSurface = 'sidepanel';
+          voiceActiveWindowId = null;
           voiceMuted = false;
           voiceLastError = msg.error || '';
+          await setVoiceToolbarBadge(false);
           await notifyVoiceListeners({
             state: 'error',
+            surface: prevSurface,
             muted: false,
             error: msg.error,
           }, prevTabId);

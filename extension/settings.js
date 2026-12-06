@@ -10,6 +10,8 @@
   let activeTheme = 'system';
   let activeCharColor = '#885cf5';
   let wakeWordState = { enabled: false, state: 'off', error: '' };
+  let micPermissionState = 'unknown';
+  let wakeWordFocusedFromHash = false;
   let confettiEnabled = true;
   let turboMode = false;
   let toastTimer = null;
@@ -53,6 +55,7 @@
   const wakeWordRow = document.getElementById('wakeword');
   const wakeWordToggle = document.getElementById('wakeWordToggle');
   const wakeWordStatusLabel = document.getElementById('wakeWordStatusLabel');
+  const wakeWordGrantBtn = document.getElementById('wakeWordGrantBtn');
   const confettiToggle = document.getElementById('confettiToggle');
   const confettiStatusLabel = document.getElementById('confettiStatusLabel');
   const turboRow = document.getElementById('turbo');
@@ -73,6 +76,8 @@
     wakeWordListening: ['"요기야" 대기 중', 'Listening for "Hey Yogi"'],
     wakeWordOff: ['웨이크워드 꺼짐', 'Wake word off'],
     wakeWordUnsupported: ['이 브라우저에서 음성 인식을 사용할 수 없어요', 'Speech recognition unavailable'],
+    wakeWordGrantEnableBtn: ['마이크 권한 허용 및 호출 대기 켜기', 'Allow mic & enable wake word'],
+    wakeWordGrantingBtn: ['마이크 권한 확인 중...', 'Checking microphone...'],
     confettiLabel: ['작업 완료 축하 효과 (Confetti)', 'Task completion confetti'],
     confettiOn: ['켜짐', 'On'],
     confettiOff: ['꺼짐', 'Off'],
@@ -140,10 +145,27 @@
     billingError.textContent = '';
   }
 
+  function shouldShowWakeWordGrantBtn() {
+    if (wakeWordState.state === 'unsupported') return false;
+    if (wakeWordState.state === 'permission_required' || wakeWordState.error === 'permission_required') {
+      return true;
+    }
+    const isActive = Boolean(wakeWordState.enabled) &&
+      (wakeWordState.state === 'listening' || wakeWordState.state === 'paused_for_voice');
+    if (isActive) return false;
+    return micPermissionState === 'prompt' || micPermissionState === 'denied' || wakeWordFocusedFromHash;
+  }
+
   function renderWakeWordStatus(next = wakeWordState) {
     wakeWordState = { ...wakeWordState, ...next };
     if (wakeWordToggle && next.enabled !== undefined) {
       wakeWordToggle.checked = Boolean(next.enabled);
+    }
+    if (wakeWordGrantBtn) {
+      wakeWordGrantBtn.hidden = !shouldShowWakeWordGrantBtn();
+      if (!wakeWordGrantBtn.disabled) {
+        wakeWordGrantBtn.textContent = t('wakeWordGrantEnableBtn');
+      }
     }
     if (!wakeWordStatusLabel) return;
     delete wakeWordStatusLabel.dataset.error;
@@ -666,41 +688,65 @@
     flashSaved();
   });
 
+  async function grantMicAndEnableWakeWord() {
+    if (wakeWordToggle) wakeWordToggle.disabled = true;
+    if (wakeWordGrantBtn) {
+      wakeWordGrantBtn.disabled = true;
+      wakeWordGrantBtn.textContent = t('wakeWordGrantingBtn');
+    }
+    try {
+      try {
+        if (!navigator.mediaDevices?.getUserMedia) {
+          throw new Error('mic_unavailable');
+        }
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        stream.getTracks().forEach((tr) => tr.stop());
+        micPermissionState = 'granted';
+      } catch {
+        micPermissionState = 'denied';
+        if (wakeWordToggle) wakeWordToggle.checked = false;
+        await chrome.storage.sync.set({ wakeWordEnabled: false }).catch(() => {});
+        renderWakeWordStatus({ enabled: false, state: 'permission_required', error: 'permission_required' });
+        return false;
+      }
+
+      await chrome.storage.sync.set({ wakeWordEnabled: true });
+      const resp = await chrome.runtime.sendMessage({ type: 'YOGI_WAKEWORD_ENABLE', locale }).catch(() => null);
+      const state = resp?.state || (resp?.ok ? 'listening' : 'error');
+      if (state === 'unsupported' || state === 'permission_required') {
+        if (wakeWordToggle) wakeWordToggle.checked = false;
+        await chrome.storage.sync.set({ wakeWordEnabled: false }).catch(() => {});
+        renderWakeWordStatus({ enabled: false, state, error: resp?.error || state });
+        return false;
+      }
+      renderWakeWordStatus({ enabled: true, state, error: '' });
+      flashSaved();
+      return true;
+    } finally {
+      if (wakeWordToggle) wakeWordToggle.disabled = false;
+      if (wakeWordGrantBtn) {
+        wakeWordGrantBtn.disabled = false;
+        wakeWordGrantBtn.textContent = t('wakeWordGrantEnableBtn');
+      }
+    }
+  }
+
+  wakeWordGrantBtn?.addEventListener('click', () => {
+    void grantMicAndEnableWakeWord();
+  });
+
   wakeWordToggle?.addEventListener('change', async () => {
     const enable = Boolean(wakeWordToggle.checked);
+    if (enable) {
+      await grantMicAndEnableWakeWord();
+      return;
+    }
     wakeWordToggle.disabled = true;
     try {
-      if (enable) {
-        try {
-          if (!navigator.mediaDevices?.getUserMedia) {
-            throw new Error('mic_unavailable');
-          }
-          const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-          stream.getTracks().forEach((tr) => tr.stop());
-        } catch {
-          wakeWordToggle.checked = false;
-          await chrome.storage.sync.set({ wakeWordEnabled: false }).catch(() => {});
-          renderWakeWordStatus({ enabled: false, state: 'permission_required', error: 'permission_required' });
-          return;
-        }
-
-        await chrome.storage.sync.set({ wakeWordEnabled: true });
-        const resp = await chrome.runtime.sendMessage({ type: 'YOGI_WAKEWORD_ENABLE', locale }).catch(() => null);
-        const state = resp?.state || (resp?.ok ? 'listening' : 'error');
-        if (state === 'unsupported' || state === 'permission_required') {
-          wakeWordToggle.checked = false;
-          await chrome.storage.sync.set({ wakeWordEnabled: false }).catch(() => {});
-          renderWakeWordStatus({ enabled: false, state, error: resp?.error || '' });
-          return;
-        }
-        renderWakeWordStatus({ enabled: true, state, error: '' });
-        flashSaved();
-      } else {
-        await chrome.storage.sync.set({ wakeWordEnabled: false });
-        await chrome.runtime.sendMessage({ type: 'YOGI_WAKEWORD_DISABLE' }).catch(() => null);
-        renderWakeWordStatus({ enabled: false, state: 'off', error: '' });
-        flashSaved();
-      }
+      await chrome.storage.sync.set({ wakeWordEnabled: false });
+      await chrome.runtime.sendMessage({ type: 'YOGI_WAKEWORD_DISABLE' }).catch(() => null);
+      renderWakeWordStatus({ enabled: false, state: 'off', error: '' });
+      flashSaved();
     } finally {
       wakeWordToggle.disabled = false;
     }
@@ -817,7 +863,11 @@
     try {
       sectionParam = new URLSearchParams(location.search).get('section') || '';
     } catch {}
-    if (location.hash === '#wakeword' || sectionParam === 'wakeword') {
+    const hash = String(location.hash || '').toLowerCase();
+    const sec = String(sectionParam || '').toLowerCase();
+    if (hash === '#wakewordsection' || hash === '#wakeword' || sec === 'wakewordsection' || sec === 'wakeword') {
+      wakeWordFocusedFromHash = true;
+      renderWakeWordStatus();
       const target = wakeWordRow || document.getElementById('wakeWordSection');
       target?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
       if (target) {
@@ -875,6 +925,19 @@
     } catch {
       syncAccentTheme(activeCharColor, activeTheme);
     }
+
+    try {
+      if (navigator?.permissions?.query) {
+        const perm = await navigator.permissions.query({ name: 'microphone' });
+        if (perm?.state) micPermissionState = perm.state;
+        if (perm && 'onchange' in perm) {
+          perm.onchange = () => {
+            micPermissionState = perm.state || 'unknown';
+            renderWakeWordStatus();
+          };
+        }
+      }
+    } catch {}
 
     try {
       const wwResp = await chrome.runtime.sendMessage({ type: 'YOGI_GET_WAKEWORD_STATE' }).catch(() => null);

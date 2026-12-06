@@ -41,8 +41,18 @@ globalThis.YogiContent.VoiceClient = (() => {
   async function stop() {
     startedLocally = false;
     if (state === 'idle') return;
-    emit({ state: 'idle' });
+    emit({ state: 'idle', ended: true, muted: false, micLevel: 0 });
     await chrome.runtime.sendMessage({ type: 'YOGI_VOICE_STOP' }).catch(() => {});
+  }
+
+  async function setMuted(nextMuted) {
+    const muted = Boolean(nextMuted);
+    const resp = await chrome.runtime.sendMessage({ type: 'YOGI_VOICE_MUTE', muted }).catch(() => null);
+    if (resp?.ok) {
+      emit({ state, muted: Boolean(resp.muted), micLevel: resp.muted ? 0 : undefined });
+      return Boolean(resp.muted);
+    }
+    return muted;
   }
 
   function toggle() {
@@ -53,7 +63,13 @@ globalThis.YogiContent.VoiceClient = (() => {
   function handleBackgroundEvent(msg) {
     if (msg.state === 'ended') {
       startedLocally = false;
-      emit({ state: 'idle', ended: true });
+      emit({
+        state: 'idle',
+        ended: true,
+        muted: false,
+        micLevel: 0,
+        surface: msg.surface,
+      });
     } else {
       if (msg.state === 'error') startedLocally = false;
       emit({
@@ -61,6 +77,10 @@ globalThis.YogiContent.VoiceClient = (() => {
         transcript: msg.transcript,
         assistantTranscriptDone: msg.assistantTranscriptDone,
         userTranscript: msg.userTranscript,
+        micLevel: msg.micLevel,
+        muted: msg.muted,
+        surface: msg.surface,
+        handoff: msg.handoff,
         error: msg.error,
       });
     }
@@ -79,6 +99,7 @@ globalThis.YogiContent.VoiceClient = (() => {
     subscribe,
     start,
     stop,
+    setMuted,
     toggle,
     handleBackgroundEvent,
   });

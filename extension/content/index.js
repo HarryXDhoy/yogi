@@ -688,9 +688,17 @@
       return true;
     }
 
+    if (msg.type === 'YOGI_SIDEPANEL_STATE') {
+      if (msg.open) {
+        CompanionPanel.handleSidePanelOpened?.();
+      }
+      sendResponse({ ok: true });
+      return false;
+    }
+
     if (msg.type === 'YOGI_VOICE_EVENT') {
       VoiceClient.handleBackgroundEvent(msg);
-      if (msg.state === 'ended' || msg.state === 'error') {
+      if (msg.state === 'ended' || msg.state === 'error' || msg.surface === 'bottom_bar') {
         Overlay.hideVoiceSubtitle?.();
       } else {
         const transcript = (typeof msg.transcript === 'string' && msg.transcript.trim())

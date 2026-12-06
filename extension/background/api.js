@@ -61,6 +61,19 @@ export function requestRealtimeSession({ sessionId, locale, voice, pageContext, 
   );
 }
 
+export function requestWakeWordCheck({ audioBase64, mimeType = 'audio/webm', locale = 'ko', signal } = {}) {
+  return authenticatedPost(
+    API_PATH,
+    {
+      action: 'wake_check',
+      audioBase64,
+      mimeType,
+      locale,
+    },
+    { signal, timeout: 12_000 }
+  );
+}
+
 export function requestCheckout({
   tier = 'pro',
   months = 1,

@@ -478,4 +478,10 @@ globalThis.YogiI18nLocales.ko = Object.freeze({
   turboModeOff: '꺼짐 (기본 · 민감 작업은 확인 후 실행)',
   turboPillText: 'TURBO',
   turboPillTip: '터보 모드 켜짐 — 확인 카드 없이 바로 실행 중 (클릭해 설정 열기)',
+
+  // v2.6 Slice 1: Wake-word & Live Voice
+  wakeWordGrantEnableBtn: '마이크 권한 허용 및 호출 대기 켜기',
+  wakeWordGrantingBtn: '마이크 권한 확인 중...',
+  liveDockOpenPanel: '패널 열기',
+  liveDockAriaLabel: '요기 실시간 음성 대화',
 });

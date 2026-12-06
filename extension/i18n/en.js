@@ -478,4 +478,10 @@ globalThis.YogiI18nLocales.en = Object.freeze({
   turboModeOff: 'Off (Default · Confirm before sensitive actions)',
   turboPillText: 'TURBO',
   turboPillTip: 'Turbo Mode is on — executing without confirmation cards (click to open Settings)',
+
+  // v2.6 Slice 1: Wake-word & Live Voice
+  wakeWordGrantEnableBtn: 'Allow mic & enable wake word',
+  wakeWordGrantingBtn: 'Checking microphone...',
+  liveDockOpenPanel: 'Open Panel',
+  liveDockAriaLabel: 'Yogi live voice chat',
 });

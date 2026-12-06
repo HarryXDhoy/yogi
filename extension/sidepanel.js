@@ -2740,7 +2740,7 @@
       }
     } catch {}
     if (micPermState === 'prompt' || micPermState === 'denied') {
-      chrome.runtime.sendMessage({ type: 'YOGI_OPEN_SETTINGS', section: 'wakeword' }).catch(() => {
+      chrome.runtime.sendMessage({ type: 'YOGI_OPEN_SETTINGS', section: 'wakeWordSection' }).catch(() => {
         chrome.runtime.openOptionsPage();
       });
       return;
@@ -2751,30 +2751,34 @@
           const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
           stream?.getTracks?.().forEach?.((track) => track.stop?.());
         } else {
-          chrome.runtime.sendMessage({ type: 'YOGI_OPEN_SETTINGS', section: 'wakeword' }).catch(() => {
+          chrome.runtime.sendMessage({ type: 'YOGI_OPEN_SETTINGS', section: 'wakeWordSection' }).catch(() => {
             chrome.runtime.openOptionsPage();
           });
           return;
         }
       } catch {
-        chrome.runtime.sendMessage({ type: 'YOGI_OPEN_SETTINGS', section: 'wakeword' }).catch(() => {
+        chrome.runtime.sendMessage({ type: 'YOGI_OPEN_SETTINGS', section: 'wakeWordSection' }).catch(() => {
           chrome.runtime.openOptionsPage();
         });
         return;
       }
     }
     const resp = await chrome.runtime.sendMessage({ type: 'YOGI_WAKEWORD_ENABLE', locale }).catch(() => null);
-    if (resp?.ok) {
+    if (resp?.state === 'permission_required' || resp?.code === 'permission_required') {
+      wakeWordState = {
+        enabled: false,
+        state: 'permission_required',
+        error: resp?.error || 'permission_required',
+      };
+      chrome.runtime.sendMessage({ type: 'YOGI_OPEN_SETTINGS', section: 'wakeWordSection' }).catch(() => {
+        chrome.runtime.openOptionsPage();
+      });
+    } else if (resp?.ok) {
       wakeWordState = {
         enabled: resp.state === 'listening' || resp.state === 'paused_for_voice',
         state: resp.state || 'listening',
         error: resp.error || '',
       };
-      if (resp.state === 'permission_required') {
-        chrome.runtime.sendMessage({ type: 'YOGI_OPEN_SETTINGS', section: 'wakeword' }).catch(() => {
-          chrome.runtime.openOptionsPage();
-        });
-      }
     }
     renderWakeWordBtn();
   });

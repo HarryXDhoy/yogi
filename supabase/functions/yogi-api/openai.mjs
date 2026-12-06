@@ -12,6 +12,21 @@ import { AGENT_TOOLS, TOOL_NAMES, buildAgentInstructions } from './tools.mjs';
 const MAX_RESPONSE_BYTES = 256 * 1024;
 const MAX_IMAGE_RESPONSE_BYTES = 12 * 1024 * 1024;
 export const MAX_CONTAINER_FILE_BYTES = 8 * 1024 * 1024;
+export const MAX_WAKE_AUDIO_BYTES = 256 * 1024;
+export const WAKE_TRANSCRIBE_MODEL = 'gpt-4o-mini-transcribe';
+export const WAKE_TRANSCRIBE_PROMPT = '요기야, 요기, Hey Yogi';
+const ALLOWED_WAKE_AUDIO_MIME = Object.freeze({
+  'audio/webm': 'webm',
+  'audio/ogg': 'ogg',
+  'audio/mp4': 'm4a',
+  'audio/m4a': 'm4a',
+  'audio/mpeg': 'mp3',
+  'audio/mp3': 'mp3',
+  'audio/wav': 'wav',
+  'audio/wave': 'wav',
+  'audio/x-wav': 'wav',
+  'audio/flac': 'flac',
+});
 const REASONING_MODEL_RE = /^(?:gpt-[56]|o[134])/i;
 const ALLOWED_IMAGE_SIZES = new Set(['1024x1024', '1536x1024', '1024x1536']);
 const ALLOWED_IMAGE_QUALITIES = new Set(['low', 'medium', 'high', 'auto']);
@@ -851,5 +866,114 @@ export async function runCodeInterpreter({
     summary,
     files,
     usage: reply?.usage || null,
+  };
+}
+
+function decodeWakeAudioBase64(rawAudio) {
+  if (typeof rawAudio !== 'string' || !rawAudio.trim()) {
+    throw problem(400, 'invalid', '음성 데이터가 비어 있어요.');
+  }
+  let raw = rawAudio.trim();
+  let detectedMime = '';
+  const dataUriMatch = /^data:([^;,\s]+)(?:;[^,]*)?;base64,(.+)$/i.exec(raw);
+  if (dataUriMatch) {
+    detectedMime = dataUriMatch[1].toLowerCase();
+    raw = dataUriMatch[2];
+  }
+  const cleanB64 = raw.replace(/\s+/g, '');
+  if (!cleanB64 || cleanB64.length % 4 === 1 || !/^[A-Za-z0-9+/]*={0,2}$/.test(cleanB64)) {
+    throw problem(400, 'invalid', '음성 데이터 형식이 올바르지 않아요.');
+  }
+  const padding = cleanB64.endsWith('==') ? 2 : (cleanB64.endsWith('=') ? 1 : 0);
+  const estimatedBytes = Math.floor((cleanB64.length * 3) / 4) - padding;
+  if (estimatedBytes <= 0) {
+    throw problem(400, 'invalid', '음성 데이터가 비어 있어요.');
+  }
+  if (estimatedBytes > MAX_WAKE_AUDIO_BYTES) {
+    throw problem(413, 'audio_too_large', '호출 확인용 음성 크기가 허용 범위(256KB)를 초과했어요.');
+  }
+  let binary;
+  try {
+    binary = atob(cleanB64);
+  } catch {
+    throw problem(400, 'invalid', '음성 데이터 형식이 올바르지 않아요.');
+  }
+  if (binary.length === 0 || binary.length > MAX_WAKE_AUDIO_BYTES) {
+    throw problem(413, 'audio_too_large', '호출 확인용 음성 크기가 허용 범위(256KB)를 초과했어요.');
+  }
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return { bytes, detectedMime };
+}
+
+export async function runWakeWordCheck({
+  config,
+  audioBase64,
+  mimeType = 'audio/webm',
+  locale = 'ko',
+  send = fetch,
+  signal,
+}) {
+  assertOpenAIConfig(config);
+  const { bytes, detectedMime } = decodeWakeAudioBase64(audioBase64);
+  const rawMime = typeof mimeType === 'string' && mimeType.trim()
+    ? mimeType.split(';')[0].trim().toLowerCase()
+    : (detectedMime || 'audio/webm');
+  const safeMime = Object.hasOwn(ALLOWED_WAKE_AUDIO_MIME, rawMime) ? rawMime : 'audio/webm';
+  const ext = ALLOWED_WAKE_AUDIO_MIME[safeMime] || 'webm';
+
+  const form = new FormData();
+  form.append('file', new Blob([bytes], { type: safeMime }), `wake.${ext}`);
+  form.append('model', WAKE_TRANSCRIBE_MODEL);
+  form.append('prompt', WAKE_TRANSCRIBE_PROMPT);
+  form.append('language', locale === 'en' ? 'en' : 'ko');
+  form.append('response_format', 'json');
+
+  const effectiveSignal = signal
+    ? AbortSignal.any([signal, AbortSignal.timeout(12_000)])
+    : AbortSignal.timeout(12_000);
+
+  let res;
+  try {
+    res = await send(config.baseUrl + '/audio/transcriptions', {
+      method: 'POST',
+      headers: {
+        authorization: 'Bearer ' + config.apiKey,
+      },
+      body: form,
+      redirect: 'error',
+      cache: 'no-store',
+      signal: effectiveSignal,
+    });
+  } catch {
+    throw problem(503, 'network', '음성 호출 확인 서버에 연결하지 못했어요.');
+  }
+
+  if (res.status === 402) {
+    throw problem(503, 'provider_billing', '요기 운영자가 OpenAI 결제 상태를 확인해야 해요.');
+  }
+  if (res.status === 429) {
+    throw problem(503, 'provider_busy', '음성 호출 확인 요청이 몰렸어요. 잠시 후 다시 시도해 주세요.');
+  }
+  if ([401, 403, 404].includes(res.status)) {
+    throw problem(503, 'setup', '운영자가 OpenAI 음성 인식 설정을 확인해야 해요.');
+  }
+  if (!res.ok) {
+    throw problem(502, 'network', '음성 호출 확인 응답을 받지 못했어요.');
+  }
+
+  const rawText = await readLimitedText(res, 32 * 1024);
+  let reply;
+  try {
+    reply = JSON.parse(rawText);
+  } catch {
+    throw problem(502, 'invalid', '음성 호출 확인 응답을 해석하지 못했어요.');
+  }
+  const transcript = typeof reply?.text === 'string' ? reply.text.trim().slice(0, 300) : '';
+  return {
+    transcript,
+    model: WAKE_TRANSCRIBE_MODEL,
   };
 }

@@ -472,6 +472,11 @@ kbd {
   box-shadow: 0 0 0 1.5px var(--gb-accent-yogi-border, var(--gb-accent-yogi)), 0 0 18px var(--gb-accent-yogi-glow);
 }
 
+.wakeword-grant-btn {
+  margin-top: 8px;
+  align-self: flex-start;
+}
+
 .gb-switch {
   position: relative;
   display: inline-flex;

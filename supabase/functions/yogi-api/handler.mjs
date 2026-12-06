@@ -25,6 +25,7 @@ import {
   runAgentStep,
   runCodeInterpreter,
   runImageGeneration,
+  runWakeWordCheck,
   runWebSearch,
 } from './openai.mjs';
 import { mintRealtimeSession } from './realtime.mjs';
@@ -367,6 +368,28 @@ export function createHandler(env, send = fetch) {
   const storeId = env('YOGI_WEBSTORE_EXTENSION_ID')?.trim();
   if (/^[a-p]{32}$/.test(storeId || '')) {
     allowedOrigins.add('chrome-extension://' + storeId);
+  }
+  const wakeCheckHitsByUser = new Map();
+  const rawWakeCap = Number(env('YOGI_WAKE_CHECK_PER_MIN'));
+  const wakeCheckPerMinuteCap = Number.isInteger(rawWakeCap) && rawWakeCap > 0 ? rawWakeCap : 20;
+
+  function enforceWakeCheckRateLimit(userId) {
+    const now = Date.now();
+    const cutoff = now - 60_000;
+    if (wakeCheckHitsByUser.size > 1000) {
+      for (const [uid, times] of wakeCheckHitsByUser.entries()) {
+        const active = times.filter((ts) => ts > cutoff);
+        if (active.length) wakeCheckHitsByUser.set(uid, active);
+        else wakeCheckHitsByUser.delete(uid);
+      }
+    }
+    const existing = (wakeCheckHitsByUser.get(userId) || []).filter((ts) => ts > cutoff);
+    if (existing.length >= wakeCheckPerMinuteCap) {
+      wakeCheckHitsByUser.set(userId, existing);
+      throw problem(429, 'rate_limited', '음성 호출 확인 요청이 잠시 너무 많아요. 잠시 후 다시 시도해 주세요.');
+    }
+    existing.push(now);
+    wakeCheckHitsByUser.set(userId, existing);
   }
 
   return async function handle(request) {
@@ -1033,6 +1056,24 @@ export function createHandler(env, send = fetch) {
             send,
             userId: user.userId,
             body: { ...body, turboMode },
+            signal: request.signal,
+          });
+          return json(result);
+        }
+
+        case 'wake_check': {
+          enforceWakeCheckRateLimit(user.userId);
+          const activeConfig = resolveOpenAIConfig(env, 'free') || resolveOpenAIConfig(env, 'pro');
+          if (!activeConfig) {
+            throw problem(503, 'setup', '운영자가 OpenAI API 설정을 확인해야 해요.');
+          }
+          const locale = body.locale === 'en' ? 'en' : 'ko';
+          const result = await runWakeWordCheck({
+            config: activeConfig,
+            audioBase64: body.audioBase64,
+            mimeType: body.mimeType,
+            locale,
+            send,
             signal: request.signal,
           });
           return json(result);
