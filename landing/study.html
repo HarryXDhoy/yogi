@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>요기 스터디 플레이그라운드 · 공부·과제·그래프 연습</title>
-<meta name="description" content="구글 클래스룸 과제 카드, 편집 가능한 문서 초안, 함수 그래프 캔버스 위에서 요기를 바로 연습해 보세요.">
+<title>요기 플레이그라운드 · 공부·문서·그래프 연습</title>
+<meta name="description" content="과제 체크리스트, 편집 가능한 문서 초안, 함수 그래프 캔버스 위에서 요기를 바로 연습해 보세요.">
 <link rel="icon" href="assets/logo.png">
 <script>
   (() => {
@@ -28,179 +28,162 @@
   :root,
   [data-theme="dark"] {
     color-scheme: dark;
-    --pk-bg-canvas: #161619;
-    --pk-surface: rgba(34, 34, 40, 0.78);
-    --pk-surface-solid: #222228;
-    --pk-surface-subtle: rgba(46, 46, 54, 0.75);
-    --pk-ink-primary: #f2f2f6;
-    --pk-ink-secondary: #a0a0ae;
-    --pk-border: rgba(255, 255, 255, 0.09);
-    --pk-shadow-card: 0 14px 36px -10px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.08);
-    --pk-yogi: #885cf5;
-    --pk-yogi-soft: rgba(136, 92, 245, 0.20);
-    --pk-yogi-ink: #cbb8ff;
-    --pk-done: #34c759;
-    --pk-done-soft: rgba(52, 199, 89, 0.16);
-    --pk-blue: #4da3ff;
-    --pk-coral: #ff7a6b;
-    --pk-ease: cubic-bezier(0.22, 1, 0.36, 1);
+    --bg: #161619;
+    --surface: rgba(34, 34, 40, 0.78);
+    --surface-solid: #222228;
+    --stage: rgba(46, 46, 54, 0.72);
+    --elevated: #282830;
+    --border: rgba(255, 255, 255, 0.085);
+    --line-strong: rgba(255, 255, 255, 0.15);
+    --ink: #f2f2f6;
+    --muted: #9c9cab;
+    --dim: #757584;
+    --yogi: #885cf5;
+    --yogi-soft: rgba(155, 123, 255, 0.2);
+    --yogi-ink: #cbb8ff;
+    --done: #34c759;
+    --done-soft: rgba(52, 199, 89, 0.15);
+    --shadow-card: 0 14px 36px -12px rgba(0, 0, 0, 0.44), inset 0 1px 0 rgba(255, 255, 255, 0.07);
+    --blur: blur(22px) saturate(160%);
+    --ease: cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   [data-theme="light"] {
     color-scheme: light;
-    --pk-bg-canvas: #fbfbf9;
-    --pk-surface: rgba(255, 255, 255, 0.78);
-    --pk-surface-solid: #ffffff;
-    --pk-surface-subtle: rgba(242, 241, 237, 0.85);
-    --pk-ink-primary: #1f1f23;
-    --pk-ink-secondary: #666670;
-    --pk-border: rgba(31, 31, 35, 0.08);
-    --pk-shadow-card: 0 10px 30px -8px rgba(31, 31, 35, 0.08), 0 2px 6px rgba(31, 31, 35, 0.04), inset 0 1px 0 rgba(255, 255, 255, 0.85);
-    --pk-yogi: #885cf5;
-    --pk-yogi-soft: rgba(136, 92, 245, 0.11);
-    --pk-yogi-ink: #6a3fe0;
-    --pk-done: #28a745;
-    --pk-done-soft: rgba(52, 199, 89, 0.13);
-    --pk-blue: #2f7df6;
-    --pk-coral: #e85848;
+    --bg: #fbfbf9;
+    --surface: rgba(255, 255, 255, 0.78);
+    --surface-solid: #ffffff;
+    --stage: rgba(242, 241, 237, 0.86);
+    --elevated: #ffffff;
+    --border: rgba(31, 31, 35, 0.08);
+    --line-strong: rgba(31, 31, 35, 0.14);
+    --ink: #1f1f23;
+    --muted: #666670;
+    --dim: #8c8c96;
+    --yogi: #885cf5;
+    --yogi-soft: rgba(136, 92, 245, 0.12);
+    --yogi-ink: #6a3fe0;
+    --done: #28a745;
+    --done-soft: rgba(52, 199, 89, 0.13);
+    --shadow-card: 0 10px 30px -10px rgba(31, 31, 35, 0.08), 0 2px 6px rgba(31, 31, 35, 0.03), inset 0 1px 0 rgba(255, 255, 255, 0.88);
+    --blur: blur(22px) saturate(165%);
   }
 
   *, *::before, *::after { box-sizing: border-box; }
-  html { background: var(--pk-bg-canvas); }
+  html { background: var(--bg); }
   body {
     margin: 0;
     min-height: 100vh;
     background:
-      radial-gradient(620px 440px at 14% 12%, rgba(136, 92, 245, 0.11) 0%, transparent 70%),
-      radial-gradient(540px 400px at 88% 18%, rgba(77, 163, 255, 0.10) 0%, transparent 72%),
-      radial-gradient(500px 380px at 78% 88%, rgba(77, 196, 142, 0.09) 0%, transparent 72%),
-      var(--pk-bg-canvas);
-    color: var(--pk-ink-primary);
+      radial-gradient(660px 460px at 16% 8%, rgba(136, 92, 245, 0.08) 0%, transparent 72%),
+      radial-gradient(560px 420px at 86% 14%, rgba(77, 163, 255, 0.06) 0%, transparent 72%),
+      var(--bg);
+    color: var(--ink);
     font: 15px/1.6 -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Pretendard Variable', 'Pretendard', 'Noto Sans KR', 'Segoe UI', sans-serif;
     letter-spacing: -0.015em;
     word-break: keep-all;
+    overflow-wrap: anywhere;
     -webkit-font-smoothing: antialiased;
-    transition: background 240ms var(--pk-ease), color 240ms var(--pk-ease);
+    transition: background 240ms var(--ease), color 240ms var(--ease);
+    overflow-x: hidden;
   }
   a { color: inherit; text-decoration: none; }
   h1, h2, h3, p { margin: 0; }
-  .wrap { max-width: 1180px; margin: 0 auto; padding: 0 24px; }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 0 24px; }
 
-  /* Sticky Pickle Glass Header */
+  /* Minimal Sticky Nav */
   .nav {
     position: sticky;
     top: 0;
     z-index: 40;
-    backdrop-filter: blur(22px) saturate(165%);
-    -webkit-backdrop-filter: blur(22px) saturate(165%);
-    background: color-mix(in srgb, var(--pk-bg-canvas) 82%, transparent);
-    border-bottom: 1px solid var(--pk-border);
+    backdrop-filter: var(--blur);
+    -webkit-backdrop-filter: var(--blur);
+    background: color-mix(in srgb, var(--bg) 82%, transparent);
+    border-bottom: 1px solid var(--border);
   }
   .nav-inner {
-    height: 62px;
+    height: 64px;
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 14px;
+    gap: 16px;
   }
   .brand {
     display: inline-flex;
     align-items: center;
-    gap: 10px;
-    font-size: 16.5px;
+    gap: 9px;
+    font-size: 17px;
     font-weight: 750;
     letter-spacing: -0.03em;
   }
-  .brand-tag {
-    padding: 3px 10px;
-    border-radius: 999px;
-    background: var(--pk-yogi-soft);
-    color: var(--pk-yogi-ink);
-    font-size: 11.5px;
-    font-weight: 700;
+  .nav-links {
+    display: flex;
+    align-items: center;
+    gap: 26px;
+    font-size: 14px;
+    font-weight: 550;
+    color: var(--muted);
   }
+  .nav-links a { transition: color 160ms ease; }
+  .nav-links a:hover { color: var(--ink); }
   .nav-actions {
     display: flex;
     align-items: center;
     gap: 8px;
   }
-  .pill-btn {
+  .lang-link {
     display: inline-flex;
     align-items: center;
-    justify-content: center;
-    gap: 6px;
     height: 36px;
-    padding: 0 14px;
-    border-radius: 999px;
-    border: 1px solid var(--pk-border);
-    background: var(--pk-surface);
-    backdrop-filter: blur(18px);
-    -webkit-backdrop-filter: blur(18px);
-    color: var(--pk-ink-primary);
-    font: inherit;
+    padding: 0 13px;
+    border-radius: 9999px;
+    border: 1px solid var(--line-strong);
+    background: var(--surface);
     font-size: 13px;
     font-weight: 600;
-    cursor: pointer;
-    box-shadow: var(--pk-shadow-card);
-    transition: transform 160ms var(--pk-ease), background 160ms var(--pk-ease);
+    color: var(--muted);
+    transition: color 160ms ease, background 160ms ease;
   }
-  .pill-btn:hover { transform: translateY(-1px); background: var(--pk-surface-solid); }
-  .pill-btn:active { transform: scale(0.97); }
-  .pill-btn.primary {
-    background: linear-gradient(135deg, #9870fa, #7848e6);
-    color: #ffffff;
-    border-color: rgba(255, 255, 255, 0.2);
-  }
+  .lang-link:hover { color: var(--ink); background: var(--elevated); }
   .icon-btn {
     width: 36px;
     height: 36px;
-    padding: 0;
+    border-radius: 9999px;
+    border: 1px solid var(--line-strong);
+    background: var(--surface);
+    color: var(--ink);
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+    transition: background 160ms ease, transform 160ms var(--ease);
   }
+  .icon-btn:hover { background: var(--elevated); transform: translateY(-1px); }
+  .icon-btn:active { transform: scale(0.96); }
 
-  /* Hero / Quick Launch Bar */
+  /* Breathing Playground Header */
   .study-head {
-    padding: 28px 0 20px;
+    padding: 44px 0 28px;
     display: flex;
     flex-wrap: wrap;
     align-items: flex-end;
     justify-content: space-between;
-    gap: 18px;
+    gap: 20px;
   }
   .study-title-block {
-    max-width: 620px;
+    max-width: 580px;
     display: flex;
     flex-direction: column;
-    gap: 8px;
-  }
-  .study-kicker {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    width: fit-content;
-    padding: 5px 13px;
-    border-radius: 999px;
-    background: var(--pk-surface);
-    border: 1px solid var(--pk-border);
-    font-size: 12px;
-    font-weight: 700;
-    color: var(--pk-ink-secondary);
-  }
-  .study-kicker i {
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: var(--pk-done);
-    box-shadow: 0 0 8px var(--pk-done);
+    gap: 10px;
   }
   .study-title-block h1 {
-    font-size: clamp(26px, 3.2vw, 36px);
+    font-size: clamp(28px, 3.6vw, 40px);
     font-weight: 800;
     letter-spacing: -0.04em;
-    line-height: 1.15;
+    line-height: 1.13;
   }
   .study-title-block p {
-    font-size: 14.5px;
-    color: var(--pk-ink-secondary);
+    font-size: 15px;
+    color: var(--muted);
   }
 
   .quick-launch {
@@ -212,47 +195,45 @@
   .launch-chip {
     display: inline-flex;
     align-items: center;
-    gap: 7px;
-    height: 38px;
-    padding: 0 15px;
-    border-radius: 999px;
-    background: var(--pk-surface);
-    backdrop-filter: blur(18px);
-    border: 1px solid var(--pk-border);
-    box-shadow: var(--pk-shadow-card);
+    height: 36px;
+    padding: 0 14px;
+    border-radius: 9999px;
+    background: var(--surface);
+    backdrop-filter: var(--blur);
+    -webkit-backdrop-filter: var(--blur);
+    border: 1px solid var(--border);
     font-size: 13px;
-    font-weight: 650;
-    color: var(--pk-ink-primary);
-    transition: transform 160ms var(--pk-ease), border-color 160ms var(--pk-ease);
+    font-weight: 600;
+    color: var(--muted);
+    transition: transform 160ms var(--ease), color 160ms ease, border-color 160ms ease;
   }
-  .launch-chip:hover { transform: translateY(-1px); border-color: rgba(136, 92, 245, 0.45); }
+  .launch-chip:hover {
+    transform: translateY(-1px);
+    color: var(--ink);
+    border-color: var(--line-strong);
+  }
   .launch-chip:active { transform: scale(0.97); }
-  .launch-dot {
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-  }
 
-  /* Prompt Suggestion Bar */
+  /* Quiet Prompt Bar */
   .prompt-strip {
-    margin-bottom: 20px;
-    padding: 13px 16px;
+    margin-bottom: 26px;
+    padding: 14px 18px;
     border-radius: 20px;
-    background: var(--pk-surface);
-    backdrop-filter: blur(22px) saturate(160%);
-    -webkit-backdrop-filter: blur(22px) saturate(160%);
-    border: 1px solid var(--pk-border);
-    box-shadow: var(--pk-shadow-card);
+    background: var(--surface);
+    backdrop-filter: var(--blur);
+    -webkit-backdrop-filter: var(--blur);
+    border: 1px solid var(--border);
+    box-shadow: var(--shadow-card);
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 10px;
+    gap: 12px;
   }
   .prompt-label {
     font-size: 13px;
-    font-weight: 700;
-    color: var(--pk-yogi-ink);
+    font-weight: 650;
+    color: var(--muted);
   }
   .prompt-chips {
     display: flex;
@@ -260,113 +241,124 @@
     gap: 8px;
   }
   .prompt-chip {
-    border: 1px solid var(--pk-border);
-    background: var(--pk-surface-subtle);
-    color: var(--pk-ink-primary);
-    border-radius: 999px;
-    padding: 6px 13px;
+    border: 1px solid var(--border);
+    background: var(--stage);
+    color: var(--ink);
+    border-radius: 9999px;
+    padding: 7px 14px;
     font: inherit;
     font-size: 12.5px;
     font-weight: 600;
     cursor: pointer;
-    transition: transform 150ms var(--pk-ease), background 150ms var(--pk-ease);
+    transition: transform 150ms var(--ease), background 150ms ease, border-color 150ms ease;
   }
-  .prompt-chip:hover { background: var(--pk-surface-solid); transform: translateY(-1px); }
+  .prompt-chip:hover {
+    background: var(--elevated);
+    border-color: var(--line-strong);
+    transform: translateY(-1px);
+  }
   .prompt-chip:active { transform: scale(0.97); }
   .copy-toast {
-    font-size: 12px;
+    font-size: 12.5px;
     font-weight: 650;
-    color: var(--pk-done);
+    color: var(--done);
   }
 
-  /* 3-Module Workspace Grid */
+  /* Airy 2-Column Workspace Grid */
   .study-grid {
     display: grid;
     grid-template-columns: 0.92fr 1.08fr;
-    gap: 18px;
-    padding-bottom: 48px;
+    gap: 22px;
+    padding-bottom: 64px;
   }
   .col-stack {
     display: flex;
     flex-direction: column;
-    gap: 18px;
+    gap: 22px;
   }
   .pk-card {
-    background: var(--pk-surface);
-    backdrop-filter: blur(22px) saturate(165%);
-    -webkit-backdrop-filter: blur(22px) saturate(165%);
-    border: 1px solid var(--pk-border);
-    border-radius: 24px;
-    padding: 22px;
-    box-shadow: var(--pk-shadow-card);
+    background: var(--surface);
+    backdrop-filter: var(--blur);
+    -webkit-backdrop-filter: var(--blur);
+    border: 1px solid var(--border);
+    border-radius: 26px;
+    padding: 26px;
+    box-shadow: var(--shadow-card);
     display: flex;
     flex-direction: column;
-    gap: 14px;
+    gap: 16px;
   }
   .card-head {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 10px;
+    gap: 12px;
   }
   .card-title-wrap {
     display: flex;
-    align-items: center;
-    gap: 9px;
+    flex-direction: column;
+    gap: 2px;
   }
-  .card-badge {
-    padding: 4px 10px;
-    border-radius: 999px;
-    background: var(--pk-yogi-soft);
-    color: var(--pk-yogi-ink);
+  .card-eyebrow {
     font-size: 11.5px;
     font-weight: 700;
+    color: var(--yogi-ink);
+    letter-spacing: 0.02em;
   }
   .card-title {
-    font-size: 16.5px;
+    font-size: 17px;
     font-weight: 750;
     letter-spacing: -0.025em;
   }
+  .progress-pill {
+    padding: 4px 11px;
+    border-radius: 9999px;
+    background: var(--done-soft);
+    color: var(--done);
+    font-size: 12px;
+    font-weight: 700;
+    white-space: nowrap;
+  }
 
-  /* Module 1: Classroom Assignment Card */
+  /* Module 1: Assignment Card */
   .assign-brief {
-    padding: 14px 16px;
+    padding: 15px 17px;
     border-radius: 16px;
-    background: var(--pk-surface-subtle);
-    border: 1px solid var(--pk-border);
+    background: var(--stage);
+    border: 1px solid var(--border);
     font-size: 13.5px;
-    line-height: 1.55;
-    color: var(--pk-ink-primary);
+    line-height: 1.6;
+    color: var(--ink);
   }
   .rubric-list {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 9px;
   }
   .rubric-item {
     display: flex;
     align-items: flex-start;
     gap: 10px;
-    padding: 10px 12px;
+    padding: 11px 14px;
     border-radius: 14px;
-    background: var(--pk-surface-solid);
-    border: 1px solid var(--pk-border);
+    background: var(--surface-solid);
+    border: 1px solid var(--border);
     font-size: 13.5px;
     font-weight: 550;
     cursor: pointer;
-    transition: border-color 150ms var(--pk-ease);
+    transition: border-color 150ms ease;
   }
-  .rubric-item:hover { border-color: rgba(136, 92, 245, 0.35); }
+  .rubric-item:hover { border-color: var(--line-strong); }
   .rubric-item input {
     margin-top: 3px;
-    accent-color: var(--pk-yogi);
+    accent-color: var(--yogi);
     width: 16px;
     height: 16px;
     cursor: pointer;
   }
   .rubric-item input:checked + span {
     text-decoration: line-through;
-    color: var(--pk-ink-secondary);
+    color: var(--muted);
   }
 
   /* Module 2: Editable Student Doc Draft */
@@ -378,8 +370,8 @@
     gap: 8px;
     padding: 8px 10px;
     border-radius: 14px;
-    background: var(--pk-surface-subtle);
-    border: 1px solid var(--pk-border);
+    background: var(--stage);
+    border: 1px solid var(--border);
   }
   .doc-tool-btns {
     display: flex;
@@ -387,52 +379,54 @@
     gap: 6px;
   }
   .doc-tool-btn {
-    height: 28px;
-    padding: 0 10px;
-    border-radius: 999px;
-    border: 1px solid var(--pk-border);
-    background: var(--pk-surface-solid);
-    color: var(--pk-ink-primary);
+    height: 30px;
+    padding: 0 12px;
+    border-radius: 9999px;
+    border: 1px solid var(--border);
+    background: var(--surface-solid);
+    color: var(--ink);
     font: inherit;
     font-size: 12px;
-    font-weight: 650;
+    font-weight: 600;
     cursor: pointer;
+    transition: background 150ms ease, transform 150ms var(--ease);
   }
+  .doc-tool-btn:hover { background: var(--elevated); }
   .doc-tool-btn:active { transform: scale(0.96); }
   .doc-title-input {
     width: 100%;
     border: 0;
     outline: 0;
     background: transparent;
-    color: var(--pk-ink-primary);
+    color: var(--ink);
     font: inherit;
-    font-size: 18px;
+    font-size: 17.5px;
     font-weight: 750;
     letter-spacing: -0.025em;
-    padding: 4px 2px;
-    border-bottom: 1px solid var(--pk-border);
+    padding: 4px 2px 8px;
+    border-bottom: 1px solid var(--border);
   }
   .doc-editor {
-    min-height: 210px;
-    padding: 14px 16px;
+    min-height: 200px;
+    padding: 15px 17px;
     border-radius: 16px;
-    background: var(--pk-surface-solid);
-    border: 1px solid var(--pk-border);
-    color: var(--pk-ink-primary);
+    background: var(--surface-solid);
+    border: 1px solid var(--border);
+    color: var(--ink);
     font-size: 14px;
     line-height: 1.65;
     outline: none;
   }
   .doc-editor:focus {
-    border-color: rgba(136, 92, 245, 0.55);
-    box-shadow: 0 0 0 3px var(--pk-yogi-soft);
+    border-color: rgba(136, 92, 245, 0.52);
+    box-shadow: 0 0 0 3px var(--yogi-soft);
   }
   .doc-foot {
     display: flex;
     align-items: center;
     justify-content: space-between;
     font-size: 12px;
-    color: var(--pk-ink-secondary);
+    color: var(--dim);
   }
 
   /* Module 3: Interactive Function Graph Canvas */
@@ -440,8 +434,8 @@
     position: relative;
     border-radius: 18px;
     overflow: hidden;
-    background: var(--pk-surface-solid);
-    border: 1px solid var(--pk-border);
+    background: var(--surface-solid);
+    border: 1px solid var(--border);
   }
   #studyGraphCanvas {
     display: block;
@@ -458,35 +452,41 @@
     justify-content: space-between;
     gap: 10px;
     font-size: 12.5px;
-    color: var(--pk-ink-secondary);
+    color: var(--muted);
   }
   .legend-items {
     display: flex;
     flex-wrap: wrap;
-    gap: 12px;
+    gap: 14px;
     align-items: center;
   }
   .legend-dot {
     display: inline-block;
-    width: 9px;
-    height: 9px;
+    width: 8px;
+    height: 8px;
     border-radius: 50%;
-    margin-right: 5px;
+    margin-right: 6px;
   }
 
   @media (max-width: 940px) {
     .study-grid { grid-template-columns: 1fr; }
   }
-  @media (max-width: 520px) {
-    .wrap { padding: 0 16px; }
-    .brand-tag { display: none; }
+  @media (max-width: 640px) {
+    .nav-links { display: none; }
+  }
+  @media (max-width: 480px) {
+    .wrap { padding: 0 18px; }
+    .lang-link { height: 40px; }
+    .icon-btn { width: 40px; height: 40px; }
+    .study-head { padding: 32px 0 22px; }
+    .pk-card { padding: 20px; border-radius: 22px; }
   }
 </style>
 </head>
 <body>
   <header class="nav">
     <div class="wrap nav-inner">
-      <a class="brand" href="index.html">
+      <a class="brand" href="/">
         <svg class="yogi-brand-mark" width="26" height="26" viewBox="0 0 32 32" fill="none" aria-hidden="true">
           <defs>
             <linearGradient id="studyLogoGrad" x1="5" y1="4.5" x2="26.5" y2="27.5" gradientUnits="userSpaceOnUse">
@@ -505,14 +505,17 @@
           <rect x="14.7" y="10.55" width="2.5" height="4.85" rx="1.25" fill="#ffffff"/>
         </svg>
         <span>요기</span>
-        <span class="brand-tag">Study Playground</span>
       </a>
 
+      <nav class="nav-links" aria-label="Primary">
+        <a href="/">홈</a>
+        <a href="/#pricing">가격</a>
+        <a href="/feedback" target="_blank" rel="noopener noreferrer">개선 의견</a>
+      </nav>
+
       <div class="nav-actions">
-        <a class="pill-btn" href="index.html">홈</a>
-        <a class="pill-btn" href="/feedback" target="_blank" rel="noopener noreferrer">개선 의견</a>
-        <a class="pill-btn" data-language-link href="?lang=en">English</a>
-        <button type="button" class="pill-btn icon-btn" id="themeToggle" title="테마 전환" aria-label="테마 전환">
+        <a class="lang-link" data-language-link href="?lang=en">English</a>
+        <button type="button" class="icon-btn" id="themeToggle" title="테마 전환" aria-label="테마 전환">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
         </button>
       </div>
@@ -522,24 +525,14 @@
   <main class="wrap">
     <section class="study-head">
       <div class="study-title-block">
-        <span class="study-kicker"><i></i><span>로그인 없이 바로 연습하는 학생 플레이그라운드</span></span>
         <h1>과제, 문서 초안, 그래프 작도를 한 화면에서.</h1>
         <p>오른쪽 상단 크롬 툴바에서 요기 사이드 패널을 열고 아래 과제·문서·그래프를 바로 시켜보세요.</p>
       </div>
 
       <div class="quick-launch" aria-label="실제 학습 사이트 바로 열기">
-        <a class="launch-chip" href="https://docs.google.com" target="_blank" rel="noopener noreferrer">
-          <span class="launch-dot" style="background:#4da3ff"></span>
-          <span>Google Docs 열기</span>
-        </a>
-        <a class="launch-chip" href="https://classroom.google.com" target="_blank" rel="noopener noreferrer">
-          <span class="launch-dot" style="background:#34c759"></span>
-          <span>Google Classroom 열기</span>
-        </a>
-        <a class="launch-chip" href="https://www.geogebra.org/calculator" target="_blank" rel="noopener noreferrer">
-          <span class="launch-dot" style="background:#885cf5"></span>
-          <span>GeoGebra 열기</span>
-        </a>
+        <a class="launch-chip" href="https://docs.google.com" target="_blank" rel="noopener noreferrer">Google Docs 열기</a>
+        <a class="launch-chip" href="https://classroom.google.com" target="_blank" rel="noopener noreferrer">Google Classroom 열기</a>
+        <a class="launch-chip" href="https://www.geogebra.org/calculator" target="_blank" rel="noopener noreferrer">GeoGebra 열기</a>
       </div>
     </section>
 
@@ -555,14 +548,14 @@
 
     <section class="study-grid">
       <div class="col-stack">
-        <!-- Module 1: Classroom Assignment Card -->
+        <!-- Module 1: Assignment Brief & Checklist -->
         <article class="pk-card" id="studyAssignmentCard">
           <div class="card-head">
             <div class="card-title-wrap">
-              <span class="card-badge">Classroom 과제</span>
+              <span class="card-eyebrow">Classroom 과제</span>
               <h2 class="card-title">미적분 · 경제학 4주차 실습 과제</h2>
             </div>
-            <span class="card-badge" id="studyRubricProgress" style="background:var(--pk-done-soft);color:var(--pk-done)">0 / 3 완료</span>
+            <span class="progress-pill" id="studyRubricProgress">0 / 3 완료</span>
           </div>
 
           <div class="assign-brief">
@@ -590,7 +583,7 @@
         <article class="pk-card">
           <div class="card-head">
             <div class="card-title-wrap">
-              <span class="card-badge" style="background:rgba(77,163,255,0.16);color:var(--pk-blue)">Docs 초안</span>
+              <span class="card-eyebrow">Docs 초안</span>
               <h2 class="card-title">편집 가능한 학생 문서 초안</h2>
             </div>
             <button type="button" class="doc-tool-btn" id="studyDocResetBtn">초기화</button>
@@ -601,7 +594,7 @@
               <button type="button" class="doc-tool-btn" data-doc-cmd="bold">굵게</button>
               <button type="button" class="doc-tool-btn" data-doc-cmd="insertUnorderedList">• 목록</button>
             </div>
-            <span style="font-size:12px;color:var(--pk-ink-secondary)">요기가 직접 내용을 쓸 수 있어요</span>
+            <span style="font-size:12px;color:var(--muted)">요기가 직접 내용을 쓸 수 있어요</span>
           </div>
 
           <input type="text" class="doc-title-input" id="studyDocTitle" value="4주차 과제: 삼차함수 극값과 도함수 분석" aria-label="문서 제목">
@@ -622,7 +615,7 @@
       <article class="pk-card">
         <div class="card-head">
           <div class="card-title-wrap">
-            <span class="card-badge" style="background:rgba(255,122,107,0.16);color:var(--pk-coral)">Canvas 그래프</span>
+            <span class="card-eyebrow">Canvas 그래프</span>
             <h2 class="card-title">함수 그래프 · f(x) = x³ − 3x</h2>
           </div>
           <div style="display:flex;gap:8px">
@@ -652,12 +645,10 @@
   <script>
     (() => {
       const root = document.documentElement;
-      const validTheme = (v) => v === 'dark' || v === 'light';
       const darkMedia = typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-color-scheme: dark)') : null;
       const isEn = () => (globalThis.YogiSiteLang === 'en' || root.lang === 'en');
 
-      const themeBtn = document.getElementById('themeToggle');
-      themeBtn?.addEventListener('click', () => {
+      document.getElementById('themeToggle')?.addEventListener('click', () => {
         const next = root.dataset.theme === 'dark' ? 'light' : 'dark';
         root.dataset.theme = next;
         try { localStorage.setItem('yogi.theme', next); } catch {}
@@ -754,7 +745,6 @@
         ctx.fillStyle = isDark ? '#1d1d23' : '#ffffff';
         ctx.fillRect(0, 0, w, h);
 
-        // Grid lines
         ctx.lineWidth = 1;
         ctx.strokeStyle = isDark ? 'rgba(255,255,255,0.07)' : 'rgba(31,31,35,0.07)';
         for (let gx = -3; gx <= 3; gx++) {
@@ -766,14 +756,12 @@
           ctx.beginPath(); ctx.moveTo(0, py); ctx.lineTo(w, py); ctx.stroke();
         }
 
-        // Axes
         const [ox, oy] = toPx(0, 0, w, h);
         ctx.lineWidth = 1.6;
         ctx.strokeStyle = isDark ? 'rgba(255,255,255,0.28)' : 'rgba(31,31,35,0.28)';
         ctx.beginPath(); ctx.moveTo(0, oy); ctx.lineTo(w, oy); ctx.stroke();
         ctx.beginPath(); ctx.moveTo(ox, 0); ctx.lineTo(ox, h); ctx.stroke();
 
-        // Axis numbers
         ctx.fillStyle = isDark ? '#a0a0ae' : '#666670';
         ctx.font = '600 12px -apple-system, BlinkMacSystemFont, sans-serif';
         for (const gx of [-3, -2, -1, 1, 2, 3]) {
@@ -785,7 +773,6 @@
           ctx.fillText(String(gy), ox + 8, py + 4);
         }
 
-        // Plot f(x) = x^3 - 3x
         ctx.save();
         ctx.lineWidth = 3.2;
         ctx.strokeStyle = '#885cf5';
@@ -802,7 +789,6 @@
         ctx.stroke();
         ctx.restore();
 
-        // Extrema markers (-1, 2) and (1, -2)
         for (const [ex, ey, label] of [[-1, 2, '(-1, 2)'], [1, -2, '(1, -2)']]) {
           const [px, py] = toPx(ex, ey, w, h);
           ctx.fillStyle = 'rgba(255, 122, 107, 0.22)';
@@ -814,7 +800,6 @@
           ctx.fillText(label, px + 11, ey > 0 ? py - 6 : py + 15);
         }
 
-        // Optional f'(x) = 3x^2 - 3 reference overlay
         if (showDerivativeExample) {
           ctx.save();
           ctx.setLineDash([8, 6]);
@@ -832,7 +817,6 @@
           ctx.restore();
         }
 
-        // Freehand user / Yogi strokes
         ctx.save();
         ctx.lineWidth = 3;
         ctx.strokeStyle = '#34c759';
