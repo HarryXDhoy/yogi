@@ -94,34 +94,25 @@
     <div class="sp-main">
       <header class="sp-header">
         <div class="sp-brand">
-          <button type="button" class="gb-icon-btn sp-rail-toggle-btn" id="spRailToggleBtn" aria-expanded="true" title="팀메이트 레일 접기" aria-label="팀메이트 레일 접기">
+          <button type="button" class="gb-icon-btn sp-rail-toggle-btn" id="spRailToggleBtn" aria-expanded="false" title="팀메이트 레일 펼치기" aria-label="팀메이트 레일 펼치기" hidden>
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><line x1="9" y1="4" x2="9" y2="20"/></svg>
             <span class="sp-rail-toggle-count" id="spRailCountBadge" hidden></span>
           </button>
           <button type="button" class="sp-avatar-btn" id="spAvatarBtn" title="Character Studio" aria-label="Character Studio"></button>
           <span class="pk-live-dot sp-presence-dot" id="spPresenceDot" data-live="false" aria-hidden="true"></span>
-          <span class="sp-title-wrap">
-            <span class="sp-title" id="spBrandTitle" data-i18n="brand">요기</span>
-            <span class="sp-contact-sub" id="spContactSub" data-i18n="spStatusReady">요기 · 대기 중</span>
-            <span class="sp-role-chip" id="spRoleChip" hidden></span>
-          </span>
-          <span class="gb-chip" id="spStatusChip" data-state="idle">
-            <span class="gb-chip-dot"></span>
-            <span id="spStatusText" data-i18n="statusIdle">대기 중</span>
-          </span>
+          <span class="sp-title" id="spBrandTitle" data-i18n="brand">요기</span>
         </div>
         <div class="sp-actions">
-          <button type="button" class="sp-turbo-pill" id="spTurboPill" data-i18n="turboPillText" title="Turbo Mode" hidden>TURBO</button>
-          <button type="button" class="sp-plan-pill" id="spPlanBtn" title="Plan">...</button>
+          <button type="button" class="sp-plan-pill" id="spPlanBtn" title="Plan" hidden></button>
           <button type="button" class="gb-icon-btn" id="spHistoryBtn" title="History" aria-label="History">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/></svg>
           </button>
-          <button type="button" class="gb-icon-btn" id="spNewTaskBtn" title="New task" aria-label="New task">
+          <button type="button" class="gb-icon-btn" id="spNewChatBtn" title="New task" aria-label="New task">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
           </button>
-          <a href="https://yogi-yogi.vercel.app/feedback" target="_blank" rel="noopener noreferrer" class="gb-icon-btn sp-feedback-btn" id="spFeedbackBtn" title="개선 의견" aria-label="개선 의견">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5Z"/></svg>
-          </a>
+          <button type="button" class="gb-icon-btn" id="spInviteBtn" title="친구 초대" aria-label="친구 초대">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 12 20 22 4 22 4 12"/><rect x="2" y="7" width="20" height="5" rx="1"/><line x1="12" y1="22" x2="12" y2="7"/><path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7Z"/><path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7Z"/></svg>
+          </button>
           <button type="button" class="gb-icon-btn" id="spSettingsBtn" title="Settings" aria-label="Settings">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>
           </button>
@@ -150,10 +141,10 @@
       <!-- Legacy Multi-Task Strip preserved hidden (superseded by Left Teammate Rail) -->
       <nav class="sp-task-strip" id="spTaskStrip" aria-label="Active tasks" hidden></nav>
 
-      <!-- Current Tab Context Bar -->
-      <div class="sp-context-bar" id="spContextBar">
+      <!-- Active Tab Context Bar (hidden by default when idle/empty) -->
+      <div class="sp-context-bar" id="spContextBar" hidden>
         <span class="sp-context-dot" id="spContextDot"></span>
-        <span class="sp-context-text" id="spContextText">...</span>
+        <span class="sp-context-text" id="spContextText"></span>
       </div>
 
       <!-- Grok Bot Persistent History Drawer -->
@@ -212,26 +203,104 @@
         <div class="sp-guide-chips" id="spGuideChips"></div>
       </section>
 
-      <!-- Pinned Composer -->
+      <!-- Pinned Minimalist Pickle Composer -->
       <form class="yogi-composer-wrap sp-composer-wrap" id="spForm">
-        <div class="sp-composer-toolbar">
-          <div class="sp-composer-toolbar-left">
-            <button type="button" class="sp-bg-toggle" id="spBgModeBtn" aria-pressed="false">
-              <span class="sp-bg-toggle-dot" aria-hidden="true"></span>
-              <span id="spBgModeLabel" data-i18n="bgModeToggle">백그라운드</span>
+        <!-- Unified + File & Tool Selector Popover -->
+        <div class="sp-plus-menu gb-enter" id="spPlusMenu" role="menu" aria-label="도구 및 파일 추가" hidden>
+          <div class="sp-plus-group">
+            <div class="sp-plus-group-label" data-i18n="plusGroupFiles">파일 · 미디어</div>
+            <button type="button" class="sp-plus-item" role="menuitem" data-plus-action="attach_file">
+              <span class="sp-plus-item-icon" aria-hidden="true">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
+              </span>
+              <span class="sp-plus-item-copy">
+                <span class="sp-plus-item-title" data-i18n="plusAddFiles">파일·이미지 첨부</span>
+              </span>
             </button>
-            <button type="button" class="sp-wakeword-btn" id="spWakeWordBtn" aria-pressed="false" data-state="off">
-              <span class="sp-wakeword-dot" aria-hidden="true"></span>
-              <span id="spWakeWordLabel">웨이크워드 꺼짐</span>
-            </button>
-            <button type="button" class="gb-info-btn" id="spWakeWordInfoBtn" data-info-key="wakeWord" aria-label="Details">?</button>
           </div>
-          <span class="sp-bg-quota-hint" id="spBgQuotaHint" hidden></span>
+          <div class="sp-plus-divider" role="separator"></div>
+          <div class="sp-plus-group">
+            <div class="sp-plus-group-label" data-i18n="plusGroupTools">요기 도구 선택</div>
+            <button type="button" class="sp-plus-item" role="menuitem" data-tool="web_search" data-selected="false">
+              <span class="sp-plus-item-icon" aria-hidden="true">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+              </span>
+              <span class="sp-plus-item-copy">
+                <span class="sp-plus-item-title" data-i18n="toolWebSearch">웹 검색</span>
+                <span class="sp-plus-item-desc" data-i18n="toolWebSearchDesc">빠른 출처 기반 백그라운드 검색</span>
+              </span>
+              <span class="sp-plus-selected-dot" aria-hidden="true"></span>
+            </button>
+            <button type="button" class="sp-plus-item" role="menuitem" data-tool="browser_auto" data-selected="false">
+              <span class="sp-plus-item-icon" aria-hidden="true">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m4 4 7.07 17 2.51-7.39L21 11.07 4 4Z"/></svg>
+              </span>
+              <span class="sp-plus-item-copy">
+                <span class="sp-plus-item-title" data-i18n="toolBrowserAuto">브라우저 직접 조작</span>
+                <span class="sp-plus-item-desc" data-i18n="toolBrowserAutoDesc">페이지 클릭·입력·탐색</span>
+              </span>
+              <span class="sp-plus-selected-dot" aria-hidden="true"></span>
+            </button>
+            <button type="button" class="sp-plus-item" role="menuitem" data-tool="draw_annotate" data-selected="false">
+              <span class="sp-plus-item-icon" aria-hidden="true">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>
+              </span>
+              <span class="sp-plus-item-copy">
+                <span class="sp-plus-item-title" data-i18n="toolDrawAnnotate">화면에 그리기·설명</span>
+                <span class="sp-plus-item-desc" data-i18n="toolDrawAnnotateDesc">화면 표시 및 손그림 안내</span>
+              </span>
+              <span class="sp-plus-selected-dot" aria-hidden="true"></span>
+            </button>
+            <button type="button" class="sp-plus-item" role="menuitem" data-tool="create_file" data-selected="false">
+              <span class="sp-plus-item-icon" aria-hidden="true">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+              </span>
+              <span class="sp-plus-item-copy">
+                <span class="sp-plus-item-title" data-i18n="toolCreateFile">문서·파일 만들기</span>
+                <span class="sp-plus-item-desc" data-i18n="toolCreateFileDesc">문서·표·PDF·텍스트 파일 생성</span>
+              </span>
+              <span class="sp-plus-selected-dot" aria-hidden="true"></span>
+            </button>
+            <button type="button" class="sp-plus-item" role="menuitem" data-tool="generate_image" data-selected="false">
+              <span class="sp-plus-item-icon" aria-hidden="true">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.09-3.09a2 2 0 0 0-2.82 0L6 21"/></svg>
+              </span>
+              <span class="sp-plus-item-copy">
+                <span class="sp-plus-item-title" data-i18n="toolGenerateImage">이미지 생성</span>
+                <span class="sp-plus-item-desc" data-i18n="toolGenerateImageDesc">AI 이미지 바로 만들기</span>
+              </span>
+              <span class="sp-plus-selected-dot" aria-hidden="true"></span>
+            </button>
+            <div class="sp-plus-divider" role="separator"></div>
+            <button type="button" class="sp-plus-item sp-plus-toggle-item" role="menuitemcheckbox" data-toggle="background" aria-checked="false">
+              <span class="sp-plus-item-icon" aria-hidden="true">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="M8 4v16"/></svg>
+              </span>
+              <span class="sp-plus-item-copy">
+                <span class="sp-plus-item-title" data-i18n="toolBackgroundMode">백그라운드 실행</span>
+                <span class="sp-plus-item-desc" data-i18n="toolBackgroundModeDesc">현재 탭 방해 없이 뒤에서 실행</span>
+              </span>
+              <span class="sp-plus-check" aria-hidden="true"></span>
+            </button>
+            <button type="button" class="sp-plus-item sp-plus-toggle-item" role="menuitemcheckbox" data-toggle="turbo" aria-checked="false">
+              <span class="sp-plus-item-icon" aria-hidden="true">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+              </span>
+              <span class="sp-plus-item-copy">
+                <span class="sp-plus-item-title" data-i18n="toolTurboMode">터보 모드</span>
+                <span class="sp-plus-item-desc" data-i18n="toolTurboModeDesc">확인 카드 없이 바로 실행</span>
+              </span>
+              <span class="sp-plus-check" aria-hidden="true"></span>
+            </button>
+          </div>
         </div>
-        <div class="sp-att-bar" id="spAttachmentBar" hidden></div>
+
+        <!-- Unified Active Chips Strip (only visible when tool, turbo, bg, quote, or attachments active) -->
+        <div class="sp-active-chips" id="spActiveChips" hidden></div>
         <div class="sp-att-error" id="spAttachmentError" hidden></div>
+
         <div class="yogi-composer sp-composer">
-          <button type="button" class="sp-attach-btn" id="spAttachBtn" aria-label="Attach file or image" title="Attach file or image">
+          <button type="button" class="sp-attach-btn" id="spAttachBtn" aria-haspopup="menu" aria-expanded="false" aria-controls="spPlusMenu" aria-label="도구 및 파일 추가" title="도구 및 파일 추가">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
           </button>
           <input type="file" id="spFileInput" multiple accept="image/*,.pdf,.docx,.txt,.md,.csv,.json,.html,.js,.ts,.py,.css,.xml" hidden>
@@ -244,6 +313,90 @@
           </button>
         </div>
       </form>
+    </div>
+
+    <!-- Minimalist Invite / Referral Modal -->
+    <div class="sp-modal-backdrop" id="spInviteModal" role="dialog" aria-modal="true" aria-labelledby="spInviteTitle" hidden>
+      <div class="sp-modal-card gb-enter">
+        <div class="sp-modal-head">
+          <div class="sp-modal-title-wrap">
+            <span class="sp-modal-icon" aria-hidden="true">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 12 20 22 4 22 4 12"/><rect x="2" y="7" width="20" height="5" rx="1"/><line x1="12" y1="22" x2="12" y2="7"/><path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7Z"/><path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7Z"/></svg>
+            </span>
+            <h3 id="spInviteTitle" data-i18n="inviteTitle">친구 초대하고 크레딧 받기</h3>
+          </div>
+          <button type="button" class="gb-icon-btn sp-modal-close" id="spInviteCloseBtn" aria-label="Close">×</button>
+        </div>
+        <p class="sp-modal-sub" data-i18n="inviteSubtitle">초대한 친구가 Pro 또는 Max 유료 구독을 시작하면 나에게 크레딧이 바로 적립돼요.</p>
+
+        <div id="spInviteLoading" class="sp-modal-loading" data-i18n="inviteLoading" hidden>초대 정보를 불러오는 중...</div>
+
+        <div id="spInviteSignedOut" class="sp-ref-signedout" hidden>
+          <p data-i18n="inviteSignInPrompt">Google로 로그인하면 내 초대 링크가 바로 생성돼요.</p>
+          <button type="button" id="spInviteSignInBtn" class="gb-btn gb-btn-sm gb-btn-primary sp-full" data-i18n="signInCta">Google로 시작하기</button>
+        </div>
+
+        <div id="spInviteContent" class="sp-ref-content" hidden>
+          <div class="sp-ref-link-row">
+            <span class="sp-ref-link-code" id="spInviteLinkText">https://yogi-yogi.vercel.app/?ref=...</span>
+            <button type="button" class="gb-btn gb-btn-sm gb-btn-primary" id="spInviteCopyBtn" data-i18n="inviteCopyLinkBtn">링크 복사</button>
+          </div>
+
+          <div class="sp-ref-stats">
+            <span class="sp-ref-stat-pill" id="spInviteQualifiedBadge">0명 완료</span>
+            <span class="sp-ref-stat-pill sp-ref-stat-muted" id="spInviteEarnedBadge">누적 적립 0 cr</span>
+          </div>
+
+          <div class="sp-ref-rule-pill" data-i18n="invitePerReferralRule">건당 Pro 1달치 (8,900 cr · 무제한)</div>
+
+          <div class="sp-ref-progress">
+            <div class="sp-ref-track">
+              <div class="sp-ref-fill" id="spInviteProgressFill" style="width: 0%"></div>
+              <span class="sp-ref-tick" style="left: 50%"></span>
+            </div>
+            <div class="sp-ref-milestones">
+              <div class="sp-ref-ms" id="spInviteMs5" data-reached="false">
+                <span class="sp-ref-ms-dot" aria-hidden="true"></span>
+                <span data-i18n="inviteProgress5">5명 · Max 1달 (18,900 cr)</span>
+              </div>
+              <div class="sp-ref-ms" id="spInviteMs10" data-reached="false">
+                <span class="sp-ref-ms-dot" aria-hidden="true"></span>
+                <span data-i18n="inviteProgress10">10명 · Max 1년 (226,800 cr)</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="sp-ref-claim-wrap" id="spInviteClaimWrap">
+            <span class="sp-ref-claimed-badge" id="spInviteClaimedBadge" hidden></span>
+            <button type="button" class="sp-ref-claim-toggle" id="spInviteClaimToggleBtn" aria-expanded="false" data-i18n="inviteHaveCodeToggle">초대 코드 입력</button>
+            <form class="sp-ref-claim-form" id="spInviteClaimForm" hidden>
+              <input type="text" class="cs-input sp-ref-code-input" id="spInviteCodeInput" maxlength="120" autocomplete="off" placeholder="초대 코드 또는 초대 링크 입력">
+              <button type="submit" class="gb-btn gb-btn-sm gb-btn-secondary" id="spInviteClaimBtn" data-i18n="inviteClaimBtn">적용</button>
+            </form>
+            <p class="sp-ref-claim-msg" id="spInviteClaimMsg" hidden></p>
+          </div>
+        </div>
+        <p class="sp-ref-claim-msg" id="spInviteError" data-error="true" hidden></p>
+      </div>
+    </div>
+
+    <!-- Outdated Version Auto-Update Modal -->
+    <div class="sp-modal-backdrop" id="spUpdateModal" role="dialog" aria-modal="true" aria-labelledby="spUpdateTitle" hidden>
+      <div class="sp-modal-card gb-enter">
+        <div class="sp-modal-head">
+          <div class="sp-modal-title-wrap">
+            <span class="sp-modal-icon" aria-hidden="true">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            </span>
+            <h3 id="spUpdateTitle">새 버전 Yogi 업데이트</h3>
+          </div>
+        </div>
+        <p class="sp-modal-sub" id="spUpdateBody"></p>
+        <div class="sp-modal-actions">
+          <button type="button" class="gb-btn gb-btn-sm gb-btn-primary sp-full" id="spUpdatePrimaryBtn" data-i18n="updateModalPrimaryCta">최신 버전으로 업그레이드</button>
+          <button type="button" class="gb-btn gb-btn-sm gb-btn-ghost sp-full" id="spUpdateLaterBtn" data-i18n="updateModalLaterCta">나중에</button>
+        </div>
+      </div>
     </div>
   </div>
 

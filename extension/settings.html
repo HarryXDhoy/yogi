@@ -89,8 +89,8 @@
         <div id="settingsSearchEmpty" class="settings-search-empty" hidden data-i18n="settingsSearchEmpty">일치하는 설정 항목이 없어요.</div>
 
         <main class="settings-grid" id="settingsPanels">
-          <!-- Tab 1: General (Action Mode, Turbo, Appearance, Language, Corner Yogi, Subtitles, Confetti) -->
-          <section class="settings-card" id="generalSection" data-settings-panel="general" data-active="true" data-search-keywords="general mode auto ask guide turbo theme dark light system language korean english corner subtitles confetti 일반 동작 방식 자동 매번 확인 안내 터보 모드 테마 다크 라이트 시스템 언어 한국어 영어 코너 요기 자막 축하 효과">
+          <!-- Tab 1: General (Action Mode, Turbo, Appearance, Language, Corner Yogi, Drawings, Subtitles, Confetti) -->
+          <section class="settings-card" id="generalSection" data-settings-panel="general" data-active="true" data-search-keywords="general mode auto ask guide turbo theme dark light system language korean english corner drawing annotation fade disappear auto-hide subtitles confetti 일반 동작 방식 자동 매번 확인 안내 터보 모드 테마 다크 라이트 시스템 언어 한국어 영어 코너 요기 그린 표시 자동 사라짐 자막 축하 효과">
             <div class="card-head">
               <div class="card-title-row">
                 <h2 data-i18n="cardModeTitle">작업 방식</h2>
@@ -163,6 +163,22 @@
               <div class="seg-group" id="cornerLauncherGroup">
                 <button type="button" class="seg-btn" data-corner-val="on" data-i18n="cornerLauncherOn">켜짐</button>
                 <button type="button" class="seg-btn" data-corner-val="off" data-i18n="cornerLauncherOff">꺼짐</button>
+              </div>
+            </div>
+
+            <div class="pref-row" id="annotationAutoFadeRow" data-settings-row data-search-keywords="drawing annotation auto fade hide disappear duration heyclicky 그린 표시 자동 사라짐 시간 유지">
+              <div class="pref-meta">
+                <div class="pref-label-row">
+                  <span class="pref-label" data-i18n="annotationAutoFadeLabel">그린 표시 자동 사라짐</span>
+                  <button type="button" class="gb-info-btn" data-info-key="annotationAutoFade" aria-label="Details">?</button>
+                </div>
+                <span class="pref-hint" data-i18n="annotationAutoFadeHint">요기가 화면에 그린 동그라미·화살표·박스가 자동으로 사라지는 시간이에요.</span>
+              </div>
+              <div class="seg-group" id="annotationAutoFadeGroup" role="group" aria-label="Auto-hide drawings">
+                <button type="button" class="seg-btn" data-fade-ms="2000" aria-pressed="false" data-i18n="annotationFade2s">2초</button>
+                <button type="button" class="seg-btn" data-fade-ms="4000" aria-pressed="true" data-i18n="annotationFade4s">4초</button>
+                <button type="button" class="seg-btn" data-fade-ms="8000" aria-pressed="false" data-i18n="annotationFade8s">8초</button>
+                <button type="button" class="seg-btn" data-fade-ms="0" aria-pressed="false" data-i18n="annotationFadeKeep">유지</button>
               </div>
             </div>
 
@@ -307,7 +323,7 @@
           </section>
 
           <!-- Tab 5: Billing & Credits -->
-          <section class="settings-card" id="billingSection" data-settings-panel="billing" data-active="false" hidden data-search-keywords="billing account plan pro max free credits weekly monthly topup extra polar groble annual cycle switch cancel portal 결제 계정 이용권 플랜 프로 맥스 무료 크레딧 주간 월간 추가 충전 연간 월간 전환 해지 포털">
+          <section class="settings-card" id="billingSection" data-settings-panel="billing" data-active="false" hidden data-search-keywords="billing account plan pro max free credits weekly topup extra polar groble annual cycle switch cancel portal invite referral friend code link bonus 결제 계정 이용권 플랜 프로 맥스 무료 크레딧 주간 추가 충전 연간 월간 전환 해지 포털 친구 초대 추천 코드 링크 보너스">
             <div class="card-head">
               <h2 data-i18n="cardAccountTitle">계정 및 이용권</h2>
               <button type="button" id="refreshStatusBtn" class="gb-btn gb-btn-sm gb-btn-ghost" data-i18n="refreshStatus">상태 새로고침</button>
@@ -332,7 +348,7 @@
                 </div>
               </div>
 
-              <div class="allowance-box" data-settings-row data-search-keywords="weekly monthly credits rollover quota 주간 월간 크레딧 이월 잔액">
+              <div class="allowance-box" data-settings-row data-search-keywords="weekly credits rollover quota 주간 크레딧 이월 잔액">
                 <div class="allowance-top">
                   <span class="pref-label-row">
                     <span class="allowance-plan" id="activePlanLabel">무료</span>
@@ -342,15 +358,6 @@
                 </div>
                 <div class="allowance-bar"><div class="allowance-fill" id="allowanceFill" style="width: 0%"></div></div>
                 <p class="allowance-reset" id="allowanceReset"></p>
-
-                <div class="allowance-sub-block" id="monthlyAllowanceBlock" hidden>
-                  <div class="allowance-top allowance-top-sub">
-                    <span class="allowance-sub-label" data-i18n="monthlyCreditsLabel">월간 총 사용량</span>
-                    <span class="allowance-numbers" id="monthlyAllowanceNumbers"></span>
-                  </div>
-                  <div class="allowance-bar allowance-bar-sub"><div class="allowance-fill allowance-fill-sub" id="monthlyAllowanceFill" style="width: 0%"></div></div>
-                  <p class="allowance-reset" id="monthlyAllowanceReset"></p>
-                </div>
 
                 <div class="extra-credits-row" id="extraCreditsRow" hidden>
                   <span class="extra-credits-label" data-i18n="extraCreditsLabel">추가 크레딧 잔액</span>
@@ -403,8 +410,11 @@
                     <button type="button" class="seg-btn" data-curr-val="USD" aria-pressed="false" data-i18n="currencyUsd">Global USD ($)</button>
                   </div>
                   <div class="seg-group" id="settingsIntGroup">
-                    <button type="button" class="seg-btn" data-int-val="12" aria-pressed="true" data-i18n="billingCycleAnnual">연간 (2개월 무료 · 17% 할인)</button>
-                    <button type="button" class="seg-btn" data-int-val="1" aria-pressed="false" data-i18n="billingCycleMonthly">월간</button>
+                    <button type="button" class="seg-btn" data-int-val="1" aria-pressed="true" data-i18n="billingCycleMonthly">월간</button>
+                    <button type="button" class="seg-btn seg-btn-annual-highlight" data-int-val="12" aria-pressed="false">
+                      <span data-i18n="billingCycleAnnualShort">연간</span>
+                      <span class="pk-discount-badge" data-i18n="annualDiscountBadgeShort">2개월 무료 · 17% 할인</span>
+                    </button>
                   </div>
                 </div>
 
@@ -417,18 +427,78 @@
                   </div>
                   <div class="plan-box plan-box-pro">
                     <div class="plan-title" data-i18n="planProName">요기 Pro</div>
-                    <div class="plan-price" id="pricePro"><s class="sw-price-orig">₩118,800</s> <span class="sw-price-now">₩99,000/년</span> <span class="sw-discount-pill">2개월 무료 · 17% 할인</span></div>
+                    <div class="plan-price" id="pricePro">월 9,900원</div>
                     <p class="plan-desc" data-i18n="planProDesc">월 8,900 크레딧 (주간 2,225 크레딧) · 동시 2탭 · 커스텀 캐릭터 파일 업로드 · 자동 초과 과금 없음</p>
-                    <button type="button" id="upgradeProBtn" class="gb-btn gb-btn-sm gb-btn-primary">Pro 시작하기</button>
+                    <button type="button" id="upgradeProBtn" class="gb-btn gb-btn-sm gb-btn-primary">Pro 월간 시작</button>
                   </div>
                   <div class="plan-box plan-box-pro">
                     <div class="plan-title" data-i18n="planMaxName">요기 Max</div>
-                    <div class="plan-price" id="priceMax"><s class="sw-price-orig">₩238,800</s> <span class="sw-price-now">₩199,000/년</span> <span class="sw-discount-pill">2개월 무료 · 17% 할인</span></div>
+                    <div class="plan-price" id="priceMax">월 19,900원</div>
                     <p class="plan-desc" data-i18n="planMaxDesc">월 18,900 크레딧 (주간 4,725 크레딧) · 동시 6탭 · 긴 작업·음성 한도 대폭 확대 · 커스텀 캐릭터 업로드</p>
-                    <button type="button" id="upgradeMaxBtn" class="gb-btn gb-btn-sm gb-btn-secondary">Max 시작하기</button>
+                    <button type="button" id="upgradeMaxBtn" class="gb-btn gb-btn-sm gb-btn-secondary">Max 월간 시작</button>
                   </div>
                 </div>
               </div>
+            </div>
+
+            <!-- Invite Friends / Paid Referral Card -->
+            <div class="referral-card" id="referralCard" data-settings-row data-search-keywords="invite referral friend code link bonus pro max credit 친구 초대 추천 코드 링크 보너스 크레딧">
+              <div class="referral-head">
+                <div class="referral-title-wrap">
+                  <span class="referral-icon" aria-hidden="true">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 12 20 22 4 22 4 12"/><rect x="2" y="7" width="20" height="5" rx="1"/><line x1="12" y1="22" x2="12" y2="7"/><path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7Z"/><path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7Z"/></svg>
+                  </span>
+                  <div>
+                    <strong class="referral-title" data-i18n="inviteTitle">친구 초대하고 크레딧 받기</strong>
+                    <p class="referral-sub" data-i18n="inviteSubtitle">초대한 친구가 Pro 또는 Max 유료 구독을 시작하면 나에게 크레딧이 바로 적립돼요.</p>
+                  </div>
+                </div>
+                <span class="referral-count-pill" id="settingsRefQualifiedBadge" hidden>0명 완료</span>
+              </div>
+
+              <div id="settingsRefSignedOut" class="referral-signedout" hidden>
+                <p data-i18n="inviteSignInPrompt">Google로 로그인하면 내 초대 링크가 바로 생성돼요.</p>
+              </div>
+
+              <div id="settingsRefContent" class="referral-content" hidden>
+                <div class="referral-link-row">
+                  <span class="referral-link-url" id="settingsRefLinkText">https://yogi-yogi.vercel.app/?ref=...</span>
+                  <button type="button" id="settingsRefCopyBtn" class="gb-btn gb-btn-sm gb-btn-primary" data-i18n="inviteCopyLinkBtn">링크 복사</button>
+                </div>
+
+                <div class="referral-rules-row">
+                  <span class="referral-rule-badge" data-i18n="invitePerReferralRule">건당 Pro 1달치 (8,900 cr · 무제한)</span>
+                  <span class="referral-earned-pill" id="settingsRefEarnedBadge">누적 적립 0 cr</span>
+                </div>
+
+                <div class="referral-progress">
+                  <div class="referral-track">
+                    <div class="referral-fill" id="settingsRefProgressFill" style="width: 0%"></div>
+                    <span class="referral-tick" style="left: 50%"></span>
+                  </div>
+                  <div class="referral-milestones">
+                    <div class="referral-ms" id="settingsRefMs5" data-reached="false">
+                      <span class="referral-ms-dot" aria-hidden="true"></span>
+                      <span data-i18n="inviteProgress5">5명 · Max 1달 (18,900 cr)</span>
+                    </div>
+                    <div class="referral-ms" id="settingsRefMs10" data-reached="false">
+                      <span class="referral-ms-dot" aria-hidden="true"></span>
+                      <span data-i18n="inviteProgress10">10명 · Max 1년 (226,800 cr)</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="referral-claim-wrap" id="settingsRefClaimWrap">
+                  <span class="referral-claimed-badge" id="settingsRefClaimedBadge" hidden></span>
+                  <button type="button" class="referral-claim-toggle" id="settingsRefClaimToggleBtn" aria-expanded="false" data-i18n="inviteHaveCodeToggle">초대 코드 입력</button>
+                  <form class="referral-claim-form" id="settingsRefClaimForm" hidden>
+                    <input type="text" id="settingsRefCodeInput" class="cs-input referral-code-input" maxlength="120" autocomplete="off" placeholder="초대 코드 또는 초대 링크 입력">
+                    <button type="submit" id="settingsRefClaimBtn" class="gb-btn gb-btn-sm gb-btn-secondary" data-i18n="inviteClaimBtn">적용</button>
+                  </form>
+                  <p class="referral-claim-msg" id="settingsRefClaimMsg" hidden></p>
+                </div>
+              </div>
+              <p class="referral-claim-msg" id="settingsRefError" data-error="true" hidden></p>
             </div>
             <p id="billingError" class="settings-error" hidden></p>
           </section>

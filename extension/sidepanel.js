@@ -66,6 +66,16 @@
   let liveTimerInterval = null;
   let liveOrbCtrl = null;
   let dragDepth = 0;
+  let plusMenuOpen = false;
+  let selectedTool = null; // null | 'web_search' | 'browser_auto' | 'draw_annotate' | 'create_file' | 'generate_image'
+  let activePageQuote = null; // { text, url, title }
+  let dismissedQuoteText = '';
+  let inviteModalOpen = false;
+  let referralSummary = null;
+  let updateInfo = null;
+  let lastQuotaModalSig = '';
+  let lastQuotaModalAt = 0;
+  const seenQuotaTaskIds = new Set();
   const mountedLiveTaskIds = new Set();
   const railAvatarCache = new Map(); // teammateId -> { wrapEl, btnEl, avatarEl, dotEl, editEl, avatarKey, ctrl, teammate }
 
@@ -107,7 +117,8 @@
   const turboPill = document.getElementById('spTurboPill');
   const planBtn = document.getElementById('spPlanBtn');
   const historyBtn = document.getElementById('spHistoryBtn');
-  const newTaskBtn = document.getElementById('spNewTaskBtn');
+  const newTaskBtn = document.getElementById('spNewChatBtn') || document.getElementById('spNewTaskBtn');
+  const inviteBtn = document.getElementById('spInviteBtn');
   const feedbackBtn = document.getElementById('spFeedbackBtn');
   const settingsBtn = document.getElementById('spSettingsBtn');
   const dynamicIslandEl = document.getElementById('spDynamicIsland');
@@ -118,6 +129,7 @@
   const trialBannerSlot = document.getElementById('spTrialBannerSlot');
   const legacyUpgradeSlot = document.getElementById('spLegacyUpgradeSlot');
   const taskStrip = document.getElementById('spTaskStrip');
+  const contextBarEl = document.getElementById('spContextBar');
   const contextDot = document.getElementById('spContextDot');
   const contextText = document.getElementById('spContextText');
   const historyDrawer = document.getElementById('spHistoryDrawer');
@@ -136,6 +148,8 @@
   const muteVoiceBtn = document.getElementById('spMuteVoiceBtn');
   const stopVoiceBtn = document.getElementById('spStopVoiceBtn');
   const formEl = document.getElementById('spForm');
+  const plusMenuEl = document.getElementById('spPlusMenu');
+  const activeChipsEl = document.getElementById('spActiveChips');
   const bgModeBtn = document.getElementById('spBgModeBtn');
   const bgModeLabel = document.getElementById('spBgModeLabel');
   const wakeWordBtn = document.getElementById('spWakeWordBtn');
@@ -153,6 +167,68 @@
   const inputEl = document.getElementById('spInput');
   const voiceBtn = document.getElementById('spVoiceBtn');
   const sendBtn = document.getElementById('spSendBtn');
+
+  // Invite Modal refs
+  const inviteModalEl = document.getElementById('spInviteModal');
+  const inviteCloseBtn = document.getElementById('spInviteCloseBtn');
+  const inviteLoadingEl = document.getElementById('spInviteLoading');
+  const inviteSignedOutEl = document.getElementById('spInviteSignedOut');
+  const inviteSignInBtn = document.getElementById('spInviteSignInBtn');
+  const inviteContentEl = document.getElementById('spInviteContent');
+  const inviteLinkTextEl = document.getElementById('spInviteLinkText');
+  const inviteCopyBtn = document.getElementById('spInviteCopyBtn');
+  const inviteQualifiedBadge = document.getElementById('spInviteQualifiedBadge');
+  const inviteEarnedBadge = document.getElementById('spInviteEarnedBadge');
+  const inviteProgressFill = document.getElementById('spInviteProgressFill');
+  const inviteMs5El = document.getElementById('spInviteMs5');
+  const inviteMs10El = document.getElementById('spInviteMs10');
+  const inviteClaimedBadge = document.getElementById('spInviteClaimedBadge');
+  const inviteClaimToggleBtn = document.getElementById('spInviteClaimToggleBtn');
+  const inviteClaimForm = document.getElementById('spInviteClaimForm');
+  const inviteCodeInput = document.getElementById('spInviteCodeInput');
+  const inviteClaimBtn = document.getElementById('spInviteClaimBtn');
+  const inviteClaimMsg = document.getElementById('spInviteClaimMsg');
+  const inviteErrorEl = document.getElementById('spInviteError');
+
+  // Outdated Version Update Modal refs
+  const updateModalEl = document.getElementById('spUpdateModal');
+  const updateTitleEl = document.getElementById('spUpdateTitle');
+  const updateBodyEl = document.getElementById('spUpdateBody');
+  const updatePrimaryBtn = document.getElementById('spUpdatePrimaryBtn');
+  const updateLaterBtn = document.getElementById('spUpdateLaterBtn');
+
+  const TOOL_META = Object.freeze({
+    web_search: {
+      key: 'toolWebSearch',
+      ko: '웹 검색',
+      en: 'Web Search',
+      icon: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>',
+    },
+    browser_auto: {
+      key: 'toolBrowserAuto',
+      ko: '브라우저 직접 조작',
+      en: 'Browser Control',
+      icon: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m4 4 7.07 17 2.51-7.39L21 11.07 4 4Z"/></svg>',
+    },
+    draw_annotate: {
+      key: 'toolDrawAnnotate',
+      ko: '화면에 그리기·설명',
+      en: 'Draw & Annotate',
+      icon: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>',
+    },
+    create_file: {
+      key: 'toolCreateFile',
+      ko: '문서·파일 만들기',
+      en: 'Create File',
+      icon: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><polyline points="14 2 14 8 20 8"/></svg>',
+    },
+    generate_image: {
+      key: 'toolGenerateImage',
+      ko: '이미지 생성',
+      en: 'Generate Image',
+      icon: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.09-3.09a2 2 0 0 0-2.82 0L6 21"/></svg>',
+    },
+  });
 
   const HEX_COLOR_RE = /^#[0-9a-f]{6}$/i;
   const VIDEO_HOST_RE = /(^|\.)(youtu\.be|vimeo\.com|twitch\.tv|chzzk\.naver\.com)$/i;
@@ -700,7 +776,26 @@
     }
     if (teammateRail) teammateRail.setAttribute('aria-label', t('railAriaLabel'));
     if (tmCreatorEl) tmCreatorEl.setAttribute('aria-label', t('teammateCreatorTitle'));
-    if (historyBtn) historyBtn.title = t('historyBtnTitle');
+    if (historyBtn) {
+      const histTip = t('historyBtnTitle');
+      historyBtn.title = histTip;
+      historyBtn.setAttribute?.('aria-label', histTip);
+    }
+    if (newTaskBtn) {
+      const newTip = t('newChat');
+      newTaskBtn.title = newTip;
+      newTaskBtn.setAttribute?.('aria-label', newTip);
+    }
+    if (inviteBtn) {
+      const invTip = tSafe('inviteBtnTitle', locale === 'en' ? 'Invite friends' : '친구 초대');
+      inviteBtn.title = invTip;
+      inviteBtn.setAttribute?.('aria-label', invTip);
+    }
+    if (settingsBtn) {
+      const setTip = t('openSettings');
+      settingsBtn.title = setTip;
+      settingsBtn.setAttribute?.('aria-label', setTip);
+    }
     if (historySearch) historySearch.placeholder = t('historySearchPh');
     if (feedbackBtn) {
       const fbLabel = tSafe('feedbackLabel', locale === 'en' ? 'Feedback' : '개선 의견');
@@ -708,9 +803,15 @@
       feedbackBtn.setAttribute?.('aria-label', fbLabel);
     }
     if (attachBtn) {
-      const attLabel = tSafe('attachBtnLabel', locale === 'en' ? 'Attach file or image' : '파일 또는 이미지 첨부');
-      attachBtn.title = attLabel;
-      attachBtn.setAttribute?.('aria-label', attLabel);
+      const plusLabel = tSafe('plusMenuLabel', locale === 'en' ? 'Add files or tools' : '도구 및 파일 추가');
+      attachBtn.title = plusLabel;
+      attachBtn.setAttribute?.('aria-label', plusLabel);
+    }
+    if (plusMenuEl) {
+      plusMenuEl.setAttribute?.('aria-label', tSafe('plusMenuLabel', locale === 'en' ? 'Add files or tools' : '도구 및 파일 추가'));
+    }
+    if (inviteCodeInput) {
+      inviteCodeInput.placeholder = tSafe('inviteCodePlaceholder', locale === 'en' ? 'Enter invite code or link' : '초대 코드 또는 초대 링크 입력');
     }
     if (tmNameInput) tmNameInput.placeholder = t('teammateNamePh');
     if (tmRoleInput) tmRoleInput.placeholder = t('teammateRolePh');
@@ -754,71 +855,52 @@
   }
 
   function renderTurboPill() {
-    if (!turboPill) return;
-    turboPill.hidden = !turboMode;
-    turboPill.textContent = tSafe('turboPillText', 'TURBO');
-    const tip = tSafe(
-      'turboPillTip',
-      locale === 'en'
-        ? 'Turbo Mode is on — executing without confirmation cards (click to open Settings)'
-        : '터보 모드 켜짐 — 확인 카드 없이 바로 실행 중 (클릭해 설정 열기)',
-    );
-    turboPill.title = tip;
-    turboPill.setAttribute?.('aria-label', tip);
+    if (turboPill) {
+      turboPill.hidden = !turboMode;
+      turboPill.textContent = tSafe('turboPillText', 'TURBO');
+      const tip = tSafe(
+        'turboChipOffTip',
+        locale === 'en' ? 'Turbo Mode on · Click to turn off' : '터보 모드 켜짐 · 클릭해서 끄기',
+      );
+      turboPill.title = tip;
+      turboPill.setAttribute?.('aria-label', tip);
+    }
+    renderPlusMenu();
+    renderActiveChips();
   }
 
   function renderPlanPill() {
     if (!planBtn) return;
     if (!accountStatus || accountStatus.state !== 'signed_in') {
+      planBtn.hidden = true;
       planBtn.dataset.tier = 'free';
-      planBtn.textContent = t('popupSignedOut');
+      planBtn.textContent = '';
       planBtn.title = '';
       return;
     }
-    const extraCredits = Math.max(0, Number(accountStatus.usage?.extraCredits ?? accountStatus.extraCredits ?? 0));
-    const extraSuffix = extraCredits > 0 ? ` +${formatCreditsNum(extraCredits)}` : '';
+    planBtn.hidden = false;
     if (accountStatus.trial) {
       planBtn.dataset.tier = 'pro';
-      planBtn.textContent = t('popupPlanTrial', {
-        used: accountStatus.usage?.used ?? 0,
-        limit: accountStatus.usage?.limit ?? 30,
-      }) + extraSuffix;
-      planBtn.title = planBtn.textContent;
+      const label = tSafe('planBadgeTrial', locale === 'en' ? 'Pro Trial' : 'Pro 체험');
+      planBtn.textContent = label;
+      planBtn.title = label;
       return;
     }
-    if (accountStatus.plan === 'max' || accountStatus.plan === 'pro') {
-      const isMax = accountStatus.plan === 'max';
-      planBtn.dataset.tier = isMax ? 'max' : 'pro';
-      const weekly = accountStatus.usage?.weekly || null;
-      const monthly = accountStatus.usage?.monthly || null;
-      const defaultWeekly = isMax ? 4725 : 2225;
-      const used = weekly?.used ?? accountStatus.usage?.used ?? 0;
-      const limit = weekly?.limit ?? accountStatus.usage?.limit ?? defaultWeekly;
-      const baseLabel = t(isMax ? 'popupPlanMax' : 'popupPlanPro', {
-        used: formatCreditsNum(used),
-        limit: formatCreditsNum(limit),
-      });
-      planBtn.textContent = baseLabel + extraSuffix;
-      const unitLabel = tSafe('creditsUnit', locale === 'en' ? 'credits' : '크레딧');
-      const parts = [`${tSafe('weeklyCreditsLabel', locale === 'en' ? 'Weekly' : '주간')}: ${formatCreditsNum(used)}/${formatCreditsNum(limit)} ${unitLabel}`];
-      if (monthly) {
-        parts.push(`${tSafe('monthlyCreditsLabel', locale === 'en' ? 'Monthly' : '월간')}: ${formatCreditsNum(monthly.used)}/${formatCreditsNum(monthly.limit)} ${unitLabel}`);
-      }
-      if (extraCredits > 0) {
-        parts.push(`${tSafe('extraCreditsLabel', locale === 'en' ? 'Extra' : '추가')}: ${formatCreditsNum(extraCredits)} ${unitLabel}`);
-      }
-      planBtn.title = parts.join(' · ');
-    } else {
-      planBtn.dataset.tier = 'free';
-      const baseFree = t('popupPlanFree', {
-        used: accountStatus.usage?.used ?? 0,
-        limit: accountStatus.usage?.limit ?? 10,
-      });
-      planBtn.textContent = extraCredits > 0
-        ? `${baseFree} · +${formatCreditsNum(extraCredits)}`
-        : baseFree;
-      planBtn.title = planBtn.textContent;
+    if (accountStatus.plan === 'max') {
+      planBtn.dataset.tier = 'max';
+      planBtn.textContent = tSafe('planBadgeMax', 'Max');
+      planBtn.title = 'Yogi Max';
+      return;
     }
+    if (accountStatus.plan === 'pro') {
+      planBtn.dataset.tier = 'pro';
+      planBtn.textContent = tSafe('planBadgePro', 'Pro');
+      planBtn.title = 'Yogi Pro';
+      return;
+    }
+    planBtn.dataset.tier = 'free';
+    planBtn.textContent = tSafe('planBadgeUpgrade', locale === 'en' ? 'Upgrade' : '업그레이드');
+    planBtn.title = tSafe('planBadgeFree', locale === 'en' ? 'Free' : '무료');
   }
 
   async function triggerInlineTopupCheckout(packSize, btnEl) {
@@ -890,6 +972,10 @@
 
   function syncRailCollapseState() {
     const list = getEffectiveTeammates();
+    if (list.length <= 1 && !tmCreatorOpen) {
+      railCollapsed = true;
+      return;
+    }
     if (railManualPref !== null) {
       railCollapsed = Boolean(railManualPref);
       return;
@@ -900,11 +986,13 @@
   function renderRailToggle() {
     syncRailCollapseState();
     const list = getEffectiveTeammates();
+    const hideToggle = list.length <= 1 && !tmCreatorOpen;
     if (shellEl) {
       if (shellEl.dataset) shellEl.dataset.railCollapsed = String(railCollapsed);
       shellEl.setAttribute?.('data-rail-collapsed', String(railCollapsed));
     }
     if (railToggleBtn) {
+      railToggleBtn.hidden = hideToggle;
       const tip = railCollapsed
         ? tSafe('railToggleExpand', locale === 'en' ? 'Expand teammate rail' : '팀메이트 레일 펼치기')
         : tSafe('railToggleCollapse', locale === 'en' ? 'Collapse teammate rail' : '팀메이트 레일 접기');
@@ -913,7 +1001,7 @@
       railToggleBtn.setAttribute?.('aria-label', tip);
     }
     if (railCountBadge) {
-      const showCount = railCollapsed && list.length > 1;
+      const showCount = !hideToggle && railCollapsed && list.length > 1;
       railCountBadge.hidden = !showCount;
       if (showCount) railCountBadge.textContent = String(list.length);
     }
@@ -1035,6 +1123,8 @@
         bgQuotaHint.hidden = true;
       }
     }
+    renderPlusMenu();
+    renderActiveChips();
   }
 
   // ==================== Grok-Bot Persistent Teammates Left Rail ====================
@@ -1559,17 +1649,29 @@
   }
 
   function renderContextBar(task) {
-    const restricted = isRestrictedUrl(activeTab?.url);
+    const targetUrl = task?.tabUrl || activeTab?.url;
+    const restricted = isRestrictedUrl(targetUrl);
     if (contextDot) contextDot.dataset.restricted = String(restricted);
     const isAwaiting = task?.status === 'awaiting_approval';
 
     if (restricted) {
-      if (contextText) contextText.textContent = t('restrictedChip');
+      if (contextText) contextText.textContent = '';
       if (inputEl) inputEl.placeholder = isAwaiting ? t('composerPlaceholderReply') : t('composerPlaceholderRestricted');
     } else {
-      const host = extractHost(activeTab?.url) || activeTab?.title || '';
-      if (contextText) contextText.textContent = activeTab?.title ? `${host} · ${activeTab.title}` : host;
+      const host = extractHost(targetUrl) || task?.tabTitle || activeTab?.title || '';
+      const tabTitle = task?.tabTitle || activeTab?.title || '';
+      if (contextText) contextText.textContent = tabTitle ? `${host} · ${tabTitle}` : host;
       if (inputEl) inputEl.placeholder = isAwaiting ? t('composerPlaceholderReply') : t('composerPlaceholder');
+    }
+
+    if (contextBarEl) {
+      const isActiveForegroundInspect = Boolean(
+        task &&
+        (task.status === 'running' || task.status === 'awaiting_approval' || task.status === 'awaiting_permission') &&
+        !restricted &&
+        (!dynamicIslandEl || dynamicIslandEl.hidden)
+      );
+      contextBarEl.hidden = !isActiveForegroundInspect;
     }
   }
 
@@ -1967,61 +2069,556 @@
     }
   }
 
-  function renderAttachmentBar() {
+  // ==================== v2.9 + Menu, Active Chips, Highlight Auto-Quote, Quota Modal, Invite & Update Modals ====================
+  function renderPlusMenu() {
+    if (attachBtn) {
+      attachBtn.setAttribute?.('aria-expanded', String(plusMenuOpen));
+    }
+    if (!plusMenuEl) return;
+    plusMenuEl.hidden = !plusMenuOpen;
+
+    for (const btn of plusMenuEl.querySelectorAll?.('[data-tool]') || []) {
+      const isSelected = Boolean(selectedTool && btn.dataset?.tool === selectedTool);
+      if (btn.dataset) btn.dataset.selected = String(isSelected);
+      btn.setAttribute?.('data-selected', String(isSelected));
+    }
+    const bgToggle = plusMenuEl.querySelector?.('[data-toggle="background"]');
+    if (bgToggle) {
+      bgToggle.setAttribute?.('aria-checked', String(bgModeExplicit));
+    }
+    const turboToggle = plusMenuEl.querySelector?.('[data-toggle="turbo"]');
+    if (turboToggle) {
+      turboToggle.setAttribute?.('aria-checked', String(turboMode));
+    }
+  }
+
+  function closePlusMenu() {
+    if (!plusMenuOpen) return;
+    plusMenuOpen = false;
+    renderPlusMenu();
+  }
+
+  function togglePlusMenu() {
+    plusMenuOpen = !plusMenuOpen;
+    renderPlusMenu();
+  }
+
+  function formatQuotePreview(rawText, maxLen = 110) {
+    const clean = String(rawText || '').replace(/\s+/g, ' ').trim();
+    if (clean.length <= maxLen) return clean;
+    return `${clean.slice(0, maxLen).trimEnd()}…`;
+  }
+
+  function normalizePageQuote(raw) {
+    const text = String(raw?.text || '').trim().slice(0, 1200);
+    if (text.length < 2) return null;
+    return {
+      text,
+      url: String(raw?.url || activeTab?.url || ''),
+      title: String(raw?.title || activeTab?.title || ''),
+    };
+  }
+
+  function applyIncomingPageSelection(payload) {
+    if (
+      Number.isInteger(payload?.tabId) &&
+      Number.isInteger(activeTab?.id) &&
+      payload.tabId !== activeTab.id
+    ) {
+      return;
+    }
+    const q = normalizePageQuote(payload);
+    if (!q) {
+      if (activePageQuote) {
+        activePageQuote = null;
+        renderActiveChips();
+      }
+      return;
+    }
+    if (dismissedQuoteText && q.text === dismissedQuoteText) {
+      return;
+    }
+    activePageQuote = q;
+    renderActiveChips();
+  }
+
+  async function refreshActivePageSelection() {
+    try {
+      const resp = await chrome.runtime.sendMessage({
+        type: 'YOGI_GET_ACTIVE_PAGE_SELECTION',
+        ...(Number.isInteger(activeTab?.id) ? { tabId: activeTab.id } : {}),
+      });
+      if (!resp) return;
+      const data = resp?.data && typeof resp.data === 'object' ? resp.data : resp;
+      if (data && typeof data === 'object' && 'text' in data) {
+        applyIncomingPageSelection(data);
+      }
+    } catch {}
+  }
+
+  function buildAttachmentPillElement(att) {
+    const pill = document.createElement('div');
+    pill.className = 'sp-att-pill';
+    if (att.id && pill.dataset) pill.dataset.attId = att.id;
+
+    if (att.kind === 'image' && att.dataUrl) {
+      const img = document.createElement('img');
+      img.className = 'sp-att-thumb';
+      img.src = att.dataUrl;
+      img.alt = att.name || 'image';
+      pill.appendChild(img);
+    } else {
+      const badge = document.createElement('span');
+      badge.className = 'sp-att-badge';
+      const ext = (typeof att.name === 'string' && att.name.includes('.'))
+        ? att.name.split('.').pop().toUpperCase().slice(0, 5)
+        : (att.kind === 'pdf' ? 'PDF' : 'TXT');
+      badge.textContent = ext;
+      pill.appendChild(badge);
+    }
+
+    const nameEl = document.createElement('span');
+    nameEl.className = 'sp-att-name';
+    nameEl.textContent = att.name || 'file';
+    nameEl.title = att.name || '';
+    pill.appendChild(nameEl);
+
+    const sizeText = formatFileSize(att.sizeBytes);
+    if (sizeText) {
+      const sizeEl = document.createElement('span');
+      sizeEl.className = 'sp-att-size';
+      sizeEl.textContent = sizeText;
+      pill.appendChild(sizeEl);
+    }
+
+    const rmBtn = document.createElement('button');
+    rmBtn.type = 'button';
+    rmBtn.className = 'sp-att-remove';
+    rmBtn.textContent = '×';
+    rmBtn.setAttribute('aria-label', locale === 'en' ? 'Remove attachment' : '첨부 삭제');
+    rmBtn.addEventListener('click', () => {
+      pendingAttachments = pendingAttachments.filter((item) => item !== att && item.id !== att.id);
+      renderAttachmentBar();
+    });
+    pill.appendChild(rmBtn);
+    return pill;
+  }
+
+  function renderActiveChips() {
     if (attachmentErrorEl) {
       attachmentErrorEl.hidden = !attachmentError;
       attachmentErrorEl.textContent = attachmentError;
     }
-    if (!attachmentBarEl) return;
-    attachmentBarEl.innerHTML = '';
-    attachmentBarEl.hidden = pendingAttachments.length === 0;
-    for (const att of pendingAttachments) {
-      const pill = document.createElement('div');
-      pill.className = 'sp-att-pill';
-      if (att.id && pill.dataset) pill.dataset.attId = att.id;
 
-      if (att.kind === 'image' && att.dataUrl) {
-        const img = document.createElement('img');
-        img.className = 'sp-att-thumb';
-        img.src = att.dataUrl;
-        img.alt = att.name || 'image';
-        pill.appendChild(img);
-      } else {
-        const badge = document.createElement('span');
-        badge.className = 'sp-att-badge';
-        const ext = (typeof att.name === 'string' && att.name.includes('.'))
-          ? att.name.split('.').pop().toUpperCase().slice(0, 5)
-          : (att.kind === 'pdf' ? 'PDF' : 'TXT');
-        badge.textContent = ext;
-        pill.appendChild(badge);
+    if (activeChipsEl) {
+      activeChipsEl.innerHTML = '';
+
+      // 1. Webpage Highlight Auto-Quote Chip
+      if (activePageQuote && activePageQuote.text && activePageQuote.text.length >= 2) {
+        const quoteChip = document.createElement('div');
+        quoteChip.className = 'sp-chip sp-chip-quote';
+        quoteChip.dataset.chip = 'quote';
+        quoteChip.setAttribute?.('data-chip', 'quote');
+        quoteChip.title = activePageQuote.title || activePageQuote.url || tSafe('quoteFromPage', locale === 'en' ? 'Highlighted text' : '선택한 텍스트');
+
+        const inner = document.createElement('span');
+        inner.className = 'sp-chip-quote-inner';
+
+        const mark = document.createElement('span');
+        mark.className = 'sp-chip-quote-mark';
+        mark.textContent = '❝';
+        mark.setAttribute('aria-hidden', 'true');
+
+        const txt = document.createElement('span');
+        txt.className = 'sp-chip-quote-text';
+        txt.textContent = `"${formatQuotePreview(activePageQuote.text, 110)}"`;
+        inner.append(mark, txt);
+
+        const dismissBtn = document.createElement('button');
+        dismissBtn.type = 'button';
+        dismissBtn.className = 'sp-chip-close';
+        dismissBtn.dataset.chipDismiss = 'quote';
+        dismissBtn.setAttribute?.('data-chip-dismiss', 'quote');
+        dismissBtn.textContent = '×';
+        dismissBtn.setAttribute('aria-label', tSafe('quoteDismissAria', locale === 'en' ? 'Dismiss quote' : '인용 닫기'));
+        dismissBtn.addEventListener('click', () => {
+          dismissedQuoteText = activePageQuote?.text || '';
+          activePageQuote = null;
+          renderActiveChips();
+        });
+
+        quoteChip.append(inner, dismissBtn);
+        activeChipsEl.appendChild(quoteChip);
       }
 
-      const nameEl = document.createElement('span');
-      nameEl.className = 'sp-att-name';
-      nameEl.textContent = att.name || 'file';
-      nameEl.title = att.name || '';
-      pill.appendChild(nameEl);
+      // 2. Selected Explicit Tool Pill
+      if (selectedTool && TOOL_META[selectedTool]) {
+        const meta = TOOL_META[selectedTool];
+        const toolLabel = tSafe(meta.key, locale === 'en' ? meta.en : meta.ko);
+        const toolChip = document.createElement('div');
+        toolChip.className = 'sp-chip sp-chip-tool';
+        toolChip.dataset.chip = 'tool';
+        toolChip.dataset.tool = selectedTool;
+        toolChip.setAttribute?.('data-chip', 'tool');
+        toolChip.setAttribute?.('data-tool', selectedTool);
 
-      const sizeText = formatFileSize(att.sizeBytes);
-      if (sizeText) {
-        const sizeEl = document.createElement('span');
-        sizeEl.className = 'sp-att-size';
-        sizeEl.textContent = sizeText;
-        pill.appendChild(sizeEl);
+        const iconSpan = document.createElement('span');
+        iconSpan.className = 'sp-chip-tool-icon';
+        iconSpan.setAttribute('aria-hidden', 'true');
+        iconSpan.innerHTML = meta.icon;
+
+        const labelSpan = document.createElement('span');
+        labelSpan.textContent = toolLabel;
+
+        const rmBtn = document.createElement('button');
+        rmBtn.type = 'button';
+        rmBtn.className = 'sp-chip-close';
+        rmBtn.dataset.chipDismiss = 'tool';
+        rmBtn.setAttribute?.('data-chip-dismiss', 'tool');
+        rmBtn.textContent = '×';
+        rmBtn.setAttribute('aria-label', tSafe('toolClearChip', locale === 'en' ? 'Remove' : '선택 해제'));
+        rmBtn.addEventListener('click', () => {
+          selectedTool = null;
+          renderPlusMenu();
+          renderActiveChips();
+        });
+
+        toolChip.append(iconSpan, labelSpan, rmBtn);
+        activeChipsEl.appendChild(toolChip);
       }
 
-      const rmBtn = document.createElement('button');
-      rmBtn.type = 'button';
-      rmBtn.className = 'sp-att-remove';
-      rmBtn.textContent = '×';
-      rmBtn.setAttribute('aria-label', locale === 'en' ? 'Remove attachment' : '첨부 삭제');
-      rmBtn.addEventListener('click', () => {
-        pendingAttachments = pendingAttachments.filter((item) => item !== att && item.id !== att.id);
-        renderAttachmentBar();
-      });
-      pill.appendChild(rmBtn);
-      attachmentBarEl.appendChild(pill);
+      // 3. Clickable TURBO Quick-Toggle Pill (1-tap OFF via chrome.storage.sync.set)
+      if (turboMode) {
+        const turboChip = document.createElement('button');
+        turboChip.type = 'button';
+        turboChip.id = 'spTurboChip';
+        turboChip.className = 'sp-chip sp-chip-turbo';
+        turboChip.dataset.chip = 'turbo';
+        turboChip.setAttribute?.('data-chip', 'turbo');
+        const tip = tSafe('turboChipOffTip', locale === 'en' ? 'Turbo Mode on · Click to turn off' : '터보 모드 켜짐 · 클릭해서 끄기');
+        turboChip.title = tip;
+        turboChip.setAttribute('aria-label', tip);
+        turboChip.textContent = `⚡ ${tSafe('turboPillText', 'TURBO')} ×`;
+        turboChip.addEventListener('click', () => {
+          turboMode = false;
+          chrome.storage?.sync?.set?.({ turboMode: false })?.catch?.(() => {});
+          renderPlusMenu();
+          renderActiveChips();
+        });
+        activeChipsEl.appendChild(turboChip);
+      }
+
+      // 4. Clickable Background Active Pill
+      if (bgModeExplicit) {
+        const bgChip = document.createElement('button');
+        bgChip.type = 'button';
+        bgChip.id = 'spBgChip';
+        bgChip.className = 'sp-chip sp-chip-bg';
+        bgChip.dataset.chip = 'background';
+        bgChip.setAttribute?.('data-chip', 'background');
+        const bgTip = tSafe('bgChipOffTip', locale === 'en' ? 'Background mode on · Click to turn off' : '백그라운드 모드 켜짐 · 클릭해서 끄기');
+        bgChip.title = bgTip;
+        bgChip.setAttribute('aria-label', bgTip);
+
+        const dot = document.createElement('span');
+        dot.className = 'sp-chip-dot';
+        dot.setAttribute('aria-hidden', 'true');
+
+        const lbl = document.createElement('span');
+        lbl.textContent = `${t('bgModeToggle')} ×`;
+        bgChip.append(dot, lbl);
+        bgChip.addEventListener('click', () => {
+          bgModeExplicit = false;
+          renderPlusMenu();
+          renderActiveChips();
+        });
+        activeChipsEl.appendChild(bgChip);
+      }
+
+      // 5. Pending File Attachment Chips
+      for (const att of pendingAttachments) {
+        activeChipsEl.appendChild(buildAttachmentPillElement(att));
+      }
+
+      activeChipsEl.hidden = activeChipsEl.children.length === 0;
     }
+
+    // Legacy fallback if #spAttachmentBar exists without #spActiveChips in unit tests
+    if (attachmentBarEl && !activeChipsEl) {
+      attachmentBarEl.innerHTML = '';
+      attachmentBarEl.hidden = pendingAttachments.length === 0;
+      for (const att of pendingAttachments) {
+        attachmentBarEl.appendChild(buildAttachmentPillElement(att));
+      }
+    }
+  }
+
+  function renderAttachmentBar() {
+    renderActiveChips();
+  }
+
+  function triggerQuotaExhaustedModal(payload = {}) {
+    const taskId = typeof payload?.taskId === 'string' && payload.taskId ? payload.taskId : '';
+    const reason = payload?.reason || payload?.code || 'quota_exhausted';
+    const code = payload?.code || payload?.reason || 'quota_exhausted';
+    const message = payload?.message || '';
+
+    if (taskId && seenQuotaTaskIds.has(taskId)) return;
+    const sig = taskId ? `task:${taskId}` : `evt:${reason}:${code}:${message}`;
+    const now = Date.now();
+    if (!taskId && sig === lastQuotaModalSig && now - lastQuotaModalAt < 2500) return;
+
+    if (taskId) seenQuotaTaskIds.add(taskId);
+    lastQuotaModalSig = sig;
+    lastQuotaModalAt = now;
+
+    const mergedStatus = {
+      ...(accountStatus || { state: 'signed_out' }),
+      ...(payload.plan ? { plan: payload.plan } : {}),
+      ...(payload.isPaid !== undefined ? { isPaid: Boolean(payload.isPaid) } : {}),
+      ...(payload.trial !== undefined ? { trial: Boolean(payload.trial) } : {}),
+      ...(payload.trialEligible !== undefined ? { trialEligible: Boolean(payload.trialEligible) } : {}),
+      ...(payload.currency ? { currency: payload.currency } : {}),
+      ...(Array.isArray(payload.topupPacks) ? { topupPacks: payload.topupPacks } : {}),
+    };
+
+    if (typeof globalThis.YogiPaywall?.openQuotaExhaustedModal === 'function') {
+      globalThis.YogiPaywall.openQuotaExhaustedModal({
+        status: mergedStatus,
+        reason,
+        code,
+        message,
+        locale,
+        i18n,
+        onSignIn: async () => {
+          const resp = await chrome.runtime.sendMessage({ type: 'YOGI_SIGN_IN' }).catch(() => null);
+          if (resp?.ok) {
+            await refreshStatus();
+            await refreshTeammates();
+          }
+          return resp;
+        },
+        onSubscribed: () => {
+          void refreshStatus();
+          void refreshTeammates();
+        },
+        onTopupStarted: () => {
+          void refreshStatus();
+        },
+      });
+      return;
+    }
+
+    openUpgradePaywall({ initialStep: 3, triggerFeature: 'free_limit' });
+  }
+
+  function inspectTasksForQuotaExhaustion(tasksMap, focusTaskId = null) {
+    if (!tasksMap || typeof tasksMap !== 'object') return;
+    const candidates = focusTaskId && tasksMap[focusTaskId]
+      ? [tasksMap[focusTaskId]]
+      : Object.values(tasksMap);
+    for (const tk of candidates) {
+      if (!tk || typeof tk !== 'object') continue;
+      if (tk.stopReason === 'quota_exhausted' && tk.taskId && !seenQuotaTaskIds.has(tk.taskId)) {
+        triggerQuotaExhaustedModal({
+          taskId: tk.taskId,
+          reason: tk.quotaReason || tk.stopReason,
+          code: tk.quotaCode || 'quota_exhausted',
+          message: tk.error || '',
+          plan: tk.quotaPlan || accountStatus?.plan,
+          isPaid: tk.quotaIsPaid !== undefined ? tk.quotaIsPaid : accountStatus?.isPaid,
+          trial: tk.quotaTrial !== undefined ? tk.quotaTrial : accountStatus?.trial,
+          trialEligible: tk.quotaTrialEligible !== undefined ? tk.quotaTrialEligible : accountStatus?.trialEligible,
+          currency: tk.quotaCurrency || accountStatus?.currency,
+        });
+        break;
+      }
+    }
+  }
+
+  // ==================== Minimalist Referral / Invite Modal ====================
+  function extractReferralCode(raw) {
+    const trimmed = String(raw || '').trim();
+    if (!trimmed) return '';
+    try {
+      if (/^https?:\/\//i.test(trimmed)) {
+        const u = new URL(trimmed);
+        const refParam = u.searchParams.get('ref') || u.searchParams.get('code') || '';
+        if (refParam) return refParam.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 24);
+      }
+    } catch {}
+    const paramMatch = /[?&](?:ref|code)=([A-Za-z0-9_-]{4,24})/i.exec(trimmed);
+    if (paramMatch) return paramMatch[1].toUpperCase();
+    return trimmed.toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 24);
+  }
+
+  function renderReferralSummary(summary = referralSummary) {
+    if (!inviteModalEl) return;
+    if (inviteErrorEl) inviteErrorEl.hidden = true;
+    const isSignedIn = accountStatus?.state === 'signed_in';
+    if (inviteSignedOutEl) inviteSignedOutEl.hidden = isSignedIn;
+    if (!isSignedIn) {
+      if (inviteLoadingEl) inviteLoadingEl.hidden = true;
+      if (inviteContentEl) inviteContentEl.hidden = true;
+      return;
+    }
+    if (!summary) return;
+    if (inviteLoadingEl) inviteLoadingEl.hidden = true;
+    if (inviteContentEl) inviteContentEl.hidden = false;
+
+    const code = String(summary.code || '').trim();
+    const inviteUrl = summary.inviteUrl || (code ? `https://yogi-yogi.vercel.app/?ref=${code}` : 'https://yogi-yogi.vercel.app/');
+    const qualified = Math.max(0, Number(summary.qualifiedCount || 0));
+    const earned = Math.max(0, Number(summary.totalEarnedCredits || 0));
+    const fiveReached = Boolean(summary.milestones?.fiveReached || qualified >= 5);
+    const tenReached = Boolean(summary.milestones?.tenReached || qualified >= 10);
+    const pct = Math.min(100, Math.round((Math.min(qualified, 10) / 10) * 100));
+
+    if (inviteLinkTextEl) {
+      inviteLinkTextEl.textContent = inviteUrl;
+      inviteLinkTextEl.title = inviteUrl;
+    }
+    if (inviteQualifiedBadge) {
+      inviteQualifiedBadge.textContent = tSafe(
+        'inviteQualifiedCount',
+        locale === 'en' ? `${qualified} qualified` : `${qualified}명 완료`,
+        { count: qualified },
+      );
+    }
+    if (inviteEarnedBadge) {
+      inviteEarnedBadge.textContent = tSafe(
+        'inviteEarnedTotal',
+        locale === 'en' ? `${formatCreditsNum(earned)} cr earned` : `누적 적립 ${formatCreditsNum(earned)} cr`,
+        { credits: formatCreditsNum(earned) },
+      );
+    }
+    if (inviteProgressFill) {
+      inviteProgressFill.style.width = `${pct}%`;
+    }
+    if (inviteMs5El) {
+      if (inviteMs5El.dataset) inviteMs5El.dataset.reached = String(fiveReached);
+      inviteMs5El.setAttribute?.('data-reached', String(fiveReached));
+    }
+    if (inviteMs10El) {
+      if (inviteMs10El.dataset) inviteMs10El.dataset.reached = String(tenReached);
+      inviteMs10El.setAttribute?.('data-reached', String(tenReached));
+    }
+
+    const claimedCode = String(summary.referredByCode || '').trim();
+    if (claimedCode) {
+      if (inviteClaimedBadge) {
+        inviteClaimedBadge.textContent = tSafe(
+          'inviteClaimedBy',
+          locale === 'en' ? `Applied invite code: ${claimedCode}` : `적용된 초대 코드: ${claimedCode}`,
+          { code: claimedCode },
+        );
+        inviteClaimedBadge.hidden = false;
+      }
+      if (inviteClaimToggleBtn) inviteClaimToggleBtn.hidden = true;
+      if (inviteClaimForm) inviteClaimForm.hidden = true;
+    } else {
+      if (inviteClaimedBadge) inviteClaimedBadge.hidden = true;
+      if (inviteClaimToggleBtn) inviteClaimToggleBtn.hidden = false;
+    }
+  }
+
+  async function loadReferralSummary() {
+    if (!inviteModalEl) return;
+    if (inviteErrorEl) inviteErrorEl.hidden = true;
+    if (inviteClaimMsg) inviteClaimMsg.hidden = true;
+
+    if (accountStatus?.state !== 'signed_in') {
+      renderReferralSummary(null);
+      return;
+    }
+
+    if (inviteSignedOutEl) inviteSignedOutEl.hidden = true;
+    if (inviteLoadingEl) inviteLoadingEl.hidden = !referralSummary;
+    if (inviteContentEl && !referralSummary) inviteContentEl.hidden = true;
+
+    try {
+      const resp = await chrome.runtime.sendMessage({ type: 'YOGI_GET_REFERRAL_SUMMARY' });
+      if (!resp?.ok) {
+        throw new Error(resp?.error || tSafe('inviteLoadErr', locale === 'en' ? 'Could not load invite details.' : '초대 정보를 불러오지 못했어요.'));
+      }
+      const data = resp.data && typeof resp.data === 'object' ? resp.data : resp;
+      referralSummary = data;
+      renderReferralSummary(referralSummary);
+    } catch (err) {
+      if (inviteLoadingEl) inviteLoadingEl.hidden = true;
+      if (inviteErrorEl) {
+        inviteErrorEl.textContent = err?.message || tSafe('inviteLoadErr', locale === 'en' ? 'Could not load invite details.' : '초대 정보를 불러오지 못했어요.');
+        inviteErrorEl.hidden = false;
+      }
+    }
+  }
+
+  function openInviteModal() {
+    if (!inviteModalEl) return;
+    closePlusMenu();
+    closeTeammateCreator();
+    inviteModalOpen = true;
+    inviteModalEl.hidden = false;
+    if (inviteClaimForm) inviteClaimForm.hidden = true;
+    if (inviteClaimToggleBtn) inviteClaimToggleBtn.setAttribute?.('aria-expanded', 'false');
+    void loadReferralSummary();
+  }
+
+  function closeInviteModal() {
+    if (!inviteModalEl) return;
+    inviteModalOpen = false;
+    inviteModalEl.hidden = true;
+  }
+
+  // ==================== Outdated Version Auto-Update Modal ====================
+  function renderUpdateModal(info = updateInfo) {
+    if (!updateModalEl) return;
+    const shouldShow = Boolean(info && info.updateAvailable && !info.snoozed);
+    updateModalEl.hidden = !shouldShow;
+    if (!shouldShow) return;
+
+    const latest = String(info.latestVersion || info.latest || '').trim();
+    const current = String(info.currentVersion || info.current || chrome.runtime?.getManifest?.()?.version || '').trim();
+    if (updateTitleEl) {
+      updateTitleEl.textContent = tSafe(
+        'updateModalTitle',
+        locale === 'en' ? `Yogi v${latest} is available` : `새 버전 Yogi v${latest} 업데이트`,
+        { latest },
+      );
+    }
+    if (updateBodyEl) {
+      updateBodyEl.textContent = tSafe(
+        'updateModalBody',
+        locale === 'en'
+          ? `You are currently on v${current}. Update to the latest version for new features and fixes.`
+          : `현재 v${current} 버전을 사용 중이에요. 최신 버전으로 업그레이드하면 새 기능과 버그 수정이 바로 적용돼요.`,
+        { current, latest },
+      );
+    }
+    if (updatePrimaryBtn) {
+      updatePrimaryBtn.textContent = tSafe(
+        'updateModalPrimaryCta',
+        locale === 'en' ? 'Update to Latest' : '최신 버전으로 업그레이드',
+      );
+    }
+    if (updateLaterBtn) {
+      updateLaterBtn.textContent = tSafe(
+        'updateModalLaterCta',
+        locale === 'en' ? 'Later' : '나중에',
+      );
+    }
+  }
+
+  async function checkUpdateStatus() {
+    try {
+      const resp = await chrome.runtime.sendMessage({ type: 'YOGI_GET_UPDATE_STATUS' });
+      if (!resp) return;
+      const info = resp?.data && typeof resp.data === 'object' ? resp.data : resp;
+      if (info && info.updateAvailable && !info.snoozed) {
+        updateInfo = info;
+        renderUpdateModal(updateInfo);
+      }
+    } catch {}
   }
 
   function showAttachmentNotice(msg) {
@@ -2102,13 +2699,16 @@
     renderLegacyUpgradeBanner();
     renderBgModeControls();
     renderWakeWordBtn();
-    renderContextBar(task);
     renderDynamicIsland(task);
-    renderAttachmentBar();
+    renderContextBar(task);
+    renderPlusMenu();
+    renderActiveChips();
     renderHistoryDrawer();
     renderRailToggle();
     renderTeammateRail(petState);
     if (tmCreatorOpen) renderTeammateCreator();
+    if (inviteModalOpen) renderReferralSummary();
+    if (updateInfo?.updateAvailable && !updateInfo?.snoozed) renderUpdateModal();
 
     const isSignedIn = accountStatus?.state === 'signed_in';
     const showVoiceWhileLoading = accountStatus === null && voiceActive;
@@ -2233,11 +2833,29 @@
       messages.forEach((msg, idx) => {
         const hasText = typeof msg.text === 'string' && msg.text.trim().length > 0;
         const hasAtts = Array.isArray(msg.attachments) && msg.attachments.length > 0;
-        if (hasText || hasAtts || msg.role === 'user') {
+        const hasQuote = Boolean(msg.role === 'user' && msg.pageQuote && typeof msg.pageQuote.text === 'string' && msg.pageQuote.text.trim().length >= 2);
+        if (hasText || hasAtts || hasQuote || msg.role === 'user') {
           const b = document.createElement('div');
           b.className = msg.role === 'user'
             ? 'yogi-bubble sp-msg-user yogi-bubble-user gb-enter'
             : 'yogi-bubble sp-msg-agent yogi-bubble-agent gb-enter';
+
+          if (hasQuote) {
+            const bq = document.createElement('blockquote');
+            bq.className = 'sp-msg-quote';
+            const qTxt = document.createElement('div');
+            qTxt.className = 'sp-msg-quote-text';
+            qTxt.textContent = msg.pageQuote.text.trim();
+            bq.appendChild(qTxt);
+            const qSrc = String(msg.pageQuote.title || extractHost(msg.pageQuote.url) || '').trim();
+            if (qSrc) {
+              const srcEl = document.createElement('div');
+              srcEl.className = 'sp-msg-quote-src';
+              srcEl.textContent = qSrc;
+              bq.appendChild(srcEl);
+            }
+            b.appendChild(bq);
+          }
 
           if (msg.role === 'agent' && globalThis.YogiMarkdown) {
             b.appendChild(globalThis.YogiMarkdown.render(msg.text || '', {
@@ -2245,7 +2863,14 @@
               copiedLabel: t('copiedBtn'),
             }));
           } else if (hasText) {
-            b.textContent = msg.text || '';
+            if (hasQuote) {
+              const txtEl = document.createElement('div');
+              txtEl.className = 'sp-msg-text';
+              txtEl.textContent = msg.text || '';
+              b.appendChild(txtEl);
+            } else {
+              b.textContent = msg.text || '';
+            }
           }
 
           if (msg.role === 'user' && hasAtts) {
@@ -2898,10 +3523,13 @@
     const tabChanged = activeTab?.id !== prevTabId || activeTab?.url !== prevUrl;
     if (tabChanged) {
       pageContext = null;
+      activePageQuote = null;
+      dismissedQuoteText = '';
     }
     render();
     if (refreshContext || tabChanged) {
       await refreshPageContext(activeTab);
+      void refreshActivePageSelection();
     }
   }
 
@@ -2914,6 +3542,7 @@
       }
     } catch {}
     render();
+    inspectTasksForQuotaExhaustion(tasksById, selectedTaskId);
   }
 
   async function refreshStatus() {
@@ -2983,7 +3612,13 @@
     }
 
     const attachmentsToSend = pendingAttachments.length ? pendingAttachments.slice() : null;
+    const toolToSend = opts?.selectedTool !== undefined ? opts.selectedTool : selectedTool;
+    const quoteToSend = opts?.pageQuote !== undefined
+      ? opts.pageQuote
+      : (activePageQuote ? { text: activePageQuote.text, url: activePageQuote.url, title: activePageQuote.title } : null);
     const executionMode = bgModeExplicit ? 'background' : 'auto';
+    closePlusMenu();
+
     const resp = await chrome.runtime.sendMessage({
       type: 'YOGI_START_TASK',
       tabId: activeTab?.id || null,
@@ -2992,34 +3627,63 @@
       teammateId: selectedTeammateId,
       executionMode,
       ...(attachmentsToSend ? { attachments: attachmentsToSend } : {}),
-      ...(opts?.forceBrowserSearch ? { forceBrowserSearch: true } : {}),
+      ...(toolToSend ? { selectedTool: toolToSend } : {}),
+      ...(quoteToSend ? { pageQuote: quoteToSend } : {}),
+      ...(opts?.forceBrowserSearch || toolToSend === 'browser_auto' ? { forceBrowserSearch: true } : {}),
     }).catch((err) => ({ ok: false, error: err?.message }));
 
     if (attachmentsToSend) {
       pendingAttachments = [];
       attachmentError = '';
-      renderAttachmentBar();
+    }
+    if (toolToSend && toolToSend === selectedTool) {
+      selectedTool = null;
+    }
+    if (quoteToSend) {
+      dismissedQuoteText = quoteToSend.text || dismissedQuoteText;
+      activePageQuote = null;
+    }
+    if (attachmentsToSend || toolToSend || quoteToSend) {
+      renderPlusMenu();
+      renderActiveChips();
     }
 
     if (!resp?.ok) {
-      if (resp?.code === 'weekly_limit' || resp?.code === 'monthly_limit') {
+      const quotaCodes = new Set([
+        'insufficient_credits',
+        'quota_exceeded',
+        'quota_exhausted',
+        'free_limit_reached',
+        'trial_limit_reached',
+        'weekly_limit',
+        'monthly_limit',
+      ]);
+      if (quotaCodes.has(resp?.code) || quotaCodes.has(resp?.reason)) {
         const limitPlan = resp.plan || accountStatus?.plan || 'free';
-        if (limitPlan === 'free' || !isPaidMultiTabPlan()) {
-          openUpgradePaywall({ initialStep: 3, triggerFeature: 'free_limit' });
-          return;
-        }
-        quotaLimitNotice = {
-          code: resp.code,
+        triggerQuotaExhaustedModal({
           reason: resp.reason || resp.code,
-          plan: limitPlan,
+          code: resp.code || resp.reason,
           message: resp.error || '',
-          resetsAt: resp.resetsAt || accountStatus?.usage?.resetsAt || null,
-          weekly: resp.weekly || accountStatus?.usage?.weekly || null,
-          monthly: resp.monthly || accountStatus?.usage?.monthly || null,
-          extraCredits: resp.extraCredits ?? accountStatus?.extraCredits ?? 0,
+          plan: limitPlan,
+          isPaid: resp.isPaid !== undefined ? resp.isPaid : accountStatus?.isPaid,
+          trial: resp.trial !== undefined ? resp.trial : accountStatus?.trial,
+          trialEligible: resp.trialEligible !== undefined ? resp.trialEligible : accountStatus?.trialEligible,
+          currency: resp.currency || accountStatus?.currency,
           topupPacks: Array.isArray(resp.topupPacks) ? resp.topupPacks : accountStatus?.topupPacks,
-        };
-        render();
+        });
+        if (limitPlan === 'pro' || limitPlan === 'max') {
+          quotaLimitNotice = {
+            code: resp.code,
+            reason: resp.reason || resp.code,
+            plan: limitPlan,
+            message: resp.error || '',
+            resetsAt: resp.resetsAt || accountStatus?.usage?.resetsAt || null,
+            weekly: resp.weekly || accountStatus?.usage?.weekly || null,
+            extraCredits: resp.extraCredits ?? accountStatus?.extraCredits ?? 0,
+            topupPacks: Array.isArray(resp.topupPacks) ? resp.topupPacks : accountStatus?.topupPacks,
+          };
+          render();
+        }
         return;
       }
       if (resp?.code === 'paywall_required' || resp?.code === 'background_daily_limit' || resp?.requiresUpgrade) {
@@ -3282,21 +3946,40 @@
   });
 
   document.addEventListener('click', (e) => {
-    if (!tmCreatorOpen) return;
     const path = typeof e.composedPath === 'function' ? e.composedPath() : null;
-    if (
-      (path && path.includes(tmCreatorEl)) ||
-      tmCreatorEl?.contains(e.target) ||
-      multiTabBtn?.contains(e.target) ||
-      e.target?.closest?.('.sp-rail-edit')
-    ) {
-      return;
+    if (plusMenuOpen) {
+      const insideMenu = (path && path.includes(plusMenuEl)) || plusMenuEl?.contains?.(e.target);
+      const insideBtn = (path && path.includes(attachBtn)) || attachBtn?.contains?.(e.target);
+      if (!insideMenu && !insideBtn) {
+        closePlusMenu();
+      }
     }
-    closeTeammateCreator();
+    if (tmCreatorOpen) {
+      if (
+        !(
+          (path && path.includes(tmCreatorEl)) ||
+          tmCreatorEl?.contains(e.target) ||
+          multiTabBtn?.contains(e.target) ||
+          e.target?.closest?.('.sp-rail-edit')
+        )
+      ) {
+        closeTeammateCreator();
+      }
+    }
   });
 
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && tmCreatorOpen) {
+    if (e.key !== 'Escape') return;
+    if (plusMenuOpen) {
+      closePlusMenu();
+      attachBtn?.focus?.();
+      return;
+    }
+    if (inviteModalOpen) {
+      closeInviteModal();
+      return;
+    }
+    if (tmCreatorOpen) {
       closeTeammateCreator();
     }
   });
@@ -3328,6 +4011,103 @@
 
   settingsBtn?.addEventListener('click', () => chrome.runtime.openOptionsPage());
 
+  inviteBtn?.addEventListener('click', () => openInviteModal());
+  inviteCloseBtn?.addEventListener('click', () => closeInviteModal());
+  inviteModalEl?.addEventListener('click', (e) => {
+    if (e.target === inviteModalEl) closeInviteModal();
+  });
+
+  inviteSignInBtn?.addEventListener('click', async () => {
+    inviteSignInBtn.disabled = true;
+    try {
+      const resp = await chrome.runtime.sendMessage({ type: 'YOGI_SIGN_IN' });
+      if (resp?.ok) {
+        await refreshStatus();
+        await refreshTeammates();
+        await loadReferralSummary();
+      }
+    } finally {
+      inviteSignInBtn.disabled = false;
+    }
+  });
+
+  inviteCopyBtn?.addEventListener('click', async () => {
+    const link = String(inviteLinkTextEl?.textContent || '').trim();
+    if (!link) return;
+    try {
+      await navigator.clipboard?.writeText?.(link);
+    } catch {}
+    const orig = tSafe('inviteCopyLinkBtn', locale === 'en' ? 'Copy Invite Link' : '링크 복사');
+    inviteCopyBtn.textContent = tSafe('inviteCopiedBtn', locale === 'en' ? 'Copied!' : '복사됨!');
+    setTimeout(() => {
+      if (inviteCopyBtn) inviteCopyBtn.textContent = orig;
+    }, 1800);
+  });
+
+  inviteClaimToggleBtn?.addEventListener('click', () => {
+    if (!inviteClaimForm) return;
+    const nextOpen = inviteClaimForm.hidden;
+    inviteClaimForm.hidden = !nextOpen;
+    inviteClaimToggleBtn.setAttribute?.('aria-expanded', String(nextOpen));
+    if (nextOpen) inviteCodeInput?.focus?.();
+  });
+
+  inviteClaimForm?.addEventListener('submit', async (e) => {
+    e?.preventDefault?.();
+    if (!inviteCodeInput) return;
+    const code = extractReferralCode(inviteCodeInput.value);
+    if (!code) {
+      if (inviteClaimMsg) {
+        inviteClaimMsg.dataset.error = 'true';
+        inviteClaimMsg.textContent = tSafe('inviteClaimErr', locale === 'en' ? 'Could not apply invite code. Please check and try again.' : '초대 코드를 적용하지 못했어요. 코드를 다시 확인해 주세요.');
+        inviteClaimMsg.hidden = false;
+      }
+      return;
+    }
+    if (inviteClaimBtn) inviteClaimBtn.disabled = true;
+    if (inviteClaimMsg) inviteClaimMsg.hidden = true;
+    try {
+      const resp = await chrome.runtime.sendMessage({ type: 'YOGI_CLAIM_REFERRAL', code });
+      if (!resp?.ok) {
+        throw new Error(resp?.error || tSafe('inviteClaimErr', locale === 'en' ? 'Could not apply invite code. Please check and try again.' : '초대 코드를 적용하지 못했어요. 코드를 다시 확인해 주세요.'));
+      }
+      inviteCodeInput.value = '';
+      if (inviteClaimMsg) {
+        delete inviteClaimMsg.dataset.error;
+        inviteClaimMsg.textContent = tSafe('inviteClaimSuccess', locale === 'en' ? 'Invite code applied!' : '초대 코드가 적용되었어요!');
+        inviteClaimMsg.hidden = false;
+      }
+      await loadReferralSummary();
+    } catch (err) {
+      if (inviteClaimMsg) {
+        inviteClaimMsg.dataset.error = 'true';
+        inviteClaimMsg.textContent = err?.message || tSafe('inviteClaimErr', locale === 'en' ? 'Could not apply invite code. Please check and try again.' : '초대 코드를 적용하지 못했어요. 코드를 다시 확인해 주세요.');
+        inviteClaimMsg.hidden = false;
+      }
+    } finally {
+      if (inviteClaimBtn) inviteClaimBtn.disabled = false;
+    }
+  });
+
+  updatePrimaryBtn?.addEventListener('click', () => {
+    try {
+      chrome.runtime?.requestUpdateCheck?.(() => {});
+    } catch {}
+    const url = updateInfo?.updateUrl || 'https://chromewebstore.google.com/detail/klhgppkgfeldolidgodhgfnchoakdbol';
+    chrome.tabs?.create?.({ url })?.catch?.(() => {});
+    if (updateInfo) updateInfo = { ...updateInfo, snoozed: true };
+    if (updateModalEl) updateModalEl.hidden = true;
+  });
+
+  updateLaterBtn?.addEventListener('click', () => {
+    const version = updateInfo?.latestVersion || updateInfo?.latest || '';
+    if (version) {
+      chrome.runtime?.sendMessage?.({ type: 'YOGI_DISMISS_UPDATE', version })?.catch?.(() => {});
+    }
+    if (updateInfo) updateInfo = { ...updateInfo, snoozed: true };
+    if (updateModalEl) updateModalEl.hidden = true;
+  });
+
   historyBtn?.addEventListener('click', () => {
     closeTeammateCreator();
     historyOpen = !historyOpen;
@@ -3353,7 +4133,10 @@
     quotaLimitNotice = null;
     voiceTranscripts = [];
     pendingAttachments = [];
+    selectedTool = null;
+    activePageQuote = null;
     attachmentError = '';
+    closePlusMenu();
     renderAttachmentBar();
     historyOpen = false;
     closeTeammateCreator();
@@ -3400,8 +4183,51 @@
     }
   });
 
-  attachBtn?.addEventListener('click', () => {
+  attachBtn?.addEventListener('click', (e) => {
+    e?.stopPropagation?.();
+    if (plusMenuEl) {
+      togglePlusMenu();
+      return;
+    }
     fileInputEl?.click?.();
+  });
+
+  plusMenuEl?.addEventListener('click', (e) => {
+    const item = e?.target?.closest?.('button');
+    if (!item) return;
+    const action = item.dataset?.plusAction || item.getAttribute?.('data-plus-action');
+    const tool = item.dataset?.tool || item.getAttribute?.('data-tool');
+    const toggle = item.dataset?.toggle || item.getAttribute?.('data-toggle');
+
+    if (action === 'attach_file') {
+      closePlusMenu();
+      fileInputEl?.click?.();
+      return;
+    }
+    if (tool && TOOL_META[tool]) {
+      selectedTool = selectedTool === tool ? null : tool;
+      closePlusMenu();
+      renderActiveChips();
+      inputEl?.focus?.();
+      return;
+    }
+    if (toggle === 'background') {
+      if (!bgModeExplicit && isFreeBgLimitReached()) {
+        closePlusMenu();
+        openUpgradePaywall({ initialStep: 3, triggerFeature: 'background_task' });
+        return;
+      }
+      bgModeExplicit = !bgModeExplicit;
+      closePlusMenu();
+      renderBgModeControls();
+      return;
+    }
+    if (toggle === 'turbo') {
+      turboMode = !turboMode;
+      chrome.storage?.sync?.set?.({ turboMode })?.catch?.(() => {});
+      closePlusMenu();
+      renderTurboPill();
+    }
   });
 
   fileInputEl?.addEventListener('change', async () => {
@@ -3492,8 +4318,12 @@
       return;
     }
     const goal = String(inputEl?.value || '').trim();
-    if (!goal && pendingAttachments.length === 0) return;
-    const effectiveGoal = goal || (locale === 'en' ? 'Please read and help with the attached file(s).' : '첨부한 파일을 읽고 도와줘.');
+    const hasQuote = Boolean(activePageQuote && activePageQuote.text && activePageQuote.text.length >= 2);
+    if (!goal && pendingAttachments.length === 0 && !hasQuote) return;
+    const effectiveGoal = goal
+      || (pendingAttachments.length > 0
+        ? (locale === 'en' ? 'Please read and help with the attached file(s).' : '첨부한 파일을 읽고 도와줘.')
+        : tSafe('quoteFallbackGoal', locale === 'en' ? 'Explain the highlighted text.' : '선택한 내용을 설명해 줘.'));
     if (inputEl) {
       inputEl.value = '';
       autoGrowComposer();
@@ -3565,24 +4395,41 @@
   // Live broadcasts from background orchestrator, teammates, paywall & voice
   chrome?.runtime?.onMessage?.addListener((msg) => {
     if (!msg || typeof msg.type !== 'string') return;
+    if (msg.type === 'YOGI_PAGE_SELECTION_CHANGED') {
+      applyIncomingPageSelection(msg);
+      return;
+    }
+    if (msg.type === 'YOGI_QUOTA_EXHAUSTED') {
+      triggerQuotaExhaustedModal(msg);
+      return;
+    }
     if (msg.type === 'YOGI_QUOTA_LIMIT') {
       const limitPlan = msg.plan || accountStatus?.plan || 'free';
-      if (limitPlan === 'free' || (!accountStatus?.isPaid && limitPlan !== 'pro' && limitPlan !== 'max')) {
-        openUpgradePaywall({ initialStep: 3, triggerFeature: 'free_limit' });
-        return;
-      }
-      quotaLimitNotice = {
-        code: msg.code || msg.reason || 'weekly_limit',
+      triggerQuotaExhaustedModal({
+        taskId: msg.taskId || '',
         reason: msg.reason || msg.code || 'weekly_limit',
-        plan: limitPlan,
+        code: msg.code || msg.reason || 'weekly_limit',
         message: msg.message || '',
-        resetsAt: msg.resetsAt || accountStatus?.usage?.resetsAt || null,
-        weekly: msg.weekly || accountStatus?.usage?.weekly || null,
-        monthly: msg.monthly || accountStatus?.usage?.monthly || null,
-        extraCredits: msg.extraCredits ?? accountStatus?.extraCredits ?? 0,
+        plan: limitPlan,
+        isPaid: msg.isPaid !== undefined ? msg.isPaid : accountStatus?.isPaid,
+        trial: msg.trial !== undefined ? msg.trial : accountStatus?.trial,
+        trialEligible: msg.trialEligible !== undefined ? msg.trialEligible : accountStatus?.trialEligible,
+        currency: msg.currency || accountStatus?.currency,
         topupPacks: Array.isArray(msg.topupPacks) ? msg.topupPacks : accountStatus?.topupPacks,
-      };
-      render();
+      });
+      if (limitPlan === 'pro' || limitPlan === 'max') {
+        quotaLimitNotice = {
+          code: msg.code || msg.reason || 'weekly_limit',
+          reason: msg.reason || msg.code || 'weekly_limit',
+          plan: limitPlan,
+          message: msg.message || '',
+          resetsAt: msg.resetsAt || accountStatus?.usage?.resetsAt || null,
+          weekly: msg.weekly || accountStatus?.usage?.weekly || null,
+          extraCredits: msg.extraCredits ?? accountStatus?.extraCredits ?? 0,
+          topupPacks: Array.isArray(msg.topupPacks) ? msg.topupPacks : accountStatus?.topupPacks,
+        };
+        render();
+      }
       return;
     }
     if (msg.type === 'YOGI_PAYWALL_REQUIRED') {
@@ -3623,6 +4470,7 @@
         selectedTaskId = null;
       }
       render();
+      inspectTasksForQuotaExhaustion(tasksById, msg.focusTaskId || selectedTaskId);
       if (msg.focusTaskId && tasksById[msg.focusTaskId]?.status === 'done') {
         refreshStatus();
         refreshTeammates();
@@ -3801,6 +4649,16 @@
     renderWakeWordBtn();
   }
 
+  window.addEventListener('focus', () => {
+    void refreshActivePageSelection();
+  });
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+      void refreshActivePageSelection();
+    }
+  });
+
   window.addEventListener('unload', () => {
     closingFromToggle = true;
     if (portReconnectTimer) {
@@ -3852,6 +4710,8 @@
       refreshTasks(),
       refreshVoiceState(),
       refreshWakeWordState(),
+      refreshActivePageSelection(),
+      checkUpdateStatus(),
     ]);
   })();
 })();

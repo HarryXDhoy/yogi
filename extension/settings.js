@@ -5,11 +5,12 @@
   const i18n = globalThis.YogiI18n;
   const VALID_TABS = new Set(['general', 'character', 'voice', 'vault', 'billing', 'help']);
   const VALID_VOICES = ['gentle', 'calm', 'bright', 'warm', 'sage', 'verse', 'shimmer', 'alloy'];
+  const VALID_FADE_MS = [2000, 4000, 8000, 0];
 
   let locale = 'ko';
   let currentStatus = null;
   let selectedCurrency = 'KRW';
-  let selectedMonths = 12;
+  let selectedMonths = 1;
   let activeTheme = 'system';
   let activeCharColor = '#885cf5';
   let activeSettingsTab = 'general';
@@ -19,6 +20,8 @@
   let wakeWordFocusedFromHash = false;
   let confettiEnabled = true;
   let turboMode = false;
+  let annotationAutoFadeMs = 4000;
+  let referralSummary = null;
   let toastTimer = null;
   let vaultToastTimer = null;
   let highlightTimer = null;
@@ -47,10 +50,6 @@
   const allowanceNumbers = document.getElementById('allowanceNumbers');
   const allowanceFill = document.getElementById('allowanceFill');
   const allowanceReset = document.getElementById('allowanceReset');
-  const monthlyAllowanceBlock = document.getElementById('monthlyAllowanceBlock');
-  const monthlyAllowanceNumbers = document.getElementById('monthlyAllowanceNumbers');
-  const monthlyAllowanceFill = document.getElementById('monthlyAllowanceFill');
-  const monthlyAllowanceReset = document.getElementById('monthlyAllowanceReset');
   const extraCreditsRow = document.getElementById('extraCreditsRow');
   const extraCreditsBalance = document.getElementById('extraCreditsBalance');
 
@@ -111,11 +110,31 @@
   const currBtns = [...(document.querySelectorAll?.('[data-curr-val]') || [])];
   const intBtns = [...(document.querySelectorAll?.('[data-int-val]') || [])];
   const cornerBtns = [...(document.querySelectorAll?.('[data-corner-val]') || [])];
+  const fadeBtns = [...(document.querySelectorAll?.('[data-fade-ms]') || [])];
   const subBtns = [...(document.querySelectorAll?.('[data-sub-val]') || [])];
   const themeBtns = [...(document.querySelectorAll?.('[data-theme-val]') || [])];
   const langBtns = [...(document.querySelectorAll?.('[data-lang-val]') || [])];
   const modeRadios = [...(document.querySelectorAll?.('input[name="actionMode"]') || [])];
   const studioMount = document.getElementById('characterStudioMount');
+
+  // Referral Card refs
+  const referralCard = document.getElementById('referralCard');
+  const refSignedOutEl = document.getElementById('settingsRefSignedOut');
+  const refContentEl = document.getElementById('settingsRefContent');
+  const refLinkTextEl = document.getElementById('settingsRefLinkText');
+  const refCopyBtn = document.getElementById('settingsRefCopyBtn');
+  const refQualifiedBadge = document.getElementById('settingsRefQualifiedBadge');
+  const refEarnedBadge = document.getElementById('settingsRefEarnedBadge');
+  const refProgressFill = document.getElementById('settingsRefProgressFill');
+  const refMs5El = document.getElementById('settingsRefMs5');
+  const refMs10El = document.getElementById('settingsRefMs10');
+  const refClaimedBadge = document.getElementById('settingsRefClaimedBadge');
+  const refClaimToggleBtn = document.getElementById('settingsRefClaimToggleBtn');
+  const refClaimForm = document.getElementById('settingsRefClaimForm');
+  const refCodeInput = document.getElementById('settingsRefCodeInput');
+  const refClaimBtn = document.getElementById('settingsRefClaimBtn');
+  const refClaimMsg = document.getElementById('settingsRefClaimMsg');
+  const refErrorEl = document.getElementById('settingsRefError');
 
   const FALLBACK_I18N = {
     wakeWordLabel: ['"요기야" 음성 호출 대기', 'Wake word ("Hey Yogi")'],
@@ -145,9 +164,7 @@
     alreadySubscribedNotice: ['이미 해당 이용권 이상을 사용 중이에요!', 'You already have this plan or higher!'],
     creditsUnit: ['크레딧', 'credits'],
     weeklyCreditsLabel: ['주간 크레딧', 'Weekly credits'],
-    monthlyCreditsLabel: ['월간 총 사용량', 'Monthly total'],
     weeklyResetLabel: ['다음 주간 초기화: {date}', 'Next weekly reset: {date}'],
-    monthlyResetLabel: ['다음 결제일 초기화: {date}', 'Next billing reset: {date}'],
     extraCreditsLabel: ['추가 크레딧 잔액', 'Extra credits'],
     extraCreditsRollover: ['이월 유지', 'Rolls over'],
     topupSectionTitle: ['1회성 추가 크레딧 충전', 'One-Time Extra Credit Packs'],
@@ -201,6 +218,8 @@
     if (nextTab === 'vault') {
       void loadVaultEntries();
       void loadVaultExcludedDomains();
+    } else if (nextTab === 'billing' && currentStatus?.state === 'signed_in') {
+      void loadReferralSummary();
     }
   }
 
@@ -549,6 +568,9 @@
         ? t('vaultPasswordEditPh', locale === 'en' ? 'Leave blank to keep existing' : '변경할 때만 새 비밀번호 입력')
         : t('vaultPasswordPh', locale === 'en' ? 'Enter password' : '비밀번호 입력');
     }
+    if (refCodeInput) {
+      refCodeInput.placeholder = t('inviteCodePlaceholder', locale === 'en' ? 'Enter invite code or link' : '초대 코드 또는 초대 링크 입력');
+    }
 
     langBtns.forEach((btn) => btn.setAttribute('aria-pressed', String(btn.dataset.langVal === locale)));
     renderPrices();
@@ -556,9 +578,11 @@
     renderWakeWordStatus();
     renderConfettiStatus();
     renderTurboModeStatus();
+    applyAnnotationAutoFade(annotationAutoFadeMs);
     renderVaultList();
     renderVaultExcludedList();
     if (currentStatus) renderAccount(currentStatus);
+    renderReferralCard();
     studioCtrl?.update({ locale });
   }
 
@@ -574,9 +598,119 @@
     cornerBtns.forEach((btn) => btn.setAttribute('aria-pressed', String(btn.dataset.cornerVal === val)));
   }
 
+  function applyAnnotationAutoFade(ms) {
+    const parsed = Number(ms);
+    annotationAutoFadeMs = VALID_FADE_MS.includes(parsed) ? parsed : 4000;
+    fadeBtns.forEach((btn) => {
+      btn.setAttribute('aria-pressed', String(Number(btn.dataset.fadeMs) === annotationAutoFadeMs));
+    });
+  }
+
   function applySubtitles(enabled) {
     const val = enabled ? 'on' : 'off';
     subBtns.forEach((btn) => btn.setAttribute('aria-pressed', String(btn.dataset.subVal === val)));
+  }
+
+  function extractReferralCode(raw) {
+    const trimmed = String(raw || '').trim();
+    if (!trimmed) return '';
+    try {
+      if (/^https?:\/\//i.test(trimmed)) {
+        const u = new URL(trimmed);
+        const refParam = u.searchParams.get('ref') || u.searchParams.get('code') || '';
+        if (refParam) return refParam.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 24);
+      }
+    } catch {}
+    const paramMatch = /[?&](?:ref|code)=([A-Za-z0-9_-]{4,24})/i.exec(trimmed);
+    if (paramMatch) return paramMatch[1].toUpperCase();
+    return trimmed.toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 24);
+  }
+
+  function renderReferralCard(summary = referralSummary) {
+    if (!referralCard) return;
+    if (refErrorEl) refErrorEl.hidden = true;
+    const isSignedIn = currentStatus?.state === 'signed_in';
+    if (refSignedOutEl) refSignedOutEl.hidden = isSignedIn;
+    if (!isSignedIn) {
+      if (refContentEl) refContentEl.hidden = true;
+      if (refQualifiedBadge) refQualifiedBadge.hidden = true;
+      return;
+    }
+    if (!summary) {
+      if (refContentEl) refContentEl.hidden = true;
+      return;
+    }
+    if (refContentEl) refContentEl.hidden = false;
+
+    const code = String(summary.code || '').trim();
+    const inviteUrl = summary.inviteUrl || (code ? `https://yogi-yogi.vercel.app/?ref=${code}` : 'https://yogi-yogi.vercel.app/');
+    const qualified = Math.max(0, Number(summary.qualifiedCount || 0));
+    const earned = Math.max(0, Number(summary.totalEarnedCredits || 0));
+    const fiveReached = Boolean(summary.milestones?.fiveReached || qualified >= 5);
+    const tenReached = Boolean(summary.milestones?.tenReached || qualified >= 10);
+    const pct = Math.min(100, Math.round((Math.min(qualified, 10) / 10) * 100));
+
+    if (refLinkTextEl) {
+      refLinkTextEl.textContent = inviteUrl;
+      refLinkTextEl.title = inviteUrl;
+    }
+    if (refQualifiedBadge) {
+      refQualifiedBadge.hidden = false;
+      refQualifiedBadge.textContent = t(
+        'inviteQualifiedCount',
+        locale === 'en' ? `${qualified} qualified` : `${qualified}명 완료`,
+        { count: qualified },
+      );
+    }
+    if (refEarnedBadge) {
+      refEarnedBadge.textContent = t(
+        'inviteEarnedTotal',
+        locale === 'en' ? `${formatCreditsNum(earned)} cr earned` : `누적 적립 ${formatCreditsNum(earned)} cr`,
+        { credits: formatCreditsNum(earned) },
+      );
+    }
+    if (refProgressFill) refProgressFill.style.width = `${pct}%`;
+    if (refMs5El) {
+      if (refMs5El.dataset) refMs5El.dataset.reached = String(fiveReached);
+      refMs5El.setAttribute?.('data-reached', String(fiveReached));
+    }
+    if (refMs10El) {
+      if (refMs10El.dataset) refMs10El.dataset.reached = String(tenReached);
+      refMs10El.setAttribute?.('data-reached', String(tenReached));
+    }
+
+    const claimedCode = String(summary.referredByCode || '').trim();
+    if (claimedCode) {
+      if (refClaimedBadge) {
+        refClaimedBadge.textContent = t(
+          'inviteClaimedBy',
+          locale === 'en' ? `Applied invite code: ${claimedCode}` : `적용된 초대 코드: ${claimedCode}`,
+          { code: claimedCode },
+        );
+        refClaimedBadge.hidden = false;
+      }
+      if (refClaimToggleBtn) refClaimToggleBtn.hidden = true;
+      if (refClaimForm) refClaimForm.hidden = true;
+    } else {
+      if (refClaimedBadge) refClaimedBadge.hidden = true;
+      if (refClaimToggleBtn) refClaimToggleBtn.hidden = false;
+    }
+  }
+
+  async function loadReferralSummary() {
+    if (!referralCard) return;
+    if (currentStatus?.state !== 'signed_in') {
+      referralSummary = null;
+      renderReferralCard(null);
+      return;
+    }
+    try {
+      const resp = await chrome.runtime.sendMessage({ type: 'YOGI_GET_REFERRAL_SUMMARY' });
+      if (resp?.ok) {
+        referralSummary = resp.data && typeof resp.data === 'object' ? resp.data : resp;
+        renderReferralCard(referralSummary);
+      }
+    } catch {}
   }
 
   function openPaywall(initialStep = null, triggerFeature = null) {
@@ -627,6 +761,8 @@
       if (openBillingPortalBtn) openBillingPortalBtn.hidden = true;
       if (manageSubBtn) manageSubBtn.hidden = true;
       if (billingCycleSwitchRow) billingCycleSwitchRow.hidden = true;
+      referralSummary = null;
+      renderReferralCard(null);
       return;
     }
 
@@ -652,24 +788,16 @@
           ? t('resetsAtLabel', null, { date: i18n.formatResetDate(data.usage.resetsAt, locale) })
           : '';
       }
-      if (monthlyAllowanceBlock) monthlyAllowanceBlock.hidden = true;
       if (plansSection) plansSection.hidden = false;
     } else if (data.plan === 'max' || data.plan === 'pro') {
       const isMax = data.plan === 'max';
-      const defaultMonthly = Number(data.monthlyBudgetKrw) > 0 ? Number(data.monthlyBudgetKrw) : (isMax ? 18900 : 8900);
-      const defaultWeekly = Math.floor(defaultMonthly / 4);
+      const defaultWeekly = isMax ? 4725 : 2225;
       const weekly = data.usage?.weekly || {
-        used: data.usage?.unit === 'credits' ? used : used,
+        used,
         limit: data.usage?.unit === 'credits' ? limit : defaultWeekly,
         resetsAt: data.usage?.resetsAt || null,
       };
-      const monthly = data.usage?.monthly || {
-        used: data.usage?.used ?? 0,
-        limit: defaultMonthly,
-        resetsAt: data.proUntil || data.usage?.resetsAt || null,
-      };
       const weekPct = Math.min(100, Math.round((Number(weekly.used || 0) / Math.max(1, Number(weekly.limit || 1))) * 100));
-      const monthPct = Math.min(100, Math.round((Number(monthly.used || 0) / Math.max(1, Number(monthly.limit || 1))) * 100));
       if (allowanceFill) allowanceFill.style.width = `${weekPct}%`;
 
       const planTitle = isMax
@@ -682,21 +810,6 @@
           ? t('weeklyResetLabel', null, { date: i18n.formatResetDate(weekly.resetsAt, locale) })
           : '';
       }
-
-      if (monthlyAllowanceBlock) {
-        monthlyAllowanceBlock.hidden = false;
-        if (monthlyAllowanceNumbers) {
-          monthlyAllowanceNumbers.textContent = `${formatCreditsNum(monthly.used)} / ${formatCreditsNum(monthly.limit)} ${unitCredits}`;
-        }
-        if (monthlyAllowanceFill) {
-          monthlyAllowanceFill.style.width = `${monthPct}%`;
-        }
-        if (monthlyAllowanceReset) {
-          monthlyAllowanceReset.textContent = monthly.resetsAt
-            ? t('monthlyResetLabel', null, { date: i18n.formatResetDate(monthly.resetsAt, locale) })
-            : '';
-        }
-      }
       if (plansSection) plansSection.hidden = isMax && data.isPaid === true;
     } else {
       const pct = Math.min(100, Math.round((used / limit) * 100));
@@ -708,7 +821,6 @@
           ? t('resetsAtLabel', null, { date: i18n.formatResetDate(data.usage.resetsAt, locale) })
           : '';
       }
-      if (monthlyAllowanceBlock) monthlyAllowanceBlock.hidden = true;
       if (plansSection) plansSection.hidden = false;
     }
 
@@ -724,6 +836,7 @@
       openPaywallBtn.hidden = data.trialEligible === false || data.isPaid === true || data.trial === true;
     }
     renderTopupPacks();
+    void loadReferralSummary();
   }
 
   async function loadAccount() {
@@ -1329,6 +1442,75 @@
     });
   });
 
+  fadeBtns.forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const ms = Number(btn.dataset.fadeMs);
+      if (!VALID_FADE_MS.includes(ms)) return;
+      applyAnnotationAutoFade(ms);
+      await chrome.storage.sync.set({ annotationAutoFadeMs: ms }).catch(() => {});
+      flashSaved();
+    });
+  });
+
+  refCopyBtn?.addEventListener('click', async () => {
+    const link = String(refLinkTextEl?.textContent || '').trim();
+    if (!link) return;
+    try {
+      await navigator.clipboard?.writeText?.(link);
+    } catch {}
+    const orig = t('inviteCopyLinkBtn', locale === 'en' ? 'Copy Invite Link' : '링크 복사');
+    refCopyBtn.textContent = t('inviteCopiedBtn', locale === 'en' ? 'Copied!' : '복사됨!');
+    setTimeout(() => {
+      if (refCopyBtn) refCopyBtn.textContent = orig;
+    }, 1800);
+  });
+
+  refClaimToggleBtn?.addEventListener('click', () => {
+    if (!refClaimForm) return;
+    const nextOpen = refClaimForm.hidden;
+    refClaimForm.hidden = !nextOpen;
+    refClaimToggleBtn.setAttribute?.('aria-expanded', String(nextOpen));
+    if (nextOpen) refCodeInput?.focus?.();
+  });
+
+  refClaimForm?.addEventListener('submit', async (e) => {
+    e?.preventDefault?.();
+    if (!refCodeInput) return;
+    const code = extractReferralCode(refCodeInput.value);
+    if (!code) {
+      if (refClaimMsg) {
+        refClaimMsg.dataset.error = 'true';
+        refClaimMsg.textContent = t('inviteClaimErr', locale === 'en' ? 'Could not apply invite code. Please check and try again.' : '초대 코드를 적용하지 못했어요. 코드를 다시 확인해 주세요.');
+        refClaimMsg.hidden = false;
+      }
+      return;
+    }
+    if (refClaimBtn) refClaimBtn.disabled = true;
+    if (refClaimMsg) refClaimMsg.hidden = true;
+    try {
+      const resp = await chrome.runtime.sendMessage({ type: 'YOGI_CLAIM_REFERRAL', code });
+      if (!resp?.ok) {
+        throw new Error(resp?.error || t('inviteClaimErr', locale === 'en' ? 'Could not apply invite code. Please check and try again.' : '초대 코드를 적용하지 못했어요. 코드를 다시 확인해 주세요.'));
+      }
+      refCodeInput.value = '';
+      if (refClaimMsg) {
+        delete refClaimMsg.dataset.error;
+        refClaimMsg.textContent = t('inviteClaimSuccess', locale === 'en' ? 'Invite code applied!' : '초대 코드가 적용되었어요!');
+        refClaimMsg.hidden = false;
+      }
+      flashSaved();
+      await loadReferralSummary();
+    } catch (err) {
+      if (refClaimMsg) {
+        refClaimMsg.dataset.error = 'true';
+        refClaimMsg.textContent = err?.message || t('inviteClaimErr', locale === 'en' ? 'Could not apply invite code. Please check and try again.' : '초대 코드를 적용하지 못했어요. 코드를 다시 확인해 주세요.');
+        refClaimMsg.hidden = false;
+      }
+    } finally {
+      if (refClaimBtn) refClaimBtn.disabled = false;
+    }
+  });
+
   subBtns.forEach((btn) => {
     btn.addEventListener('click', async () => {
       const enable = btn.dataset.subVal === 'on';
@@ -1403,6 +1585,9 @@
     if (changes.turboMode && changes.turboMode.newValue !== undefined) {
       renderTurboModeStatus(Boolean(changes.turboMode.newValue));
     }
+    if (changes.annotationAutoFadeMs && changes.annotationAutoFadeMs.newValue !== undefined) {
+      applyAnnotationAutoFade(changes.annotationAutoFadeMs.newValue);
+    }
   });
 
   try {
@@ -1451,11 +1636,13 @@
     } else if (route === 'vault' || route === 'vaultsection') {
       setActiveSettingsTab('vault');
       vaultSection?.scrollIntoView?.({ behavior: 'smooth' });
-    } else if (route === 'billing' || route === 'billingsection' || route === 'planssection' || route === 'topup' || route === 'topupsection') {
+    } else if (route === 'billing' || route === 'billingsection' || route === 'planssection' || route === 'topup' || route === 'topupsection' || route === 'referral' || route === 'invite' || route === 'referralcard') {
       setActiveSettingsTab('billing');
-      const targetId = route === 'topup' || route === 'topupsection'
-        ? 'topupSection'
-        : (route === 'planssection' ? 'plansSection' : 'billingSection');
+      const targetId = route === 'referral' || route === 'invite' || route === 'referralcard'
+        ? 'referralCard'
+        : (route === 'topup' || route === 'topupsection'
+          ? 'topupSection'
+          : (route === 'planssection' ? 'plansSection' : 'billingSection'));
       document.getElementById(targetId)?.scrollIntoView?.({ behavior: 'smooth' });
     } else if (route === 'help' || route === 'helpsection') {
       setActiveSettingsTab('help');
@@ -1479,6 +1666,7 @@
           'wakeWordEnabled',
           'confettiEnabled',
           'turboMode',
+          'annotationAutoFadeMs',
         ]),
         chrome.storage.local.get(['yogiLegacyProBannerDismissed']),
       ]);
@@ -1492,6 +1680,7 @@
       activeCharColor = prefs?.yogiCharacter?.color || '#885cf5';
       applyTheme(prefs?.theme || 'system');
       applyCornerLauncher(prefs?.cornerLauncherEnabled !== false);
+      applyAnnotationAutoFade(prefs?.annotationAutoFadeMs !== undefined ? prefs.annotationAutoFadeMs : 4000);
       applySubtitles(prefs?.subtitlesEnabled !== false);
       renderConfettiStatus(prefs?.confettiEnabled !== false);
       renderTurboModeStatus(Boolean(prefs?.turboMode));
