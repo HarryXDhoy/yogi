@@ -341,6 +341,25 @@ async function syncCornerLauncherRegistration() {
   }
 }
 
+// v2.6 Slice 3: Broadcast active custom pet updates to all open tabs & extension views
+async function broadcastCustomPetUpdate({ customPet = null, character = null, isProOrMax } = {}) {
+  const payload = {
+    type: 'YOGI_CUSTOM_PET_UPDATED',
+    customPet: customPet || null,
+    character: character || null,
+    ...(isProOrMax !== undefined ? { isProOrMax: Boolean(isProOrMax) } : {}),
+  };
+  chrome.runtime?.sendMessage?.(payload)?.catch?.(() => {});
+  try {
+    const tabs = await chrome.tabs?.query?.({}).catch(() => []);
+    await Promise.all(
+      (tabs || [])
+        .filter((t) => t?.id && !isRestrictedUrl(t.url))
+        .map((t) => chrome.tabs.sendMessage(t.id, payload).catch(() => {}))
+    );
+  } catch {}
+}
+
 ensureUninstallSurvey();
 configureSidePanelBehavior();
 syncCornerLauncherRegistration();
@@ -1141,6 +1160,52 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       case 'YOGI_SYNC_CORNER_LAUNCHER':
         await syncCornerLauncherRegistration();
         return { ok: true };
+
+      // v2.6 Slice 3: Custom Pet Storage Mirror & All-Tab Live Sync
+      case 'YOGI_CUSTOM_PET_CHANGED': {
+        if (msg.pet !== undefined && !msg.preserveLocalPet) {
+          try {
+            if (msg.pet) {
+              await chrome.storage?.local?.set?.({ yogiActiveCustomPet: msg.pet });
+            } else {
+              await chrome.storage?.local?.remove?.('yogiActiveCustomPet');
+            }
+          } catch {}
+        }
+        const [local, sync] = await Promise.all([
+          chrome.storage?.local?.get?.(['yogiActiveCustomPet', 'yogiPlanIsPaid']).catch(() => ({})),
+          chrome.storage?.sync?.get?.(['yogiCharacter']).catch(() => ({})),
+        ]);
+        const customPet = msg.pet !== undefined && !msg.preserveLocalPet
+          ? (msg.pet || null)
+          : (local?.yogiActiveCustomPet || null);
+        const character = msg.character !== undefined ? (msg.character || null) : (sync?.yogiCharacter || null);
+        const isProOrMax = msg.isProOrMax !== undefined ? Boolean(msg.isProOrMax) : Boolean(local?.yogiPlanIsPaid);
+        await broadcastCustomPetUpdate({ customPet, character, isProOrMax });
+        return { ok: true, customPet, character, isProOrMax };
+      }
+
+      case 'YOGI_GET_ACTIVE_CUSTOM_PET': {
+        const [local, sync] = await Promise.all([
+          chrome.storage?.local?.get?.(['yogiActiveCustomPet', 'yogiPlanIsPaid']).catch(() => ({})),
+          chrome.storage?.sync?.get?.(['yogiCharacter']).catch(() => ({})),
+        ]);
+        let isProOrMax = Boolean(local?.yogiPlanIsPaid);
+        if (local?.yogiPlanIsPaid === undefined) {
+          try {
+            const status = await getCachedAccountStatus({ force: false });
+            if (status?.state === 'signed_in') {
+              isProOrMax = resolvePaidFromStatus(status);
+            }
+          } catch {}
+        }
+        return {
+          ok: true,
+          customPet: local?.yogiActiveCustomPet || null,
+          character: sync?.yogiCharacter || null,
+          isProOrMax,
+        };
+      }
 
       case 'YOGI_GET_SIDEPANEL_STATE': {
         let winId = sender?.tab?.windowId ?? msg.windowId;

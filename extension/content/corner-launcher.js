@@ -231,7 +231,9 @@
     let customPet = null;
     let isProOrMax = false;
     let planFlagsHydrated = false;
+    let receivedLivePetUpdate = false;
     let avatarCtrl = null;
+    let lastAvatarKey = '';
     let dragStartY = null;
     let dragStartBottom = 20;
     let didDrag = false;
@@ -301,17 +303,41 @@
       globalThis.YogiThemeSync?.applyAccentTheme?.(host, activeColor, { darkMode });
     }
 
+    function computeAvatarKey() {
+      const ch = character || {};
+      const petSig = customPet
+        ? `${customPet.id || ''}:${customPet.updatedAt || ''}:${customPet.dataUrl ? customPet.dataUrl.length : 0}:${customPet.mode || ''}`
+        : '';
+      return JSON.stringify({
+        shape: ch.shape || '',
+        color: ch.color || '',
+        eyes: ch.eyes || '',
+        accessory: ch.accessory || '',
+        useCustomPet: Boolean(ch.useCustomPet),
+        customPetId: ch.customPetId || null,
+        petSig,
+        isProOrMax: Boolean(isProOrMax),
+      });
+    }
+
     function renderCharacterAvatar() {
       syncTooltipLabel();
       syncHostAccentTheme();
 
       if (globalThis.YogiPetRenderer) {
+        const nextKey = computeAvatarKey();
+        const nextState = resolveAvatarState();
+        if (avatarCtrl && nextKey === lastAvatarKey) {
+          avatarCtrl.setState?.(nextState);
+          return;
+        }
+        lastAvatarKey = nextKey;
         avatarCtrl?.destroy();
         avatarCtrl = globalThis.YogiPetRenderer.mountAvatar(petStageEl, {
           character: character || {},
           customPet,
           size: 42,
-          state: resolveAvatarState(),
+          state: nextState,
           isProOrMax,
           interactive: true,
         });
@@ -404,10 +430,17 @@
       Promise.resolve().then(() => chrome.storage?.local?.get(['yogiCornerBottom', 'yogiActiveCustomPet', 'yogiPlanIsPaid'])).catch(() => ({})),
       Promise.resolve().then(() => chrome.runtime?.sendMessage?.({ type: 'YOGI_GET_SIDEPANEL_STATE' })).catch(() => null),
       Promise.resolve().then(() => chrome.storage?.session?.get?.('yogiSidePanelOpenWindows')).catch(() => null),
-    ]).then(([syncPrefs, localPrefs, bgPanelState, sessionPanelState]) => {
-      customPet = localPrefs?.yogiActiveCustomPet || null;
+      Promise.resolve().then(() => chrome.runtime?.sendMessage?.({ type: 'YOGI_GET_ACTIVE_CUSTOM_PET' })).catch(() => null),
+    ]).then(([syncPrefs, localPrefs, bgPanelState, sessionPanelState, bgPetState]) => {
+      if (!receivedLivePetUpdate) {
+        customPet = localPrefs?.yogiActiveCustomPet || (bgPetState?.ok ? (bgPetState.customPet || null) : null);
+      }
       if (!planFlagsHydrated) {
-        isProOrMax = Boolean(localPrefs?.yogiPlanIsPaid);
+        if (localPrefs?.yogiPlanIsPaid !== undefined) {
+          isProOrMax = Boolean(localPrefs.yogiPlanIsPaid);
+        } else if (bgPetState?.ok && bgPetState.isProOrMax !== undefined) {
+          isProOrMax = Boolean(bgPetState.isProOrMax);
+        }
       }
       const b = Number(localPrefs?.yogiCornerBottom);
       if (Number.isFinite(b) && b >= 16 && b <= window.innerHeight - 64) {
@@ -420,10 +453,16 @@
         sidePanelOpen = sessionPanelState.yogiSidePanelOpenWindows.length > 0;
         launcher.setAttribute('data-panel-open', sidePanelOpen ? 'true' : 'false');
       }
-      applyPrefs(syncPrefs || {});
+      const mergedSync = { ...(syncPrefs || {}) };
+      if (receivedLivePetUpdate) {
+        delete mergedSync.yogiCharacter;
+      } else if (!mergedSync.yogiCharacter && bgPetState?.ok && bgPetState.character) {
+        mergedSync.yogiCharacter = bgPetState.character;
+      }
+      applyPrefs(mergedSync);
     });
 
-    // Hydrate live Pro/Max entitlement flag from background so Pro colors render immediately on every tab
+    // Hydrate live Pro/Max entitlement flag from background so Pro colors & custom pets render immediately on every tab
     Promise.resolve()
       .then(() => chrome.runtime?.sendMessage?.({ type: 'YOGI_GET_PLAN_FLAGS' }))
       .then((resp) => {
@@ -441,6 +480,15 @@
       } else if (msg?.type === 'YOGI_SYNC_UI') {
         taskRunning = msg.taskState?.status === 'running';
         syncAvatarState();
+      } else if (msg?.type === 'YOGI_CUSTOM_PET_UPDATED') {
+        receivedLivePetUpdate = true;
+        if (msg.customPet !== undefined) customPet = msg.customPet || null;
+        if (msg.character !== undefined && msg.character !== null) character = msg.character;
+        if (msg.isProOrMax !== undefined) {
+          planFlagsHydrated = true;
+          isProOrMax = Boolean(msg.isProOrMax);
+        }
+        renderCharacterAvatar();
       }
     });
 

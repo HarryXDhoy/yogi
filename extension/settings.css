@@ -559,3 +559,38 @@ kbd {
     align-items: flex-start;
   }
 }
+
+/* v2.6 Slice 3: Custom Pet Drag-and-Drop Zone */
+.cs-pets-box {
+  transition: border-color 160ms ease, background 160ms ease, box-shadow 160ms ease;
+}
+
+.cs-pets-box[data-drag-over="true"] {
+  border: 1.5px dashed var(--gb-accent-yogi);
+  background: var(--gb-accent-yogi-soft);
+  box-shadow: 0 0 0 3px var(--gb-accent-yogi-glow);
+}
+
+.cs-pets-drop-hint {
+  margin: 10px 0 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px dashed var(--gb-border-control);
+  background: var(--gb-bg-ivory);
+  color: var(--gb-ink-secondary);
+  font-size: 12px;
+  text-align: center;
+  cursor: pointer;
+  transition: border-color 160ms ease, color 160ms ease, background 160ms ease;
+}
+
+.cs-pets-drop-hint:hover,
+.cs-pets-box[data-drag-over="true"] .cs-pets-drop-hint {
+  border-color: var(--gb-accent-yogi);
+  color: var(--gb-accent-yogi);
+  background: var(--gb-bg-elevated);
+}
+
+.cs-pets-box[data-locked="true"] .cs-pets-drop-hint {
+  opacity: 0.72;
+}

@@ -37,6 +37,7 @@
     let storedPets = [];
     let activePet = null;
     let avatarCtrl = null;
+    let lastPreviewMountKey = '';
     let uploadError = '';
 
     const t = (key, fallbackOrVars = null, maybeVars = null) => {
@@ -47,6 +48,130 @@
       if (hasFallback) return fallbackOrVars;
       return key;
     };
+
+    function formatPetUploadError(err) {
+      const code = err?.code;
+      const isEn = currentLocale === 'en';
+      if (code === 'invalid_format') {
+        return t(
+          'studioPetsErrInvalidFormat',
+          isEn
+            ? 'Please upload an image file (PNG, JPG, WEBP, GIF, SVG, AVIF, BMP, etc.) or a .zip pet pack.'
+            : '이미지 파일(PNG·JPG·WEBP·GIF·SVG·AVIF·BMP 등)이나 .zip 펫 패키지를 올려 주세요.',
+        );
+      }
+      if (code === 'too_large') {
+        return t(
+          'studioPetsErrTooLarge',
+          isEn
+            ? 'File is too large. Images up to 12 MB and ZIP packs up to 20 MB are supported.'
+            : '파일 크기가 너무 커요. 이미지는 12MB, ZIP 패키지는 20MB 이하만 지원해요.',
+        );
+      }
+      if (code === 'invalid_zip') {
+        return t(
+          'studioPetsErrInvalidZip',
+          isEn
+            ? 'This does not look like a valid ZIP (.codex-pet.zip) archive.'
+            : '올바른 ZIP (.codex-pet.zip) 압축 파일이 아니에요.',
+        );
+      }
+      if (code === 'missing_sprite') {
+        return t(
+          'studioPetsErrMissingSprite',
+          isEn
+            ? 'No sprite image file was found inside the ZIP archive.'
+            : 'ZIP 안에 스프라이트 이미지 파일이 없어요.',
+        );
+      }
+      if (code === 'invalid_json') {
+        return t(
+          'studioPetsErrInvalidJson',
+          isEn
+            ? 'Could not read the pet configuration file.'
+            : '펫 설정 파일 형식을 읽지 못했어요.',
+        );
+      }
+      if (code === 'storage_failed') {
+        return t(
+          'studioPetsErrStorage',
+          isEn
+            ? 'Could not save the custom pet. Please try again.'
+            : '펫을 저장하는 중 문제가 생겼어요. 다시 시도해 주세요.',
+        );
+      }
+      return err?.message || t('studioPetsErrGeneric', isEn ? 'Could not load the pet file.' : '펫 파일을 불러오지 못했어요.');
+    }
+
+    async function readEntryFilesRecursive(entry, depth = 0) {
+      if (!entry || depth > 4) return [];
+      if (entry.isFile && typeof entry.file === 'function') {
+        const file = await new Promise((resolve) => {
+          try {
+            entry.file(resolve, () => resolve(null));
+          } catch {
+            resolve(null);
+          }
+        });
+        return file ? [file] : [];
+      }
+      if (entry.isDirectory && typeof entry.createReader === 'function') {
+        const reader = entry.createReader();
+        const children = [];
+        while (true) {
+          const batch = await new Promise((resolve) => {
+            try {
+              reader.readEntries(resolve, () => resolve([]));
+            } catch {
+              resolve([]);
+            }
+          });
+          if (!Array.isArray(batch) || batch.length === 0) break;
+          children.push(...batch);
+        }
+        const nested = [];
+        for (const child of children) {
+          nested.push(...(await readEntryFilesRecursive(child, depth + 1)));
+        }
+        return nested;
+      }
+      return [];
+    }
+
+    async function extractDroppedFiles(dataTransfer) {
+      if (!dataTransfer) return [];
+      const items = dataTransfer.items ? Array.from(dataTransfer.items) : [];
+      const entries = [];
+      for (const item of items) {
+        if (item && typeof item.webkitGetAsEntry === 'function') {
+          try {
+            const entry = item.webkitGetAsEntry();
+            if (entry) entries.push(entry);
+          } catch {}
+        }
+      }
+      if (entries.length > 0) {
+        const collected = [];
+        for (const entry of entries) {
+          collected.push(...(await readEntryFilesRecursive(entry, 0)));
+        }
+        if (collected.length > 0) return collected;
+      }
+      return Array.from(dataTransfer.files || []);
+    }
+
+    function notifyCustomPetSync(normalizedChar, { preserveLocalPet = false } = {}) {
+      try {
+        const pet = paid && normalizedChar?.useCustomPet ? activePet : null;
+        global.chrome?.runtime?.sendMessage?.({
+          type: 'YOGI_CUSTOM_PET_CHANGED',
+          pet,
+          character: normalizedChar,
+          isProOrMax: paid,
+          preserveLocalPet,
+        })?.catch?.(() => {});
+      } catch {}
+    }
 
     function notifyColorPreview(colorHex) {
       const targetColor = colorHex || character.color || '#885cf5';
@@ -80,16 +205,33 @@
     function renderPreviewOnly() {
       const stage = containerEl.querySelector('[data-cs="previewAvatar"]');
       if (!stage) return;
-      avatarCtrl?.destroy();
       const petToUse = paid && character.useCustomPet ? activePet : null;
-      avatarCtrl = R.mountAvatar(stage, {
-        character,
-        customPet: petToUse,
-        size: petToUse ? 72 : 64,
-        state: previewState,
-        isProOrMax: paid,
-        interactive: true,
+      const nextKey = JSON.stringify({
+        shape: character.shape,
+        color: character.color,
+        eyes: character.eyes,
+        accessory: character.accessory,
+        useCustomPet: Boolean(character.useCustomPet),
+        customPetId: character.customPetId || null,
+        petId: petToUse?.id || null,
+        petUpdatedAt: petToUse?.updatedAt || null,
+        petLen: petToUse?.dataUrl ? petToUse.dataUrl.length : 0,
+        paid,
       });
+      if (avatarCtrl && nextKey === lastPreviewMountKey) {
+        avatarCtrl.setState?.(previewState);
+      } else {
+        lastPreviewMountKey = nextKey;
+        avatarCtrl?.destroy();
+        avatarCtrl = R.mountAvatar(stage, {
+          character,
+          customPet: petToUse,
+          size: petToUse ? 72 : 64,
+          state: previewState,
+          isProOrMax: paid,
+          interactive: true,
+        });
+      }
       const previewName = containerEl.querySelector('[data-cs="previewName"]');
       if (previewName) {
         previewName.textContent = character.name || t('brand');
@@ -97,6 +239,9 @@
     }
 
     function render() {
+      avatarCtrl?.destroy();
+      avatarCtrl = null;
+      lastPreviewMountKey = '';
       containerEl.innerHTML = '';
 
       const layout = document.createElement('div');
@@ -341,9 +486,14 @@
       layout.append(stageCol, ctrlCol);
       containerEl.appendChild(layout);
 
-      // Pro & Max Exclusive Custom ChatGPT Pets Upload Section
+      // Pro & Max Exclusive Custom ChatGPT Pets Upload Section (Full Drag & Drop Dropzone)
       const petsBox = document.createElement('div');
       petsBox.className = 'cs-pets-box';
+      petsBox.dataset.locked = String(!paid);
+      const dropHintText = t(
+        'studioPetsDropHint',
+        currentLocale === 'en' ? 'Drag & drop files here or click to upload' : '여기에 파일을 끌어다 놓거나 클릭해 업로드하세요',
+      );
       petsBox.innerHTML = `
         <div class="cs-pets-head">
           <div>
@@ -353,46 +503,116 @@
           <span class="sw-plan-badge">${t('studioProBadge')}</span>
         </div>
         <div class="cs-pets-actions">
-          <input type="file" id="csPetFileInput" multiple accept=".zip,.codex-pet.zip,.json,.webp,.png,.gif,.svg" hidden>
+          <input type="file" id="csPetFileInput" multiple accept="image/*,.zip,.codex-pet.zip,.json,.png,.jpg,.jpeg,.jfif,.webp,.gif,.svg,.avif,.bmp,.ico" hidden>
           <button type="button" class="gb-btn gb-btn-sm ${paid ? 'gb-btn-primary' : 'gb-btn-secondary'}" data-cs="uploadBtn"></button>
           ${character.useCustomPet ? `<button type="button" class="gb-btn gb-btn-sm gb-btn-ghost" data-cs="useDotsBtn">${t('studioPetsUseDefault')}</button>` : ''}
         </div>
+        <div class="cs-pets-drop-hint" data-cs="dropHint" role="button" tabindex="0">${dropHintText}</div>
         <div class="cs-pets-list" data-cs="petsList"></div>
       `;
 
       const fileInput = petsBox.querySelector('#csPetFileInput');
       const uploadBtn = petsBox.querySelector('[data-cs="uploadBtn"]');
+      const dropHint = petsBox.querySelector('[data-cs="dropHint"]');
       uploadBtn.textContent = paid ? t('studioPetsUploadBtn') : t('studioPetsLockedBtn');
-      uploadBtn.addEventListener('click', () => {
+
+      const openFilePicker = () => {
         if (!paid) {
           onRequestUpgrade?.();
           return;
         }
         fileInput.value = '';
         fileInput.click();
-      });
+      };
 
-      fileInput.addEventListener('change', async () => {
-        if (!paid || !Loader) return;
-        uploadError = '';
-        try {
-          const pet = await Loader.parseUploadedFiles(fileInput.files);
-          await Loader.savePetToStore(pet);
-          activePet = pet;
-          storedPets = await Loader.listStoredPets();
-          character.useCustomPet = true;
-          character.customPetId = pet.id;
-          await saveCharacter();
-          render();
-        } catch (err) {
-          uploadError = err?.message || '펫 파일을 불러오지 못했어요.';
-          render();
+      uploadBtn.addEventListener('click', openFilePicker);
+      dropHint?.addEventListener('click', openFilePicker);
+      dropHint?.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          openFilePicker();
         }
       });
 
+      async function handlePetUpload(fileList) {
+        if (!paid) {
+          onRequestUpgrade?.();
+          return;
+        }
+        if (!Loader) return;
+        uploadError = '';
+        try {
+          const pet = await Loader.parseUploadedFiles(fileList);
+          const savedPet = await Loader.savePetToStore(pet);
+          activePet = savedPet || pet;
+          storedPets = await Loader.listStoredPets();
+          character.useCustomPet = true;
+          character.customPetId = activePet.id;
+          await saveCharacter();
+          notifyCustomPetSync(character, { preserveLocalPet: false });
+          render();
+        } catch (err) {
+          uploadError = formatPetUploadError(err);
+          render();
+        }
+      }
+
+      fileInput.addEventListener('change', async () => {
+        await handlePetUpload(fileInput.files);
+      });
+
+      let dragDepth = 0;
+      const setDragHighlight = (on) => {
+        if (on) {
+          petsBox.dataset.dragOver = 'true';
+          petsBox.setAttribute?.('data-drag-over', 'true');
+        } else {
+          delete petsBox.dataset.dragOver;
+          petsBox.removeAttribute?.('data-drag-over');
+        }
+      };
+
+      petsBox.addEventListener('dragenter', (e) => {
+        e.preventDefault?.();
+        e.stopPropagation?.();
+        dragDepth += 1;
+        setDragHighlight(true);
+      });
+      petsBox.addEventListener('dragover', (e) => {
+        e.preventDefault?.();
+        e.stopPropagation?.();
+        if (e.dataTransfer) {
+          try { e.dataTransfer.dropEffect = 'copy'; } catch {}
+        }
+        setDragHighlight(true);
+      });
+      petsBox.addEventListener('dragleave', (e) => {
+        e.preventDefault?.();
+        e.stopPropagation?.();
+        dragDepth = Math.max(0, dragDepth - 1);
+        if (dragDepth === 0 || (e.relatedTarget && !petsBox.contains?.(e.relatedTarget))) {
+          dragDepth = 0;
+          setDragHighlight(false);
+        }
+      });
+      petsBox.addEventListener('drop', async (e) => {
+        e.preventDefault?.();
+        e.stopPropagation?.();
+        dragDepth = 0;
+        setDragHighlight(false);
+        if (!paid) {
+          onRequestUpgrade?.();
+          return;
+        }
+        const files = await extractDroppedFiles(e.dataTransfer);
+        await handlePetUpload(files);
+      });
+
       petsBox.querySelector('[data-cs="useDotsBtn"]')?.addEventListener('click', async () => {
+        uploadError = '';
         character.useCustomPet = false;
         await saveCharacter();
+        notifyCustomPetSync(character, { preserveLocalPet: true });
         render();
       });
 
@@ -413,27 +633,39 @@
           `;
           row.querySelector('.cs-pet-name').textContent = `${pet.name} (${pet.mode === 'spritesheet' ? 'Pets Sprite' : 'Image'})`;
           const useBtn = row.querySelector('[data-act="use"]');
-          useBtn.textContent = isActive ? t('studioPetsActiveBadge') : (currentLocale === 'en' ? 'Apply' : '적용');
+          useBtn.textContent = isActive
+            ? t('studioPetsActiveBadge')
+            : t('studioPetsApplyBtn', currentLocale === 'en' ? 'Apply' : '적용');
           useBtn.addEventListener('click', async () => {
             if (!paid) {
               onRequestUpgrade?.();
               return;
             }
-            activePet = pet;
-            await Loader?.setActivePet(pet);
-            character.useCustomPet = true;
-            character.customPetId = pet.id;
-            await saveCharacter();
-            render();
+            uploadError = '';
+            try {
+              activePet = pet;
+              await Loader?.setActivePet(pet);
+              character.useCustomPet = true;
+              character.customPetId = pet.id;
+              await saveCharacter();
+              notifyCustomPetSync(character, { preserveLocalPet: false });
+              render();
+            } catch (err) {
+              uploadError = formatPetUploadError(err);
+              render();
+            }
           });
           row.querySelector('[data-act="del"]').addEventListener('click', async () => {
-            await Loader?.deleteStoredPet(pet.id);
-            storedPets = await Loader?.listStoredPets() || [];
-            if (activePet?.id === pet.id) {
+            uploadError = '';
+            const wasActive = activePet?.id === pet.id;
+            await Loader?.deleteStoredPet(pet.id).catch(() => {});
+            storedPets = await Loader?.listStoredPets().catch(() => []) || [];
+            if (wasActive) {
               activePet = storedPets[0] || null;
               character.useCustomPet = false;
               character.customPetId = null;
               await saveCharacter();
+              notifyCustomPetSync(character, { preserveLocalPet: false });
             }
             render();
           });
@@ -469,6 +701,12 @@
       if (Loader) {
         storedPets = await Loader.listStoredPets().catch(() => []);
         activePet = await Loader.getActivePet().catch(() => null);
+        if (character.useCustomPet && !activePet && storedPets.length > 0) {
+          activePet = storedPets.find((p) => p.id === character.customPetId) || storedPets[0];
+          if (activePet) {
+            await Loader.setActivePet(activePet).catch(() => {});
+          }
+        }
       }
       notifyColorPreview(character.color);
       render();

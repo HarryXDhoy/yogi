@@ -459,4 +459,15 @@ globalThis.YogiI18nLocales.ko = Object.freeze({
   freeTopupTitle: '구독 없이 1회성 추가 크레딧 충전하기',
   freeTopupValueBadge: 'Pro 구독이 크레딧당 최대 3배+ 더 알뜰해요',
   freeTopupSub: '무료 계정은 5,000원(1,500 크레딧) · 10,000원(3,500 크레딧)이 충전되며, Pro·Max 구독자는 같은 가격에 4,500 · 9,500 크레딧을 받아요.',
+
+  // v2.6 Slice 3: Custom Pets & Corner Sync
+  studioPetsDropHint: '여기에 파일을 끌어다 놓거나 클릭해 업로드하세요',
+  studioPetsApplyBtn: '적용',
+  studioPetsErrInvalidFormat: '이미지 파일(PNG·JPG·WEBP·GIF·SVG·AVIF·BMP 등)이나 .zip 펫 패키지를 올려 주세요.',
+  studioPetsErrTooLarge: '파일 크기가 너무 커요. 이미지는 12MB, ZIP 패키지는 20MB 이하만 지원해요.',
+  studioPetsErrInvalidZip: '올바른 ZIP (.codex-pet.zip) 압축 파일이 아니에요.',
+  studioPetsErrMissingSprite: 'ZIP 안에 스프라이트 이미지 파일이 없어요.',
+  studioPetsErrInvalidJson: '펫 설정 파일 형식을 읽지 못했어요.',
+  studioPetsErrStorage: '펫을 저장하는 중 문제가 생겼어요. 다시 시도해 주세요.',
+  studioPetsErrGeneric: '펫 파일을 불러오지 못했어요.',
 });

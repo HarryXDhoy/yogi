@@ -459,4 +459,15 @@ globalThis.YogiI18nLocales.en = Object.freeze({
   freeTopupTitle: 'Or buy a one-time Free credit pack',
   freeTopupValueBadge: 'Pro gives 3×+ more credits per dollar + all features',
   freeTopupSub: 'Free packs include 1,500 credits ($3.99) or 3,500 credits ($7.99), while Pro & Max get 4,500 or 9,500 credits at the same price.',
+
+  // v2.6 Slice 3: Custom Pets & Corner Sync
+  studioPetsDropHint: 'Drag & drop files here or click to upload',
+  studioPetsApplyBtn: 'Apply',
+  studioPetsErrInvalidFormat: 'Please upload an image file (PNG, JPG, WEBP, GIF, SVG, AVIF, BMP, etc.) or a .zip pet pack.',
+  studioPetsErrTooLarge: 'File is too large. Images up to 12 MB and ZIP packs up to 20 MB are supported.',
+  studioPetsErrInvalidZip: 'This does not look like a valid ZIP (.codex-pet.zip) archive.',
+  studioPetsErrMissingSprite: 'No sprite image file was found inside the ZIP archive.',
+  studioPetsErrInvalidJson: 'Could not read the pet configuration file.',
+  studioPetsErrStorage: 'Could not save the custom pet. Please try again.',
+  studioPetsErrGeneric: 'Could not load the pet file.',
 });

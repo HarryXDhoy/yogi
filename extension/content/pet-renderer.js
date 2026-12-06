@@ -336,6 +336,289 @@
     return `<svg width="${size}" height="${size}" viewBox="0 0 32 32" fill="none" aria-hidden="true">${body}${gazeLayer}${accMarkup}</svg>`;
   }
 
+  // ==================== Zero-Flicker Custom Pet Bitmap Cache & Legacy Auto-Repair ====================
+  const MAX_BITMAP_CACHE = 24;
+  const DEFAULT_ALPHA_THRESHOLD = 8;
+  const bitmapCache = new Map(); // `${petId}:${dataUrl.length}` -> { promise, bitmap, width, height, repairedStates }
+
+  const DEFAULT_SPRITE_STATES = Object.freeze({
+    idle: Object.freeze({ row: 0, frames: 6, fps: 6, durations: Object.freeze([280, 110, 110, 140, 140, 320]) }),
+    running: Object.freeze({ row: 7, frames: 6, fps: 8, durations: Object.freeze([120, 120, 120, 120, 120, 220]) }),
+    waiting: Object.freeze({ row: 6, frames: 6, fps: 6, durations: Object.freeze([150, 150, 150, 150, 150, 260]) }),
+    failed: Object.freeze({ row: 5, frames: 8, fps: 7, durations: Object.freeze([140, 140, 140, 140, 140, 140, 140, 240]) }),
+    review: Object.freeze({ row: 8, frames: 6, fps: 6, durations: Object.freeze([150, 150, 150, 150, 150, 280]) }),
+  });
+
+  function prefersReducedMotion() {
+    try {
+      return Boolean(global.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches);
+    } catch {
+      return false;
+    }
+  }
+
+  function getPetBitmapCacheKey(customPet) {
+    if (!customPet || !customPet.dataUrl) return '';
+    return `${customPet.id || 'pet'}:${String(customPet.dataUrl).length}`;
+  }
+
+  function clearBitmapCache() {
+    for (const entry of bitmapCache.values()) {
+      try {
+        entry?.bitmap?.close?.();
+      } catch {}
+    }
+    bitmapCache.clear();
+  }
+
+  function getBitmapCacheSize() {
+    return bitmapCache.size;
+  }
+
+  function dataUrlToBlob(dataUrl) {
+    if (typeof global.Blob !== 'function' || typeof global.atob !== 'function') return null;
+    const str = String(dataUrl || '');
+    const commaIdx = str.indexOf(',');
+    if (commaIdx === -1) return null;
+    const header = str.slice(0, commaIdx);
+    const body = str.slice(commaIdx + 1);
+    const mimeMatch = /^data:([^;,]+)/i.exec(header);
+    const mime = mimeMatch ? mimeMatch[1] : 'application/octet-stream';
+    if (/;base64/i.test(header)) {
+      const bin = global.atob(body);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+      return new global.Blob([bytes], { type: mime });
+    }
+    return new global.Blob([decodeURIComponent(body)], { type: mime });
+  }
+
+  async function decodeDataUrlToSource(dataUrl) {
+    if (!dataUrl) return null;
+    const isSvg = /^data:image\/svg\+xml\b/i.test(String(dataUrl));
+
+    if (!isSvg && typeof global.createImageBitmap === 'function' && typeof global.Blob === 'function') {
+      try {
+        const blob = dataUrlToBlob(dataUrl);
+        if (blob) {
+          const bmp = await global.createImageBitmap(blob);
+          if (bmp && (bmp.width > 0 || bmp.height > 0)) {
+            return bmp;
+          }
+        }
+      } catch {}
+    }
+
+    if (typeof global.Image === 'function') {
+      try {
+        const img = await new Promise((resolve, reject) => {
+          const el = new global.Image();
+          el.decoding = 'async';
+          el.onload = () => resolve(el);
+          el.onerror = (err) => reject(err);
+          el.src = dataUrl;
+        });
+        if (img && ((img.naturalWidth || img.width || 0) > 0)) {
+          return img;
+        }
+      } catch {}
+    }
+
+    // Final attempt with createImageBitmap if SVG fallback failed or Image unavailable
+    if (typeof global.createImageBitmap === 'function' && typeof global.Blob === 'function') {
+      try {
+        const blob = dataUrlToBlob(dataUrl);
+        if (blob) {
+          const bmp = await global.createImageBitmap(blob);
+          if (bmp) return bmp;
+        }
+      } catch {}
+    }
+    return null;
+  }
+
+  function isLegacyUntrimmedV25Sheet(customPet) {
+    if (!customPet || customPet.statesTrimmed) return false;
+    const g = customPet.grid;
+    const s = customPet.states;
+    if (!g || !s) return false;
+    return g.cols === 8
+      && g.rows === 11
+      && s.idle?.row === 0 && s.idle?.frames === 8 && !Array.isArray(s.idle?.durations)
+      && s.running?.row === 1 && s.running?.frames === 8
+      && s.waiting?.row === 2 && s.waiting?.frames === 8
+      && s.failed?.row === 3 && s.failed?.frames === 8
+      && s.review?.row === 4 && s.review?.frames === 8;
+  }
+
+  function scanTrailingTransparentCols(rgbaData, width, height, cols, maxFrames, alphaThreshold = DEFAULT_ALPHA_THRESHOLD) {
+    if (!rgbaData || !width || !height || !cols) return Math.max(1, Number(maxFrames) || 1);
+    const limit = Math.max(1, Math.min(cols, Number(maxFrames) || cols));
+    const cellW = width / cols;
+    for (let col = limit - 1; col >= 0; col -= 1) {
+      const x0 = Math.max(0, Math.floor(col * cellW));
+      const x1 = Math.min(width, Math.ceil((col + 1) * cellW));
+      for (let y = 0; y < height; y += 1) {
+        const rowOff = y * width;
+        for (let x = x0; x < x1; x += 1) {
+          if (rgbaData[(rowOff + x) * 4 + 3] > alphaThreshold) {
+            return col + 1;
+          }
+        }
+      }
+    }
+    return 1;
+  }
+
+  function trimStatesOnSource(states, grid, source) {
+    if (!states || !grid || !source) return states;
+    if (typeof global.YogiPetLoader?.trimStatesFromBitmap === 'function') {
+      const loaderTrimmed = global.YogiPetLoader.trimStatesFromBitmap(states, grid, source);
+      if (loaderTrimmed) return loaderTrimmed;
+    }
+
+    const srcW = source.naturalWidth || source.width || 0;
+    const srcH = source.naturalHeight || source.height || 0;
+    const cols = Math.max(1, Number(grid.cols) || 8);
+    const rows = Math.max(1, Number(grid.rows) || 11);
+    if (!srcW || !srcH) return states;
+
+    const cellH = srcH / rows;
+    const stripH = Math.max(1, Math.ceil(cellH));
+    let ctx = null;
+    if (typeof global.OffscreenCanvas === 'function') {
+      try {
+        const oc = new global.OffscreenCanvas(srcW, stripH);
+        ctx = oc.getContext?.('2d', { willReadFrequently: true }) || oc.getContext?.('2d');
+      } catch {}
+    }
+    if (!ctx && typeof global.document?.createElement === 'function') {
+      try {
+        const c = global.document.createElement('canvas');
+        c.width = srcW;
+        c.height = stripH;
+        ctx = c.getContext?.('2d', { willReadFrequently: true }) || c.getContext?.('2d');
+      } catch {}
+    }
+    if (!ctx || typeof ctx.getImageData !== 'function') return states;
+
+    const rowCache = new Map();
+    const out = {};
+    for (const [key, st] of Object.entries(states)) {
+      if (!st || typeof st !== 'object') {
+        out[key] = st;
+        continue;
+      }
+      const rowIdx = Math.max(0, Math.min(rows - 1, Number(st.row) || 0));
+      const origFrames = Math.max(1, Math.min(cols, Number(st.frames) || cols));
+      const rowKey = `${rowIdx}:${origFrames}`;
+      let trimmedFrames = rowCache.get(rowKey);
+      if (trimmedFrames === undefined) {
+        try {
+          ctx.clearRect(0, 0, srcW, stripH);
+          ctx.drawImage(source, 0, rowIdx * cellH, srcW, cellH, 0, 0, srcW, stripH);
+          const imgData = ctx.getImageData(0, 0, srcW, stripH);
+          trimmedFrames = scanTrailingTransparentCols(imgData.data, srcW, stripH, cols, origFrames);
+        } catch {
+          trimmedFrames = origFrames;
+        }
+        rowCache.set(rowKey, trimmedFrames);
+      }
+      const next = { ...st, frames: trimmedFrames };
+      if (Array.isArray(st.durations)) {
+        next.durations = st.durations.slice(0, trimmedFrames);
+      }
+      out[key] = next;
+    }
+    return out;
+  }
+
+  function repairLegacySpriteStates(customPet, decodedSource) {
+    if (!customPet || customPet.mode !== 'spritesheet' || !customPet.grid) {
+      return customPet?.states || null;
+    }
+    let baseStates = customPet.states;
+    if (!baseStates || isLegacyUntrimmedV25Sheet(customPet)) {
+      const upgraded = {};
+      for (const [k, def] of Object.entries(DEFAULT_SPRITE_STATES)) {
+        upgraded[k] = {
+          row: Math.min((customPet.grid.rows || 11) - 1, def.row),
+          frames: Math.min(customPet.grid.cols || 8, def.frames),
+          fps: def.fps,
+          durations: [...def.durations],
+        };
+      }
+      baseStates = upgraded;
+    }
+    if (!customPet.statesTrimmed && decodedSource) {
+      return trimStatesOnSource(baseStates, customPet.grid, decodedSource);
+    }
+    return baseStates;
+  }
+
+  function resolveSpriteAnim(states, petStateKey, cols, rows, fallbackFps) {
+    const def = DEFAULT_SPRITE_STATES[petStateKey] || DEFAULT_SPRITE_STATES.idle;
+    const raw = states?.[petStateKey] || states?.idle || def;
+    const frames = Math.max(1, Math.min(cols, Number(raw?.frames) || def.frames || cols));
+    const row = Math.max(0, Math.min(rows - 1, Number.isInteger(raw?.row) ? raw.row : def.row));
+    const fps = Number(raw?.fps) > 0 ? Number(raw.fps) : (Number(fallbackFps) > 0 ? Number(fallbackFps) : (def.fps || 8));
+    const durations = Array.isArray(raw?.durations) && raw.durations.length > 0 ? raw.durations : null;
+    return { row, frames, fps, durations };
+  }
+
+  function getOrDecodePetBitmap(customPet) {
+    const key = getPetBitmapCacheKey(customPet);
+    if (!key) return Promise.resolve(null);
+
+    const existing = bitmapCache.get(key);
+    if (existing) {
+      return existing.promise;
+    }
+
+    if (bitmapCache.size >= MAX_BITMAP_CACHE) {
+      const oldestKey = bitmapCache.keys().next().value;
+      const oldest = bitmapCache.get(oldestKey);
+      bitmapCache.delete(oldestKey);
+      try {
+        oldest?.bitmap?.close?.();
+      } catch {}
+    }
+
+    const entry = {
+      bitmap: null,
+      width: 0,
+      height: 0,
+      repairedStates: null,
+      promise: null,
+    };
+
+    entry.promise = decodeDataUrlToSource(customPet.dataUrl).then((source) => {
+      if (!source) {
+        bitmapCache.delete(key);
+        return null;
+      }
+      entry.bitmap = source;
+      entry.width = source.naturalWidth || source.width || 0;
+      entry.height = source.naturalHeight || source.height || 0;
+      if (customPet.mode === 'spritesheet' && customPet.grid) {
+        entry.repairedStates = repairLegacySpriteStates(customPet, source);
+      }
+      return entry;
+    }).catch(() => {
+      bitmapCache.delete(key);
+      return null;
+    });
+
+    bitmapCache.set(key, entry);
+    return entry.promise;
+  }
+
+  function isGifCustomPet(customPet) {
+    if (!customPet) return false;
+    if (String(customPet.mime || '').toLowerCase() === 'image/gif') return true;
+    return /^data:image\/gif\b/i.test(String(customPet.dataUrl || ''));
+  }
+
   // Universal Living Pet & Sprite-Sheet Controller
   function mountAvatar(containerEl, {
     character = {},
@@ -367,9 +650,18 @@
     let livingWrap = null;
     let activeCharacter = normalizeCharacter(character, { isProOrMax });
 
+    // In-place state for mounted custom pets (prevents DOM/canvas teardown on setState)
+    let mountedMode = 'svg'; // 'svg' | 'spritesheet' | 'image'
+    let spriteCanvas = null;
+    let spriteSource = null;
+    let spriteStates = null;
+    let spriteGrid = null;
+    let spriteStateKey = mapYogiStateToPetState(currentState);
+    let spriteFrame = 0;
+
     function stopSpriteTimer() {
-      if (timer) {
-        clearInterval(timer);
+      if (timer !== null) {
+        clearTimeout(timer);
         timer = null;
       }
     }
@@ -502,6 +794,108 @@
       containerEl.addEventListener('pointerenter', handlePointerEnter, { passive: true });
     }
 
+    function drawCurrentSpriteFrame() {
+      if (destroyed || !spriteCanvas || !spriteGrid) return;
+      const cols = Math.max(1, Number(spriteGrid.cols) || 8);
+      const rows = Math.max(1, Number(spriteGrid.rows) || 11);
+      const anim = resolveSpriteAnim(spriteStates, spriteStateKey, cols, rows, customPet?.fps);
+      const totalFrames = anim.frames;
+      const col = spriteFrame % totalFrames;
+      const row = anim.row;
+
+      if (spriteCanvas.dataset) {
+        spriteCanvas.dataset.petState = spriteStateKey;
+        spriteCanvas.dataset.row = String(row);
+        spriteCanvas.dataset.frame = String(col);
+        spriteCanvas.dataset.totalFrames = String(totalFrames);
+      }
+
+      if (!spriteSource) return;
+      const ctx = spriteCanvas.getContext?.('2d');
+      if (!ctx || typeof ctx.drawImage !== 'function') return;
+
+      const srcW = spriteSource.naturalWidth || spriteSource.width || (cols * (spriteGrid.frameWidth || 192));
+      const srcH = spriteSource.naturalHeight || spriteSource.height || (rows * (spriteGrid.frameHeight || 208));
+      const fw = srcW / cols;
+      const fh = srcH / rows;
+
+      ctx.clearRect(0, 0, spriteCanvas.width, spriteCanvas.height);
+      ctx.imageSmoothingEnabled = true;
+      ctx.drawImage(
+        spriteSource,
+        col * fw,
+        row * fh,
+        fw,
+        fh,
+        0,
+        0,
+        spriteCanvas.width,
+        spriteCanvas.height,
+      );
+    }
+
+    function scheduleNextSpriteFrame() {
+      stopSpriteTimer();
+      if (destroyed || mountedMode !== 'spritesheet' || !spriteGrid) return;
+      if (prefersReducedMotion()) {
+        spriteFrame = 0;
+        drawCurrentSpriteFrame();
+        return;
+      }
+
+      const cols = Math.max(1, Number(spriteGrid.cols) || 8);
+      const rows = Math.max(1, Number(spriteGrid.rows) || 11);
+      const anim = resolveSpriteAnim(spriteStates, spriteStateKey, cols, rows, customPet?.fps);
+      if (anim.frames <= 1) return;
+
+      const durs = anim.durations;
+      const rawDelay = durs && Number(durs[spriteFrame % durs.length]) > 0
+        ? Number(durs[spriteFrame % durs.length])
+        : Math.round(1000 / Math.max(1, anim.fps || 8));
+      const delayMs = Math.max(40, Math.min(5000, Math.round(rawDelay)));
+
+      timer = setTimeout(() => {
+        timer = null;
+        if (destroyed || mountedMode !== 'spritesheet') return;
+        const latestAnim = resolveSpriteAnim(spriteStates, spriteStateKey, cols, rows, customPet?.fps);
+        spriteFrame = (spriteFrame + 1) % Math.max(1, latestAnim.frames);
+        drawCurrentSpriteFrame();
+        scheduleNextSpriteFrame();
+      }, delayMs);
+      timer?.unref?.();
+    }
+
+    function mountStaticImageCanvas(targetWrap, boxSize) {
+      const dpr = Math.max(1, Math.min(3, Number(global.devicePixelRatio) || 1));
+      const canvas = document.createElement('canvas');
+      canvas.className = 'yogi-pet-image-canvas';
+      canvas.width = Math.max(1, Math.round(boxSize * dpr));
+      canvas.height = Math.max(1, Math.round(boxSize * dpr));
+      canvas.style.cssText = `display:block;width:${boxSize}px;height:${boxSize}px;border-radius:8px;flex:none;`;
+      if (canvas.dataset) {
+        canvas.dataset.petId = customPet?.id || '';
+        canvas.dataset.petMode = 'image';
+      }
+      targetWrap.appendChild(canvas);
+
+      getOrDecodePetBitmap(customPet).then((entry) => {
+        if (destroyed || !entry?.bitmap) return;
+        const ctx = canvas.getContext?.('2d');
+        if (!ctx || typeof ctx.drawImage !== 'function') return;
+        const sw = entry.width || entry.bitmap.width || boxSize;
+        const sh = entry.height || entry.bitmap.height || boxSize;
+        const scale = Math.min(canvas.width / sw, canvas.height / sh);
+        const dw = sw * scale;
+        const dh = sh * scale;
+        const dx = (canvas.width - dw) / 2;
+        const dy = (canvas.height - dh) / 2;
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.imageSmoothingEnabled = true;
+        ctx.drawImage(entry.bitmap, 0, 0, sw, sh, dx, dy, dw, dh);
+      }).catch(() => {});
+      return canvas;
+    }
+
     function render() {
       stopSpriteTimer();
       stopBlinkTimers();
@@ -509,6 +903,11 @@
       isBlinking = false;
       gazeGroup = null;
       eyesGroup = null;
+      spriteCanvas = null;
+      spriteSource = null;
+      spriteStates = null;
+      spriteGrid = null;
+      mountedMode = 'svg';
       containerEl.innerHTML = '';
 
       activeCharacter = normalizeCharacter(character, { isProOrMax });
@@ -520,57 +919,67 @@
 
       if (activeCharacter.useCustomPet && customPet && customPet.dataUrl) {
         if (customPet.mode === 'spritesheet' && customPet.grid) {
-          const { cols, rows, frameWidth, frameHeight } = customPet.grid;
-          const petStateKey = mapYogiStateToPetState(currentState);
-          const anim = customPet.states?.[petStateKey] || customPet.states?.idle || { row: 0, frames: cols, fps: 8 };
+          mountedMode = 'spritesheet';
+          spriteGrid = customPet.grid;
+          spriteStates = repairLegacySpriteStates(customPet, null);
+          spriteStateKey = mapYogiStateToPetState(currentState);
+          spriteFrame = 0;
+
+          const { frameWidth, frameHeight } = customPet.grid;
           const aspect = (frameWidth || 192) / (frameHeight || 208);
           const boxW = Math.round(size * Math.min(1.25, Math.max(0.8, aspect)));
           const boxH = size;
+          const dpr = Math.max(1, Math.min(3, Number(global.devicePixelRatio) || 1));
 
-          const sprite = document.createElement('span');
-          sprite.className = 'yogi-pet-sprite';
-          sprite.style.cssText = [
-            `display:inline-block`,
-            `width:${boxW}px`,
-            `height:${boxH}px`,
-            `background-image:url("${customPet.dataUrl}")`,
-            `background-repeat:no-repeat`,
-            `background-size:${cols * 100}% ${rows * 100}%`,
-            `image-rendering:auto`,
-            `flex:none`,
-          ].join(';');
+          const canvas = document.createElement('canvas');
+          canvas.className = 'yogi-pet-sprite-canvas';
+          canvas.width = Math.max(1, Math.round(boxW * dpr));
+          canvas.height = Math.max(1, Math.round(boxH * dpr));
+          canvas.style.cssText = `display:block;width:${boxW}px;height:${boxH}px;flex:none;`;
+          if (canvas.dataset) {
+            canvas.dataset.petId = customPet.id || '';
+            canvas.dataset.petMode = 'spritesheet';
+          }
+          spriteCanvas = canvas;
 
-          let frame = 0;
-          const totalFrames = Math.max(1, Math.min(cols, anim.frames || cols));
-          const rowIdx = Math.max(0, Math.min(rows - 1, anim.row || 0));
-          const updatePos = () => {
-            const posX = cols > 1 ? (frame / (cols - 1)) * 100 : 0;
-            const posY = rows > 1 ? (rowIdx / (rows - 1)) * 100 : 0;
-            sprite.style.backgroundPosition = `${posX}% ${posY}%`;
-          };
-          updatePos();
-          livingWrap.appendChild(sprite);
+          livingWrap.appendChild(canvas);
           containerEl.appendChild(livingWrap);
 
-          if (totalFrames > 1) {
-            const intervalMs = Math.max(45, Math.round(1000 / Math.max(1, anim.fps || customPet.fps || 8)));
-            timer = setInterval(() => {
-              frame = (frame + 1) % totalFrames;
-              updatePos();
-            }, intervalMs);
-            timer?.unref?.();
-          }
+          drawCurrentSpriteFrame();
+          getOrDecodePetBitmap(customPet).then((entry) => {
+            if (destroyed || mountedMode !== 'spritesheet' || spriteCanvas !== canvas) return;
+            if (!entry?.bitmap) return;
+            spriteSource = entry.bitmap;
+            if (entry.repairedStates) {
+              spriteStates = entry.repairedStates;
+            }
+            spriteFrame = 0;
+            drawCurrentSpriteFrame();
+            scheduleNextSpriteFrame();
+          }).catch(() => {});
           return;
         }
 
-        // Standalone image pet
-        const img = document.createElement('img');
-        img.src = customPet.dataUrl;
-        img.alt = customPet.name || 'Yogi Pet';
-        img.width = size;
-        img.height = size;
-        img.style.cssText = `width:${size}px;height:${size}px;object-fit:contain;border-radius:8px;display:block;`;
-        livingWrap.appendChild(img);
+        // Standalone image pet: animated GIF keeps <img> (with CSP canvas fallback); static images render via cached ImageBitmap -> <canvas>
+        mountedMode = 'image';
+        if (isGifCustomPet(customPet)) {
+          const img = document.createElement('img');
+          img.src = customPet.dataUrl;
+          img.alt = customPet.name || 'Yogi Pet';
+          img.width = size;
+          img.height = size;
+          img.style.cssText = `width:${size}px;height:${size}px;object-fit:contain;border-radius:8px;display:block;`;
+          img.addEventListener?.('error', () => {
+            if (destroyed || !livingWrap) return;
+            livingWrap.innerHTML = '';
+            mountStaticImageCanvas(livingWrap, size);
+          }, { once: true });
+          livingWrap.appendChild(img);
+          containerEl.appendChild(livingWrap);
+          return;
+        }
+
+        mountStaticImageCanvas(livingWrap, size);
         containerEl.appendChild(livingWrap);
         return;
       }
@@ -590,6 +999,19 @@
         if (nextState === currentState) return;
         currentState = nextState;
         if (livingWrap) livingWrap.dataset.petState = currentState || 'idle';
+        if (mountedMode === 'spritesheet') {
+          spriteStateKey = mapYogiStateToPetState(currentState);
+          spriteFrame = 0;
+          stopSpriteTimer();
+          drawCurrentSpriteFrame();
+          if (spriteSource) {
+            scheduleNextSpriteFrame();
+          }
+          return;
+        }
+        if (mountedMode === 'image') {
+          return;
+        }
         render();
       },
       setGaze,
@@ -611,6 +1033,7 @@
 
   global.YogiPetRenderer = Object.freeze({
     DEFAULT_CHARACTER,
+    DEFAULT_SPRITE_STATES,
     FREE_COLORS,
     PRO_COLORS,
     FREE_ACCESSORIES,
@@ -619,6 +1042,9 @@
     normalizeCharacter,
     mapYogiStateToPetState,
     buildCharacterSvg,
+    repairLegacySpriteStates,
+    clearBitmapCache,
+    getBitmapCacheSize,
     mountAvatar,
   });
 })(globalThis);
