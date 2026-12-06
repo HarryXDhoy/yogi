@@ -3,19 +3,19 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>요기 · 크롬에서 말로 시키면 직접 해결하는 AI 동반자</title>
-<meta name="description" content="사이드 패널, 마크다운 요약, 캔버스 손그림, 실시간 음성, 도트 캐릭터·커스텀 펫까지. 말로 부탁하면 요기가 크롬에서 직접 찾아보고 정리해요.">
+<title>요기 · 말로 시키면 크롬에서 직접 해결하는 AI</title>
+<meta name="description" content="사이드 패널, 실시간 음성, 캔버스 작도, 커스텀 펫까지. 말로 부탁하면 요기가 크롬에서 직접 찾아보고 정리해요.">
 <meta property="og:type" content="website">
 <meta property="og:locale" content="ko_KR">
 <meta property="og:site_name" content="요기">
 <meta property="og:url" content="https://yogi-yogi.vercel.app/">
-<meta property="og:title" content="요기 · 크롬에서 말로 시키면 직접 해결하는 AI 동반자">
-<meta property="og:description" content="사이드 패널, 마크다운 요약, 캔버스 손그림, 실시간 음성, 도트 캐릭터·커스텀 펫까지. 말로 부탁하면 요기가 크롬에서 직접 찾아보고 정리해요.">
+<meta property="og:title" content="요기 · 말로 시키면 크롬에서 직접 해결하는 AI">
+<meta property="og:description" content="사이드 패널, 실시간 음성, 캔버스 작도, 커스텀 펫까지. 말로 부탁하면 요기가 크롬에서 직접 찾아보고 정리해요.">
 <meta property="og:image" content="https://yogi-yogi.vercel.app/assets/share-yogi-cursor-v1.png">
 <meta property="og:image:type" content="image/png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="요기 v2.5 크롬 AI 동반자">
+<meta property="og:image:alt" content="요기 v2.7 크롬 AI 동반자">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="요기 · 크롬 AI 브라우저 동반자">
 <meta name="twitter:description" content="말로 부탁하면 크롬에서 직접 찾고, 그리고, 정리하는 AI 동반자">
@@ -23,6 +23,23 @@
 <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#131211">
 <meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff">
 <link rel="icon" href="assets/logo.png">
+<script>
+  (() => {
+    const root = document.documentElement;
+    const valid = (v) => v === 'light' || v === 'dark';
+    let requested = null;
+    try { requested = new URLSearchParams(location.search).get('theme'); } catch {}
+    let saved = null;
+    try { saved = localStorage.getItem('yogi.theme'); } catch {}
+    if (valid(requested)) {
+      try { localStorage.setItem('yogi.theme', requested); } catch {}
+    }
+    const osTheme = (typeof window.matchMedia === 'function' && window.matchMedia('(prefers-color-scheme: light)').matches)
+      ? 'light'
+      : 'dark';
+    root.dataset.theme = valid(requested) ? requested : (valid(saved) ? saved : osTheme);
+  })();
+</script>
 <script src="analytics.js" defer></script>
 <style>
   :root,
@@ -1265,9 +1282,9 @@
           <div>
             <div class="kicker">
               <span class="kicker-dot"></span>
-              <span>YOGI V2.5 | 크롬 브라우저 AI 동반자</span>
+              <span>YOGI V2.7 | 크롬 브라우저 AI 동반자</span>
             </div>
-            <h1>말로 부탁하면, 요기가 크롬에서 직접 해결해요.</h1>
+            <h1>말로 부탁하면, 요기가 직접 해결해요.</h1>
             <div class="hero-cta">
               <a class="btn btn-primary" href="https://chromewebstore.google.com/detail/klhgppkgfeldolidgodhgfnchoakdbol" target="_blank" rel="noopener noreferrer">Chrome에 무료로 추가 · 7일 Pro 체험</a>
               <a class="btn btn-secondary" href="#pricing">요금제 보기</a>
@@ -1275,8 +1292,8 @@
           </div>
 
           <p class="hero-editorial">
-            <span class="hero-editorial-strong">복잡한 웹사이트에서 버튼을 찾고, 표를 마크다운으로 정리하고, 캔버스에 그래프를 그립니다.</span>
-            <span class="hero-editorial-muted">여러 탭을 동시에 실행하면서도 결제·전송·삭제 앞에서는 항상 멈춰 확인을 기다립니다.</span>
+            <span class="hero-editorial-strong">클릭·입력부터 마크다운 요약, 캔버스 작도까지 직접 실행합니다.</span>
+            <span class="hero-editorial-muted">결제·전송·삭제 앞에서는 항상 멈춰 확인을 기다립니다.</span>
           </p>
         </div>
 
@@ -1284,7 +1301,7 @@
         <div class="stage-shell" id="babyYogiStage">
           <div class="stage-topbar">
             <span class="chrome-dots"><i></i><i></i><i></i></span>
-            <span class="chrome-url">encyclopedia.example · Yogi v2.5 멀티 팀메이트 워크스페이스</span>
+            <span class="chrome-url">encyclopedia.example · Yogi v2.7 멀티 팀메이트 워크스페이스</span>
             <span class="live-badge"><i></i>요기 프로모 필름</span>
           </div>
 
@@ -1365,8 +1382,8 @@
       <div class="wrap">
         <div class="sec-head" data-reveal>
           <div class="sec-eyebrow">Work with Yogi like a teammate</div>
-          <h2>여덟 빛깔 요기 팀메이트가 화면 위에서 살아 움직여요.</h2>
-          <p>마우스를 따라 눈이 움직이고, 클릭하면 통통 튀어 오르는 살아 있는 동반자와 함께 웹 작업을 끝내세요.</p>
+          <h2>여덟 빛깔 팀메이트가 화면 위에서 움직여요.</h2>
+          <p>커서를 따라 눈이 움직이는 살아 있는 동반자와 웹 작업을 끝내세요.</p>
         </div>
 
         <div class="parade-stage" data-reveal>
@@ -1488,14 +1505,14 @@
       <div class="wrap">
         <div class="sec-head" data-reveal>
           <div class="sec-eyebrow">What Yogi can do</div>
-          <h2>화면 위에서 직접 움직이는 브라우저 실행 하네스.</h2>
-          <p>사이드 패널에서 말로 부탁하면 60fps 커서·손그림·자막으로 바로 실행해요.</p>
+          <h2>화면 위에서 바로 움직이는 브라우저 AI.</h2>
+          <p>말로 부탁하면 커서·손그림·자막으로 즉시 실행해요.</p>
         </div>
 
         <div class="bento">
           <article class="bento-card" data-reveal>
             <h3>고속 브라우저 실행</h3>
-            <p>웹페이지에서 직접 클릭·입력하고, Esc나 중지 버튼으로 즉시 제어권을 가져올 수 있어요.</p>
+            <p>직접 클릭·입력하고, Esc로 즉시 제어권을 되찾아요.</p>
             <div class="bento-inner">
               <div class="bento-live-bar">
                 <span class="control-dot-badge">내가 제어 중</span>
@@ -1516,8 +1533,8 @@
           </article>
 
           <article class="bento-card" data-reveal>
-            <h3>마크다운 요약과 대화 기록</h3>
-            <p>긴 페이지와 비교표를 깔끔한 마크다운 표로 정리하고, 이전 대화를 언제든 이어갈 수 있어요.</p>
+            <h3>마크다운 요약과 기록</h3>
+            <p>긴 페이지를 마크다운 표로 정리하고 이전 대화를 이어가요.</p>
             <div class="bento-inner">
               <div class="bento-live-bar">
                 <span class="mini-mock-url">encyclopedia.example</span>
@@ -1532,8 +1549,8 @@
           </article>
 
           <article class="bento-card" data-reveal>
-            <h3>캔버스 손그림과 화면 주석</h3>
-            <p>캔버스에 곡선과 도형을 직접 그리고, 핵심 위치에 원·화살표와 자막을 띄워 보여 줘요.</p>
+            <h3>캔버스 작도와 화면 주석</h3>
+            <p>캔버스에 곡선을 그리고 핵심 위치에 원과 자막을 띄워요.</p>
             <div class="bento-inner">
               <div class="bento-live-bar">
                 <span class="mini-pill">draw_canvas · annotate</span>
@@ -1552,8 +1569,8 @@
           </article>
 
           <article class="bento-card" data-reveal>
-            <h3>실시간 음성과 멀티탭 실행</h3>
-            <p>"요기야" 호출 대기 또는 Alt+Shift+V로 바로 말하고, Pro·Max에서 팀메이트를 무제한 저장해 동시 2~6탭으로 실행해요.</p>
+            <h3>실시간 음성과 멀티탭</h3>
+            <p>"요기야" 또는 Alt+Shift+V로 말하고, 최대 6탭을 동시에 실행해요.</p>
             <div class="bento-inner">
               <div class="bento-live-bar">
                 <span class="mini-wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
@@ -1661,8 +1678,8 @@
       <div class="wrap">
         <div class="sec-head" data-reveal>
           <div class="sec-eyebrow">Character Studio</div>
-          <h2>나만의 살아 있는 요기, 그리고 커스텀 펫까지.</h2>
-          <p>6가지 오가닉 형태·색상·눈 표정·액세서리를 조합해 보세요. 마우스를 따라 눈이 움직여요.</p>
+          <h2>나만의 살아 있는 요기, 그리고 커스텀 펫.</h2>
+          <p>6가지 형태·색상·표정·액세서리를 조합해 보세요.</p>
         </div>
 
         <div class="studio-shell" data-reveal>
@@ -1674,7 +1691,7 @@
               <button type="button" class="studio-state-btn" data-l-state="running" aria-pressed="false">작업 중</button>
               <button type="button" class="studio-state-btn" data-l-state="done" aria-pressed="false">완료</button>
             </div>
-            <span style="font-size:12.5px;color:var(--muted)">사이드 패널 · 모서리 펫 · 실시간 커서에 모두 반영돼요</span>
+            <span style="font-size:12.5px;color:var(--muted)">사이드 패널 · 모서리 펫 · 커서에 실시간 반영</span>
           </div>
 
           <div class="studio-controls">
@@ -1736,7 +1753,7 @@
             </div>
 
             <div class="pets-callout">
-              <span><strong>Pro · Max 전용:</strong> ChatGPT Pets 규격(.codex-pet.zip) 및 투명 PNG/WEBP/GIF 커스텀 펫을 올려 요기 커서로 움직일 수 있어요.</span>
+              <span><strong>Pro · Max 전용:</strong> ChatGPT Pets(.codex-pet.zip) 및 투명 PNG/WEBP/GIF 커스텀 펫을 바로 적용해요.</span>
               <span class="mini-pill">Pro · Max</span>
             </div>
           </div>
@@ -1847,7 +1864,9 @@
   <script>
     (() => {
       const root = document.documentElement;
-      const isEn = () => root.lang === 'en';
+      const getCurrentLang = () => (globalThis.YogiSiteLang === 'en' || root.lang === 'en') ? 'en' : 'ko';
+      const getCurrentTheme = () => (root.dataset.theme === 'light' ? 'light' : 'dark');
+      const isEn = () => getCurrentLang() === 'en';
       const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
       // Polar ?checkout=success confirmation banner
@@ -1869,14 +1888,62 @@
         });
       }
 
-      // Dark-first default + Light warm-ivory toggle
-      const savedTheme = (() => { try { return localStorage.getItem('yogi.theme'); } catch { return null; } })();
-      root.dataset.theme = (savedTheme === 'dark' || savedTheme === 'light') ? savedTheme : 'dark';
+      // 4-variant Promo Video Auto-Sync (ko/en x dark/light)
+      const promoVideo = document.querySelector('#babyYogiStage video');
+      const promoSource = promoVideo?.querySelector('source');
+      function syncPromoVideoMedia(langInput, themeInput) {
+        if (!promoVideo || !promoSource) return;
+        const lang = langInput === 'en' ? 'en' : 'ko';
+        const theme = themeInput === 'light' ? 'light' : 'dark';
+        const nextSrc = `assets/yogi-e2e-demo-${lang}-${theme}.mp4`;
+        const nextPoster = `assets/yogi-e2e-demo-${lang}-${theme}-poster.png`;
+        if (promoVideo.getAttribute('poster') !== nextPoster) {
+          promoVideo.setAttribute('poster', nextPoster);
+        }
+        if (promoSource.getAttribute('src') !== nextSrc) {
+          promoSource.setAttribute('src', nextSrc);
+          if (typeof promoVideo.load === 'function') promoVideo.load();
+          if (typeof promoVideo.play === 'function') {
+            const playPromise = promoVideo.play();
+            if (playPromise && typeof playPromise.catch === 'function') playPromise.catch(() => {});
+          }
+        }
+      }
+      globalThis.syncPromoVideoMedia = syncPromoVideoMedia;
+
+      // OS prefers-color-scheme resolution + manual toggle + live listener
+      const validTheme = (v) => v === 'dark' || v === 'light';
+      const getUrlTheme = () => {
+        try {
+          const t = new URLSearchParams(location.search).get('theme');
+          return validTheme(t) ? t : null;
+        } catch { return null; }
+      };
+      const getSavedTheme = () => {
+        try {
+          const t = localStorage.getItem('yogi.theme');
+          return validTheme(t) ? t : null;
+        } catch { return null; }
+      };
+      const darkMedia = typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+      const resolvedTheme = getUrlTheme() || getSavedTheme() || (darkMedia && !darkMedia.matches ? 'light' : 'dark');
+      root.dataset.theme = resolvedTheme;
+      syncPromoVideoMedia(getCurrentLang(), resolvedTheme);
+
       document.getElementById('themeToggle').addEventListener('click', () => {
         const next = root.dataset.theme === 'dark' ? 'light' : 'dark';
         root.dataset.theme = next;
         try { localStorage.setItem('yogi.theme', next); } catch {}
+        syncPromoVideoMedia(getCurrentLang(), next);
       });
+
+      const handleOsThemeChange = (e) => {
+        if (getUrlTheme() || getSavedTheme()) return;
+        const next = e.matches ? 'dark' : 'light';
+        root.dataset.theme = next;
+        syncPromoVideoMedia(getCurrentLang(), next);
+      };
+      darkMedia?.addEventListener?.('change', handleOsThemeChange);
 
       // Scroll progress hairline + 8-pet parade parallax
       const progressBar = document.getElementById('scrollProgress');
@@ -1980,13 +2047,15 @@
       const stageThreadTitle = document.getElementById('stageThreadTitle');
       const stageThreadDesc = document.getElementById('stageThreadDesc');
       const stageThreadBadge = document.getElementById('stageThreadBadge');
+      let activeStageTab = 'research';
 
       function selectStageTab(tabKey) {
-        const entry = (STAGE_THREADS[tabKey] || STAGE_THREADS.research)[isEn() ? 'en' : 'ko'];
+        activeStageTab = tabKey || 'research';
+        const entry = (STAGE_THREADS[activeStageTab] || STAGE_THREADS.research)[isEn() ? 'en' : 'ko'];
         stageThreadTitle.textContent = entry.title;
         stageThreadDesc.textContent = entry.desc;
         stageThreadBadge.textContent = entry.badge;
-        stageTabs.forEach((t) => t.setAttribute('aria-selected', String(t.dataset.stageTab === tabKey)));
+        stageTabs.forEach((t) => t.setAttribute('aria-selected', String(t.dataset.stageTab === activeStageTab)));
       }
       stageTabs.forEach((btn) => btn.addEventListener('click', () => selectStageTab(btn.dataset.stageTab)));
       selectStageTab('research');
@@ -2200,6 +2269,7 @@
       // Dual KRW/USD Pricing Toggle with 2-Months-Free Strikethrough & Savings Callout
       const t = (ko) => (typeof globalThis.YogiSiteText === 'function' ? globalThis.YogiSiteText(ko) : ko);
       let pCurr = isEn() ? 'USD' : 'KRW';
+      let pCurrManual = false;
       let pInt = 12;
       const lpFree = document.getElementById('lpFree');
       const lpPro = document.getElementById('lpPro');
@@ -2239,9 +2309,22 @@
           }
         }
       }
-      document.querySelectorAll('[data-p-curr]').forEach((b) => b.addEventListener('click', () => { pCurr = b.dataset.pCurr; renderPricing(); }));
+      document.querySelectorAll('[data-p-curr]').forEach((b) => b.addEventListener('click', () => {
+        pCurrManual = true;
+        pCurr = b.dataset.pCurr;
+        renderPricing();
+      }));
       document.querySelectorAll('[data-p-int]').forEach((b) => b.addEventListener('click', () => { pInt = Number(b.dataset.pInt); renderPricing(); }));
       renderPricing();
+
+      window.addEventListener('yogi:langchange', (ev) => {
+        const nextLang = ev?.detail?.lang === 'en' ? 'en' : 'ko';
+        syncPromoVideoMedia(nextLang, getCurrentTheme());
+        selectStageTab(activeStageTab);
+        renderLandingChar();
+        if (!pCurrManual) pCurr = nextLang === 'en' ? 'USD' : 'KRW';
+        renderPricing();
+      });
     })();
   </script>
 </body>

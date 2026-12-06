@@ -53,7 +53,8 @@
   let spPort = null;
   let portReconnectTimer = null;
   let closingFromToggle = false;
-  let railCollapsed = false;
+  let railCollapsed = true;
+  let railManualPref = null; // null = auto-hide at <=1 teammate; boolean = explicit user/stored override
   let wakeWordState = { enabled: false, state: 'off', error: '' };
   let confettiEnabled = true;
   let turboMode = false;
@@ -700,6 +701,7 @@
     }
     const st = task?.status;
     if (st === 'running') return { state: 'working', text: task.liveStatus || t('statusActing') };
+    if (st === 'awaiting_permission') return { state: 'approval', text: tSafe('sitePermBadge', locale === 'en' ? 'Access needed' : '권한 필요') };
     if (st === 'awaiting_approval') return { state: 'approval', text: t('statusApproval') };
     if (st === 'paused') return { state: 'idle', text: t('statusPaused') };
     if (st === 'done') return { state: 'listening', text: t('statusDone') };
@@ -708,6 +710,7 @@
 
   function formatStatusLabel(status) {
     if (status === 'running') return t('statusActing');
+    if (status === 'awaiting_permission') return tSafe('sitePermBadge', locale === 'en' ? 'Access needed' : '권한 필요');
     if (status === 'awaiting_approval') return t('statusApproval');
     if (status === 'paused') return t('statusPaused');
     if (status === 'done') return t('statusDone');
@@ -855,7 +858,17 @@
     globalThis.YogiThemeSync?.applyAccentTheme?.(document.documentElement, activeColor, { darkMode });
   }
 
+  function syncRailCollapseState() {
+    const list = getEffectiveTeammates();
+    if (railManualPref !== null) {
+      railCollapsed = Boolean(railManualPref);
+      return;
+    }
+    railCollapsed = list.length <= 1 && !tmCreatorOpen;
+  }
+
   function renderRailToggle() {
+    syncRailCollapseState();
     const list = getEffectiveTeammates();
     if (shellEl) {
       if (shellEl.dataset) shellEl.dataset.railCollapsed = String(railCollapsed);
@@ -1457,6 +1470,7 @@
     tmSubmitting = false;
     tmDraft = pickNextUnusedPreset();
     tmCreatorOpen = true;
+    renderRailToggle();
     renderTeammateCreator();
     setTimeout(() => tmNameInput?.focus?.(), 40);
   }
@@ -1480,6 +1494,7 @@
       accessory: tm.accessory || 'none',
     };
     tmCreatorOpen = true;
+    renderRailToggle();
     renderTeammateCreator();
     setTimeout(() => tmNameInput?.focus?.(), 40);
   }
@@ -1488,6 +1503,7 @@
     tmCreatorOpen = false;
     tmErrorText = '';
     tmSubmitting = false;
+    renderRailToggle();
     renderTeammateCreator();
   }
 
@@ -1655,11 +1671,47 @@
         delBtn.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/></svg>';
         delBtn.addEventListener('click', async (e) => {
           e.stopPropagation();
+          const currentTask = getSelectedTask();
+          const deletedMatchesActive = Boolean(
+            currentTask && (currentTask.conversationId === item.id || currentTask.taskId === item.id)
+          );
           await chrome.runtime.sendMessage({
             type: 'YOGI_HISTORY_DELETE',
             conversationId: item.id,
           }).catch(() => {});
-          loadHistory({ syncRemote: false });
+          await loadHistory({ syncRemote: false });
+
+          let isEmptyUnfiltered = !historyQuery.trim() && historyItems.length === 0;
+          if (!isEmptyUnfiltered && historyQuery.trim()) {
+            try {
+              const allResp = await chrome.runtime.sendMessage({
+                type: 'YOGI_HISTORY_LIST',
+                query: '',
+                syncRemote: false,
+              });
+              if (allResp?.ok && Array.isArray(allResp.data) && allResp.data.length === 0) {
+                isEmptyUnfiltered = true;
+              }
+            } catch {}
+          }
+
+          if (deletedMatchesActive || isEmptyUnfiltered) {
+            concurrencyNotice = null;
+            quotaLimitNotice = null;
+            voiceTranscripts = [];
+            if (currentTask) {
+              mountedLiveTaskIds.delete(currentTask.taskId);
+            }
+            await chrome.runtime.sendMessage({
+              type: 'YOGI_CLEAR_CHAT',
+              taskId: currentTask?.taskId,
+              tabId: currentTask?.activeTabId,
+            }).catch(() => {});
+            selectedTaskId = null;
+            historyOpen = false;
+            renderHistoryDrawer();
+            await refreshTasks();
+          }
         });
 
         acts.append(renameBtn, delBtn);
@@ -1945,7 +1997,7 @@
           : (restricted ? t('restrictedTitle') : t('panelEmptyTitle'));
         const emptySubText = !selectedTm.isDefault && selectedTm.role
           ? selectedTm.role
-          : (restricted ? t('restrictedSub') : t('panelEmptySub'));
+          : '';
         empty.innerHTML = `
           <div class="sp-empty-pet" id="spEmptyPet"></div>
           <div class="yogi-empty-title"></div>
@@ -1955,7 +2007,10 @@
         const emptyTitleEl = empty.querySelector('.yogi-empty-title');
         if (emptyTitleEl) emptyTitleEl.textContent = emptyTitleText;
         const emptySubEl = empty.querySelector('.yogi-empty-sub');
-        if (emptySubEl) emptySubEl.textContent = emptySubText;
+        if (emptySubEl) {
+          emptySubEl.textContent = emptySubText;
+          emptySubEl.hidden = !emptySubText;
+        }
         const emptyPetEl = empty.querySelector('#spEmptyPet');
         if (globalThis.YogiPetRenderer && emptyPetEl) {
           emptyAvatarCtrl = globalThis.YogiPetRenderer.mountAvatar(emptyPetEl, {
@@ -2107,24 +2162,116 @@
       timelineEl.append(live);
     }
 
-    // Interactive ask_user / Needs your OK approval / choice / handoff card WITH inline freeform reply
+    // 1-Click Site-Control Permission Card (awaiting_permission)
+    if (task?.status === 'awaiting_permission') {
+      const perm = task.permissionRequest || {};
+      const host = perm.host || extractHost(task.tabUrl || activeTab?.url) || 'this site';
+      let originPattern = perm.origin || '';
+      if (!originPattern) {
+        try {
+          const parsedUrl = new URL(task.tabUrl || activeTab?.url || '');
+          originPattern = `${parsedUrl.origin}/*`;
+        } catch {
+          originPattern = 'https://*/*';
+        }
+      }
+      const permCard = document.createElement('div');
+      permCard.className = alreadyMountedLive ? 'sp-permission-card' : 'sp-permission-card gb-enter';
+      if (liveTaskId && permCard.dataset) permCard.dataset.taskId = liveTaskId;
+      markNoReenter(permCard);
+      permCard.innerHTML = `
+        <div class="sp-permission-head">
+          <span class="sp-permission-badge">● <span data-perm="badge"></span></span>
+          <span class="sp-permission-host" data-perm="host"></span>
+        </div>
+        <p class="sp-permission-title" data-perm="title"></p>
+        <p class="sp-permission-desc" data-perm="desc"></p>
+        <div class="sp-permission-actions">
+          <button type="button" class="gb-btn gb-btn-sm gb-btn-primary" data-perm-act="site"></button>
+          <button type="button" class="gb-btn gb-btn-sm gb-btn-secondary" data-perm-act="all"></button>
+        </div>
+        <p class="sp-permission-err" data-perm="err" hidden></p>
+      `;
+      permCard.querySelector('[data-perm="badge"]').textContent = tSafe('sitePermBadge', locale === 'en' ? 'Access needed' : '권한 필요');
+      permCard.querySelector('[data-perm="host"]').textContent = host;
+      permCard.querySelector('[data-perm="title"]').textContent = tSafe(
+        'sitePermTitle',
+        locale === 'en' ? `Allow Yogi to act on ${host}` : `${host}에서 작업하려면 권한이 필요해요`,
+        { host }
+      );
+      permCard.querySelector('[data-perm="desc"]').textContent = tSafe(
+        'sitePermDesc',
+        locale === 'en' ? 'Once allowed, Yogi resumes your task right away.' : '한 번 허용하면 바로 이어서 작업해요.'
+      );
+      const siteBtn = permCard.querySelector('[data-perm-act="site"]');
+      const allBtn = permCard.querySelector('[data-perm-act="all"]');
+      const errEl = permCard.querySelector('[data-perm="err"]');
+      siteBtn.textContent = tSafe('sitePermAllowSite', locale === 'en' ? 'Allow once for this site' : '이 사이트만 허용');
+      allBtn.textContent = tSafe('sitePermAllowAll', locale === 'en' ? 'Always allow sites' : '모든 사이트 항상 허용');
+
+      const handlePermGrant = async (origins) => {
+        if (errEl) errEl.hidden = true;
+        siteBtn.disabled = true;
+        allBtn.disabled = true;
+        try {
+          const granted = typeof chrome?.permissions?.request === 'function'
+            ? await chrome.permissions.request({ origins })
+            : false;
+          if (!granted) {
+            if (errEl) {
+              errEl.textContent = tSafe('sitePermDenied', locale === 'en' ? 'Permission was not granted. Click again to allow.' : '권한이 허용되지 않았어요. 다시 눌러 허용해 주세요.');
+              errEl.hidden = false;
+            }
+            return;
+          }
+          await chrome.runtime.sendMessage({
+            type: 'YOGI_RESUME_AFTER_PERMISSION',
+            taskId: task.taskId,
+            tabId: task.activeTabId || perm.tabId,
+          }).catch(() => {});
+          await refreshTasks();
+        } catch {
+          if (errEl) {
+            errEl.textContent = tSafe('sitePermDenied', locale === 'en' ? 'Permission was not granted. Click again to allow.' : '권한이 허용되지 않았어요. 다시 눌러 허용해 주세요.');
+            errEl.hidden = false;
+          }
+        } finally {
+          siteBtn.disabled = false;
+          allBtn.disabled = false;
+        }
+      };
+
+      siteBtn.addEventListener('click', () => { void handlePermGrant([originPattern]); });
+      allBtn.addEventListener('click', () => { void handlePermGrant(['https://*/*', 'http://*/*']); });
+      timelineEl.append(permCard);
+    }
+
+    // Interactive ask_user / Needs your OK approval / choice / handoff / Vault card WITH inline freeform reply
     if (task?.status === 'awaiting_approval' && task.pendingApproval) {
       const pa = task.pendingApproval;
+      const isVaultApproval = pa.reasonCode === 'vault_credential_fill';
       const card = document.createElement('div');
       card.className = alreadyMountedLive ? 'yogi-approval-card' : 'yogi-approval-card gb-enter';
       if (liveTaskId && card.dataset) card.dataset.taskId = liveTaskId;
+      if (pa.reasonCode && card.dataset) {
+        card.dataset.reason = pa.reasonCode;
+        card.setAttribute?.('data-reason', pa.reasonCode);
+      }
       markNoReenter(card);
-      const badgeLabel = pa.kind === 'handoff' ? t('handoffBadge') : (pa.kind === 'choice' ? t('choiceBadge') : t('needsYourOk'));
+      const badgeLabel = isVaultApproval
+        ? tSafe('vaultApprovalBadge', locale === 'en' ? 'Yogi Vault Sign-In' : '요기 Vault 로그인')
+        : (pa.kind === 'handoff' ? t('handoffBadge') : (pa.kind === 'choice' ? t('choiceBadge') : t('needsYourOk')));
       card.innerHTML = `
         <div class="yogi-approval-badge">● ${badgeLabel}</div>
         <div class="yogi-approval-question"></div>
         <div class="yogi-approval-actions"></div>
       `;
       const qEl = card.querySelector('.yogi-approval-question');
+      const questionText = isVaultApproval ? (pa.question || pa.reason || '') : (pa.question || '');
       if (globalThis.YogiMarkdown) {
-        qEl.appendChild(globalThis.YogiMarkdown.render(pa.question || '', { copyLabel: t('copyBtn'), copiedLabel: t('copiedBtn') }));
+        qEl.appendChild(globalThis.YogiMarkdown.render(questionText, { copyLabel: t('copyBtn'), copiedLabel: t('copiedBtn') }));
       } else {
-        qEl.textContent = pa.question;
+        qEl.textContent = questionText;
       }
       const actBox = card.querySelector('.yogi-approval-actions');
 
@@ -2171,28 +2318,30 @@
         actBox.append(okBtn, noBtn);
       }
 
-      const replyForm = document.createElement('form');
-      replyForm.className = 'yogi-inline-reply';
-      replyForm.innerHTML = `
-        <input type="text" class="yogi-inline-input" autocomplete="off">
-        <button type="submit" class="gb-btn gb-btn-sm gb-btn-primary"></button>
-      `;
-      const replyInput = replyForm.querySelector('.yogi-inline-input');
-      const replyBtn = replyForm.querySelector('button');
-      replyInput.placeholder = t('inlineReplyPlaceholder');
-      replyBtn.textContent = t('inlineReplySend');
-      replyForm.addEventListener('submit', (e) => {
-        e.preventDefault();
-        const val = replyInput.value.trim();
-        if (!val) return;
-        chrome.runtime.sendMessage({
-          type: 'YOGI_RESOLVE_APPROVAL',
-          taskId: task.taskId,
-          decision: 'select',
-          option: val,
-        }).catch(() => {});
-      });
-      card.append(replyForm);
+      if (!isVaultApproval) {
+        const replyForm = document.createElement('form');
+        replyForm.className = 'yogi-inline-reply';
+        replyForm.innerHTML = `
+          <input type="text" class="yogi-inline-input" autocomplete="off">
+          <button type="submit" class="gb-btn gb-btn-sm gb-btn-primary"></button>
+        `;
+        const replyInput = replyForm.querySelector('.yogi-inline-input');
+        const replyBtn = replyForm.querySelector('button');
+        replyInput.placeholder = t('inlineReplyPlaceholder');
+        replyBtn.textContent = t('inlineReplySend');
+        replyForm.addEventListener('submit', (e) => {
+          e.preventDefault();
+          const val = replyInput.value.trim();
+          if (!val) return;
+          chrome.runtime.sendMessage({
+            type: 'YOGI_RESOLVE_APPROVAL',
+            taskId: task.taskId,
+            decision: 'select',
+            option: val,
+          }).catch(() => {});
+        });
+        card.append(replyForm);
+      }
 
       timelineEl.append(card);
     }
@@ -2363,6 +2512,7 @@
     }
 
     timelineEl.scrollTop = timelineEl.scrollHeight;
+    globalThis.YogiInfoPopover?.mountInfoPopovers?.(document);
   }
 
   async function refreshPageContext(tabObj = activeTab) {
@@ -2579,7 +2729,8 @@
 
   // ==================== Event Bindings ====================
   railToggleBtn?.addEventListener('click', () => {
-    railCollapsed = !railCollapsed;
+    railManualPref = !railCollapsed;
+    railCollapsed = railManualPref;
     renderRailToggle();
     chrome?.storage?.local?.set?.({ yogiRailCollapsed: railCollapsed })?.catch?.(() => {});
   });
@@ -3087,6 +3238,31 @@
       }
       return;
     }
+    if (msg.type === 'YOGI_CUSTOM_PET_UPDATED') {
+      if (msg.character !== undefined) {
+        character = msg.character || null;
+      }
+      if (msg.isProOrMax !== undefined) {
+        cachedPlanIsPaid = Boolean(msg.isProOrMax);
+      }
+      if (msg.customPet?.dataUrl) {
+        customPet = msg.customPet;
+        render();
+      } else if (msg.customPet === null) {
+        customPet = null;
+        render();
+      } else {
+        chrome.storage?.local?.get?.('yogiActiveCustomPet')
+          .then((res) => {
+            customPet = res?.yogiActiveCustomPet || null;
+            render();
+          })
+          .catch(() => {
+            render();
+          });
+      }
+      return;
+    }
     if (msg.type === 'YOGI_FIRST_USE_GUIDE_SYNC' && msg.guide) {
       firstUseGuide = msg.guide;
       renderGuideBanner();
@@ -3142,7 +3318,9 @@
         render();
       }
       if (changes.yogiRailCollapsed) {
-        railCollapsed = Boolean(changes.yogiRailCollapsed.newValue);
+        railManualPref = typeof changes.yogiRailCollapsed.newValue === 'boolean'
+          ? changes.yogiRailCollapsed.newValue
+          : null;
         renderRailToggle();
       }
       if (changes.yogiFirstUseGuide) {
@@ -3204,14 +3382,16 @@
       customPet = local?.yogiActiveCustomPet || null;
       legacyUpgradeDismissed = Boolean(local?.yogiLegacyProBannerDismissed);
       cachedPlanIsPaid = Boolean(local?.yogiPlanIsPaid);
-      railCollapsed = Boolean(local?.yogiRailCollapsed);
+      railManualPref = typeof local?.yogiRailCollapsed === 'boolean' ? local.yogiRailCollapsed : null;
       firstUseGuide = local?.yogiFirstUseGuide || null;
     } catch {}
     applyActiveCharacterTheme();
+    syncRailCollapseState();
     renderRailToggle();
     renderWakeWordBtn();
     renderTurboPill();
     renderHeaderCharacter('idle');
+    globalThis.YogiInfoPopover?.mountInfoPopovers?.(document);
     await Promise.all([
       refreshActiveTab({ refreshContext: true }),
       refreshStatus(),

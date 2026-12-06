@@ -454,6 +454,10 @@ globalThis.YogiContent.Executor = (() => {
       return { needsCdp: true, cdpTool: 'drag', from, to, point: from, outcome: 'no_change', detail: 'cdp_drag_requested' };
     }
 
+    if (tool === 'fill_vault_credential') {
+      return fillVaultCredential(args);
+    }
+
     // Element-targeted actions: highlight, hover, click, double_click, type, select
     const info = Observer.getElementInfo(args.ref);
     if (!info) {
@@ -469,7 +473,11 @@ globalThis.YogiContent.Executor = (() => {
     const cy = rect.top + rect.height / 2;
     const actionLabel = args.note || args.reason || (tool === 'type' ? `"${String(args.text || '').slice(0, 22)}"` : tool);
     Overlay.highlightRect(rect, actionLabel);
-    await sleep(fast ? 80 : 140);
+    if (!fast && typeof Overlay.waitForCursorSettle === 'function') {
+      await Overlay.waitForCursorSettle();
+    } else {
+      await sleep(fast ? 80 : 140);
+    }
 
     if (tool === 'highlight') {
       if (args.note) Overlay.showCaption(args.note, { isExplicitAnnotation: true });
@@ -669,6 +677,96 @@ globalThis.YogiContent.Executor = (() => {
     return { outcome: 'no_change', detail: `unsupported:${tool}` };
   }
 
+  function applyVaultInputValue(el, val) {
+    if (!el || typeof val !== 'string') return false;
+    el.focus?.({ preventScroll: true });
+    el.click?.();
+    if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') {
+      setNativeValue(el, val);
+    } else if (el.isContentEditable) {
+      el.textContent = val;
+    } else {
+      return false;
+    }
+    try {
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+    } catch {}
+    return true;
+  }
+
+  async function fillVaultCredential({
+    ref = null,
+    usernameRef = null,
+    passwordRef = null,
+    username = '',
+    password = '',
+    submit = false,
+  } = {}) {
+    const Observer = globalThis.YogiContent.Observer;
+    const Overlay = globalThis.YogiContent.Overlay;
+    const beforeUrl = location.href;
+    const fallbackRefEl = ref ? Observer?.getElementInfo?.(ref)?.el || Observer?.getElement?.(ref) : null;
+
+    let pwEl = passwordRef ? Observer?.getElementInfo?.(passwordRef)?.el || Observer?.getElement?.(passwordRef) : null;
+    if (!pwEl && fallbackRefEl && String(fallbackRefEl.type || '').toLowerCase() === 'password') {
+      pwEl = fallbackRefEl;
+    }
+    if (!pwEl) {
+      const candidates = [...(document.querySelectorAll?.('input[type="password"]:not([disabled])') || [])];
+      pwEl = candidates.find((el) => isUsableEditable(el)) || candidates[0] || null;
+    }
+
+    let userEl = usernameRef ? Observer?.getElementInfo?.(usernameRef)?.el || Observer?.getElement?.(usernameRef) : null;
+    if (!userEl && fallbackRefEl && fallbackRefEl !== pwEl && String(fallbackRefEl.type || '').toLowerCase() !== 'password') {
+      userEl = fallbackRefEl;
+    }
+    if (!userEl) {
+      const scopeRoot = pwEl?.form || document;
+      const userCandidates = [...(scopeRoot.querySelectorAll?.(
+        'input[type="email"]:not([disabled]), input[autocomplete*="username" i]:not([disabled]), input[autocomplete="email" i]:not([disabled]), input[name*="user" i]:not([disabled]), input[name*="email" i]:not([disabled]), input[name*="id" i]:not([disabled]), input[name*="login" i]:not([disabled]), input[type="text"]:not([disabled]), input:not([type]):not([disabled])'
+      ) || [])];
+      userEl = userCandidates.find((el) => el !== pwEl && isUsableEditable(el)) || null;
+    }
+
+    let filledCount = 0;
+    if (userEl && typeof username === 'string' && username.length > 0) {
+      try {
+        const uRect = await revealElement(userEl);
+        Overlay?.highlightRect?.(uRect, '');
+      } catch {}
+      if (applyVaultInputValue(userEl, username)) filledCount += 1;
+    }
+    if (pwEl && typeof password === 'string' && password.length > 0) {
+      try {
+        const pRect = await revealElement(pwEl);
+        Overlay?.highlightRect?.(pRect, '');
+      } catch {}
+      if (applyVaultInputValue(pwEl, password)) filledCount += 1;
+    }
+
+    if (filledCount === 0) {
+      return { outcome: 'no_change', detail: 'vault_fields_not_found' };
+    }
+
+    if (submit) {
+      const target = pwEl || userEl;
+      try {
+        target?.dispatchEvent?.(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true, cancelable: true }));
+        target?.dispatchEvent?.(new KeyboardEvent('keyup', { key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true, cancelable: true }));
+        if (target?.form) {
+          target.form.requestSubmit ? target.form.requestSubmit() : target.form.submit();
+        }
+      } catch {}
+      await sleep(120);
+      if (location.href !== beforeUrl) {
+        return { outcome: 'navigated', detail: 'Filled Yogi Vault credential' };
+      }
+    }
+
+    return { outcome: 'changed', detail: 'Filled Yogi Vault credential' };
+  }
+
   function verifyField({ ref, text, clearFirst = true } = {}) {
     const Observer = globalThis.YogiContent.Observer;
     const el = ref ? Observer?.getElement?.(ref) : null;
@@ -729,5 +827,5 @@ globalThis.YogiContent.Executor = (() => {
     return executeSingle(action);
   }
 
-  return Object.freeze({ execute, resolveCanvasStrokes, resolveEditableTarget, verifyField });
+  return Object.freeze({ execute, fillVaultCredential, resolveCanvasStrokes, resolveEditableTarget, verifyField });
 })();

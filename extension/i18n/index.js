@@ -2,10 +2,10 @@
 globalThis.YogiI18n = (() => {
   function detectDefaultLocale() {
     try {
-      const uiLang = globalThis.chrome?.i18n?.getUILanguage?.() || globalThis.navigator?.language || 'ko';
-      return /^en\b/i.test(uiLang) ? 'en' : 'ko';
+      const uiLang = globalThis.chrome?.i18n?.getUILanguage?.() || globalThis.navigator?.language || 'en';
+      return /^ko\b/i.test(uiLang) ? 'ko' : 'en';
     } catch {
-      return 'ko';
+      return 'en';
     }
   }
 

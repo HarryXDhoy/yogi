@@ -482,13 +482,30 @@
         syncAvatarState();
       } else if (msg?.type === 'YOGI_CUSTOM_PET_UPDATED') {
         receivedLivePetUpdate = true;
-        if (msg.customPet !== undefined) customPet = msg.customPet || null;
         if (msg.character !== undefined && msg.character !== null) character = msg.character;
         if (msg.isProOrMax !== undefined) {
           planFlagsHydrated = true;
           isProOrMax = Boolean(msg.isProOrMax);
         }
-        renderCharacterAvatar();
+        if (msg.customPet === null) {
+          customPet = null;
+          renderCharacterAvatar();
+        } else if (msg.customPet?.dataUrl) {
+          customPet = msg.customPet;
+          renderCharacterAvatar();
+        } else if (msg.customPet && chrome.storage?.local?.get) {
+          Promise.resolve(chrome.storage.local.get(['yogiActiveCustomPet']))
+            .then((local) => {
+              customPet = local?.yogiActiveCustomPet || msg.customPet || null;
+              renderCharacterAvatar();
+            })
+            .catch(() => {
+              customPet = msg.customPet || null;
+              renderCharacterAvatar();
+            });
+        } else {
+          renderCharacterAvatar();
+        }
       }
     });
 

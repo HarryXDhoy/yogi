@@ -6,6 +6,7 @@ import {
   actualCostMicro,
   pricingSchedule,
   reserveCostMicro,
+  trimEnv,
 } from './billing.mjs';
 import { AGENT_TOOLS, TOOL_NAMES, buildAgentInstructions } from './tools.mjs';
 
@@ -155,19 +156,53 @@ export function estimateInputTokensLocal(basePayload) {
   return Math.max(1, Math.ceil(textBytes / 1.8) + imageTokens + 512);
 }
 
+export function sanitizeObservation(observation) {
+  if (!observation || typeof observation !== 'object' || Array.isArray(observation)) {
+    return observation;
+  }
+  if (!Array.isArray(observation.vaultMatches)) {
+    return observation;
+  }
+  const vaultMatches = observation.vaultMatches
+    .slice(0, 8)
+    .filter((m) => (
+      m &&
+      typeof m === 'object' &&
+      !Array.isArray(m) &&
+      typeof m.id === 'string' &&
+      m.id.trim() &&
+      typeof m.domain === 'string' &&
+      m.domain.trim()
+    ))
+    .map((m) => ({
+      id: m.id.trim().slice(0, 128),
+      label: typeof m.label === 'string' ? m.label.trim().slice(0, 120) : '',
+      domain: m.domain.trim().slice(0, 255),
+      usernameHint: typeof m.usernameHint === 'string' ? m.usernameHint.trim().slice(0, 120) : '',
+    }));
+  const out = { ...observation };
+  if (vaultMatches.length > 0) {
+    out.vaultMatches = vaultMatches;
+  } else {
+    delete out.vaultMatches;
+  }
+  return out;
+}
+
 function buildResponsesInput(observation, screenshot, config, { turboMode = false } = {}) {
-  const effectiveTurbo = Boolean(turboMode || observation?.turboMode);
-  const content = [{ type: 'input_text', text: JSON.stringify(observation) }];
+  const safeObs = sanitizeObservation(observation);
+  const effectiveTurbo = Boolean(turboMode || safeObs?.turboMode);
+  const content = [{ type: 'input_text', text: JSON.stringify(safeObs) }];
   if (screenshot && config.vision) {
     content.push({
       type: 'input_image',
       image_url: screenshot,
-      detail: resolveVisionDetail(observation),
+      detail: resolveVisionDetail(safeObs),
     });
   }
   return {
     model: config.model,
-    instructions: buildAgentInstructions(observation.locale, observation.mode, observation.character || null, { turboMode: effectiveTurbo }),
+    instructions: buildAgentInstructions(safeObs.locale, safeObs.mode, safeObs.character || null, { turboMode: effectiveTurbo }),
     input: [{ role: 'user', content }],
     tools: AGENT_TOOLS,
     tool_choice: 'required',
@@ -471,46 +506,82 @@ function extractWebSearchOutput(reply) {
   };
 }
 
-export async function runWebSearch({ env, send, config, query, locale = 'ko', maxOutputTokens = 1600, billing, signal }) {
+function normalizeSearchContextSize(raw) {
+  return raw === 'medium' || raw === 'high' ? raw : 'low';
+}
+
+export async function runWebSearch({
+  env,
+  send,
+  config,
+  query,
+  locale = 'ko',
+  searchContextSize = 'low',
+  maxOutputTokens = 1600,
+  billing,
+  signal,
+}) {
+  const effectiveModel = config.searchModel || trimEnv(env, 'YOGI_SEARCH_MODEL') || config.model;
+  const searchConfig = { ...config, model: effectiveModel };
+  const normalizedContextSize = normalizeSearchContextSize(searchContextSize);
   const isKo = locale !== 'en';
   const instructions = isKo
     ? '최신 웹 검색 결과를 바탕으로 핵심 사실과 정확한 공식 URL을 간결한 한국어로 정리해 주세요.'
     : 'Using live web search results, concisely summarize the key facts and exact official URLs in English.';
 
-  const makePayload = (toolType) => ({
-    model: config.model,
-    instructions,
-    input: query,
-    tools: [{ type: toolType }],
-    max_output_tokens: Math.min(maxOutputTokens, PRESERVED_PRICING.MAX_OUTPUT_TOKENS),
-    service_tier: 'default',
-    store: false,
-    stream: false,
-  });
-
-  let res = await postOpenAI(
-    send,
-    config.baseUrl + '/responses',
-    config.apiKey,
-    makePayload('web_search'),
-    {
-      signal: AbortSignal.any([signal, AbortSignal.timeout(45_000)]),
-      billing,
+  const makePayload = (toolType, includeContextSize = true, includeReasoning = true) => {
+    const tool = includeContextSize
+      ? { type: toolType, search_context_size: normalizedContextSize }
+      : { type: toolType };
+    const payload = {
+      model: searchConfig.model,
+      instructions,
+      input: query,
+      tools: [tool],
+      max_output_tokens: Math.min(maxOutputTokens, PRESERVED_PRICING.MAX_OUTPUT_TOKENS),
+      service_tier: 'default',
+      store: false,
+      stream: false,
+    };
+    if (includeReasoning && REASONING_MODEL_RE.test(searchConfig.model)) {
+      payload.reasoning = { effort: 'low' };
     }
-  );
+    return payload;
+  };
 
-  // Fallback to web_search_preview if OpenAI endpoint expects the preview tool name
+  const makeTimeoutSignal = () => (signal
+    ? AbortSignal.any([signal, AbortSignal.timeout(45_000)])
+    : AbortSignal.timeout(45_000));
+
+  let res;
+  try {
+    // Do NOT pass billing on the first retryable attempt so a 400 does not trigger premature rollback before fallback.
+    res = await postOpenAI(
+      send,
+      searchConfig.baseUrl + '/responses',
+      searchConfig.apiKey,
+      makePayload('web_search', true, true),
+      { signal: makeTimeoutSignal() }
+    );
+  } catch (err) {
+    await billing?.rollback?.();
+    throw err;
+  }
+
+  // Clean 400 fallback to web_search_preview without search_context_size or reasoning
   if (res.status === 400) {
     res = await postOpenAI(
       send,
-      config.baseUrl + '/responses',
-      config.apiKey,
-      makePayload('web_search_preview'),
+      searchConfig.baseUrl + '/responses',
+      searchConfig.apiKey,
+      makePayload('web_search_preview', false, false),
       {
-        signal: AbortSignal.any([signal, AbortSignal.timeout(45_000)]),
+        signal: makeTimeoutSignal(),
         billing,
       }
     );
+  } else if (!res.ok) {
+    await billing?.rollback?.();
   }
 
   if ([400, 401, 403, 404].includes(res.status)) {
@@ -529,7 +600,7 @@ export async function runWebSearch({ env, send, config, query, locale = 'ko', ma
   }
 
   if (billing && reply?.usage) {
-    const cost = actualCostMicro(env, config.model, reply.usage);
+    const cost = actualCostMicro(env, searchConfig.model, reply.usage);
     await billing.settle(reply.usage, cost);
   }
 

@@ -119,7 +119,7 @@ export function evaluateActionSafety(action, observation, mode = 'auto', locale 
             : 'Yogi can only open standard http/https web addresses. Please open the page directly and click Resume.',
         };
       }
-      if (!['click', 'type', 'select', 'key', 'hover', 'wait'].includes(sub?.tool)) {
+      if (!['click', 'type', 'select', 'key', 'hover', 'wait', 'fill_vault_credential'].includes(sub?.tool)) {
         return {
           allowed: false,
           kind: 'approval',
@@ -155,6 +155,54 @@ export function evaluateActionSafety(action, observation, mode = 'auto', locale 
       question: isKo
         ? '안전한 웹 주소(http/https)만 열 수 있어요. 원하시는 페이지로 직접 이동한 뒤 이어서 알려 주세요.'
         : 'Yogi can only open standard http/https web addresses. Please open the page directly and click Resume.',
+    };
+  }
+
+  // Yogi Vault credential fill: verify vaultId is in observation.vaultMatches.
+  // Normal mode -> require user approval; Turbo mode -> allowed immediately (SW enforces strict HTTPS/localhost domain check).
+  if (tool === 'fill_vault_credential') {
+    const vaultMatches = Array.isArray(observation?.vaultMatches) ? observation.vaultMatches : [];
+    const vaultId = typeof args.vaultId === 'string' ? args.vaultId.trim() : '';
+    const match = vaultId ? vaultMatches.find((m) => m && m.id === vaultId) : null;
+    if (!match) {
+      return {
+        allowed: false,
+        kind: 'handoff',
+        reasonCode: 'vault_entry_not_found',
+        question: isKo
+          ? '현재 페이지에 맞는 저장된 요기 Vault 로그인 정보를 찾지 못했어요. 직접 로그인해 주세요.'
+          : 'No matching Yogi Vault credential was found for this HTTPS page. Please sign in directly.',
+      };
+    }
+    if (mode === 'guide') {
+      return {
+        allowed: false,
+        kind: 'handoff',
+        reasonCode: 'guide_mode',
+        question: args.reason || (isKo ? '안내만 모드예요. 직접 로그인하신 뒤 알려 주세요.' : 'Guide Only mode is active. Please sign in yourself.'),
+      };
+    }
+    if (turboMode) {
+      return { allowed: true };
+    }
+    if (bypassConsequential) {
+      return { allowed: true, bypassedApproval: true };
+    }
+    const accountLabel = match.label && match.label !== match.domain
+      ? `${match.label} (${match.domain})`
+      : match.domain;
+    const hintSuffix = match.usernameHint ? ` · ${match.usernameHint}` : '';
+    const title = isKo ? '요기 Vault 로그인 입력' : 'Yogi Vault Sign-In';
+    const reason = isKo
+      ? `저장된 '${accountLabel}${hintSuffix}' 계정으로 로그인 정보를 입력할까요?`
+      : `Fill saved login for "${accountLabel}${hintSuffix}"?`;
+    return {
+      allowed: false,
+      kind: 'approval',
+      reasonCode: 'vault_credential_fill',
+      title,
+      reason,
+      question: reason,
     };
   }
 

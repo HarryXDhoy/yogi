@@ -945,6 +945,114 @@
     document.body.appendChild(overlay);
   }
 
+  function openCycleSwitchConfirmModal({
+    locale = 'ko',
+    tier = 'pro',
+    targetMonths = 12,
+    currency = 'KRW',
+    i18n = global.YogiI18n,
+    onConfirmed = null,
+  } = {}) {
+    const existing = document.getElementById('yogiCycleSwitchOverlay');
+    if (existing) existing.remove();
+    const tr = (key, fallback, vars) => {
+      if (i18n?.t) {
+        const val = i18n.t(locale, key, vars);
+        if (val && val !== key) return val;
+      }
+      return fallback;
+    };
+
+    const overlay = document.createElement('div');
+    overlay.id = 'yogiCycleSwitchOverlay';
+    overlay.className = 'sw-overlay gb-root';
+    overlay.setAttribute('role', 'dialog');
+    overlay.setAttribute('aria-modal', 'true');
+    overlay.innerHTML = `
+      <div class="sw-modal sw-modal-sm gb-enter">
+        <div class="sw-head">
+          <h3 class="sw-title"></h3>
+          <button type="button" class="gb-icon-btn" data-cs="close" aria-label="Close">×</button>
+        </div>
+        <p class="sw-sub" style="margin:8px 0 12px"></p>
+        <label class="sw-cycle-check-row" style="display:flex;align-items:flex-start;gap:9px;margin:0 0 16px;font-size:12.5px;line-height:1.45;cursor:pointer">
+          <input type="checkbox" id="yogiCycleSwitchCheckbox" data-cs="confirmCheck" style="margin-top:3px;flex:none">
+          <span data-cs="checkLabel"></span>
+        </label>
+        <div class="sw-exit-actions">
+          <button type="button" class="gb-btn gb-btn-ghost" data-cs="cancel"></button>
+          <button type="button" class="gb-btn gb-btn-primary" data-cs="confirm" disabled></button>
+        </div>
+        <p class="yogi-bubble-error" data-cs="err" hidden style="margin-top:10px"></p>
+      </div>
+    `;
+
+    overlay.querySelector('.sw-title').textContent = tr(
+      'billingCycleModalTitle',
+      locale === 'en' ? 'Confirm Billing Cycle Switch' : '결제 주기 전환 확인'
+    );
+    overlay.querySelector('.sw-sub').textContent = tr(
+      'billingCycleModalBody',
+      locale === 'en'
+        ? 'Starting a new cycle before canceling your existing subscription may run both cycles at once and double-charge you. Have you canceled the current subscription first?'
+        : '기존 월간/연간 구독을 해지하지 않은 채 새 주기를 시작하면 두 구독이 함께 유지되어 중복 결제될 수 있어요. 기존 구독을 먼저 해지하셨나요?'
+    );
+    overlay.querySelector('[data-cs="checkLabel"]').textContent = tr(
+      'billingCycleModalCheck',
+      locale === 'en'
+        ? 'I have canceled the current cycle or understand the double-charge notice.'
+        : '기존 구독을 해지했거나 중복 청구 유의사항을 확인했어요.'
+    );
+    const cancelBtn = overlay.querySelector('[data-cs="cancel"]');
+    const confirmBtn = overlay.querySelector('[data-cs="confirm"]');
+    const checkbox = overlay.querySelector('[data-cs="confirmCheck"]');
+    const errEl = overlay.querySelector('[data-cs="err"]');
+
+    cancelBtn.textContent = tr('billingCycleModalCancel', locale === 'en' ? 'Cancel' : '돌아가기');
+    confirmBtn.textContent = tr('billingCycleModalConfirm', locale === 'en' ? 'Continue to Checkout' : '새 주기 결제 진행');
+
+    checkbox.addEventListener('change', () => {
+      confirmBtn.disabled = !checkbox.checked;
+    });
+
+    confirmBtn.addEventListener('click', async () => {
+      if (!checkbox.checked || confirmBtn.disabled) return;
+      confirmBtn.disabled = true;
+      if (errEl) errEl.hidden = true;
+      try {
+        if (typeof onConfirmed === 'function') {
+          await onConfirmed();
+          overlay.remove();
+          return;
+        }
+        const resp = await global.chrome.runtime.sendMessage({
+          type: 'YOGI_START_CHECKOUT',
+          tier,
+          months: targetMonths,
+          currency,
+          allowCycleSwitch: true,
+        });
+        if (!resp?.ok || !resp.data?.url) {
+          throw new Error(resp?.error || (locale === 'en' ? 'Could not open checkout.' : '결제 페이지를 열지 못했어요.'));
+        }
+        global.chrome.tabs.create({ url: resp.data.url });
+        overlay.remove();
+      } catch (err) {
+        confirmBtn.disabled = !checkbox.checked;
+        if (errEl) {
+          errEl.textContent = err?.message || (locale === 'en' ? 'Checkout unavailable right now.' : '결제 페이지를 열지 못했어요.');
+          errEl.hidden = false;
+        }
+      }
+    });
+
+    overlay.querySelector('[data-cs="close"]').addEventListener('click', () => overlay.remove());
+    cancelBtn.addEventListener('click', () => overlay.remove());
+    overlay.addEventListener('click', (e) => { if (e.target === overlay) overlay.remove(); });
+    document.body.appendChild(overlay);
+    return { close: () => overlay.remove() };
+  }
+
   global.YogiPaywall = Object.freeze({
     shouldShowTrialExpiryBanner,
     renderTrialExpiryBanner,
@@ -952,6 +1060,7 @@
     renderLegacyProUpgradeBanner,
     openPaywallModal,
     openRetentionModal,
+    openCycleSwitchConfirmModal,
     getGoalLabel,
   });
 })(globalThis);

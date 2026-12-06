@@ -31,7 +31,15 @@ import {
   resolveVisionDetail,
   runCodeInterpreter,
   runImageGeneration,
+  runWebSearch,
+  sanitizeObservation,
 } from '../functions/yogi-api/openai.mjs';
+import {
+  DEFAULT_VOICE_KEY,
+  VOICE_MAP,
+  VOICE_PRESETS,
+  runVoicePreview,
+} from '../functions/yogi-api/realtime.mjs';
 import { AGENT_TOOLS, buildAgentInstructions } from '../functions/yogi-api/tools.mjs';
 import { createWebhook } from '../functions/groble-webhook/webhook.mjs';
 import { createPolarWebhook } from '../functions/polar-webhook/webhook.mjs';
@@ -3200,8 +3208,490 @@ test('v2.6 backend user-facing error copy exposes zero raw won AI budget strings
     '../functions/yogi-api/handler.mjs',
     '../functions/yogi-api/openai.mjs',
     '../functions/yogi-api/billing.mjs',
+    '../functions/yogi-api/realtime.mjs',
   ]) {
     const src = fs.readFileSync(path.join(__dirname, rel), 'utf8');
     assert.doesNotMatch(src, /AI 예산|원어치|원화 단가|남은 AI 예산|₩8,900|₩18,900/, `Raw won budget leak in ${rel}`);
   }
+});
+
+test('v2.7 VOICE_MAP, VOICE_PRESETS, realtime_session 8-voice support, and voice_preview (auth, 8 voices, rate cap, zero billing, OpenAI boundary)', async () => {
+  assert.equal(DEFAULT_VOICE_KEY, 'gentle');
+  assert.deepEqual(VOICE_MAP, {
+    gentle: 'marin',
+    calm: 'cedar',
+    bright: 'coral',
+    warm: 'ash',
+    sage: 'sage',
+    verse: 'verse',
+    shimmer: 'shimmer',
+    alloy: 'alloy',
+  });
+  assert.equal(VOICE_PRESETS.length, 8);
+  for (const preset of VOICE_PRESETS) {
+    assert.equal(VOICE_MAP[preset.key], preset.openaiVoice);
+    assert.ok(preset.nameKo && preset.nameEn && preset.captionKo && preset.captionEn);
+  }
+
+  // 1. Unauthenticated voice_preview rejected with 401
+  const unauthHandler = createHandler(makeEnv(), async (url) => {
+    if (String(url).endsWith('/auth/v1/user')) {
+      return new Response(JSON.stringify({ message: 'missing jwt' }), { status: 401 });
+    }
+    throw new Error('Must not fetch ' + url);
+  });
+  const unauthRes = await unauthHandler(new Request('https://zozcmydtvlqinyvevigs.supabase.co/functions/v1/yogi-api', {
+    method: 'POST',
+    headers: { origin: EXT_ORIGIN, 'content-type': 'application/json' },
+    body: JSON.stringify({ action: 'voice_preview', voice: 'gentle', locale: 'ko' }),
+  }));
+  assert.equal(unauthRes.status, 401);
+
+  // 2. Strict OpenAI boundary enforced (non-OpenAI baseUrl -> 503 setup)
+  const badOriginHandler = createHandler(
+    makeEnv({ YOGI_MODEL_BASE_URL: 'https://api.anthropic.com/v1' }),
+    async (url) => {
+      if (String(url).endsWith('/auth/v1/user')) {
+        return Response.json({ id: USER_ID, email: 'vp@example.com', identities: [{ provider: 'google' }] });
+      }
+      throw new Error('Must not fetch non-OpenAI endpoint: ' + url);
+    }
+  );
+  const badOriginRes = await badOriginHandler(new Request('https://zozcmydtvlqinyvevigs.supabase.co/functions/v1/yogi-api', {
+    method: 'POST',
+    headers: { origin: EXT_ORIGIN, authorization: 'Bearer valid.jwt', 'content-type': 'application/json' },
+    body: JSON.stringify({ action: 'voice_preview', voice: 'sage', locale: 'en' }),
+  }));
+  assert.equal(badOriginRes.status, 503);
+
+  // 3. All 8 voices call /v1/audio/speech (gpt-4o-mini-tts, mp3), zero billing RPCs, and enforce 30/min rate cap per user
+  const speechCalls = [];
+  const rpcCalls = [];
+  let activeAuthUserId = USER_ID;
+  const fakeMp3 = new Uint8Array([0x49, 0x44, 0x33, 0x03, 0x00, 0x00]);
+  const handler = createHandler(makeEnv(), async (url, init) => {
+    const href = String(url);
+    if (href.endsWith('/auth/v1/user')) {
+      return Response.json({ id: activeAuthUserId, email: 'vp@example.com', identities: [{ provider: 'google' }] });
+    }
+    if (href.includes('/rest/v1/rpc/')) {
+      const fn = href.split('/rest/v1/rpc/')[1];
+      rpcCalls.push(fn);
+      if (fn === 'yogi_reserve_voice') return Response.json({ allowed: true });
+      throw new Error('voice_preview must NOT call billing RPC: ' + fn);
+    }
+    if (href === 'https://api.openai.com/v1/audio/speech') {
+      speechCalls.push(JSON.parse(init.body));
+      return new Response(fakeMp3, { status: 200, headers: { 'content-type': 'audio/mpeg' } });
+    }
+    if (href === 'https://api.openai.com/v1/realtime/client_secrets') {
+      return Response.json({ value: 'ek_v27_test', expires_at: 1900000000 });
+    }
+    throw new Error('Unexpected fetch: ' + href);
+  });
+
+  const postPreview = (payload) => handler(new Request('https://zozcmydtvlqinyvevigs.supabase.co/functions/v1/yogi-api', {
+    method: 'POST',
+    headers: { origin: EXT_ORIGIN, authorization: 'Bearer valid.jwt', 'content-type': 'application/json' },
+    body: JSON.stringify({ action: 'voice_preview', ...payload }),
+  }));
+
+  const entries = Object.entries(VOICE_MAP);
+  for (let i = 0; i < entries.length; i++) {
+    const [key, openaiVoice] = entries[i];
+    const locale = i % 2 === 0 ? 'ko' : 'en';
+    const res = await postPreview({ voice: key, locale });
+    assert.equal(res.status, 200, `voice ${key}`);
+    const data = await res.json();
+    assert.equal(data.ok, true);
+    assert.equal(data.voice, key);
+    assert.equal(data.openaiVoice, openaiVoice);
+    assert.equal(data.mimeType, 'audio/mpeg');
+    assert.equal(Buffer.from(data.audioBase64, 'base64').compare(Buffer.from(fakeMp3)), 0);
+    assert.equal(speechCalls[i].model, 'gpt-4o-mini-tts');
+    assert.equal(speechCalls[i].voice, openaiVoice);
+    assert.equal(speechCalls[i].response_format, 'mp3');
+    if (locale === 'en') {
+      assert.match(speechCalls[i].input, /Hi, I'm Yogi!/);
+    } else {
+      assert.match(speechCalls[i].input, /안녕하세요, 요기예요!/);
+    }
+  }
+  assert.deepEqual(rpcCalls, [], 'voice_preview must trigger ZERO billing/quota RPCs');
+
+  // Unknown voice key falls back cleanly to DEFAULT_VOICE_KEY ('gentle' -> 'marin')
+  const fallbackRes = await postPreview({ voice: 'unknown_voice', locale: 'ko' });
+  assert.equal(fallbackRes.status, 200);
+  const fallbackData = await fallbackRes.json();
+  assert.equal(fallbackData.voice, 'gentle');
+  assert.equal(fallbackData.openaiVoice, 'marin');
+
+  // Consume remaining 21 hits (9 already used) -> 30 total succeed, 31st returns 429 rate_limited
+  for (let i = 9; i < 30; i++) {
+    const r = await postPreview({ voice: 'alloy', locale: 'en' });
+    assert.equal(r.status, 200);
+  }
+  const cappedRes = await postPreview({ voice: 'alloy', locale: 'en' });
+  assert.equal(cappedRes.status, 429);
+  const cappedErr = await cappedRes.json();
+  assert.equal(cappedErr.code, 'rate_limited');
+
+  // Distinct user still allowed
+  activeAuthUserId = '99999999-9999-4999-8999-999999999999';
+  const otherRes = await postPreview({ voice: 'verse', locale: 'ko' });
+  assert.equal(otherRes.status, 200);
+
+  // realtime_session also maps new voices (e.g. 'sage' -> 'sage', 'verse' -> 'verse')
+  const rtRes = await handler(new Request('https://zozcmydtvlqinyvevigs.supabase.co/functions/v1/yogi-api', {
+    method: 'POST',
+    headers: { origin: EXT_ORIGIN, authorization: 'Bearer valid.jwt', 'content-type': 'application/json' },
+    body: JSON.stringify({
+      action: 'realtime_session',
+      sessionId: SESSION_ID,
+      locale: 'en',
+      voice: 'sage',
+    }),
+  }));
+  assert.equal(rtRes.status, 200);
+  const rtData = await rtRes.json();
+  assert.equal(rtData.voice, 'sage');
+
+  // Direct runVoicePreview enforces auth when userId missing and respects YOGI_TTS_MODEL override
+  await assert.rejects(
+    () => runVoicePreview({ env: makeEnv(), send: async () => new Response(fakeMp3), userId: '', voice: 'gentle' }),
+    (err) => err?.status === 401
+  );
+  const customTtsBodies = [];
+  const directRes = await runVoicePreview({
+    env: makeEnv({ YOGI_TTS_MODEL: 'gpt-4o-mini-tts-2025' }),
+    send: async (_url, init) => {
+      customTtsBodies.push(JSON.parse(init.body));
+      return new Response(fakeMp3, { status: 200 });
+    },
+    userId: '88888888-8888-4888-8888-888888888888',
+    voice: 'shimmer',
+    locale: 'en',
+    hitsByUser: new Map(),
+  });
+  assert.equal(directRes.openaiVoice, 'shimmer');
+  assert.equal(customTtsBodies[0].model, 'gpt-4o-mini-tts-2025');
+});
+
+test('v2.7 fast web_search: search_context_size=low, reasoning=low, 400 fallback without premature rollback, and YOGI_SEARCH_MODEL=gpt-5.4-mini pricing', async () => {
+  // 1. pricingSchedule & resolveOpenAIConfig support gpt-5.4-mini and YOGI_SEARCH_MODEL
+  const miniEnv = makeEnv({ YOGI_SEARCH_MODEL: 'gpt-5.4-mini' });
+  const miniConfig = resolveOpenAIConfig(miniEnv, 'pro');
+  assert.equal(miniConfig.model, 'gpt-6.2-sol');
+  assert.equal(miniConfig.searchModel, 'gpt-5.4-mini');
+
+  const miniSchedule = pricingSchedule(miniEnv, 'gpt-5.4-mini');
+  assert.ok(miniSchedule, 'gpt-5.4-mini must resolve pricingSchedule without returning null');
+  // 1000 * 1100 + 200 * 6600 = 1,100,000 + 1,320,000 = 2,420,000
+  assert.equal(
+    actualCostMicro(miniEnv, 'gpt-5.4-mini', { input_tokens: 1000, output_tokens: 200 }),
+    2_420_000
+  );
+
+  // 2. Handler action web_search with YOGI_SEARCH_MODEL=gpt-5.4-mini + 400 fallback to web_search_preview
+  const openAiBodies = [];
+  const rpcCalls = [];
+  let attempt = 0;
+  const handler = createHandler(miniEnv, async (url, init) => {
+    const href = String(url);
+    if (href.endsWith('/auth/v1/user')) {
+      return Response.json({ id: USER_ID, email: 'ws@example.com', identities: [{ provider: 'google' }] });
+    }
+    if (href.includes('/rest/v1/rpc/')) {
+      const fn = href.split('/rest/v1/rpc/')[1];
+      const args = JSON.parse(init.body);
+      rpcCalls.push({ fn, args });
+      if (fn === 'yogi_reserve_step') {
+        return Response.json({
+          allowed: true,
+          plan: 'pro',
+          unit: 'credits',
+          windowKey: 'paid/m_1/w/0',
+          reservedMicroKrw: 50_000_000,
+          maxSteps: 256,
+          maxModelCalls: 515,
+        });
+      }
+      return Response.json(true);
+    }
+    if (href === 'https://api.openai.com/v1/responses') {
+      attempt += 1;
+      const body = JSON.parse(init.body);
+      openAiBodies.push(body);
+      if (attempt === 1) {
+        return new Response(JSON.stringify({
+          error: { type: 'invalid_request_error', message: 'Unsupported tool or reasoning parameter' },
+        }), { status: 400, headers: { 'content-type': 'application/json' } });
+      }
+      return Response.json({
+        id: 'resp_ws_fallback',
+        status: 'completed',
+        usage: { input_tokens: 1000, input_tokens_details: { cached_tokens: 0 }, output_tokens: 200 },
+        output: [
+          {
+            type: 'message',
+            role: 'assistant',
+            content: [
+              {
+                type: 'output_text',
+                text: '오늘 서울은 맑습니다.',
+                annotations: [
+                  { type: 'url_citation', title: '기상청', url: 'https://www.weather.go.kr/' },
+                ],
+              },
+            ],
+          },
+        ],
+      });
+    }
+    throw new Error('Unexpected fetch: ' + href);
+  });
+
+  const res = await handler(new Request('https://zozcmydtvlqinyvevigs.supabase.co/functions/v1/yogi-api', {
+    method: 'POST',
+    headers: { origin: EXT_ORIGIN, authorization: 'Bearer valid.jwt', 'content-type': 'application/json' },
+    body: JSON.stringify({
+      action: 'web_search',
+      taskId: TASK_ID,
+      observationId: OBS_ID,
+      goal: '오늘 서울 날씨 알려줘',
+      query: '오늘 서울 날씨',
+      locale: 'ko',
+    }),
+  }));
+
+  assert.equal(res.status, 200);
+  const data = await res.json();
+  assert.match(data.summary, /오늘 서울은 맑습니다/);
+  assert.equal(data.sources[0].url, 'https://www.weather.go.kr/');
+
+  // First attempt uses searchModel, search_context_size: 'low', reasoning: { effort: 'low' }
+  assert.equal(openAiBodies.length, 2);
+  assert.equal(openAiBodies[0].model, 'gpt-5.4-mini');
+  assert.deepEqual(openAiBodies[0].tools, [{ type: 'web_search', search_context_size: 'low' }]);
+  assert.deepEqual(openAiBodies[0].reasoning, { effort: 'low' });
+
+  // Fallback attempt uses web_search_preview without search_context_size and strips reasoning
+  assert.equal(openAiBodies[1].model, 'gpt-5.4-mini');
+  assert.deepEqual(openAiBodies[1].tools, [{ type: 'web_search_preview' }]);
+  assert.equal(openAiBodies[1].reasoning, undefined);
+
+  // CRITICAL: yogi_rollback_step was NOT called on the 400 retry, only reserve -> settle!
+  assert.deepEqual(rpcCalls.map((c) => c.fn), ['yogi_reserve_step', 'yogi_settle_step']);
+  assert.equal(rpcCalls[1].args.p_actual_micro_krw, 2_420_000);
+
+  // 3. If fallback ALSO fails (400), billing.rollback IS called cleanly
+  let rollbackCalled = 0;
+  await assert.rejects(
+    () => runWebSearch({
+      env: miniEnv,
+      config: miniConfig,
+      query: 'test failure',
+      locale: 'en',
+      searchContextSize: 'medium',
+      send: async () => new Response(JSON.stringify({ error: { type: 'invalid_request_error' } }), {
+        status: 400,
+        headers: { 'content-type': 'application/json' },
+      }),
+      billing: {
+        settle: async () => { throw new Error('must not settle'); },
+        rollback: async () => { rollbackCalled += 1; },
+      },
+    }),
+    (err) => err?.status === 503
+  );
+  assert.equal(rollbackCalled, 1);
+});
+
+test('v2.7 checkout passes p_allow_cycle_switch and status returns billingMonths, provider, and cancelAtPeriodEnd', async () => {
+  const v27Env = makeEnv({
+    GROBLE_PRO_MONTHLY_CHECKOUT_URL: 'https://www.groble.im/products/pro_m_v27',
+    GROBLE_PRO_MONTHLY_PRODUCT_ID: 'pro_m_v27',
+    GROBLE_PRO_MONTHLY_PRICE_KRW: '9900',
+    GROBLE_PRO_ANNUAL_CHECKOUT_URL: 'https://www.groble.im/products/pro_y_v27',
+    GROBLE_PRO_ANNUAL_PRODUCT_ID: 'pro_y_v27',
+    GROBLE_PRO_ANNUAL_PRICE_KRW: '99000',
+  });
+  const checkoutRpcs = [];
+  const handler = createHandler(v27Env, async (url, init) => {
+    const href = String(url);
+    if (href.endsWith('/auth/v1/user')) {
+      return Response.json({ id: USER_ID, email: 'cycle@example.com', identities: [{ provider: 'google' }] });
+    }
+    if (href.endsWith('/rest/v1/rpc/yogi_create_checkout')) {
+      const args = JSON.parse(init.body);
+      checkoutRpcs.push(args);
+      return Response.json({ ref: ORDER_REF });
+    }
+    if (href.endsWith('/rest/v1/rpc/yogi_status')) {
+      return Response.json({
+        plan: 'pro',
+        isPaid: true,
+        trial: false,
+        trialEligible: false,
+        billingMonths: 1,
+        provider: 'groble',
+        currency: 'KRW',
+        cancelAtPeriodEnd: true,
+        usagePeriod: 'month',
+        maxSteps: 256,
+        maxModelCalls: 515,
+        usage: { unit: 'credits', used: 100, limit: 2225, resetsAt: '2027-01-01T00:00:00Z' },
+      });
+    }
+    throw new Error('Unexpected fetch: ' + href);
+  });
+
+  const callApi = (body) => handler(new Request('https://zozcmydtvlqinyvevigs.supabase.co/functions/v1/yogi-api', {
+    method: 'POST',
+    headers: { origin: EXT_ORIGIN, authorization: 'Bearer valid.jwt', 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  }));
+
+  const stRes = await callApi({ action: 'status' });
+  assert.equal(stRes.status, 200);
+  const st = await stRes.json();
+  assert.equal(st.billingMonths, 1);
+  assert.equal(st.provider, 'groble');
+  assert.equal(st.cancelAtPeriodEnd, true);
+
+  const chk1 = await callApi({ action: 'checkout', tier: 'pro', months: 12, currency: 'KRW' });
+  assert.equal(chk1.status, 200);
+  const chk2 = await callApi({ action: 'checkout', tier: 'pro', months: 12, currency: 'KRW', allowCycleSwitch: true });
+  assert.equal(chk2.status, 200);
+
+  assert.equal(checkoutRpcs[0].p_allow_cycle_switch, false);
+  assert.equal(checkoutRpcs[1].p_allow_cycle_switch, true);
+});
+
+test('v2.7 fill_vault_credential tool schema, instructions, and strict vaultMatches secret stripping', async () => {
+  const vaultTool = AGENT_TOOLS.find((t) => t.name === 'fill_vault_credential');
+  assert.ok(vaultTool, 'fill_vault_credential must exist in AGENT_TOOLS');
+  assert.deepEqual(vaultTool.parameters.required, ['vaultId', 'reason']);
+  assert.equal(vaultTool.parameters.properties.vaultId.type, 'string');
+  assert.equal(vaultTool.parameters.properties.usernameRef.type, 'string');
+  assert.equal(vaultTool.parameters.properties.passwordRef.type, 'string');
+  assert.equal(vaultTool.parameters.properties.submit.type, 'boolean');
+  assert.equal(vaultTool.parameters.properties.reason.type, 'string');
+
+  for (const locale of ['ko', 'en']) {
+    const prompt = buildAgentInstructions(locale, 'auto');
+    assert.match(prompt, /fill_vault_credential/);
+    assert.match(prompt, /observation\.vaultMatches/);
+    assert.match(prompt, /batch_actions/);
+    assert.match(prompt, /finish/);
+  }
+
+  // Direct sanitizeObservation strips accidental secret fields
+  const directSanitized = sanitizeObservation({
+    goal: '로그인해줘',
+    vaultMatches: [
+      {
+        id: 'v_1',
+        label: 'Naver Main',
+        domain: 'naver.com',
+        usernameHint: 'ho***@naver.com',
+        password: 'SUPER_SECRET_PASSWORD',
+        secret: 'TOP_SECRET',
+        username: 'raw_username',
+      },
+    ],
+  });
+  assert.deepEqual(directSanitized.vaultMatches, [
+    { id: 'v_1', label: 'Naver Main', domain: 'naver.com', usernameHint: 'ho***@naver.com' },
+  ]);
+
+  // End-to-end handler agent_step strips accidental password/secret keys before calling OpenAI
+  let capturedBody = null;
+  const handler = createHandler(makeEnv(), async (url, init) => {
+    const href = String(url);
+    if (href.endsWith('/auth/v1/user')) {
+      return Response.json({ id: USER_ID, email: 'vault@example.com', identities: [{ provider: 'google' }] });
+    }
+    if (href.includes('/rest/v1/rpc/')) {
+      const fn = href.split('/rest/v1/rpc/')[1];
+      if (fn === 'yogi_reserve_step') {
+        return Response.json({
+          allowed: true,
+          plan: 'pro',
+          unit: 'credits',
+          windowKey: 'paid/m_1/w/0',
+          reservedMicroKrw: 4_500_000_000,
+          maxSteps: 256,
+          maxModelCalls: 515,
+        });
+      }
+      if (fn === 'yogi_bound_step') return Response.json({ allowed: true, reservedMicroKrw: JSON.parse(init.body).p_bound_micro_krw });
+      return Response.json(true);
+    }
+    if (href === 'https://api.openai.com/v1/responses') {
+      capturedBody = JSON.parse(init.body);
+      return Response.json({
+        id: 'resp_vault_1',
+        status: 'completed',
+        usage: { input_tokens: 900, input_tokens_details: { cached_tokens: 0 }, output_tokens: 50 },
+        output: [
+          {
+            type: 'function_call',
+            call_id: 'call_vault_1',
+            name: 'fill_vault_credential',
+            arguments: JSON.stringify({ vaultId: 'v_1', usernameRef: 'e1', passwordRef: 'e2', submit: true, reason: '저장된 계정으로 로그인하는 중' }),
+          },
+        ],
+      });
+    }
+    throw new Error('Unexpected fetch: ' + href);
+  });
+
+  const res = await handler(new Request('https://zozcmydtvlqinyvevigs.supabase.co/functions/v1/yogi-api', {
+    method: 'POST',
+    headers: { origin: EXT_ORIGIN, authorization: 'Bearer valid.jwt', 'content-type': 'application/json' },
+    body: JSON.stringify({
+      action: 'agent_step',
+      taskId: TASK_ID,
+      observationId: OBS_ID,
+      observation: {
+        goal: '네이버 로그인해줘',
+        locale: 'ko',
+        mode: 'auto',
+        url: 'https://nid.naver.com/nidlogin.login',
+        scrollPercent: 42.6,
+        canScrollDown: true,
+        canScrollUp: false,
+        vaultMatches: [
+          {
+            id: 'v_1',
+            label: '네이버 개인',
+            domain: 'naver.com',
+            usernameHint: 'yo***@naver.com',
+            password: 'MUST_NEVER_REACH_OPENAI',
+            token: 'MUST_NEVER_REACH_OPENAI',
+          },
+        ],
+        elements: [
+          { ref: 'e1', role: 'textbox', label: '아이디' },
+          { ref: 'e2', role: 'textbox', label: '비밀번호' },
+        ],
+      },
+    }),
+  }));
+
+  assert.equal(res.status, 200);
+  const data = await res.json();
+  assert.equal(data.action.tool, 'fill_vault_credential');
+  assert.equal(data.action.args.vaultId, 'v_1');
+
+  const rawSentToOpenAI = JSON.stringify(capturedBody);
+  assert.ok(!rawSentToOpenAI.includes('MUST_NEVER_REACH_OPENAI'), 'Passwords/secrets MUST NEVER reach OpenAI');
+  const forwardedObs = JSON.parse(capturedBody.input[0].content[0].text);
+  assert.deepEqual(forwardedObs.vaultMatches, [
+    { id: 'v_1', label: '네이버 개인', domain: 'naver.com', usernameHint: 'yo***@naver.com' },
+  ]);
+  assert.equal(forwardedObs.scrollPercent, 43);
+  assert.equal(forwardedObs.canScrollDown, true);
+  assert.equal(forwardedObs.canScrollUp, false);
 });

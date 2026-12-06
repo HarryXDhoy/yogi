@@ -13,6 +13,7 @@ import {
   requestCheckout,
   requestRealtimeSession,
   requestStartTrial,
+  requestVoicePreview,
   requestWakeWordCheck,
   updateRemoteProfile,
 } from './api.js';
@@ -30,6 +31,7 @@ import {
   getActiveTaskState,
   getAllTasks,
   getNotificationTarget,
+  hasTabOriginPermission,
   invalidateAccountCapCache,
   pauseTask,
   readCurrentPageSummary,
@@ -37,6 +39,7 @@ import {
   reopenConversation,
   resolveApproval,
   resumeTask,
+  resumeTaskAfterPermission,
   startTask,
   stopTask,
 } from './orchestrator.js';
@@ -49,6 +52,12 @@ import {
   syncPrimaryTeammateFromCharacter,
   updateTeammate,
 } from './teammates.js';
+import {
+  deleteVaultEntry,
+  getVaultEntryForEdit,
+  listVaultEntries,
+  saveVaultEntry,
+} from './vault.js';
 
 const OFFSCREEN_URL = 'offscreen/voice.html';
 const CORNER_SCRIPT_ID = 'yogi-corner-launcher';
@@ -56,6 +65,7 @@ const UNINSTALL_SURVEY_URL = 'https://docs.google.com/forms/d/e/1FAIpQLSe7oJUaZh
 const FIRST_USE_GUIDE_KEY = 'yogiFirstUseGuide';
 const sidePanelPortsByWindow = new Map(); // windowId -> Set<chrome.runtime.Port>
 const voiceMountedTabs = new Set(); // tabId -> already attempted subtitle mount this voice session
+const voicePreviewCache = new Map(); // `${voice}:${locale}` -> { voice, openaiVoice, mimeType, audioBase64 }
 let cachedStatusEntry = { status: null, fetchedAt: 0 };
 let voiceSessionState = 'idle'; // 'idle' | 'connecting' | 'listening' | 'speaking'
 let voiceActiveTabId = null;
@@ -377,11 +387,21 @@ async function syncCornerLauncherRegistration() {
   }
 }
 
-// v2.6 Slice 3: Broadcast active custom pet updates to all open tabs & extension views
+function stripPetPayload(pet) {
+  if (!pet || typeof pet !== 'object') return null;
+  return {
+    id: pet.id || null,
+    name: pet.name || '',
+    mode: pet.mode || 'image',
+    updatedAt: pet.updatedAt || Date.now(),
+  };
+}
+
+// v2.7: Broadcast metadata-only custom pet updates to all open tabs & extension views (NEVER dataUrl)
 async function broadcastCustomPetUpdate({ customPet = null, character = null, isProOrMax } = {}) {
   const payload = {
     type: 'YOGI_CUSTOM_PET_UPDATED',
-    customPet: customPet || null,
+    customPet: stripPetPayload(customPet),
     character: character || null,
     ...(isProOrMax !== undefined ? { isProOrMax: Boolean(isProOrMax) } : {}),
   };
@@ -602,8 +622,8 @@ async function resolveLocalePref(explicitLocale) {
   if (explicitLocale === 'en' || explicitLocale === 'ko') return explicitLocale;
   const sync = await chrome.storage?.sync?.get?.(['locale']).catch(() => ({}));
   if (sync?.locale === 'en' || sync?.locale === 'ko') return sync.locale;
-  const uiLang = chrome.i18n?.getUILanguage?.() || 'ko';
-  return /^en\b/i.test(uiLang) ? 'en' : 'ko';
+  const uiLang = chrome.i18n?.getUILanguage?.() || 'en';
+  return /^ko\b/i.test(uiLang) ? 'ko' : 'en';
 }
 
 async function startWakeWordListening({ locale } = {}) {
@@ -725,8 +745,8 @@ async function closeOrResumeOffscreenAfterVoice() {
 async function syncFirstUseGuide(guide, { tabIdOverride = null, injectIfNeeded = true } = {}) {
   if (!guide) return;
   const sync = await chrome.storage?.sync?.get?.(['locale', 'yogiCharacter']).catch(() => ({}));
-  const uiLang = chrome.i18n?.getUILanguage?.() || 'ko';
-  const locale = sync?.locale === 'en' || sync?.locale === 'ko' ? sync.locale : (/^en\b/i.test(uiLang) ? 'en' : 'ko');
+  const uiLang = chrome.i18n?.getUILanguage?.() || 'en';
+  const locale = sync?.locale === 'en' || sync?.locale === 'ko' ? sync.locale : (/^ko\b/i.test(uiLang) ? 'ko' : 'en');
   const payload = {
     type: 'YOGI_FIRST_USE_GUIDE_SYNC',
     guide,
@@ -743,7 +763,7 @@ async function syncFirstUseGuide(guide, { tabIdOverride = null, injectIfNeeded =
     await chrome.tabs.sendMessage(targetTabId, payload);
   } catch {
     if (!injectIfNeeded) return;
-    const hasOriginPerm = await chrome.permissions?.contains?.({ origins: ['https://*/*', 'http://*/*'] }).catch(() => false);
+    const hasOriginPerm = await hasTabOriginPermission(tab.url);
     if (hasOriginPerm && chrome.scripting?.executeScript) {
       await chrome.scripting.executeScript({
         target: { tabId: targetTabId },
@@ -768,7 +788,69 @@ async function advanceFirstUseGuideStep(nextStep) {
   }
 }
 
-async function resolveGuideTargetTab({ tabId, url, locale } = {}) {
+function waitForTabComplete(tabId, timeoutMs = 8000) {
+  return new Promise((resolve) => {
+    if (!tabId || !chrome.tabs?.onUpdated?.addListener) {
+      resolve(false);
+      return;
+    }
+    let settled = false;
+    const done = (ok) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      chrome.tabs.onUpdated.removeListener?.(onUpdated);
+      resolve(ok);
+    };
+    const onUpdated = (id, info) => {
+      if (id === tabId && info?.status === 'complete') done(true);
+    };
+    const timer = setTimeout(() => done(false), timeoutMs);
+    chrome.tabs.onUpdated.addListener(onUpdated);
+    chrome.tabs.get?.(tabId)
+      .then((t) => {
+        if (t?.status === 'complete') done(true);
+      })
+      .catch(() => {});
+  });
+}
+
+async function resolveGuideTargetTab({ tabId, url, locale, openNewTab = false } = {}) {
+  const defaultLandingUrl = typeof url === 'string' && /^https?:\/\//i.test(url)
+    ? url
+    : (locale === 'en' ? 'https://yogi-yogi.vercel.app/?lang=en' : 'https://yogi-yogi.vercel.app/?lang=ko');
+
+  if (openNewTab === true) {
+    const focusedWin = await chrome.windows?.getLastFocused?.({ windowTypes: ['normal'] }).catch(() => null);
+    const createOpts = {
+      url: defaultLandingUrl,
+      active: true,
+      ...(Number.isInteger(focusedWin?.id) ? { windowId: focusedWin.id } : {}),
+    };
+    const created = await chrome.tabs?.create?.(createOpts).catch(() => null);
+    if (created?.id) {
+      if (created.status !== 'complete') {
+        await waitForTabComplete(created.id, 8000);
+      }
+      const refreshed = await chrome.tabs?.get?.(created.id).catch(() => created) || created;
+      if (Number.isInteger(refreshed?.windowId)) {
+        await chrome.windows?.update?.(refreshed.windowId, { focused: true }).catch(() => {});
+      }
+      if (chrome.scripting?.executeScript && (await hasTabOriginPermission(refreshed?.url || defaultLandingUrl))) {
+        await chrome.scripting.executeScript({
+          target: { tabId: created.id },
+          files: ['ui/theme-sync.js', 'content/pet-renderer.js', 'content/corner-launcher.js'],
+        }).catch(() => {});
+        await chrome.scripting.executeScript({
+          target: { tabId: created.id },
+          files: ['ui/theme-sync.js', 'content/first-use-guide.js'],
+        }).catch(() => {});
+      }
+      return refreshed;
+    }
+    return created;
+  }
+
   if (Number.isInteger(Number(tabId))) {
     const candidate = await chrome.tabs?.get?.(Number(tabId)).catch(() => null);
     if (candidate && !isRestrictedUrl(candidate.url)) {
@@ -791,10 +873,7 @@ async function resolveGuideTargetTab({ tabId, url, locale } = {}) {
     return anyCandidate;
   }
 
-  const defaultUrl = typeof url === 'string' && /^https?:\/\//i.test(url)
-    ? url
-    : (locale === 'en' ? 'https://www.google.com/' : 'https://www.naver.com/');
-  const created = await chrome.tabs?.create?.({ url: defaultUrl, active: true }).catch(() => null);
+  const created = await chrome.tabs?.create?.({ url: defaultLandingUrl, active: true }).catch(() => null);
   return created;
 }
 
@@ -864,8 +943,8 @@ async function startVoiceSessionForTab(tabId, { surface = 'sidepanel', windowId 
 
     void notifyVoiceListeners({ state: 'connecting', muted: false, surface: voiceSurface });
 
-    const uiLang = chrome.i18n?.getUILanguage?.() || 'ko';
-    const locale = sync?.locale === 'en' || sync?.locale === 'ko' ? sync.locale : (/^en\b/i.test(uiLang) ? 'en' : 'ko');
+    const uiLang = chrome.i18n?.getUILanguage?.() || 'en';
+    const locale = sync?.locale === 'en' || sync?.locale === 'ko' ? sync.locale : (/^ko\b/i.test(uiLang) ? 'ko' : 'en');
     const voice = sync?.voiceStyle || 'gentle';
 
     const session = await requestRealtimeSession({
@@ -963,7 +1042,7 @@ chrome.tabs?.onUpdated?.addListener((tabId, changeInfo, tab) => {
     if (tabId !== guide.targetTabId || ![1, 3, 4].includes(guide.step)) return;
     const url = tab?.url || changeInfo?.url || '';
     if (url && isRestrictedUrl(url)) return;
-    const hasOriginPerm = await chrome.permissions?.contains?.({ origins: ['https://*/*', 'http://*/*'] }).catch(() => false);
+    const hasOriginPerm = await hasTabOriginPermission(url);
     if (!hasOriginPerm) return;
     await syncFirstUseGuide(guide, { tabIdOverride: tabId, injectIfNeeded: true });
   })();
@@ -1035,6 +1114,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
             expectedPriceMinor: msg.expectedPriceMinor,
             expectedBudgetKrw: msg.expectedBudgetKrw,
             applyExitOffer: Boolean(msg.applyExitOffer),
+            allowCycleSwitch: Boolean(msg.allowCycleSwitch),
           }),
         };
 
@@ -1249,13 +1329,13 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         await syncCornerLauncherRegistration();
         return { ok: true };
 
-      // v2.6 Slice 3: Custom Pet Storage Mirror & All-Tab Live Sync
+      // v2.7: Metadata-only Custom Pet IPC (ONLY write yogiActiveCustomPet when msg.pet?.dataUrl is present)
       case 'YOGI_CUSTOM_PET_CHANGED': {
-        if (msg.pet !== undefined && !msg.preserveLocalPet) {
+        if (!msg.preserveLocalPet) {
           try {
-            if (msg.pet) {
+            if (msg.pet?.dataUrl) {
               await chrome.storage?.local?.set?.({ yogiActiveCustomPet: msg.pet });
-            } else {
+            } else if (msg.cleared === true || msg.pet === null) {
               await chrome.storage?.local?.remove?.('yogiActiveCustomPet');
             }
           } catch {}
@@ -1264,13 +1344,18 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           chrome.storage?.local?.get?.(['yogiActiveCustomPet', 'yogiPlanIsPaid']).catch(() => ({})),
           chrome.storage?.sync?.get?.(['yogiCharacter']).catch(() => ({})),
         ]);
-        const customPet = msg.pet !== undefined && !msg.preserveLocalPet
-          ? (msg.pet || null)
-          : (local?.yogiActiveCustomPet || null);
+        const resolvedPet = msg.cleared === true || msg.pet === null
+          ? null
+          : (msg.pet?.dataUrl ? msg.pet : (local?.yogiActiveCustomPet || msg.pet || null));
         const character = msg.character !== undefined ? (msg.character || null) : (sync?.yogiCharacter || null);
         const isProOrMax = msg.isProOrMax !== undefined ? Boolean(msg.isProOrMax) : Boolean(local?.yogiPlanIsPaid);
-        await broadcastCustomPetUpdate({ customPet, character, isProOrMax });
-        return { ok: true, customPet, character, isProOrMax };
+        await broadcastCustomPetUpdate({ customPet: resolvedPet, character, isProOrMax });
+        return {
+          ok: true,
+          customPet: stripPetPayload(resolvedPet),
+          character,
+          isProOrMax,
+        };
       }
 
       case 'YOGI_GET_ACTIVE_CUSTOM_PET': {
@@ -1456,6 +1541,17 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       case 'YOGI_RESUME_TASK':
         return { ok: true, data: await resumeTask({ taskId: msg.taskId, tabId: senderTabId }) };
 
+      case 'YOGI_RESUME_AFTER_PERMISSION': {
+        await syncCornerLauncherRegistration().catch(() => {});
+        return {
+          ok: true,
+          data: await resumeTaskAfterPermission({
+            taskId: msg.taskId,
+            tabId: msg.tabId || senderTabId,
+          }),
+        };
+      }
+
       case 'YOGI_STOP_TASK':
         return { ok: true, data: await stopTask({ taskId: msg.taskId, tabId: senderTabId }) };
 
@@ -1608,10 +1704,83 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         return { ok: true, surface: targetSurface };
       }
 
+      case 'YOGI_VOICE_PREVIEW': {
+        const voice = typeof msg.voice === 'string' && msg.voice.trim() ? msg.voice.trim() : 'gentle';
+        const resolvedLocale = await resolveLocalePref(msg.locale);
+        const cacheKey = `${voice}:${resolvedLocale}`;
+        if (voicePreviewCache.has(cacheKey)) {
+          return { ok: true, ...voicePreviewCache.get(cacheKey), cached: true };
+        }
+        try {
+          const signedIn = await hasSignedInSession().catch(() => false);
+          if (!signedIn) {
+            return { ok: false, offlineFallback: true, code: 'login' };
+          }
+          const preview = await requestVoicePreview({ voice, locale: resolvedLocale });
+          if (!preview?.audioBase64) {
+            return { ok: false, offlineFallback: true, code: 'empty_audio' };
+          }
+          const entry = {
+            voice: preview.voice || voice,
+            openaiVoice: preview.openaiVoice || '',
+            mimeType: preview.mimeType || 'audio/mpeg',
+            audioBase64: preview.audioBase64,
+          };
+          if (voicePreviewCache.size >= 32) {
+            const oldest = voicePreviewCache.keys().next().value;
+            if (oldest) voicePreviewCache.delete(oldest);
+          }
+          voicePreviewCache.set(cacheKey, entry);
+          return { ok: true, ...entry, cached: false };
+        } catch (err) {
+          return {
+            ok: false,
+            offlineFallback: true,
+            code: err?.code || 'network',
+            error: err?.message || '',
+          };
+        }
+      }
+
+      case 'YOGI_VAULT_LIST': {
+        if (typeof sender?.url !== 'string' || !sender.url.startsWith('chrome-extension://')) {
+          return { ok: false, code: 'forbidden', error: 'Unauthorized sender' };
+        }
+        return { ok: true, entries: await listVaultEntries() };
+      }
+
+      case 'YOGI_VAULT_SAVE': {
+        if (typeof sender?.url !== 'string' || !sender.url.startsWith('chrome-extension://')) {
+          return { ok: false, code: 'forbidden', error: 'Unauthorized sender' };
+        }
+        const entry = await saveVaultEntry(msg.entry || msg);
+        return { ok: true, entry };
+      }
+
+      case 'YOGI_VAULT_DELETE': {
+        if (typeof sender?.url !== 'string' || !sender.url.startsWith('chrome-extension://')) {
+          return { ok: false, code: 'forbidden', error: 'Unauthorized sender' };
+        }
+        return { ok: true, deleted: await deleteVaultEntry(msg.id) };
+      }
+
+      case 'YOGI_VAULT_GET_FOR_EDIT': {
+        if (typeof sender?.url !== 'string' || !sender.url.startsWith('chrome-extension://')) {
+          return { ok: false, code: 'forbidden', error: 'Unauthorized sender' };
+        }
+        const entry = await getVaultEntryForEdit(msg.id);
+        return { ok: true, entry };
+      }
+
       case 'YOGI_START_FIRST_USE_GUIDE': {
         const locale = await resolveLocalePref();
-        const targetTab = await resolveGuideTargetTab({ tabId: msg.tabId, url: msg.url, locale });
-        const hasOriginPerm = await chrome.permissions?.contains?.({ origins: ['https://*/*', 'http://*/*'] }).catch(() => false);
+        const targetTab = await resolveGuideTargetTab({
+          tabId: msg.tabId,
+          url: msg.url,
+          locale,
+          openNewTab: Boolean(msg.openNewTab),
+        });
+        const hasOriginPerm = await hasTabOriginPermission(targetTab?.url || msg.url);
         const initialStep = hasOriginPerm ? 1 : 2;
         const guide = {
           active: true,

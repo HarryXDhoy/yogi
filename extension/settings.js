@@ -1,23 +1,37 @@
-// Yogi v2.5 Settings Controller:
-// Dynamic character theme sync, Dual KRW/USD Free/Pro/Max billing with sign-in-first checkout,
-// interactive billing portal, wake-word & confetti toggles, and embedded Character Studio.
+// Yogi v2.7 Settings Controller:
+// 6-tab ChatGPT-style sidebar, live KO/EN search, ? info popovers, Antigravity Voice Picker,
+// local encrypted Yogi Vault CRUD, Monthly<->Annual billing cycle switch, and Character Studio.
 (() => {
   const i18n = globalThis.YogiI18n;
+  const VALID_TABS = new Set(['general', 'character', 'voice', 'vault', 'billing', 'help']);
+  const VALID_VOICES = ['gentle', 'calm', 'bright', 'warm', 'sage', 'verse', 'shimmer', 'alloy'];
+
   let locale = 'ko';
   let currentStatus = null;
   let selectedCurrency = 'KRW';
   let selectedMonths = 12;
   let activeTheme = 'system';
   let activeCharColor = '#885cf5';
+  let activeSettingsTab = 'general';
+  let searchQuery = '';
   let wakeWordState = { enabled: false, state: 'off', error: '' };
   let micPermissionState = 'unknown';
   let wakeWordFocusedFromHash = false;
   let confettiEnabled = true;
   let turboMode = false;
   let toastTimer = null;
+  let vaultToastTimer = null;
   let highlightTimer = null;
   let studioCtrl = null;
   let legacyBannerDismissed = false;
+  let vaultEntries = [];
+
+  const settingsShell = document.getElementById('settingsShell');
+  const settingsSearchInput = document.getElementById('settingsSearchInput');
+  const settingsSearchClearBtn = document.getElementById('settingsSearchClearBtn');
+  const settingsSearchEmpty = document.getElementById('settingsSearchEmpty');
+  const tabBtns = [...(document.querySelectorAll?.('[data-settings-tab]') || [])];
+  const panelEls = [...(document.querySelectorAll?.('[data-settings-panel]') || [])];
 
   const savedToast = document.getElementById('savedToast');
   const trialBannerSlot = document.getElementById('settingsTrialBannerSlot');
@@ -38,6 +52,17 @@
   const monthlyAllowanceReset = document.getElementById('monthlyAllowanceReset');
   const extraCreditsRow = document.getElementById('extraCreditsRow');
   const extraCreditsBalance = document.getElementById('extraCreditsBalance');
+
+  const billingCycleSwitchRow = document.getElementById('billingCycleSwitchRow');
+  const billingCycleCurrentLabel = document.getElementById('billingCycleCurrentLabel');
+  const billingCyclePolarBox = document.getElementById('billingCyclePolarBox');
+  const billingCyclePortalBtn = document.getElementById('billingCyclePortalBtn');
+  const billingCycleGrobleBox = document.getElementById('billingCycleGrobleBox');
+  const billingCycleHint = document.getElementById('billingCycleHint');
+  const billingCycleCancelBtn = document.getElementById('billingCycleCancelBtn');
+  const billingCycleSwitchConfirmBtn = document.getElementById('billingCycleSwitchConfirmBtn');
+  const billingCycleDirectSwitchBtn = document.getElementById('billingCycleDirectSwitchBtn');
+
   const topupSection = document.getElementById('topupSection');
   const topupFreeHint = document.getElementById('topupFreeHint');
   const topupSub = document.getElementById('topupSub');
@@ -51,6 +76,9 @@
   const upgradeProBtn = document.getElementById('upgradeProBtn');
   const upgradeMaxBtn = document.getElementById('upgradeMaxBtn');
   const billingError = document.getElementById('billingError');
+
+  const openVoicePickerBtn = document.getElementById('openVoicePickerBtn');
+  const voicePickerCurrentLabel = document.getElementById('voicePickerCurrentLabel');
   const voiceSelect = document.getElementById('voiceSelect');
   const wakeWordRow = document.getElementById('wakeword');
   const wakeWordToggle = document.getElementById('wakeWordToggle');
@@ -61,18 +89,34 @@
   const turboRow = document.getElementById('turbo');
   const turboModeToggle = document.getElementById('turboModeToggle');
   const turboModeStatusLabel = document.getElementById('turboModeStatusLabel');
-  const currBtns = [...document.querySelectorAll('[data-curr-val]')];
-  const intBtns = [...document.querySelectorAll('[data-int-val]')];
-  const cornerBtns = [...document.querySelectorAll('[data-corner-val]')];
-  const subBtns = [...document.querySelectorAll('[data-sub-val]')];
-  const themeBtns = [...document.querySelectorAll('[data-theme-val]')];
-  const langBtns = [...document.querySelectorAll('[data-lang-val]')];
-  const modeRadios = [...document.querySelectorAll('input[name="actionMode"]')];
+
+  const vaultSection = document.getElementById('vaultSection');
+  const vaultAddBtn = document.getElementById('vaultAddBtn');
+  const vaultFormWrap = document.getElementById('vaultFormWrap');
+  const vaultEntryId = document.getElementById('vaultEntryId');
+  const vaultLabelInput = document.getElementById('vaultLabelInput');
+  const vaultDomainInput = document.getElementById('vaultDomainInput');
+  const vaultUsernameInput = document.getElementById('vaultUsernameInput');
+  const vaultPasswordInput = document.getElementById('vaultPasswordInput');
+  const vaultSaveBtn = document.getElementById('vaultSaveBtn');
+  const vaultCancelBtn = document.getElementById('vaultCancelBtn');
+  const vaultFormError = document.getElementById('vaultFormError');
+  const vaultStatusToast = document.getElementById('vaultStatusToast');
+  const vaultList = document.getElementById('vaultList');
+  const vaultEmptyState = document.getElementById('vaultEmptyState');
+
+  const currBtns = [...(document.querySelectorAll?.('[data-curr-val]') || [])];
+  const intBtns = [...(document.querySelectorAll?.('[data-int-val]') || [])];
+  const cornerBtns = [...(document.querySelectorAll?.('[data-corner-val]') || [])];
+  const subBtns = [...(document.querySelectorAll?.('[data-sub-val]') || [])];
+  const themeBtns = [...(document.querySelectorAll?.('[data-theme-val]') || [])];
+  const langBtns = [...(document.querySelectorAll?.('[data-lang-val]') || [])];
+  const modeRadios = [...(document.querySelectorAll?.('input[name="actionMode"]') || [])];
   const studioMount = document.getElementById('characterStudioMount');
 
   const FALLBACK_I18N = {
     wakeWordLabel: ['"요기야" 음성 호출 대기', 'Wake word ("Hey Yogi")'],
-    wakeWordHint: ['마이크 대기 중 비용 0원 · 호출 시 실시간 음성 자동 연결', 'Zero cost while waiting · auto-starts live voice'],
+    wakeWordHint: ['대기 중 비용 0원 · 호출 시 음성 연결', 'Zero cost while waiting · auto-starts voice'],
     wakeWordListening: ['"요기야" 대기 중', 'Listening for "Hey Yogi"'],
     wakeWordOff: ['웨이크워드 꺼짐', 'Wake word off'],
     wakeWordUnsupported: ['이 브라우저에서 음성 인식을 사용할 수 없어요', 'Speech recognition unavailable'],
@@ -104,7 +148,7 @@
     extraCreditsLabel: ['추가 크레딧 잔액', 'Extra credits'],
     extraCreditsRollover: ['이월 유지', 'Rolls over'],
     topupSectionTitle: ['1회성 추가 크레딧 충전', 'One-Time Extra Credit Packs'],
-    topupSectionSub: ['필요할 때만 1회성으로 충전해요. 미소진 크레딧은 초기화 후에도 계속 이월됩니다.', 'Top up only when you need more. Unused extra credits roll over across resets.'],
+    topupSectionSub: ['필요할 때만 1회성 충전 · 미소진 크레딧은 만료 없이 이월돼요.', 'One-time packs when needed · unused extra credits never expire.'],
     topupCheckoutErr: ['추가 크레딧 결제 페이지를 열지 못했어요.', 'Could not open credit pack checkout.'],
     freeTopupValueBadge: ['Pro 구독이 크레딧당 최대 3배+ 더 알뜰해요', 'Pro gives 3×+ more credits per dollar + all features'],
   };
@@ -126,9 +170,99 @@
   }
 
   function flashSaved() {
+    if (!savedToast) return;
     savedToast.hidden = false;
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => { savedToast.hidden = true; }, 1600);
+    toastTimer = setTimeout(() => {
+      if (savedToast) savedToast.hidden = true;
+    }, 1600);
+  }
+
+  function setActiveSettingsTab(tab) {
+    const nextTab = VALID_TABS.has(tab) ? tab : 'general';
+    activeSettingsTab = nextTab;
+    for (const btn of tabBtns) {
+      const match = btn?.dataset?.settingsTab === nextTab;
+      btn?.setAttribute?.('aria-selected', String(match));
+    }
+    if (!searchQuery.trim()) {
+      for (const panel of panelEls) {
+        const match = panel?.dataset?.settingsPanel === nextTab;
+        if (panel) {
+          panel.hidden = !match;
+          if (panel.dataset) panel.dataset.active = String(match);
+          panel.setAttribute?.('data-active', String(match));
+        }
+      }
+    }
+    if (nextTab === 'vault') {
+      void loadVaultEntries();
+    }
+  }
+
+  function applySettingsSearch(raw = '') {
+    searchQuery = String(raw || '');
+    const trimmed = searchQuery.trim().toLowerCase();
+    if (settingsSearchClearBtn) settingsSearchClearBtn.hidden = !trimmed;
+
+    if (!trimmed) {
+      if (settingsShell) {
+        if (settingsShell.dataset) delete settingsShell.dataset.searching;
+        settingsShell.removeAttribute?.('data-searching');
+      }
+      if (settingsSearchEmpty) settingsSearchEmpty.hidden = true;
+      for (const panel of panelEls) {
+        if (panel?.dataset) delete panel.dataset.searchMatch;
+        panel?.removeAttribute?.('data-search-match');
+        for (const row of panel?.querySelectorAll?.('[data-settings-row]') || []) {
+          if (row?.dataset) delete row.dataset.searchMatch;
+          row?.removeAttribute?.('data-search-match');
+        }
+      }
+      setActiveSettingsTab(activeSettingsTab);
+      return;
+    }
+
+    const tokens = trimmed.split(/\s+/).filter(Boolean);
+    if (settingsShell) {
+      if (settingsShell.dataset) settingsShell.dataset.searching = 'true';
+      settingsShell.setAttribute?.('data-searching', 'true');
+    }
+
+    let matchedPanels = 0;
+    for (const panel of panelEls) {
+      if (!panel) continue;
+      const rows = [...(panel.querySelectorAll?.('[data-settings-row]') || [])];
+      const panelText = `${panel.querySelector?.('.card-head')?.textContent || ''} ${panel.dataset?.searchKeywords || ''}`.toLowerCase();
+      const panelMatches = tokens.every((tok) => panelText.includes(tok));
+
+      let rowMatchCount = 0;
+      for (const row of rows) {
+        const hay = `${row.textContent || ''} ${row.dataset?.searchKeywords || ''}`.toLowerCase();
+        const isMatch = tokens.every((tok) => hay.includes(tok));
+        if (isMatch) rowMatchCount += 1;
+        if (row.dataset) row.dataset.searchMatch = String(isMatch);
+        row.setAttribute?.('data-search-match', String(isMatch));
+      }
+
+      if (panelMatches && rowMatchCount === 0) {
+        for (const row of rows) {
+          if (row.dataset) row.dataset.searchMatch = 'true';
+          row.setAttribute?.('data-search-match', 'true');
+        }
+        rowMatchCount = rows.length || 1;
+      }
+
+      const hasMatch = rowMatchCount > 0 || panelMatches;
+      if (hasMatch) matchedPanels += 1;
+      panel.hidden = !hasMatch;
+      if (panel.dataset) panel.dataset.searchMatch = String(hasMatch);
+      panel.setAttribute?.('data-search-match', String(hasMatch));
+    }
+
+    if (settingsSearchEmpty) {
+      settingsSearchEmpty.hidden = matchedPanels > 0;
+    }
   }
 
   function showBillingFeedback(message, { isNotice = false } = {}) {
@@ -143,6 +277,32 @@
     billingError.hidden = true;
     billingError.className = 'settings-error';
     billingError.textContent = '';
+  }
+
+  function syncVoiceLabel(voiceKey = voiceSelect?.value || 'gentle') {
+    if (!voicePickerCurrentLabel) return;
+    const normalized = VALID_VOICES.includes(voiceKey) ? voiceKey : 'gentle';
+    const catalog = globalThis.YogiVoicePicker?.VOICE_CATALOG;
+    if (Array.isArray(catalog)) {
+      const entry = catalog.find((v) => v.key === normalized);
+      if (entry) {
+        const name = locale === 'en' ? entry.nameEn : entry.nameKo;
+        const caption = locale === 'en' ? entry.captionEn : entry.captionKo;
+        voicePickerCurrentLabel.textContent = `${name} · ${caption}`;
+        return;
+      }
+    }
+    const keyMap = {
+      gentle: 'voiceGentle',
+      calm: 'voiceCalm',
+      bright: 'voiceBright',
+      warm: 'voiceWarm',
+      sage: 'voiceSage',
+      verse: 'voiceVerse',
+      shimmer: 'voiceShimmer',
+      alloy: 'voiceAlloy',
+    };
+    voicePickerCurrentLabel.textContent = t(keyMap[normalized] || 'voiceGentle');
   }
 
   function shouldShowWakeWordGrantBtn() {
@@ -225,34 +385,40 @@
     currBtns.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.currVal === selectedCurrency)));
     intBtns.forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.intVal) === selectedMonths)));
 
-    priceFree.textContent = isUsd
-      ? (locale === 'en' ? '$0 / 10 tasks per mo' : '$0 / 월 10건')
-      : (locale === 'en' ? '₩0 / 10 tasks per mo' : '0원 / 월 10건');
+    if (priceFree) {
+      priceFree.textContent = isUsd
+        ? (locale === 'en' ? '$0 / 10 tasks per mo' : '$0 / 월 10건')
+        : (locale === 'en' ? '₩0 / 10 tasks per mo' : '0원 / 월 10건');
+    }
 
     if (isUsd) {
       if (isAnnual) {
-        pricePro.innerHTML = `<s class="sw-price-orig">$95.88</s> <span class="sw-price-now">$79.90/yr</span> <span class="sw-discount-pill">${discountBadge}</span>`;
-        priceMax.innerHTML = `<s class="sw-price-orig">$191.88</s> <span class="sw-price-now">$159.90/yr</span> <span class="sw-discount-pill">${discountBadge}</span>`;
+        if (pricePro) pricePro.innerHTML = `<s class="sw-price-orig">$95.88</s> <span class="sw-price-now">$79.90/yr</span> <span class="sw-discount-pill">${discountBadge}</span>`;
+        if (priceMax) priceMax.innerHTML = `<s class="sw-price-orig">$191.88</s> <span class="sw-price-now">$159.90/yr</span> <span class="sw-discount-pill">${discountBadge}</span>`;
       } else {
-        pricePro.textContent = '$7.99 / mo';
-        priceMax.textContent = '$15.99 / mo';
+        if (pricePro) pricePro.textContent = '$7.99 / mo';
+        if (priceMax) priceMax.textContent = '$15.99 / mo';
       }
     } else if (isAnnual) {
       const unit = locale === 'en' ? 'yr' : '년';
-      pricePro.innerHTML = `<s class="sw-price-orig">₩118,800</s> <span class="sw-price-now">₩99,000/${unit}</span> <span class="sw-discount-pill">${discountBadge}</span>`;
-      priceMax.innerHTML = `<s class="sw-price-orig">₩238,800</s> <span class="sw-price-now">₩199,000/${unit}</span> <span class="sw-discount-pill">${discountBadge}</span>`;
+      if (pricePro) pricePro.innerHTML = `<s class="sw-price-orig">₩118,800</s> <span class="sw-price-now">₩99,000/${unit}</span> <span class="sw-discount-pill">${discountBadge}</span>`;
+      if (priceMax) priceMax.innerHTML = `<s class="sw-price-orig">₩238,800</s> <span class="sw-price-now">₩199,000/${unit}</span> <span class="sw-discount-pill">${discountBadge}</span>`;
     } else {
-      pricePro.textContent = locale === 'en' ? '₩9,900/mo' : '월 9,900원';
-      priceMax.textContent = locale === 'en' ? '₩19,900/mo' : '월 19,900원';
+      if (pricePro) pricePro.textContent = locale === 'en' ? '₩9,900/mo' : '월 9,900원';
+      if (priceMax) priceMax.textContent = locale === 'en' ? '₩19,900/mo' : '월 19,900원';
     }
 
-    upgradeProBtn.textContent = locale === 'en'
-      ? (isAnnual ? 'Start Pro Annual' : 'Start Pro Monthly')
-      : (isAnnual ? 'Pro 연간 시작' : 'Pro 월간 시작');
+    if (upgradeProBtn) {
+      upgradeProBtn.textContent = locale === 'en'
+        ? (isAnnual ? 'Start Pro Annual' : 'Start Pro Monthly')
+        : (isAnnual ? 'Pro 연간 시작' : 'Pro 월간 시작');
+    }
 
-    upgradeMaxBtn.textContent = locale === 'en'
-      ? (isAnnual ? 'Start Max Annual' : 'Start Max Monthly')
-      : (isAnnual ? 'Max 연간 시작' : 'Max 월간 시작');
+    if (upgradeMaxBtn) {
+      upgradeMaxBtn.textContent = locale === 'en'
+        ? (isAnnual ? 'Start Max Annual' : 'Start Max Monthly')
+        : (isAnnual ? 'Max 연간 시작' : 'Max 월간 시작');
+    }
 
     renderTopupPacks();
   }
@@ -312,24 +478,88 @@
     }
   }
 
+  function renderBillingCycleSwitch(data) {
+    if (!billingCycleSwitchRow) return;
+    const isPaidSub = Boolean(data?.state === 'signed_in' && data.isPaid && !data.trial && (data.plan === 'pro' || data.plan === 'max'));
+    billingCycleSwitchRow.hidden = !isPaidSub;
+    if (!isPaidSub) return;
+
+    const currentMonths = data.billingMonths === 12 ? 12 : 1;
+    const targetMonths = currentMonths === 12 ? 1 : 12;
+    const tierName = data.plan === 'max' ? 'Max' : 'Pro';
+    if (billingCycleCurrentLabel) {
+      billingCycleCurrentLabel.textContent = currentMonths === 12
+        ? t('billingActiveAnnual', locale === 'en' ? `${tierName} Annual Plan` : `${tierName} 연간 구독 중`, { tier: tierName })
+        : t('billingActiveMonthly', locale === 'en' ? `${tierName} Monthly Plan` : `${tierName} 월간 구독 중`, { tier: tierName });
+    }
+
+    const isPolar = data.provider === 'polar';
+    if (billingCyclePolarBox) billingCyclePolarBox.hidden = !isPolar;
+    if (billingCycleGrobleBox) billingCycleGrobleBox.hidden = isPolar;
+
+    if (!isPolar) {
+      const canceled = data.cancelAtPeriodEnd === true;
+      if (billingCycleHint) {
+        billingCycleHint.textContent = canceled
+          ? t('billingCycleCanceledReadyHint', locale === 'en'
+            ? 'Your current cycle is scheduled to end. Start your new billing cycle in one click below.'
+            : '기존 구독 해지가 예약되어 있어요. 아래 버튼으로 바로 새 주기를 시작할 수 있어요.')
+          : t('billingCycleCancelFirstHint', locale === 'en'
+            ? 'To prevent double billing, cancel your current cycle in Step 1 before starting the new cycle in Step 2.'
+            : '중복 결제를 막기 위해 1단계에서 기존 구독을 먼저 해지한 뒤 2단계로 새 주기를 시작해 주세요.');
+      }
+      if (billingCycleCancelBtn) billingCycleCancelBtn.hidden = canceled;
+      if (billingCycleSwitchConfirmBtn) {
+        billingCycleSwitchConfirmBtn.hidden = canceled;
+        billingCycleSwitchConfirmBtn.textContent = targetMonths === 12
+          ? t('billingCycleGrobleStep2Annual', locale === 'en' ? '2. Canceled · Switch to Annual' : '2. 해지 완료 · 연간으로 전환')
+          : t('billingCycleGrobleStep2Monthly', locale === 'en' ? '2. Canceled · Switch to Monthly' : '2. 해지 완료 · 월간으로 전환');
+      }
+      if (billingCycleDirectSwitchBtn) {
+        billingCycleDirectSwitchBtn.hidden = !canceled;
+        billingCycleDirectSwitchBtn.textContent = targetMonths === 12
+          ? t('billingCycleSwitchToAnnualBtn', locale === 'en' ? 'Switch to Annual (2 months free)' : '연간으로 전환 (2개월 무료)')
+          : t('billingCycleSwitchToMonthlyBtn', locale === 'en' ? 'Switch to Monthly' : '월간으로 전환');
+      }
+    }
+  }
+
   function applyStrings() {
-    document.documentElement.lang = locale;
+    if (document.documentElement) document.documentElement.lang = locale;
     document.title = t('settingsTitle');
-    for (const el of document.querySelectorAll('[data-i18n]')) {
+    for (const el of document.querySelectorAll?.('[data-i18n]') || []) {
       el.textContent = t(el.dataset.i18n);
     }
+    if (settingsSearchInput) {
+      settingsSearchInput.placeholder = t('settingsSearchPh', locale === 'en' ? 'Search settings...' : '설정 검색...');
+    }
+    if (settingsSearchClearBtn) {
+      settingsSearchClearBtn.setAttribute('aria-label', t('settingsSearchClear', locale === 'en' ? 'Clear search' : '검색어 지우기'));
+    }
+    if (vaultLabelInput) vaultLabelInput.placeholder = t('vaultLabelPh', locale === 'en' ? 'e.g., Personal Notion' : '예: 네이버 개인, 회사 노션');
+    if (vaultDomainInput) vaultDomainInput.placeholder = t('vaultDomainPh', locale === 'en' ? 'e.g., notion.so' : '예: naver.com');
+    if (vaultUsernameInput) vaultUsernameInput.placeholder = t('vaultUsernamePh', locale === 'en' ? 'e.g., user@example.com' : '예: user@example.com');
+    if (vaultPasswordInput) {
+      const isEditing = Boolean(vaultEntryId?.value);
+      vaultPasswordInput.placeholder = isEditing
+        ? t('vaultPasswordEditPh', locale === 'en' ? 'Leave blank to keep existing' : '변경할 때만 새 비밀번호 입력')
+        : t('vaultPasswordPh', locale === 'en' ? 'Enter password' : '비밀번호 입력');
+    }
+
     langBtns.forEach((btn) => btn.setAttribute('aria-pressed', String(btn.dataset.langVal === locale)));
     renderPrices();
+    syncVoiceLabel(voiceSelect?.value || 'gentle');
     renderWakeWordStatus();
     renderConfettiStatus();
     renderTurboModeStatus();
+    renderVaultList();
     if (currentStatus) renderAccount(currentStatus);
     studioCtrl?.update({ locale });
   }
 
   function applyTheme(next) {
     activeTheme = next || 'system';
-    document.documentElement.dataset.theme = activeTheme;
+    if (document.documentElement?.dataset) document.documentElement.dataset.theme = activeTheme;
     themeBtns.forEach((btn) => btn.setAttribute('aria-pressed', String(btn.dataset.themeVal === activeTheme)));
     syncAccentTheme(activeCharColor, activeTheme);
   }
@@ -387,17 +617,18 @@
     }
 
     if (!data || data.state !== 'signed_in') {
-      signedOutCard.hidden = false;
-      signedInCard.hidden = true;
+      if (signedOutCard) signedOutCard.hidden = false;
+      if (signedInCard) signedInCard.hidden = true;
       if (openBillingPortalBtn) openBillingPortalBtn.hidden = true;
       if (manageSubBtn) manageSubBtn.hidden = true;
+      if (billingCycleSwitchRow) billingCycleSwitchRow.hidden = true;
       return;
     }
 
-    signedOutCard.hidden = true;
-    signedInCard.hidden = false;
-    accountName.textContent = data.account?.name || 'Google';
-    accountEmail.textContent = data.account?.email || '';
+    if (signedOutCard) signedOutCard.hidden = true;
+    if (signedInCard) signedInCard.hidden = false;
+    if (accountName) accountName.textContent = data.account?.name || 'Google';
+    if (accountEmail) accountEmail.textContent = data.account?.email || '';
     if (openBillingPortalBtn) openBillingPortalBtn.hidden = !data.isPaid;
     if (manageSubBtn) manageSubBtn.hidden = !data.isPaid;
 
@@ -408,14 +639,16 @@
 
     if (data.trial) {
       const pct = Math.min(100, Math.round((used / limit) * 100));
-      allowanceFill.style.width = `${pct}%`;
-      activePlanLabel.textContent = locale === 'en' ? 'Yogi Pro (7-Day Trial)' : '요기 Pro (7일 무료 체험)';
-      allowanceNumbers.textContent = locale === 'en' ? `${used} / ${limit} tasks` : `${used} / ${limit}건`;
-      allowanceReset.textContent = data.usage?.resetsAt
-        ? t('resetsAtLabel', null, { date: i18n.formatResetDate(data.usage.resetsAt, locale) })
-        : '';
+      if (allowanceFill) allowanceFill.style.width = `${pct}%`;
+      if (activePlanLabel) activePlanLabel.textContent = locale === 'en' ? 'Yogi Pro (7-Day Trial)' : '요기 Pro (7일 무료 체험)';
+      if (allowanceNumbers) allowanceNumbers.textContent = locale === 'en' ? `${used} / ${limit} tasks` : `${used} / ${limit}건`;
+      if (allowanceReset) {
+        allowanceReset.textContent = data.usage?.resetsAt
+          ? t('resetsAtLabel', null, { date: i18n.formatResetDate(data.usage.resetsAt, locale) })
+          : '';
+      }
       if (monthlyAllowanceBlock) monthlyAllowanceBlock.hidden = true;
-      plansSection.hidden = false;
+      if (plansSection) plansSection.hidden = false;
     } else if (data.plan === 'max' || data.plan === 'pro') {
       const isMax = data.plan === 'max';
       const defaultMonthly = Number(data.monthlyBudgetKrw) > 0 ? Number(data.monthlyBudgetKrw) : (isMax ? 18900 : 8900);
@@ -432,16 +665,18 @@
       };
       const weekPct = Math.min(100, Math.round((Number(weekly.used || 0) / Math.max(1, Number(weekly.limit || 1))) * 100));
       const monthPct = Math.min(100, Math.round((Number(monthly.used || 0) / Math.max(1, Number(monthly.limit || 1))) * 100));
-      allowanceFill.style.width = `${weekPct}%`;
+      if (allowanceFill) allowanceFill.style.width = `${weekPct}%`;
 
       const planTitle = isMax
         ? (data.billingMonths === 12 ? t('planMaxAnnualName') : t('planMaxMonthlyName'))
         : (data.billingMonths === 12 ? t('planProAnnualName') : t('planProMonthlyName'));
-      activePlanLabel.textContent = `${planTitle} · ${t('weeklyCreditsLabel')}`;
-      allowanceNumbers.textContent = `${formatCreditsNum(weekly.used)} / ${formatCreditsNum(weekly.limit)} ${unitCredits}`;
-      allowanceReset.textContent = weekly.resetsAt
-        ? t('weeklyResetLabel', null, { date: i18n.formatResetDate(weekly.resetsAt, locale) })
-        : '';
+      if (activePlanLabel) activePlanLabel.textContent = `${planTitle} · ${t('weeklyCreditsLabel')}`;
+      if (allowanceNumbers) allowanceNumbers.textContent = `${formatCreditsNum(weekly.used)} / ${formatCreditsNum(weekly.limit)} ${unitCredits}`;
+      if (allowanceReset) {
+        allowanceReset.textContent = weekly.resetsAt
+          ? t('weeklyResetLabel', null, { date: i18n.formatResetDate(weekly.resetsAt, locale) })
+          : '';
+      }
 
       if (monthlyAllowanceBlock) {
         monthlyAllowanceBlock.hidden = false;
@@ -457,17 +692,19 @@
             : '';
         }
       }
-      plansSection.hidden = isMax && data.isPaid === true;
+      if (plansSection) plansSection.hidden = isMax && data.isPaid === true;
     } else {
       const pct = Math.min(100, Math.round((used / limit) * 100));
-      allowanceFill.style.width = `${pct}%`;
-      activePlanLabel.textContent = t('planFreeName');
-      allowanceNumbers.textContent = locale === 'en' ? `${used} / ${limit} tasks` : `${used} / ${limit}건`;
-      allowanceReset.textContent = data.usage?.resetsAt
-        ? t('resetsAtLabel', null, { date: i18n.formatResetDate(data.usage.resetsAt, locale) })
-        : '';
+      if (allowanceFill) allowanceFill.style.width = `${pct}%`;
+      if (activePlanLabel) activePlanLabel.textContent = t('planFreeName');
+      if (allowanceNumbers) allowanceNumbers.textContent = locale === 'en' ? `${used} / ${limit} tasks` : `${used} / ${limit}건`;
+      if (allowanceReset) {
+        allowanceReset.textContent = data.usage?.resetsAt
+          ? t('resetsAtLabel', null, { date: i18n.formatResetDate(data.usage.resetsAt, locale) })
+          : '';
+      }
       if (monthlyAllowanceBlock) monthlyAllowanceBlock.hidden = true;
-      plansSection.hidden = false;
+      if (plansSection) plansSection.hidden = false;
     }
 
     if (extraCreditsRow) {
@@ -477,7 +714,10 @@
       }
     }
 
-    openPaywallBtn.hidden = data.trialEligible === false || data.isPaid === true || data.trial === true;
+    renderBillingCycleSwitch(data);
+    if (openPaywallBtn) {
+      openPaywallBtn.hidden = data.trialEligible === false || data.isPaid === true || data.trial === true;
+    }
     renderTopupPacks();
   }
 
@@ -523,15 +763,16 @@
     }
   }
 
-  async function startCheckout(tier, triggerBtn = null) {
+  async function startCheckout(tier, triggerBtn = null, { monthsOverride = null, allowCycleSwitch = false } = {}) {
     clearBillingFeedback();
+    const targetMonths = monthsOverride || selectedMonths;
     try {
       let activeStatus = currentStatus;
       if (!activeStatus || activeStatus.state !== 'signed_in') {
         activeStatus = await ensureSignedInForBilling(triggerBtn);
       }
 
-      if (isTierAlreadyCovered(activeStatus, tier)) {
+      if (!allowCycleSwitch && isTierAlreadyCovered(activeStatus, tier)) {
         showBillingFeedback(t('alreadySubscribedNotice'), { isNotice: true });
         return;
       }
@@ -540,21 +781,23 @@
       let resp = await chrome.runtime.sendMessage({
         type: 'YOGI_START_CHECKOUT',
         tier,
-        months: selectedMonths,
+        months: targetMonths,
         currency: selectedCurrency,
+        ...(allowCycleSwitch ? { allowCycleSwitch: true } : {}),
       });
 
       if (!resp?.ok && resp?.code === 'login') {
         activeStatus = await ensureSignedInForBilling(triggerBtn);
-        if (isTierAlreadyCovered(activeStatus, tier)) {
+        if (!allowCycleSwitch && isTierAlreadyCovered(activeStatus, tier)) {
           showBillingFeedback(t('alreadySubscribedNotice'), { isNotice: true });
           return;
         }
         resp = await chrome.runtime.sendMessage({
           type: 'YOGI_START_CHECKOUT',
           tier,
-          months: selectedMonths,
+          months: targetMonths,
           currency: selectedCurrency,
+          ...(allowCycleSwitch ? { allowCycleSwitch: true } : {}),
         });
       }
 
@@ -624,7 +867,221 @@
     }
   }
 
-  document.getElementById('settingsSignInBtn').addEventListener('click', async (e) => {
+  // ==================== Yogi Vault CRUD ====================
+  function showVaultToast(text) {
+    if (!vaultStatusToast) return;
+    vaultStatusToast.textContent = text;
+    vaultStatusToast.hidden = false;
+    clearTimeout(vaultToastTimer);
+    vaultToastTimer = setTimeout(() => {
+      if (vaultStatusToast) vaultStatusToast.hidden = true;
+    }, 2000);
+  }
+
+  function openVaultForm(entry = null) {
+    if (!vaultFormWrap) return;
+    if (vaultFormError) vaultFormError.hidden = true;
+    if (vaultEntryId) vaultEntryId.value = entry?.id || '';
+    if (vaultLabelInput) vaultLabelInput.value = entry?.label || '';
+    if (vaultDomainInput) vaultDomainInput.value = entry?.domain || '';
+    if (vaultUsernameInput) vaultUsernameInput.value = entry?.username || '';
+    if (vaultPasswordInput) {
+      vaultPasswordInput.value = '';
+      vaultPasswordInput.placeholder = entry?.id
+        ? t('vaultPasswordEditPh', locale === 'en' ? 'Leave blank to keep existing' : '변경할 때만 새 비밀번호 입력')
+        : t('vaultPasswordPh', locale === 'en' ? 'Enter password' : '비밀번호 입력');
+    }
+    vaultFormWrap.hidden = false;
+    vaultLabelInput?.focus?.();
+  }
+
+  function closeVaultForm() {
+    if (!vaultFormWrap) return;
+    vaultFormWrap.hidden = true;
+    if (vaultFormError) vaultFormError.hidden = true;
+    if (vaultEntryId) vaultEntryId.value = '';
+    if (vaultPasswordInput) vaultPasswordInput.value = '';
+  }
+
+  function renderVaultList() {
+    if (!vaultList) return;
+    vaultList.innerHTML = '';
+    if (vaultEmptyState) {
+      vaultEmptyState.hidden = vaultEntries.length > 0;
+    }
+    for (const entry of vaultEntries) {
+      const row = document.createElement('div');
+      row.className = 'vault-item';
+      row.dataset.vaultId = entry.id;
+
+      const main = document.createElement('div');
+      main.className = 'vault-item-main';
+
+      const top = document.createElement('div');
+      top.className = 'vault-item-top';
+      const labelEl = document.createElement('span');
+      labelEl.className = 'vault-item-label';
+      labelEl.textContent = entry.label || entry.domain;
+      const domainEl = document.createElement('span');
+      domainEl.className = 'vault-domain-pill';
+      domainEl.textContent = entry.domain;
+      top.append(labelEl, domainEl);
+
+      const sub = document.createElement('div');
+      sub.className = 'vault-item-sub';
+      const userEl = document.createElement('span');
+      userEl.textContent = entry.usernameHint || '';
+      const maskEl = document.createElement('span');
+      maskEl.className = 'vault-item-mask';
+      maskEl.textContent = '••••••••';
+      sub.append(userEl, maskEl);
+
+      main.append(top, sub);
+
+      const acts = document.createElement('div');
+      acts.className = 'vault-item-actions';
+
+      const editBtn = document.createElement('button');
+      editBtn.type = 'button';
+      editBtn.className = 'gb-btn gb-btn-sm gb-btn-secondary';
+      editBtn.dataset.vaultEdit = entry.id;
+      editBtn.textContent = t('vaultEditBtn', locale === 'en' ? 'Edit' : '편집');
+      editBtn.addEventListener('click', async () => {
+        try {
+          const resp = await chrome.runtime.sendMessage({ type: 'YOGI_VAULT_GET_FOR_EDIT', id: entry.id });
+          if (resp?.ok && resp.entry) {
+            openVaultForm({
+              id: resp.entry.id,
+              label: resp.entry.label,
+              domain: resp.entry.domain,
+              username: resp.entry.username,
+            });
+            return;
+          }
+        } catch {}
+        openVaultForm({
+          id: entry.id,
+          label: entry.label,
+          domain: entry.domain,
+          username: '',
+        });
+      });
+
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'gb-btn gb-btn-sm gb-btn-ghost';
+      delBtn.dataset.vaultDelete = entry.id;
+      delBtn.textContent = t('vaultDeleteBtn', locale === 'en' ? 'Delete' : '삭제');
+      delBtn.addEventListener('click', async () => {
+        delBtn.disabled = true;
+        try {
+          const resp = await chrome.runtime.sendMessage({ type: 'YOGI_VAULT_DELETE', id: entry.id });
+          if (resp?.ok) {
+            await loadVaultEntries();
+            flashSaved();
+          }
+        } finally {
+          delBtn.disabled = false;
+        }
+      });
+
+      acts.append(editBtn, delBtn);
+      row.append(main, acts);
+      vaultList.appendChild(row);
+    }
+  }
+
+  async function loadVaultEntries() {
+    if (!vaultList && !vaultSection) return;
+    try {
+      const resp = await chrome.runtime.sendMessage({ type: 'YOGI_VAULT_LIST' });
+      if (resp?.ok && Array.isArray(resp.entries)) {
+        vaultEntries = resp.entries;
+        renderVaultList();
+      }
+    } catch {}
+  }
+
+  // ==================== Event Bindings ====================
+  tabBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const tab = btn.dataset?.settingsTab;
+      if (!tab) return;
+      if (settingsSearchInput && settingsSearchInput.value) {
+        settingsSearchInput.value = '';
+        applySettingsSearch('');
+      }
+      setActiveSettingsTab(tab);
+    });
+  });
+
+  settingsSearchInput?.addEventListener('input', () => {
+    applySettingsSearch(settingsSearchInput.value);
+  });
+
+  settingsSearchClearBtn?.addEventListener('click', () => {
+    if (settingsSearchInput) {
+      settingsSearchInput.value = '';
+      settingsSearchInput.focus?.();
+    }
+    applySettingsSearch('');
+  });
+
+  openVoicePickerBtn?.addEventListener('click', () => {
+    if (!globalThis.YogiVoicePicker?.openVoicePicker) return;
+    globalThis.YogiVoicePicker.openVoicePicker({
+      currentVoice: voiceSelect?.value || 'gentle',
+      locale,
+      accentColor: activeCharColor,
+      onSelect: (chosenKey) => {
+        if (voiceSelect) {
+          voiceSelect.value = chosenKey;
+        }
+        syncVoiceLabel(chosenKey);
+        flashSaved();
+      },
+    });
+  });
+
+  vaultAddBtn?.addEventListener('click', () => {
+    openVaultForm(null);
+  });
+
+  vaultCancelBtn?.addEventListener('click', () => {
+    closeVaultForm();
+  });
+
+  vaultFormWrap?.addEventListener('submit', async (e) => {
+    e.preventDefault?.();
+    if (vaultFormError) vaultFormError.hidden = true;
+    const entry = {
+      ...(vaultEntryId?.value ? { id: vaultEntryId.value } : {}),
+      label: String(vaultLabelInput?.value || '').trim(),
+      domain: String(vaultDomainInput?.value || '').trim(),
+      username: String(vaultUsernameInput?.value || '').trim(),
+      password: String(vaultPasswordInput?.value || ''),
+    };
+    if (vaultSaveBtn) vaultSaveBtn.disabled = true;
+    try {
+      const resp = await chrome.runtime.sendMessage({ type: 'YOGI_VAULT_SAVE', entry });
+      if (!resp?.ok) {
+        throw new Error(resp?.error || t('vaultErrSave', locale === 'en' ? 'Check your fields.' : '입력값을 확인해 주세요.'));
+      }
+      closeVaultForm();
+      await loadVaultEntries();
+      showVaultToast(t('vaultSavedToast', locale === 'en' ? 'Saved securely in Vault' : 'Vault에 안전하게 저장했어요'));
+      flashSaved();
+    } catch (err) {
+      if (vaultFormError) {
+        vaultFormError.textContent = err?.message || t('vaultErrSave', locale === 'en' ? 'Check your fields.' : '입력값을 확인해 주세요.');
+        vaultFormError.hidden = false;
+      }
+    } finally {
+      if (vaultSaveBtn) vaultSaveBtn.disabled = false;
+    }
+  });
+
+  document.getElementById('settingsSignInBtn')?.addEventListener('click', async (e) => {
     const btn = e.currentTarget;
     btn.disabled = true;
     clearBillingFeedback();
@@ -639,12 +1096,36 @@
     }
   });
 
-  document.getElementById('signOutBtn').addEventListener('click', async () => {
+  document.getElementById('signOutBtn')?.addEventListener('click', async () => {
     await chrome.runtime.sendMessage({ type: 'YOGI_SIGN_OUT' }).catch(() => {});
     renderAccount({ state: 'signed_out' });
   });
 
   openBillingPortalBtn?.addEventListener('click', () => openBillingPortal(openBillingPortalBtn));
+  billingCyclePortalBtn?.addEventListener('click', () => openBillingPortal(billingCyclePortalBtn));
+  billingCycleCancelBtn?.addEventListener('click', () => openBillingPortal(billingCycleCancelBtn));
+
+  billingCycleSwitchConfirmBtn?.addEventListener('click', () => {
+    const targetMonths = currentStatus?.billingMonths === 12 ? 1 : 12;
+    const tier = currentStatus?.plan === 'max' ? 'max' : 'pro';
+    if (globalThis.YogiPaywall?.openCycleSwitchConfirmModal) {
+      globalThis.YogiPaywall.openCycleSwitchConfirmModal({
+        locale,
+        tier,
+        targetMonths,
+        currency: selectedCurrency,
+        i18n,
+      });
+    } else {
+      void startCheckout(tier, billingCycleSwitchConfirmBtn, { monthsOverride: targetMonths, allowCycleSwitch: true });
+    }
+  });
+
+  billingCycleDirectSwitchBtn?.addEventListener('click', () => {
+    const targetMonths = currentStatus?.billingMonths === 12 ? 1 : 12;
+    const tier = currentStatus?.plan === 'max' ? 'max' : 'pro';
+    void startCheckout(tier, billingCycleDirectSwitchBtn, { monthsOverride: targetMonths, allowCycleSwitch: true });
+  });
 
   manageSubBtn?.addEventListener('click', () => {
     if (globalThis.YogiPaywall?.openRetentionModal) {
@@ -658,10 +1139,10 @@
     }
   });
 
-  document.getElementById('refreshStatusBtn').addEventListener('click', loadAccount);
-  openPaywallBtn.addEventListener('click', () => openPaywall(1));
-  upgradeProBtn.addEventListener('click', () => startCheckout('pro', upgradeProBtn));
-  upgradeMaxBtn.addEventListener('click', () => startCheckout('max', upgradeMaxBtn));
+  document.getElementById('refreshStatusBtn')?.addEventListener('click', loadAccount);
+  openPaywallBtn?.addEventListener('click', () => openPaywall(1));
+  upgradeProBtn?.addEventListener('click', () => startCheckout('pro', upgradeProBtn));
+  upgradeMaxBtn?.addEventListener('click', () => startCheckout('max', upgradeMaxBtn));
   topupSmallBtn?.addEventListener('click', () => startTopupCheckout('small', topupSmallBtn));
   topupLargeBtn?.addEventListener('click', () => startTopupCheckout('large', topupLargeBtn));
 
@@ -683,8 +1164,9 @@
     });
   });
 
-  voiceSelect.addEventListener('change', async () => {
+  voiceSelect?.addEventListener('change', async () => {
     await chrome.storage.sync.set({ voiceStyle: voiceSelect.value });
+    syncVoiceLabel(voiceSelect.value);
     flashSaved();
   });
 
@@ -815,11 +1297,11 @@
     });
   });
 
-  document.getElementById('changeShortcutBtn').addEventListener('click', () => {
+  document.getElementById('changeShortcutBtn')?.addEventListener('click', () => {
     chrome.tabs.create({ url: 'chrome://extensions/shortcuts' });
   });
 
-  document.getElementById('openWelcomeBtn').addEventListener('click', () => {
+  document.getElementById('openWelcomeBtn')?.addEventListener('click', () => {
     chrome.tabs.create({ url: chrome.runtime.getURL('welcome.html') });
   });
 
@@ -834,12 +1316,20 @@
   });
 
   chrome.storage?.onChanged?.addListener?.((changes, area) => {
+    if (area === 'local' && changes.yogiVaultEntries) {
+      void loadVaultEntries();
+      return;
+    }
     if (area !== 'sync') return;
     if (changes.yogiCharacter?.newValue?.color) {
       syncAccentTheme(changes.yogiCharacter.newValue.color, activeTheme);
     }
     if (changes.theme?.newValue) {
       applyTheme(changes.theme.newValue);
+    }
+    if (changes.voiceStyle?.newValue && VALID_VOICES.includes(changes.voiceStyle.newValue)) {
+      if (voiceSelect) voiceSelect.value = changes.voiceStyle.newValue;
+      syncVoiceLabel(changes.voiceStyle.newValue);
     }
     if (changes.confettiEnabled && changes.confettiEnabled.newValue !== undefined) {
       renderConfettiStatus(changes.confettiEnabled.newValue !== false);
@@ -863,29 +1353,51 @@
     try {
       sectionParam = new URLSearchParams(location.search).get('section') || '';
     } catch {}
-    const hash = String(location.hash || '').toLowerCase();
+    const hash = String(location.hash || '').replace(/^#/, '').toLowerCase();
     const sec = String(sectionParam || '').toLowerCase();
-    if (hash === '#wakewordsection' || hash === '#wakeword' || sec === 'wakewordsection' || sec === 'wakeword') {
-      wakeWordFocusedFromHash = true;
-      renderWakeWordStatus();
-      const target = wakeWordRow || document.getElementById('wakeWordSection');
-      target?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
-      if (target) {
-        target.dataset.highlighted = 'true';
-        clearTimeout(highlightTimer);
-        highlightTimer = setTimeout(() => { delete target.dataset.highlighted; }, 3200);
+    const route = sec || hash;
+
+    if (route === 'wakewordsection' || route === 'wakeword' || route === 'voice' || route === 'voicesection') {
+      setActiveSettingsTab('voice');
+      if (route !== 'voice') {
+        wakeWordFocusedFromHash = true;
+        renderWakeWordStatus();
+        const target = wakeWordRow || document.getElementById('wakeWordSection');
+        target?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+        if (target) {
+          target.dataset.highlighted = 'true';
+          clearTimeout(highlightTimer);
+          highlightTimer = setTimeout(() => { delete target.dataset.highlighted; }, 3200);
+        }
       }
-    } else if (location.hash === '#turbo' || sectionParam === 'turbo') {
-      const target = turboRow || document.getElementById('turboModeSection');
-      target?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
-      if (target) {
-        target.dataset.highlighted = 'true';
-        clearTimeout(highlightTimer);
-        highlightTimer = setTimeout(() => { delete target.dataset.highlighted; }, 3200);
+    } else if (route === 'turbo' || route === 'turbomodesection' || route === 'general') {
+      setActiveSettingsTab('general');
+      if (route === 'turbo' || route === 'turbomodesection') {
+        const target = turboRow || document.getElementById('turboModeSection');
+        target?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+        if (target) {
+          target.dataset.highlighted = 'true';
+          clearTimeout(highlightTimer);
+          highlightTimer = setTimeout(() => { delete target.dataset.highlighted; }, 3200);
+        }
+        turboModeToggle?.focus?.();
       }
-      turboModeToggle?.focus?.();
-    } else if (location.hash === '#character-studio') {
+    } else if (route === 'character-studio' || route === 'character') {
+      setActiveSettingsTab('character');
       document.getElementById('character-studio')?.scrollIntoView?.({ behavior: 'smooth' });
+    } else if (route === 'vault' || route === 'vaultsection') {
+      setActiveSettingsTab('vault');
+      vaultSection?.scrollIntoView?.({ behavior: 'smooth' });
+    } else if (route === 'billing' || route === 'billingsection' || route === 'planssection' || route === 'topup' || route === 'topupsection') {
+      setActiveSettingsTab('billing');
+      const targetId = route === 'topup' || route === 'topupsection'
+        ? 'topupSection'
+        : (route === 'planssection' ? 'plansSection' : 'billingSection');
+      document.getElementById(targetId)?.scrollIntoView?.({ behavior: 'smooth' });
+    } else if (route === 'help' || route === 'helpsection') {
+      setActiveSettingsTab('help');
+    } else {
+      setActiveSettingsTab('general');
     }
   }
 
@@ -911,7 +1423,9 @@
       const mode = ['auto', 'ask', 'guide'].includes(prefs?.actionMode) ? prefs.actionMode : 'auto';
       const checkedRadio = modeRadios.find((r) => r.value === mode);
       if (checkedRadio) checkedRadio.checked = true;
-      voiceSelect.value = ['gentle', 'calm', 'bright', 'warm'].includes(prefs?.voiceStyle) ? prefs.voiceStyle : 'gentle';
+      if (voiceSelect) {
+        voiceSelect.value = VALID_VOICES.includes(prefs?.voiceStyle) ? prefs.voiceStyle : 'gentle';
+      }
       activeCharColor = prefs?.yogiCharacter?.color || '#885cf5';
       applyTheme(prefs?.theme || 'system');
       applyCornerLauncher(prefs?.cornerLauncherEnabled !== false);
@@ -961,7 +1475,9 @@
     }
 
     applyStrings();
+    globalThis.YogiInfoPopover?.mountInfoPopovers?.(document);
     await loadAccount();
+    await loadVaultEntries();
     focusWakeWordSectionIfRequested();
   })();
 })();

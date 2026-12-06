@@ -30,9 +30,12 @@ test('deterministic zip packager bundles all v2 files and strips key for --webst
     assert.match(directList, /^extension\/ui\/pet-loader\.js$/m);
     assert.match(directList, /^extension\/ui\/paywall\.js$/m);
     assert.match(directList, /^extension\/ui\/character-studio\.js$/m);
+    assert.match(directList, /^extension\/ui\/info-popover\.js$/m);
+    assert.match(directList, /^extension\/ui\/voice-picker\.js$/m);
     assert.match(directList, /^extension\/background\/history\.js$/m);
     assert.match(directList, /^extension\/background\/teammates\.js$/m);
     assert.match(directList, /^extension\/background\/icon-sync\.js$/m);
+    assert.match(directList, /^extension\/background\/vault\.js$/m);
     assert.match(directList, /^extension\/background\/anti-loop\.js$/m);
     assert.match(directList, /^extension\/background\/orchestrator\.js$/m);
     assert.match(directList, /^extension\/content\/pet-renderer\.js$/m);
@@ -48,12 +51,14 @@ test('deterministic zip packager bundles all v2 files and strips key for --webst
     const storeManifestRaw = execFileSync('python3', ['-c', `import zipfile,sys; print(zipfile.ZipFile(sys.argv[1]).read("manifest.json").decode())`, storeZip], { encoding: 'utf8' });
     const storeManifest = JSON.parse(storeManifestRaw);
     assert.equal(storeManifest.key, undefined, 'Chrome Web Store build must strip manifest key');
-    assert.equal(storeManifest.version, '2.6.0');
+    assert.equal(storeManifest.version, '2.7.0');
     assert.ok(storeManifest.permissions.includes('unlimitedStorage'));
+    assert.ok(!storeManifest.permissions.includes('alarms'), 'Scheduled alarms permission must be removed');
     assert.ok(storeManifest.permissions.includes('sidePanel'));
     assert.ok(storeManifest.permissions.includes('tabGroups'));
     assert.ok(storeManifest.permissions.includes('notifications'));
     assert.ok(storeManifest.permissions.includes('downloads'));
+    assert.ok((storeManifest.host_permissions || []).includes('https://yogi-yogi.vercel.app/*'), 'host_permissions must include official landing origin');
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

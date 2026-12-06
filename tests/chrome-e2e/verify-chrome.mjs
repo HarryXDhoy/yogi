@@ -26,8 +26,10 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, '../..');
 const extDir = path.join(rootDir, 'extension');
 const landingDir = path.join(rootDir, 'landing');
-const shotsDir = process.env.YOGI_E2E_SCREENSHOT_DIR || process.env.YOGI_SHOTS_DIR || path.join(os.tmpdir(), 'yogi-v25-e2e-shots');
+const shotsDir = process.env.YOGI_E2E_SCREENSHOT_DIR || process.env.YOGI_SHOTS_DIR || path.join(os.tmpdir(), 'yogi-v27-e2e-shots');
+const gateIShotsDir = process.env.YOGI_E2E_SCREENSHOT_DIR || path.join(os.tmpdir(), 'yogi-e2e-gate-i');
 fs.mkdirSync(shotsDir, { recursive: true });
+fs.mkdirSync(gateIShotsDir, { recursive: true });
 
 const EXPECTED_EXT_ID = 'pkdhonmhnimkehmfdklgkgjieaeiiolc';
 const CHROME_BIN = process.env.CHROME_BIN || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
@@ -306,13 +308,15 @@ async function main() {
         hasDownloads: (m.permissions || []).includes('downloads'),
         hasUnlimitedStorage: (m.permissions || []).includes('unlimitedStorage'),
         hasAlarms: (m.permissions || []).includes('alarms'),
+        hasLandingHost: (m.host_permissions || []).includes('https://yogi-yogi.vercel.app/*'),
       };
     })()`);
-    assert.equal(swManifestCheck.version, '2.6.0');
+    assert.equal(swManifestCheck.version, '2.7.0');
     assert.equal(swManifestCheck.hasNotifications, true);
     assert.equal(swManifestCheck.hasDownloads, true);
     assert.equal(swManifestCheck.hasUnlimitedStorage, true);
     assert.equal(swManifestCheck.hasAlarms, false);
+    assert.equal(swManifestCheck.hasLandingHost, true, 'Manifest must include https://yogi-yogi.vercel.app/* host permission');
 
     // Open restricted chrome://newtab/ and exercise toggle-voice / voice state lifecycle cleanly
     const newTabPage = await openPage(cdpPort, 'chrome://newtab/');
@@ -406,8 +410,10 @@ async function main() {
     welcomeClient.close();
     console.log('✓ Gate B: 4-beat onboarding (living pet customizer, 60fps playground demo, goal capture, shortcuts & trial) verified');
 
-    // Gate C: Settings (5 cards + 6-shape Character Studio + living eyes + Pets + 2-months-free strikethrough Paywall)
+    // Gate C: Settings (6 cards/tabs + 6-shape Character Studio + living eyes + Pets + 2-months-free strikethrough Paywall)
     const settingsPage = await openPage(cdpPort, `chrome-extension://${EXPECTED_EXT_ID}/settings.html`);
+    await settingsPage.client.eval(`document.querySelector('[data-settings-tab="character"]')?.click()`);
+    await sleep(120);
     const settingsCheck = await settingsPage.client.eval(`({
       cardCount: document.querySelectorAll('.settings-card').length,
       hasStudio: Boolean(document.querySelector('.cs-layout')),
@@ -419,13 +425,15 @@ async function main() {
       proPriceHtml: document.getElementById('pricePro')?.innerHTML || '',
       maxPriceHtml: document.getElementById('priceMax')?.innerHTML || '',
     })`);
-    assert.equal(settingsCheck.cardCount, 5);
+    assert.equal(settingsCheck.cardCount, 6);
     assert.equal(settingsCheck.hasStudio, true);
     assert.equal(settingsCheck.studioShapeCount, 6, 'Settings Character Studio must expose all 6 Grok-Bot shapes');
     assert.equal(settingsCheck.hasStudioEyes, true, 'Character Studio preview must have living eye-tracking SVG');
     assert.equal(settingsCheck.hasPetsBox, true);
     assert.equal(settingsCheck.hasSubtitlesToggle, true);
     assert.equal(settingsCheck.hasCurrToggle, true);
+    await settingsPage.client.eval(`document.querySelector('[data-settings-tab="billing"]')?.click()`);
+    await sleep(100);
     // Verify KRW & USD annual 2-months-free pricing in Settings + Superwall 3-Step Paywall
     await settingsPage.client.eval(`document.querySelector('[data-curr-val="KRW"]').click()`);
     await sleep(100);
@@ -512,9 +520,10 @@ async function main() {
         'ko',
         window.YogiI18n
       );
-      // Verify Grok-Bot left teammate rail + frameless sign-in/empty orb + dynamic suggestions
+      // Verify Grok-Bot left teammate rail auto-hides at <=1 teammate + frameless sign-in/empty orb + dynamic suggestions
       const rail = document.getElementById('spTeammateRail');
-      const railWidth = rail ? Math.round(rail.getBoundingClientRect().width) : 0;
+      const railCollapsedInitial = document.getElementById('spShell')?.getAttribute('data-rail-collapsed');
+      const railWidthInitial = rail ? Math.round(rail.getBoundingClientRect().width) : 0;
       const multiTabBtn = document.getElementById('spMultiTabBtn');
       const multiTabBadge = document.getElementById('spMultiTabBadge')?.textContent?.trim() || '';
       const signInOrb = document.getElementById('spSignInOrb');
@@ -549,6 +558,8 @@ async function main() {
         role: '웹 비교표 정리',
       });
       const tmListAfter = await chrome.runtime.sendMessage({ type: 'YOGI_TEAMMATES_LIST' });
+      await new Promise(r => setTimeout(r, 260));
+      const railWidthAfter = rail ? Math.round(rail.getBoundingClientRect().width) : 0;
       const hasLegacySlot = Boolean(document.getElementById('spLegacyUpgradeSlot'));
       const legacySpRendered = window.YogiPaywall.renderLegacyProUpgradeBanner(
         document.getElementById('spLegacyUpgradeSlot'),
@@ -572,7 +583,9 @@ async function main() {
         hasTrialBanner,
         hasHeaderLivingPet: Boolean(document.querySelector('#spAvatarBtn svg [data-yogi-eyes]')),
         hasTimelinePetOrEmpty: Boolean(document.querySelector('#spTimeline svg [data-yogi-eyes]') || document.querySelector('#spSignedOut')),
-        railWidth,
+        railCollapsedInitial,
+        railWidthInitial,
+        railWidthAfter,
         hasMultiTabBtn: Boolean(multiTabBtn),
         multiTabBadge,
         paywallOpenedFromMultiTab,
@@ -607,7 +620,9 @@ async function main() {
     assert.equal(spCheck.hasTrialBanner, true);
     assert.equal(spCheck.hasHeaderLivingPet, true, 'Side Panel header must render living pet with [data-yogi-eyes]');
     assert.equal(spCheck.hasTimelinePetOrEmpty, true);
-    assert.ok(spCheck.railWidth >= 50 && spCheck.railWidth <= 68, `Expected ~58px left teammate rail, got ${spCheck.railWidth}`);
+    assert.equal(spCheck.railCollapsedInitial, 'true', 'Left teammate rail must auto-hide when <= 1 teammate');
+    assert.equal(spCheck.railWidthInitial, 0, `Expected collapsed 0px rail at <= 1 teammate, got ${spCheck.railWidthInitial}`);
+    assert.ok(spCheck.railWidthAfter >= 50 && spCheck.railWidthAfter <= 68, `Expected ~58px left teammate rail after 2nd teammate, got ${spCheck.railWidthAfter}`);
     assert.equal(spCheck.hasMultiTabBtn, true, 'Multi-tab + button must be visible in teammate rail');
     assert.equal(spCheck.paywallOpenedFromMultiTab, true, 'Clicking + multi-tab button as Free user MUST immediately open upgrade paywall');
     assert.equal(spCheck.paywallExitCardShown, true, 'Dismissing paywall MUST trigger Exit-Intent discount save card');
@@ -1026,7 +1041,12 @@ async function main() {
     console.log(`✓ Gate E: Hostile-CSS Pro #ef4444 corner pet + gaze glasses, no-mousemove/Esc interrupt, wrapped cursor bubble, HeyClicky live voice subtitles, draw_canvas (${afterPixels} px) & annotations verified`);
 
     // Gate F: Dark & Light grok.com/product/bot landing page (interactive baby-yogi-bot tabs, 8-pet parade, scroll-reveal, E2E video, 6-shape studio, KRW/USD 2-months-free)
-    const landingPage = await openPage(cdpPort, `http://127.0.0.1:${port}/landing/index.html?lang=ko`);
+    const landingPage = await openPage(cdpPort, 'about:blank');
+    await landingPage.client.send('Emulation.setEmulatedMedia', {
+      media: 'screen',
+      features: [{ name: 'prefers-color-scheme', value: 'dark' }],
+    });
+    await landingPage.client.send('Page.navigate', { url: `http://127.0.0.1:${port}/landing/index.html?lang=ko` });
     await sleep(500);
     const lpCheck = await landingPage.client.eval(`(async () => {
       const video = document.querySelector('video');
@@ -1061,8 +1081,9 @@ async function main() {
       await new Promise(r => setTimeout(r, 200));
       document.getElementById('themeToggle').click();
       const toggledTheme = document.documentElement.dataset.theme;
+      const videoSrc = video?.querySelector('source')?.getAttribute('src') || '';
       return {
-        hasVideo: Boolean(video && video.querySelector('source')?.getAttribute('src')?.includes('yogi-e2e-demo.mp4')),
+        hasVideo: Boolean(video && /yogi-e2e-demo(?:-(?:ko|en)-(?:dark|light))?\\.mp4/.test(videoSrc)),
         brokenImgs,
         stageTabCount: stageTabs.length,
         tabSwitched: stageTabs.length >= 4 && (beforeTabText !== afterTabText || stageTabs[1].getAttribute('aria-selected') === 'true' || stageTabs[1].dataset.active === 'true'),
@@ -1387,6 +1408,8 @@ async function main() {
     // G2. Settings v2.5.1: 13 accessories, motion-only working preview toggle, Confetti/Wake-word toggles, billing portal, footer link, signed-out sign-in-first
     const settingsV25 = await openPage(cdpPort, `chrome-extension://${EXPECTED_EXT_ID}/settings.html`);
     await sleep(350);
+    await settingsV25.client.eval(`document.querySelector('[data-settings-tab="character"]')?.click()`);
+    await sleep(100);
     const settingsV25Check = await settingsV25.client.eval(`(async () => {
       // Enable Pro preview in Studio by verifying 13 accessory pills & working preview toggle
       const accPills = document.querySelectorAll('[data-cs="acc"] .cs-opt-pill');
@@ -1501,7 +1524,7 @@ async function main() {
     assert.equal(settingsV25Check.portalCalled, true, 'Billing portal button must dispatch YOGI_OPEN_BILLING_PORTAL');
     assert.equal(settingsV25Check.portalTabUrl, 'https://polar.sh/portal/e2e');
     await settingsV25.client.screenshot('v25-settings-studio-working.png');
-    await settingsV25.client.eval('window.scrollTo(0, document.body.scrollHeight)');
+    await settingsV25.client.eval('document.querySelector(\'[data-settings-tab="help"]\')?.click(); window.scrollTo(0, document.body.scrollHeight);');
     await sleep(120);
     await settingsV25.client.screenshot('v25-settings-footer.png');
     assert.equal(settingsV25.errors.length, 0);
@@ -1713,7 +1736,18 @@ async function main() {
     });
     await settingsV26.client.send('Page.reload', { ignoreCache: true });
     await sleep(450);
+    await settingsV26.client.eval(`document.querySelector('[data-settings-tab="billing"]')?.click()`);
+    await sleep(120);
     await settingsV26.client.screenshot('v26-settings-credits-top.png');
+    const settingsV26BillingRes = await settingsV26.client.eval(`(() => {
+      const bodyText = document.body.innerText || '';
+      return {
+        hasForbiddenWonBudget: /(AI 예산|원어치|남은 AI 예산|4,500원 예산|8,900원 AI|18,900원 AI)/.test(bodyText),
+        hasWeeklyCredits: bodyText.includes('820') && bodyText.includes('2,225') && bodyText.includes('8,900') && bodyText.includes('4,500'),
+      };
+    })()`);
+    await settingsV26.client.eval(`document.querySelector('[data-settings-tab="general"]')?.click()`);
+    await sleep(80);
     const settingsV26Res = await settingsV26.client.eval(`(async () => {
       // Turbo Mode toggle persistence
       const turboToggle = document.getElementById('turboModeToggle');
@@ -1726,6 +1760,8 @@ async function main() {
         const syncAfter = await chrome.storage.sync.get(['turboMode']);
         turboStoredOn = syncAfter?.turboMode === true;
       }
+      document.querySelector('[data-settings-tab="character"]')?.click();
+      await new Promise((r) => setTimeout(r, 100));
 
       // Build a real JPEG file via canvas
       const jpgCanvas = document.createElement('canvas');
@@ -1878,7 +1914,6 @@ async function main() {
 
       const bodyText = document.body.innerText || '';
       const hasForbiddenWonBudget = /(AI 예산|원어치|남은 AI 예산|4,500원 예산|8,900원 AI|18,900원 AI)/.test(bodyText);
-      const hasWeeklyCredits = bodyText.includes('820') && bodyText.includes('2,225') && bodyText.includes('8,900') && bodyText.includes('4,500');
       document.querySelector('.cs-pets-box')?.scrollIntoView({ behavior: 'instant', block: 'center' });
       await new Promise((r) => setTimeout(r, 120));
 
@@ -1895,7 +1930,6 @@ async function main() {
         failedFrames: activePet?.states?.failed?.frames ?? null,
         canvasPreserved,
         hasForbiddenWonBudget,
-        hasWeeklyCredits,
       };
     })()`);
     assert.equal(settingsV26Res.unlockedBeforeDrop, true, 'Pro status must unlock .cs-pets-box dropzone');
@@ -1910,7 +1944,8 @@ async function main() {
     assert.equal(settingsV26Res.failedFrames, 8, 'v2 failed animation must keep 8 non-empty frames');
     assert.equal(settingsV26Res.canvasPreserved, true, 'pet-renderer setState must preserve the exact <canvas> node in place (zero flicker)');
     assert.equal(settingsV26Res.hasForbiddenWonBudget, false, 'Settings must expose zero raw won AI budget copy');
-    assert.equal(settingsV26Res.hasWeeklyCredits, true, 'Settings must render weekly (820/2,225), monthly (2,104/8,900), and extra (4,500) credits');
+    assert.equal(settingsV26BillingRes.hasForbiddenWonBudget, false, 'Settings Billing tab must expose zero raw won AI budget copy');
+    assert.equal(settingsV26BillingRes.hasWeeklyCredits, true, 'Settings must render weekly (820/2,225), monthly (2,104/8,900), and extra (4,500) credits');
     await settingsV26.client.screenshot('v26-settings-custom-pet-credits.png');
     assert.equal(settingsV26.errors.length, 0, `Gate H2/H3 Settings errors: ${settingsV26.errors.join('; ')}`);
     settingsV26.client.close();
@@ -2060,9 +2095,676 @@ async function main() {
     landingV26.client.close();
     console.log('✓ Gate H: Yogi v2.6.0 wake-word bottom Live Chat dock & handoff, Turbo Mode toggle + TURBO pill, drag-drop .jpg/.codex-pet.zip + 6f alpha trim + zero-flicker <canvas> + Corner Pet live sync, Credits/Weekly/Top-Up UI, Free Paywall 3x badge & Landing #pricing KO/EN verified');
 
+    // ==================== Gate I (v2.7.0): Onboarding->Landing, Settings 6-Tab/Search/VoicePicker/Popover,
+    // Empty-History Reset, Top-Center Draggable Status Pill, Instant Multi-MB Pet, Encrypted Vault & Billing Switch ====================
+    const gateISavedShots = [];
+    const saveGateIShot = async (client, filename) => {
+      const { data } = await client.send('Page.captureScreenshot', { format: 'png' });
+      const outPath = path.join(gateIShotsDir, filename);
+      fs.writeFileSync(outPath, Buffer.from(data, 'base64'));
+      gateISavedShots.push(outPath);
+      return outPath;
+    };
+
+    // I1. Onboarding finish -> https://yogi-yogi.vercel.app/, adaptive theme (prefers-color-scheme) + language (en-US/ko-KR) + 4-variant promo swap
+    const landingOriginPermOk = await swClient.eval(`chrome.permissions.contains({ origins: ['https://yogi-yogi.vercel.app/*'] })`);
+    assert.equal(landingOriginPermOk, true, 'Gate I1: manifest must grant https://yogi-yogi.vercel.app/* host permission without optional prompt');
+
+    const welcomeI1 = await openPage(cdpPort, `chrome-extension://${EXPECTED_EXT_ID}/welcome.html`);
+    await welcomeI1.client.eval(`(() => {
+      window.__i1CapturedMsgs = [];
+      const origSend = chrome.runtime.sendMessage.bind(chrome.runtime);
+      chrome.runtime.sendMessage = async (msg) => {
+        window.__i1CapturedMsgs.push(msg);
+        if (msg?.type === 'YOGI_START_FIRST_USE_GUIDE') return { ok: true };
+        return origSend(msg);
+      };
+      window.close = () => {};
+    })()`);
+    await welcomeI1.client.eval(`document.getElementById('finishWelcomeBtn')?.click()`);
+    await sleep(220);
+    const welcomeFinishMsg = await welcomeI1.client.eval(`window.__i1CapturedMsgs.find((m) => m?.type === 'YOGI_START_FIRST_USE_GUIDE') || null`);
+    assert.ok(welcomeFinishMsg, 'Gate I1: finishWelcomeBtn must dispatch YOGI_START_FIRST_USE_GUIDE');
+    assert.equal(welcomeFinishMsg.openNewTab, true, 'Gate I1: finishWelcomeBtn must request openNewTab: true');
+    assert.match(welcomeFinishMsg.url || '', /^https:\/\/yogi-yogi\.vercel\.app\/\?lang=(ko|en)$/, 'Gate I1: onboarding finish must target official yogi-yogi.vercel.app URL');
+    assert.equal(welcomeI1.errors.length, 0, `Gate I1 welcome errors: ${welcomeI1.errors.join('; ')}`);
+    welcomeI1.client.close();
+
+    // Adaptive Landing: OS light + en-US -> en-light -> OS dark -> en-dark -> KO toggle -> ko-dark -> light toggle -> ko-light
+    const landingI1 = await openPage(cdpPort, 'about:blank');
+    await landingI1.client.send('Page.addScriptToEvaluateOnNewDocument', {
+      source: `(() => {
+        try { localStorage.removeItem('yogi.theme'); localStorage.removeItem('yogi.language'); } catch {}
+        Object.defineProperty(navigator, 'languages', { get: () => ['en-US', 'en'], configurable: true });
+        Object.defineProperty(navigator, 'language', { get: () => 'en-US', configurable: true });
+      })()`,
+    });
+    await landingI1.client.send('Emulation.setEmulatedMedia', {
+      media: 'screen',
+      features: [{ name: 'prefers-color-scheme', value: 'light' }],
+    });
+    await landingI1.client.send('Page.navigate', { url: `http://127.0.0.1:${port}/landing/index.html` });
+    await sleep(500);
+    const i1EnLight = await landingI1.client.eval(`(() => ({
+      lang: document.documentElement.lang,
+      theme: document.documentElement.dataset.theme,
+      src: document.querySelector('#babyYogiStage video source')?.getAttribute('src') || '',
+      poster: document.querySelector('#babyYogiStage video')?.getAttribute('poster') || '',
+    }))()`);
+    assert.equal(i1EnLight.lang, 'en', 'Gate I1: en-US browser must auto-detect English');
+    assert.equal(i1EnLight.theme, 'light', 'Gate I1: prefers-color-scheme: light must auto-detect light theme');
+    assert.equal(i1EnLight.src, 'assets/yogi-e2e-demo-en-light.mp4');
+    assert.equal(i1EnLight.poster, 'assets/yogi-e2e-demo-en-light-poster.png');
+    await saveGateIShot(landingI1.client, 'gate-i1-landing-en-light.png');
+
+    await landingI1.client.send('Emulation.setEmulatedMedia', {
+      media: 'screen',
+      features: [{ name: 'prefers-color-scheme', value: 'dark' }],
+    });
+    await sleep(250);
+    const i1EnDark = await landingI1.client.eval(`(() => ({
+      lang: document.documentElement.lang,
+      theme: document.documentElement.dataset.theme,
+      src: document.querySelector('#babyYogiStage video source')?.getAttribute('src') || '',
+      poster: document.querySelector('#babyYogiStage video')?.getAttribute('poster') || '',
+    }))()`);
+    assert.equal(i1EnDark.lang, 'en');
+    assert.equal(i1EnDark.theme, 'dark', 'Gate I1: live prefers-color-scheme switch must update theme to dark');
+    assert.equal(i1EnDark.src, 'assets/yogi-e2e-demo-en-dark.mp4');
+    assert.equal(i1EnDark.poster, 'assets/yogi-e2e-demo-en-dark-poster.png');
+    await saveGateIShot(landingI1.client, 'gate-i1-landing-en-dark.png');
+
+    await landingI1.client.eval(`document.querySelector('[data-language-link]')?.click()`);
+    await sleep(250);
+    const i1KoDark = await landingI1.client.eval(`(() => ({
+      lang: document.documentElement.lang,
+      theme: document.documentElement.dataset.theme,
+      src: document.querySelector('#babyYogiStage video source')?.getAttribute('src') || '',
+      poster: document.querySelector('#babyYogiStage video')?.getAttribute('poster') || '',
+    }))()`);
+    assert.equal(i1KoDark.lang, 'ko');
+    assert.equal(i1KoDark.theme, 'dark');
+    assert.equal(i1KoDark.src, 'assets/yogi-e2e-demo-ko-dark.mp4');
+    assert.equal(i1KoDark.poster, 'assets/yogi-e2e-demo-ko-dark-poster.png');
+    await saveGateIShot(landingI1.client, 'gate-i1-landing-ko-dark.png');
+
+    await landingI1.client.eval(`document.getElementById('themeToggle')?.click()`);
+    await sleep(250);
+    const i1KoLight = await landingI1.client.eval(`(() => ({
+      lang: document.documentElement.lang,
+      theme: document.documentElement.dataset.theme,
+      src: document.querySelector('#babyYogiStage video source')?.getAttribute('src') || '',
+      poster: document.querySelector('#babyYogiStage video')?.getAttribute('poster') || '',
+    }))()`);
+    assert.equal(i1KoLight.lang, 'ko');
+    assert.equal(i1KoLight.theme, 'light');
+    assert.equal(i1KoLight.src, 'assets/yogi-e2e-demo-ko-light.mp4');
+    assert.equal(i1KoLight.poster, 'assets/yogi-e2e-demo-ko-light-poster.png');
+    await saveGateIShot(landingI1.client, 'gate-i1-landing-ko-light.png');
+    assert.equal(landingI1.errors.length, 0, `Gate I1 landing errors: ${landingI1.errors.join('; ')}`);
+    landingI1.client.close();
+
+    // Also verify ko-KR auto-detection on fresh landing load
+    const landingI1KoAuto = await openPage(cdpPort, 'about:blank');
+    await landingI1KoAuto.client.send('Page.addScriptToEvaluateOnNewDocument', {
+      source: `(() => {
+        try { localStorage.removeItem('yogi.theme'); localStorage.removeItem('yogi.language'); } catch {}
+        Object.defineProperty(navigator, 'languages', { get: () => ['ko-KR', 'ko'], configurable: true });
+        Object.defineProperty(navigator, 'language', { get: () => 'ko-KR', configurable: true });
+      })()`,
+    });
+    await landingI1KoAuto.client.send('Page.navigate', { url: `http://127.0.0.1:${port}/landing/index.html` });
+    await sleep(350);
+    const koAutoLang = await landingI1KoAuto.client.eval(`document.documentElement.lang`);
+    assert.equal(koAutoLang, 'ko', 'Gate I1: ko-KR browser must auto-detect Korean');
+    assert.equal(landingI1KoAuto.errors.length, 0);
+    landingI1KoAuto.client.close();
+    console.log('✓ Gate I1: Onboarding->yogi-yogi.vercel.app target, adaptive theme/language & 4-variant promo media swap verified');
+
+    // I2. Settings 6-tab sidebar + live search, Antigravity Voice Picker modal, ? info popover, Side Panel empty-history reset
+    const settingsI2 = await openPage(cdpPort, `chrome-extension://${EXPECTED_EXT_ID}/settings.html`);
+    await sleep(350);
+    const i2SidebarAndSearch = await settingsI2.client.eval(`(async () => {
+      const tabs = [...document.querySelectorAll('[data-settings-tab]')].map((b) => b.dataset.settingsTab);
+      const searchIn = document.getElementById('settingsSearchInput');
+      searchIn.value = 'vault';
+      searchIn.dispatchEvent(new Event('input', { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 60));
+      const vaultVisibleOnSearch = !document.getElementById('vaultSection')?.hidden;
+      const generalHiddenOnSearch = Boolean(document.getElementById('generalSection')?.hidden);
+
+      searchIn.value = 'zzz_nonexistent_query_zzz';
+      searchIn.dispatchEvent(new Event('input', { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 60));
+      const emptyStateVisible = !document.getElementById('settingsSearchEmpty')?.hidden;
+
+      document.getElementById('settingsSearchClearBtn')?.click();
+      await new Promise((r) => setTimeout(r, 60));
+      const generalRestored = !document.getElementById('generalSection')?.hidden;
+
+      // Open ? info popover
+      const infoBtn = document.querySelector('#generalSection button.gb-info-btn[data-info-key="turboMode"]');
+      infoBtn?.click();
+      await new Promise((r) => setTimeout(r, 60));
+      const popoverEl = document.querySelector('.gb-info-popover');
+      const popoverOpen = Boolean(popoverEl && popoverEl.getAttribute('role') === 'dialog' && infoBtn?.getAttribute('aria-expanded') === 'true');
+      return { tabs, vaultVisibleOnSearch, generalHiddenOnSearch, emptyStateVisible, generalRestored, popoverOpen };
+    })()`);
+    assert.deepEqual(i2SidebarAndSearch.tabs, ['general', 'character', 'voice', 'vault', 'billing', 'help']);
+    assert.equal(i2SidebarAndSearch.vaultVisibleOnSearch, true);
+    assert.equal(i2SidebarAndSearch.generalHiddenOnSearch, true);
+    assert.equal(i2SidebarAndSearch.emptyStateVisible, true);
+    assert.equal(i2SidebarAndSearch.generalRestored, true);
+    assert.equal(i2SidebarAndSearch.popoverOpen, true, 'Gate I2: ? button must open .gb-info-popover dialog');
+    await saveGateIShot(settingsI2.client, 'gate-i2-settings-sidebar-popover.png');
+
+    // Escape closes popover
+    await settingsI2.client.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    await settingsI2.client.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    await sleep(80);
+    assert.equal(await settingsI2.client.eval(`Boolean(document.querySelector('.gb-info-popover'))`), false, 'Gate I2: Escape must close ? info popover');
+
+    // Open Antigravity Voice Picker modal -> cycle </> -> animated <canvas> orb -> select voice
+    await settingsI2.client.eval(`document.querySelector('[data-settings-tab="voice"]')?.click()`);
+    await sleep(100);
+    await settingsI2.client.eval(`document.getElementById('openVoicePickerBtn')?.click()`);
+    await sleep(240);
+    const vpOpenCheck = await settingsI2.client.eval(`(() => {
+      const modal = document.getElementById('yogiVoicePickerModal');
+      const canvas = modal?.querySelector('.vp-orb-canvas');
+      const dots = modal?.querySelectorAll('.vp-dot').length || 0;
+      const beforeName = modal?.querySelector('.vp-voice-name')?.textContent || '';
+      modal?.querySelector('[data-vp="next"]')?.click();
+      const afterNextName = modal?.querySelector('.vp-voice-name')?.textContent || '';
+      modal?.querySelector('[data-vp="prev"]')?.click();
+      const afterPrevName = modal?.querySelector('.vp-voice-name')?.textContent || '';
+      modal?.querySelector('[data-vp="next"]')?.click();
+      return {
+        modalOpen: Boolean(modal),
+        hasCanvas: Boolean(canvas && canvas.width > 0 && canvas.height > 0),
+        dots,
+        beforeName,
+        afterNextName,
+        afterPrevName,
+      };
+    })()`);
+    assert.equal(vpOpenCheck.modalOpen, true);
+    assert.equal(vpOpenCheck.hasCanvas, true);
+    assert.equal(vpOpenCheck.dots, 8);
+    assert.notEqual(vpOpenCheck.beforeName, vpOpenCheck.afterNextName);
+    assert.equal(vpOpenCheck.afterPrevName, vpOpenCheck.beforeName);
+    await sleep(150);
+    await saveGateIShot(settingsI2.client, 'gate-i2-voice-picker.png');
+    await settingsI2.client.eval(`document.querySelector('#yogiVoicePickerModal [data-vp="use"]')?.click()`);
+    await sleep(120);
+    const savedVoiceStyle = await settingsI2.client.eval(`(async () => (await chrome.storage.sync.get(['voiceStyle'])).voiceStyle)()`);
+    assert.equal(savedVoiceStyle, 'calm', 'Gate I2: Voice Picker CTA must save selected voiceStyle');
+    assert.equal(settingsI2.errors.length, 0, `Gate I2 Settings errors: ${settingsI2.errors.join('; ')}`);
+    settingsI2.client.close();
+
+    // Side Panel: delete last history item -> closes drawer and returns to clean New Chat
+    const spI2 = await openPage(cdpPort, `chrome-extension://${EXPECTED_EXT_ID}/sidepanel.html`);
+    await spI2.client.send('Page.addScriptToEvaluateOnNewDocument', {
+      source: `(() => {
+        const origSend = chrome.runtime.sendMessage.bind(chrome.runtime);
+        chrome.runtime.sendMessage = function (msg, cb) {
+          if (msg && msg.type === 'YOGI_GET_STATUS') {
+            const res = {
+              ok: true,
+              data: {
+                state: 'signed_in',
+                plan: 'free',
+                isPaid: false,
+                trial: false,
+                account: { name: 'Yogi Test', email: 'user@example.com' },
+                usage: { unit: 'tasks', used: 0, limit: 10 },
+              },
+            };
+            if (typeof cb === 'function') { setTimeout(() => cb(res), 0); return; }
+            return Promise.resolve(res);
+          }
+          return origSend(msg, cb);
+        };
+      })()`,
+    });
+    await spI2.client.send('Page.reload', { ignoreCache: true });
+    await sleep(450);
+    await spI2.client.eval(`(async () => {
+      await chrome.storage.local.set({
+        yogiV22History: [{
+          id: 'conv_i2_last',
+          title: 'I2 Last History Item',
+          summary: 'Done summary',
+          status: 'done',
+          messages: [{ role: 'user', text: 'Test goal' }, { role: 'agent', text: 'Done summary' }],
+          updatedAt: Date.now(),
+        }],
+      });
+      document.getElementById('spHistoryBtn')?.click();
+    })()`);
+    await sleep(260);
+    const i2HistBefore = await spI2.client.eval(`document.querySelectorAll('#spHistoryList .sp-history-item').length`);
+    assert.equal(i2HistBefore, 1, 'Gate I2: seeded 1 history item must appear in History Drawer');
+    await spI2.client.eval(`document.querySelector('#spHistoryList .sp-history-item')?.click()`);
+    await sleep(240);
+    const i2LoadedBubbles = await spI2.client.eval(`document.querySelectorAll('#spTimeline .yogi-bubble').length`);
+    assert.equal(i2LoadedBubbles >= 1, true, 'Gate I2: opening seeded thread must render chat bubbles before delete');
+    await spI2.client.eval(`document.getElementById('spHistoryBtn')?.click()`);
+    await sleep(220);
+    await spI2.client.eval(`document.querySelector('#spHistoryList .sp-history-item-acts button[title*="삭제"], #spHistoryList .sp-history-item-acts button[title*="Delete"], #spHistoryList .sp-history-item-acts button:last-child')?.click()`);
+    await sleep(320);
+    const i2AfterDelete = await spI2.client.eval(`(() => ({
+      drawerHidden: Boolean(document.getElementById('spHistoryDrawer')?.hidden),
+      timelineHidden: Boolean(document.getElementById('spTimeline')?.hidden),
+      hasEmptyView: Boolean(document.querySelector('#spTimeline .yogi-empty')),
+      bubbleCount: document.querySelectorAll('#spTimeline .yogi-bubble').length,
+    }))()`);
+    assert.equal(i2AfterDelete.drawerHidden, true, 'Gate I2: deleting last history item must close History Drawer');
+    assert.equal(i2AfterDelete.timelineHidden, false, 'Gate I2: deleting last history item must keep timeline visible');
+    assert.equal(i2AfterDelete.hasEmptyView, true, 'Gate I2: deleting last history item must reset Side Panel to clean New Chat');
+    assert.equal(i2AfterDelete.bubbleCount, 0);
+    await saveGateIShot(spI2.client, 'gate-i2-sidepanel-clean-newchat.png');
+    assert.equal(spI2.errors.length, 0, `Gate I2 Side Panel errors: ${spI2.errors.join('; ')}`);
+    spI2.client.close();
+    console.log('✓ Gate I2: Settings 6-tab sidebar + search, Antigravity Voice Picker, ? info popover & empty-history New Chat reset verified');
+
+    // I3. Top-center draggable status pill (zero overlap with bottom chat input), drag & persisted yogiStatusPillPos, HeyClicky cursor >= 480ms
+    const pillI3 = await openPage(cdpPort, `http://127.0.0.1:${port}/app/`);
+    await pillI3.client.eval(`(() => {
+      window.__i3Storage = {};
+      window.chrome = {
+        runtime: { getURL: (p) => ${JSON.stringify(`chrome-extension://${EXPECTED_EXT_ID}/`)} + p, sendMessage: async () => ({ ok: true }), onMessage: { addListener: () => {} } },
+        storage: {
+          local: {
+            get: async (keys) => {
+              const out = {};
+              for (const k of Array.isArray(keys) ? keys : [keys]) out[k] = window.__i3Storage[k];
+              return out;
+            },
+            set: async (patch) => { Object.assign(window.__i3Storage, patch); },
+            remove: async (k) => { delete window.__i3Storage[k]; },
+          },
+          sync: { get: async () => ({ theme: 'light', locale: 'ko', subtitlesEnabled: true }), set: async () => {} },
+          onChanged: { addListener: () => {} },
+        },
+      };
+      const chat = document.createElement('div');
+      chat.id = 'simBottomChat';
+      chat.textContent = 'Bottom chat composer';
+      chat.style.cssText = 'position:fixed;left:50%;bottom:12px;transform:translateX(-50%);width:420px;height:52px;background:#fff;border:1px solid #ccc;z-index:10;';
+      document.body.appendChild(chat);
+
+      const host = document.createElement('div');
+      host.id = 'yogi-v2-shadow-host';
+      host.style.cssText = 'all: initial; position: fixed; z-index: 2147483646; pointer-events: none;';
+      document.body.appendChild(host);
+      const sr = host.attachShadow({ mode: 'open' });
+      window.__i3CssReady = Promise.all(['ui/tokens.css', 'ui/motion.css', 'ui/components.css'].map((sheet) => new Promise((resolve) => {
+        const link = document.createElement('link');
+        link.rel = 'stylesheet';
+        link.href = ${JSON.stringify(`chrome-extension://${EXPECTED_EXT_ID}/`)} + sheet;
+        link.onload = resolve;
+        link.onerror = resolve;
+        sr.appendChild(link);
+      })));
+    })()`);
+    await pillI3.client.eval(fs.readFileSync(path.join(extDir, 'ui/theme-sync.js'), 'utf8'));
+    await pillI3.client.eval(fs.readFileSync(path.join(extDir, 'content/pet-renderer.js'), 'utf8'));
+    await pillI3.client.eval(fs.readFileSync(path.join(extDir, 'content/overlay-cursor.js'), 'utf8'));
+    await sleep(250);
+    const i3InitialCheck = await pillI3.client.eval(`(async () => {
+      await window.__i3CssReady;
+      const sr = document.getElementById('yogi-v2-shadow-host').shadowRoot;
+      window.YogiContent.Overlay.mount(sr, { onInterrupt: () => {}, onStop: () => {} });
+      window.YogiContent.Overlay.setDriving(true, '요기가 페이지를 읽고 있어요');
+      window.YogiContent.Overlay.showCaption('페이지의 주요 내용을 확인하고 있어요', { isExplicitAnnotation: false });
+      await new Promise((r) => setTimeout(r, 380));
+      const pill = sr.querySelector('.yogi-takeover-pill');
+      const dragHandle = pill.querySelector('.yogi-takeover-text') || pill;
+      window.__i3DragLog = [];
+      ['pointerdown', 'pointermove', 'pointerup'].forEach((ev) => {
+        pill.addEventListener(ev, (e) => window.__i3DragLog.push(ev + ':' + e.pointerType + ':' + e.button + ':' + Math.round(e.clientX) + ',' + Math.round(e.clientY)));
+      });
+      const cap = sr.querySelector('.yogi-caption-pill');
+      const chat = document.getElementById('simBottomChat');
+      const pRect = pill.getBoundingClientRect();
+      const dRect = dragHandle.getBoundingClientRect();
+      const cRect = cap.getBoundingClientRect();
+      const chatRect = chat.getBoundingClientRect();
+      const cx = Math.round(dRect.left + dRect.width / 2);
+      const cy = Math.round(dRect.top + dRect.height / 2);
+      const docHit = document.elementFromPoint(cx, cy);
+      const srHit = sr.elementFromPoint(cx, cy);
+      return {
+        pillTop: Math.round(pRect.top),
+        pillBottom: Math.round(pRect.bottom),
+        capTop: Math.round(cRect.top),
+        capBottom: Math.round(cRect.bottom),
+        chatTop: Math.round(chatRect.top),
+        pillCenterX: cx,
+        pillCenterY: cy,
+        docHitId: docHit?.id || docHit?.tagName || '',
+        srHitClass: srHit?.className || srHit?.tagName || '',
+      };
+    })()`);
+    assert.ok(i3InitialCheck.pillTop >= 8 && i3InitialCheck.pillBottom < 140, `Gate I3: takeover pill must sit at top-center, got top=${i3InitialCheck.pillTop}`);
+    assert.ok(i3InitialCheck.capTop >= 40 && i3InitialCheck.capBottom < i3InitialCheck.chatTop, 'Gate I3: non-voice status caption must sit near top and never overlap bottom chat composer');
+
+    // Drag status pill via real CDP pointer events
+    await pillI3.client.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: i3InitialCheck.pillCenterX, y: i3InitialCheck.pillCenterY, button: 'left', buttons: 1, clickCount: 1 });
+    await sleep(40);
+    await pillI3.client.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: i3InitialCheck.pillCenterX + 16, y: i3InitialCheck.pillCenterY + 24, button: 'left', buttons: 1 });
+    await sleep(40);
+    await pillI3.client.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 240, y: 210, button: 'left', buttons: 1 });
+    await sleep(40);
+    await pillI3.client.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: 240, y: 210, button: 'left', buttons: 0, clickCount: 1 });
+    await sleep(120);
+    const i3AfterDrag = await pillI3.client.eval(`(() => {
+      const sr = document.getElementById('yogi-v2-shadow-host').shadowRoot;
+      const pill = sr.querySelector('.yogi-takeover-pill');
+      const r = pill.getBoundingClientRect();
+      window.YogiContent.Overlay.moveCursor(960, 620, 'HeyClicky 속도 확인');
+      return {
+        dragged: pill.dataset.dragged,
+        left: Math.round(r.left),
+        top: Math.round(r.top),
+        savedPos: window.__i3Storage.yogiStatusPillPos || null,
+        moveDur: window.YogiContent.Overlay.getLastMoveDuration(),
+        dragLog: window.__i3DragLog,
+        initInfo: ${JSON.stringify({ docHitId: i3InitialCheck.docHitId, srHitClass: i3InitialCheck.srHitClass, x: i3InitialCheck.pillCenterX, y: i3InitialCheck.pillCenterY })},
+      };
+    })()`);
+    assert.equal(i3AfterDrag.dragged, 'true', `Gate I3: dragging status pill must set data-dragged="true" (${JSON.stringify(i3AfterDrag)})`);
+    assert.ok(i3AfterDrag.top > 120, `Gate I3: dragged pill must move vertically, got top=${i3AfterDrag.top}`);
+    assert.ok(i3AfterDrag.savedPos && Number.isFinite(i3AfterDrag.savedPos.xRatio) && Number.isFinite(i3AfterDrag.savedPos.yRatio), 'Gate I3: yogiStatusPillPos must be persisted');
+    assert.ok(i3AfterDrag.moveDur >= 480 && i3AfterDrag.moveDur <= 920, `Gate I3: HeyClicky cursor moveDur must be >= 480ms, got ${i3AfterDrag.moveDur}`);
+    await saveGateIShot(pillI3.client, 'gate-i3-status-pill-dragged.png');
+    assert.equal(pillI3.errors.length, 0, `Gate I3 errors: ${pillI3.errors.join('; ')}`);
+    pillI3.client.close();
+    console.log('✓ Gate I3: Top-center draggable status pill, persisted yogiStatusPillPos & HeyClicky cursor timing verified');
+
+    // I4. Instant multi-MB custom pet apply, encrypted Yogi Vault storage + domain fill, and Billing cycle switch UI
+    const settingsI4 = await openPage(cdpPort, `chrome-extension://${EXPECTED_EXT_ID}/settings.html`);
+    await settingsI4.client.send('Page.addScriptToEvaluateOnNewDocument', {
+      source: `(() => {
+        const mockGrobleMonthly = {
+          state: 'signed_in',
+          email: 'pro@example.com',
+          plan: 'pro',
+          isPaid: true,
+          trial: false,
+          billingMonths: 1,
+          provider: 'groble',
+          cancelAtPeriodEnd: false,
+          monthlyBudgetKrw: 8900,
+          extraCredits: 0,
+          usage: {
+            unit: 'credits',
+            used: 300,
+            limit: 2225,
+            resetsAt: '2026-12-13T00:00:00.000Z',
+            weekly: { used: 300, limit: 2225, resetsAt: '2026-12-13T00:00:00.000Z' },
+            monthly: { used: 300, limit: 8900, resetsAt: '2027-01-05T00:00:00.000Z' },
+            extraCredits: 0,
+          },
+        };
+        if (window.chrome?.runtime?.sendMessage) {
+          const origSend = window.chrome.runtime.sendMessage.bind(window.chrome.runtime);
+          window.chrome.runtime.sendMessage = async (msg) => {
+            if (msg?.type === 'YOGI_GET_STATUS') return { ok: true, data: mockGrobleMonthly };
+            if (msg?.type === 'YOGI_START_CHECKOUT') return { ok: true, data: { url: 'https://groble.test/switch-annual' } };
+            return origSend(msg);
+          };
+        }
+      })()`,
+    });
+    await settingsI4.client.send('Page.reload', { ignoreCache: true });
+    await sleep(450);
+
+    // I4a: Multi-MB v2 sprite pack upload + instant "적용" (< 500ms, zero IPC hang)
+    await settingsI4.client.eval(`document.querySelector('[data-settings-tab="character"]')?.click()`);
+    await sleep(140);
+    const i4PetRes = await settingsI4.client.eval(`(async () => {
+      // Build > 2.1 MB valid PNG spritesheet (8x11, noisy pixels so PNG compresses poorly -> >2 MB)
+      const cols = 8, rows = 11, cw = 128, ch = 144;
+      const c = document.createElement('canvas');
+      c.width = cols * cw;
+      c.height = rows * ch;
+      const ctx = c.getContext('2d');
+      const imgData = ctx.createImageData(c.width, c.height);
+      const d = imgData.data;
+      let seed = 1337;
+      for (let r = 0; r < rows; r++) {
+        const filledCols = r === 5 ? 8 : 6;
+        for (let py = r * ch; py < (r + 1) * ch; py++) {
+          for (let px = 0; px < filledCols * cw; px++) {
+            seed = (seed * 1664525 + 1013904223) >>> 0;
+            const idx = (py * c.width + px) * 4;
+            d[idx] = seed & 0xff;
+            d[idx + 1] = (seed >>> 8) & 0xff;
+            d[idx + 2] = (seed >>> 16) & 0xff;
+            d[idx + 3] = 255;
+          }
+        }
+      }
+      ctx.putImageData(imgData, 0, 0);
+      const pngBlob = await new Promise((res) => c.toBlob(res, 'image/png'));
+      const pngBytes = new Uint8Array(await pngBlob.arrayBuffer());
+      const petJsonBytes = new TextEncoder().encode(JSON.stringify({
+        id: 'heavy-mecha-v2',
+        name: 'Heavy Mecha Chibi',
+        spriteVersionNumber: 2,
+        cols: 8,
+        rows: 11,
+        frameWidth: cw,
+        frameHeight: ch,
+      }));
+      function crc32(bytes) {
+        let crc = 0xffffffff;
+        for (let i = 0; i < bytes.length; i++) {
+          crc ^= bytes[i];
+          for (let j = 0; j < 8; j++) crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
+        }
+        return (crc ^ 0xffffffff) >>> 0;
+      }
+      function makeZip(entries) {
+        const chunks = [], central = [];
+        let offset = 0;
+        for (const e of entries) {
+          const nb = new TextEncoder().encode(e.name);
+          const cr = crc32(e.data);
+          const lh = new ArrayBuffer(30 + nb.length);
+          const dv = new DataView(lh);
+          dv.setUint32(0, 0x04034b50, true); dv.setUint16(4, 20, true);
+          dv.setUint32(14, cr, true); dv.setUint32(18, e.data.length, true); dv.setUint32(22, e.data.length, true);
+          dv.setUint16(26, nb.length, true);
+          new Uint8Array(lh, 30).set(nb);
+          chunks.push(new Uint8Array(lh), e.data);
+          const chb = new ArrayBuffer(46 + nb.length);
+          const cdv = new DataView(chb);
+          cdv.setUint32(0, 0x02014b50, true); cdv.setUint16(4, 20, true); cdv.setUint16(6, 20, true);
+          cdv.setUint32(16, cr, true); cdv.setUint32(20, e.data.length, true); cdv.setUint32(24, e.data.length, true);
+          cdv.setUint16(28, nb.length, true); cdv.setUint32(42, offset, true);
+          new Uint8Array(chb, 46).set(nb);
+          central.push(new Uint8Array(chb));
+          offset += lh.byteLength + e.data.length;
+        }
+        const cs = offset;
+        let cl = 0;
+        for (const x of central) { chunks.push(x); cl += x.length; }
+        const eocd = new ArrayBuffer(22);
+        const edv = new DataView(eocd);
+        edv.setUint32(0, 0x06054b50, true); edv.setUint16(8, entries.length, true); edv.setUint16(10, entries.length, true);
+        edv.setUint32(12, cl, true); edv.setUint32(16, cs, true);
+        chunks.push(new Uint8Array(eocd));
+        const out = new Uint8Array(chunks.reduce((s, a) => s + a.length, 0));
+        let pos = 0;
+        for (const a of chunks) { out.set(a, pos); pos += a.length; }
+        return out;
+      }
+      const zipBytes = makeZip([{ name: 'pet.json', data: petJsonBytes }, { name: 'spritesheet.png', data: pngBytes }]);
+      const zipFile = new File([zipBytes], 'heavy-mecha.codex-pet.zip', { type: 'application/zip' });
+      const petsBox = document.querySelector('.cs-pets-box');
+      const dt = new DataTransfer();
+      dt.items.add(zipFile);
+      petsBox.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt }));
+      await new Promise((r) => setTimeout(r, 900));
+
+      // Switch to Dots, then click "적용" on Heavy Mecha and time immediate optimistic apply
+      document.querySelector('[data-cs="useDotsBtn"]')?.click();
+      await new Promise((r) => setTimeout(r, 120));
+      const mechaRow = [...document.querySelectorAll('.cs-pet-item')].find((r) => r.textContent.includes('Heavy Mecha'));
+      const applyBtn = mechaRow?.querySelector('[data-act="use"]');
+      const t0 = performance.now();
+      applyBtn?.click();
+      await new Promise((r) => setTimeout(r, 30));
+      const elapsedMs = Math.round(performance.now() - t0);
+      const mechaRowAfter = [...document.querySelectorAll('.cs-pet-item')].find((r) => r.textContent.includes('Heavy Mecha'));
+      const badgeText = mechaRowAfter?.querySelector('[data-act="use"]')?.textContent?.trim() || '';
+      const hasStageCanvas = Boolean(document.querySelector('[data-cs="previewAvatar"] canvas'));
+      return {
+        zipBytes: zipBytes.byteLength,
+        elapsedMs,
+        badgeText,
+        hasStageCanvas,
+        petErr: document.querySelector('.cs-pets-box .settings-error')?.textContent || '',
+      };
+    })()`);
+    assert.ok(i4PetRes.zipBytes > 1_500_000, `Gate I4: expected multi-MB sprite pack, got ${i4PetRes.zipBytes} bytes`);
+    assert.equal(i4PetRes.petErr, '', 'Gate I4: multi-MB sprite apply must succeed without error');
+    assert.ok(i4PetRes.elapsedMs < 500, `Gate I4: optimistic apply must be immediate (<500ms), got ${i4PetRes.elapsedMs}ms`);
+    assert.equal(i4PetRes.badgeText, '적용 중', 'Gate I4: clicking 적용 must immediately switch button to 적용 중');
+    assert.equal(i4PetRes.hasStageCanvas, true, 'Gate I4: stage preview must render custom pet <canvas>');
+    await saveGateIShot(settingsI4.client, 'gate-i4-custom-pet-applied.png');
+
+    // I4b: Yogi Vault save in Settings + verify AES-GCM encrypted chrome.storage.local (zero plaintext!)
+    await settingsI4.client.eval(`document.querySelector('[data-settings-tab="vault"]')?.click()`);
+    await sleep(120);
+    await settingsI4.client.eval(`(() => {
+      document.getElementById('vaultAddBtn')?.click();
+      document.getElementById('vaultLabelInput').value = 'Local Test Login';
+      document.getElementById('vaultDomainInput').value = '127.0.0.1';
+      document.getElementById('vaultUsernameInput').value = 'vault.e2e@example.com';
+      document.getElementById('vaultPasswordInput').value = 'SuperSecretVault#2026';
+      document.getElementById('vaultFormWrap').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    })()`);
+    await sleep(320);
+    const i4VaultUi = await settingsI4.client.eval(`(() => ({
+      count: document.querySelectorAll('#vaultList .vault-item').length,
+      text: document.getElementById('vaultList')?.innerText || '',
+      err: document.getElementById('vaultFormError')?.hidden ? '' : (document.getElementById('vaultFormError')?.textContent || ''),
+    }))()`);
+    assert.equal(i4VaultUi.err, '', 'Gate I4: Vault save must succeed');
+    assert.ok(i4VaultUi.count >= 1, 'Gate I4: saved Vault entry must render in #vaultList');
+    assert.doesNotMatch(i4VaultUi.text, /SuperSecretVault#2026/, 'Gate I4: plaintext password must NEVER appear in Vault UI');
+    assert.match(i4VaultUi.text, /••••••••/, 'Gate I4: Vault list must mask password');
+    await saveGateIShot(settingsI4.client, 'gate-i4-vault-list.png');
+
+    const rawVaultStorage = await swClient.eval(`chrome.storage.local.get(['yogiVaultEntries'])`);
+    const rawVaultJson = JSON.stringify(rawVaultStorage?.yogiVaultEntries || []);
+    assert.ok(Array.isArray(rawVaultStorage?.yogiVaultEntries) && rawVaultStorage.yogiVaultEntries.length >= 1, 'Gate I4: yogiVaultEntries must persist in chrome.storage.local');
+    assert.ok(rawVaultStorage.yogiVaultEntries[0].iv && rawVaultStorage.yogiVaultEntries[0].ciphertext, 'Gate I4: Vault entry must store AES-GCM iv + ciphertext');
+    assert.doesNotMatch(rawVaultJson, /SuperSecretVault#2026/, 'Gate I4: plaintext password must NEVER exist in chrome.storage.local');
+    assert.doesNotMatch(rawVaultJson, /vault\.e2e@example\.com/, 'Gate I4: plaintext username must NEVER exist in chrome.storage.local');
+
+    // I4c: Billing Cycle Switch UI (Groble Monthly -> Step 2 modal with 1-checkbox confirmation)
+    await settingsI4.client.eval(`document.querySelector('[data-settings-tab="billing"]')?.click()`);
+    await sleep(120);
+    const i4BillingRes = await settingsI4.client.eval(`(async () => {
+      const switchVisible = !document.getElementById('billingCycleSwitchRow')?.hidden;
+      const cycleLabel = document.getElementById('billingCycleCurrentLabel')?.textContent?.trim() || '';
+      document.getElementById('billingCycleSwitchConfirmBtn')?.click();
+      await new Promise((r) => setTimeout(r, 80));
+      const overlay = document.getElementById('yogiCycleSwitchOverlay');
+      const cb = document.getElementById('yogiCycleSwitchCheckbox');
+      const confirmBtn = overlay?.querySelector('[data-cs="confirm"]');
+      const disabledBeforeCheck = Boolean(confirmBtn?.disabled);
+      if (cb) {
+        cb.checked = true;
+        cb.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      const enabledAfterCheck = !confirmBtn?.disabled;
+      return { switchVisible, cycleLabel, modalOpen: Boolean(overlay), disabledBeforeCheck, enabledAfterCheck };
+    })()`);
+    assert.equal(i4BillingRes.switchVisible, true, 'Gate I4: #billingCycleSwitchRow must render for paid subscribers');
+    assert.match(i4BillingRes.cycleLabel, /월간/);
+    assert.equal(i4BillingRes.modalOpen, true, 'Gate I4: #yogiCycleSwitchOverlay confirmation modal must open');
+    assert.equal(i4BillingRes.disabledBeforeCheck, true);
+    assert.equal(i4BillingRes.enabledAfterCheck, true);
+    await saveGateIShot(settingsI4.client, 'gate-i4-billing-cycle-switch.png');
+    assert.equal(settingsI4.errors.length, 0, `Gate I4 Settings errors: ${settingsI4.errors.join('; ')}`);
+    settingsI4.client.close();
+
+    // I4d: Verify Vault domain fill on http://127.0.0.1:${port}/app/ + corner custom pet sync
+    const savedVaultId = rawVaultStorage.yogiVaultEntries[0].id;
+    const vaultAppPage = await openPage(cdpPort, `http://127.0.0.1:${port}/app/`);
+    await vaultAppPage.client.eval(`(() => {
+      const listeners = [];
+      window.__yogiI4Dispatch = (msg) => new Promise((resolve) => {
+        for (const fn of listeners) {
+          const keep = fn(msg, {}, resolve);
+          if (!keep) break;
+        }
+      });
+      window.chrome = {
+        runtime: {
+          getURL: (p) => ${JSON.stringify(`chrome-extension://${EXPECTED_EXT_ID}/`)} + p,
+          sendMessage: async (msg) => {
+            if (msg?.type === 'YOGI_GET_PLAN_FLAGS') return { ok: true, isProOrMax: true, plan: 'pro' };
+            if (msg?.type === 'YOGI_GET_ACTIVE_CUSTOM_PET') {
+              return { ok: true, customPet: ${JSON.stringify(activePetForCorner.yogiActiveCustomPet)}, character: { useCustomPet: true }, isProOrMax: true };
+            }
+            return { ok: true };
+          },
+          onMessage: { addListener: (fn) => listeners.push(fn) },
+        },
+        storage: {
+          local: { get: async () => ({ yogiPlanIsPaid: true }), set: async () => {} },
+          sync: { get: async () => ({ locale: 'ko', cornerLauncherEnabled: true, yogiCharacter: { useCustomPet: true } }), set: async () => {} },
+          onChanged: { addListener: () => {} },
+        },
+      };
+    })()`);
+    for (const rel of ['i18n/ko.js', 'i18n/en.js', 'i18n/index.js', 'ui/theme-sync.js', 'content/pet-renderer.js', 'content/observer.js', 'content/overlay-cursor.js', 'content/executor.js', 'content/voice-client.js', 'content/companion-panel.js', 'content/index.js']) {
+      await vaultAppPage.client.eval(fs.readFileSync(path.join(extDir, rel), 'utf8'));
+    }
+    await sleep(200);
+    const vaultExecCheck = await vaultAppPage.client.eval(`(async () => {
+      const snap = window.YogiContent.Observer.observe();
+      const pwRef = snap.elements.find((e) => e.inputType === 'password')?.ref;
+      const userRef = snap.elements.find((e) => e.placeholder === '래퍼 내부 입력')?.ref || null;
+      const res = await window.__yogiI4Dispatch({
+        type: 'YOGI_EXECUTE_ACTION',
+        action: {
+          tool: 'fill_vault_credential',
+          args: {
+            vaultId: ${JSON.stringify(savedVaultId)},
+            usernameRef: userRef,
+            passwordRef: pwRef,
+            username: 'vault.e2e@example.com',
+            password: 'SuperSecretVault#2026',
+            submit: false,
+          },
+        },
+      });
+      return {
+        outcome: res?.outcome,
+        detail: res?.detail,
+        filledUser: document.getElementById('nestedInput')?.value || '',
+        filledPw: document.getElementById('pwInput')?.value || '',
+      };
+    })()`);
+    assert.equal(vaultExecCheck.outcome, 'changed');
+    assert.equal(vaultExecCheck.filledUser, 'vault.e2e@example.com');
+    assert.equal(vaultExecCheck.filledPw, 'SuperSecretVault#2026');
+    assert.equal(vaultAppPage.errors.length, 0);
+    vaultAppPage.client.close();
+    console.log('✓ Gate I4: Instant multi-MB custom pet apply, encrypted Yogi Vault storage + domain fill & Billing cycle switch UI verified');
+    console.log('Gate I screenshots:', gateISavedShots.join(', '));
+
     assert.equal(swErrors.length, 0, `Service worker errors: ${swErrors.join('; ')}`);
     swClient.close();
-    console.log('ALL YOGI v2.6.0 REAL CHROME E2E GATES PASSED! Shots:', shotsDir);
+    console.log('ALL YOGI v2.7.0 REAL CHROME E2E GATES (A–I) PASSED! Shots:', shotsDir, '| Gate I Shots:', gateIShotsDir);
   } finally {
     chrome.kill('SIGTERM');
     await new Promise((r) => {

@@ -21,6 +21,7 @@ import {
   buildActionFingerprint,
   buildDiagnosticRecoveryHint,
   checkDuplicateBeforeExecute,
+  detectDuplicateQuestion,
   evaluateCircuitBreaker,
   evaluateConcurrencyAllowance,
   isRestrictedUrl,
@@ -35,6 +36,7 @@ import {
   syncPrimaryTeammateFromCharacter,
   updateTeammate,
 } from './teammates.js';
+import { decryptVaultEntryForDomain, getMatchingVaultMetadata } from './vault.js';
 
 const STORE_KEY = 'yogiV21TasksStore';
 const NOTIFICATION_STORE_KEY = 'yogiNotificationTargets';
@@ -66,9 +68,49 @@ let storeMutex = Promise.resolve();
 let cachedConcurrencyCap = { value: 1, plan: 'free', fetchedAt: 0 };
 
 const VALID_TAB_GROUP_COLORS = new Set(['grey', 'blue', 'red', 'yellow', 'green', 'pink', 'purple', 'cyan', 'orange']);
-const ACTIVE_TEAMMATE_STATUSES = new Set(['running', 'awaiting_approval', 'paused']);
+const TAB_GROUP_COLOR_CYCLE = ['purple', 'blue', 'cyan', 'green', 'orange', 'pink'];
+const ACTIVE_TEAMMATE_STATUSES = new Set(['running', 'awaiting_approval', 'awaiting_permission', 'paused']);
 const NON_VISUAL_SKIP_TOOLS = new Set(['web_search', 'wait', 'create_file', 'generate_rich_file', 'generate_image']);
 const REF_TOKEN_RE = /\s*\[ref=[a-z0-9_-]+\]/gi;
+
+const PAGE_OR_DOM_ACTION_RE = /(?:이\s*(?:페이지|화면|사이트|웹페이지|문서|글|기사|표|영상|동영상|버튼|링크|입력칸|폼|그래프)|현재\s*(?:페이지|화면|탭|사이트)|여기(?:를|서|에|에다가)?|클릭|눌러|누르|입력해|써\s*줘|작성해|타이핑|스크롤|그려|그리|캔버스|칠판|지오지브라|로그인|로그\s*인|비밀번호|예약|결제|구매|주문|장바구니|이메일\s*(?:전송|보내)|전송해|발송해|보내\s*줘|다운로드|파일로|엑셀|워드|스프레드시트|보고서|이미지\s*(?:만들|생성)|그림\s*(?:만들|생성)|사진\s*(?:만들|생성)|제출|삭제|새\s*탭|열어\s*줘|방문|이동해|들어가|동그라미|밑줄|강조|안내만|백그라운드|\b(?:this\s+(?:page|site|website|tab|screen|article|video|form|table)|current\s+(?:page|tab|screen)|click|tap|press|type|fill|scroll|draw|canvas|sketch|log\s*in|sign\s*in|password|vault|book|reserve|checkout|buy|purchase|pay|order|cart|send\s+(?:an?\s+)?(?:email|message)|download|create\s+(?:a\s+)?file|spreadsheet|report|generate\s+(?:an?\s+)?image|submit|delete|open\s+(?:a\s+)?tab|navigate|visit|go\s+to|highlight|annotate)\b)/i;
+const NON_DIRECT_ACTION_RE = /(?:\.(?:xlsx|docx|pdf|csv|md|html|svg)(?![a-z0-9_])|\b(?:export|save\s+as)\b|(?<!how\s+to\s+)\b(?:open|play)\s+(?!source\b)|내보내기|저장해|만들어|확인해|열어|이메일|\b(?:email|gmail|inbox)\b)/i;
+const DIRECT_WEB_SEARCH_RE = /(?:날씨|기온|미세먼지|뉴스|속보|헤드라인|환율|주가|주식|코스피|나스닥|비트코인|코인|시세|가격|얼마|최저가|번역|영어로|한국어로|뜻|의미|차이|비교|추천|순위|랭킹|방법|어떻게|언제|어디|누구|무엇|뭐야|뭔가요|알려\s*줘|알려\s*주세요|검색해|찾아\s*줘|찾아\s*주세요|정의|레시피|가사|일정|시간표|경기\s*결과|스코어|요약|\b(?:what(?:'s|\s+is|\s+are|\s+was|\s+were)?|who(?:'s|\s+is|\s+are|\s+was)?|when(?:'s|\s+is|\s+was|\s+does)?|where(?:'s|\s+is|\s+are)?|why(?:\s+is|\s+are|\s+do|\s+does)?|how\s+(?:to|do|does|did|many|much|long|far|old|is|are)|weather|forecast|news|headlines|price|cost|exchange\s+rate|stock|bitcoin|crypto|translate|translation|meaning|definition|compare|comparison|vs\.?|versus|difference|recommend|best|top\s+\d+|latest|current|today|score|results|search(?:\s+for)?|look\s+up|find\s+out|who\s+won|explain)\b|\?$)/i;
+
+export function isDirectWebSearchGoal(goal, activeTabUrl = '') {
+  const text = String(goal || '').trim();
+  if (!text) return false;
+  if (extractUrlFromGoal(text)) return false;
+  if (PAGE_OR_DOM_ACTION_RE.test(text) || NON_DIRECT_ACTION_RE.test(text)) return false;
+  if (BACKGROUND_EXPLICIT_RE.test(text) || FOREGROUND_ACTION_RE.test(text)) return false;
+  if (DIRECT_WEB_SEARCH_RE.test(text)) return true;
+  void activeTabUrl;
+  return false;
+}
+
+export async function hasTabOriginPermission(url) {
+  if (!url || isRestrictedUrl(url)) return true;
+  if (typeof chrome.permissions?.contains !== 'function') return true;
+  let parsed;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return true;
+  }
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return true;
+  const originPattern = `${parsed.origin}/*`;
+  try {
+    if (await chrome.permissions.contains({ origins: [originPattern] })) {
+      return true;
+    }
+  } catch {}
+  try {
+    if (await chrome.permissions.contains({ origins: ['https://*/*', 'http://*/*'] })) {
+      return true;
+    }
+  } catch {}
+  return false;
+}
 
 const BACKGROUND_EXPLICIT_RE = /(?:백그라운드|뒤에서|알아서\s*찾아|in\s+background|in\s+the\s+background)/i;
 const FOREGROUND_ACTION_RE = /(?:여기\s*(?:눌러|클릭|입력|써|체크)|이\s*(?:버튼|화면|링크|메뉴|입력칸|폼|그래프)|그래프\s*그려|함수\s*(?:곡선\s*)?그려|칠판|캔버스|클릭해|눌러\s*줘|입력해|동그라미\s*표시|click\s+here|click\s+this|fill\s+this|draw\s+on|explain\s+this\s+page|\bguide\b)/i;
@@ -745,10 +787,10 @@ async function getPrefs() {
       chrome.storage.sync.get(['actionMode', 'locale', 'theme', 'voiceStyle', 'subtitlesEnabled', 'yogiCharacter', 'turboMode']),
       chrome.storage.local.get(['yogiActiveCustomPet']),
     ]);
-    const uiLang = chrome.i18n?.getUILanguage?.() || 'ko';
+    const uiLang = chrome.i18n?.getUILanguage?.() || 'en';
     return {
       mode: ['auto', 'ask', 'guide'].includes(sync?.actionMode) ? sync.actionMode : 'auto',
-      locale: sync?.locale === 'en' || sync?.locale === 'ko' ? sync.locale : (/^en\b/i.test(uiLang) ? 'en' : 'ko'),
+      locale: sync?.locale === 'en' || sync?.locale === 'ko' ? sync.locale : (/^ko\b/i.test(uiLang) ? 'ko' : 'en'),
       theme: sync?.theme || 'system',
       voiceStyle: sync?.voiceStyle || 'gentle',
       subtitlesEnabled: sync?.subtitlesEnabled !== false,
@@ -758,7 +800,7 @@ async function getPrefs() {
       isProOrMax: cachedConcurrencyCap.plan === 'pro' || cachedConcurrencyCap.plan === 'max',
     };
   } catch {
-    return { mode: 'auto', locale: 'ko', theme: 'system', voiceStyle: 'gentle', subtitlesEnabled: true, character: null, turboMode: false, customPet: null, isProOrMax: false };
+    return { mode: 'auto', locale: 'en', theme: 'system', voiceStyle: 'gentle', subtitlesEnabled: true, character: null, turboMode: false, customPet: null, isProOrMax: false };
   }
 }
 
@@ -818,8 +860,44 @@ export async function syncTabFaviconBadge(tabId, { active = false, teammate = nu
   return true;
 }
 
-export async function syncYogiTabGroup({ tabId, plan, locale = 'ko', teammate = null, force = false } = {}) {
-  if (plan !== 'pro' && plan !== 'max' && !force) return null;
+function formatTaskGroupTitle(goal, locale = 'ko') {
+  const prefix = locale === 'en' ? 'Yogi · ' : '요기 · ';
+  const cleanGoal = String(goal || '')
+    .replace(/https?:\/\/\S+/gi, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!cleanGoal) {
+    return locale === 'en' ? 'Yogi' : '요기';
+  }
+  const maxGoalLen = Math.max(4, 24 - prefix.length);
+  const shortGoal = cleanGoal.length > maxGoalLen
+    ? `${cleanGoal.slice(0, maxGoalLen - 1).trimEnd()}…`
+    : cleanGoal;
+  return `${prefix}${shortGoal}`;
+}
+
+function pickTaskTabGroupColor(store, task, teammate = null) {
+  const usedColors = new Set();
+  for (const t of Object.values(store?.tasksById || {})) {
+    if (!t || (task && t.taskId === task.taskId)) continue;
+    if (ACTIVE_TEAMMATE_STATUSES.has(t.status) && t.tabGroupColor) {
+      usedColors.add(t.tabGroupColor);
+    }
+  }
+  if (task?.tabGroupColor && VALID_TAB_GROUP_COLORS.has(task.tabGroupColor)) {
+    return task.tabGroupColor;
+  }
+  const preferred = VALID_TAB_GROUP_COLORS.has(teammate?.tabGroupColor)
+    ? teammate.tabGroupColor
+    : null;
+  if (preferred && !usedColors.has(preferred)) {
+    return preferred;
+  }
+  const freeColor = TAB_GROUP_COLOR_CYCLE.find((c) => !usedColors.has(c));
+  return freeColor || preferred || 'purple';
+}
+
+export async function syncYogiTabGroup({ taskId = null, tabId, plan, locale = 'ko', teammate = null, goal = '', force = false } = {}) {
   if (!tabId || !chrome.tabs?.group || !chrome.tabGroups?.update) return null;
 
   try {
@@ -828,38 +906,38 @@ export async function syncYogiTabGroup({ tabId, plan, locale = 'ko', teammate = 
 
     const windowId = tab.windowId;
     const store = await ensureStoreLoaded();
+    const task = (taskId && store.tasksById[taskId])
+      || Object.values(store.tasksById).find((t) => t && (t.activeTabId === tabId || t.childTabIds?.includes(tabId)))
+      || null;
+
     const windowTabs = await chrome.tabs.query({ windowId }).catch(() => []);
     const windowTabMap = new Map((windowTabs || []).map((t) => [t.id, t]));
 
-    const activeTasksInWindow = Object.values(store.tasksById).filter(
-      (t) => t && ACTIVE_TEAMMATE_STATUSES.has(t.status) && windowTabMap.has(t.activeTabId) && !windowTabMap.get(t.activeTabId)?.pinned
-    );
-
     const tabIdSet = new Set([tabId]);
-    let existingGroupId = yogiTabGroupIdByWindow.get(windowId) ?? null;
-    let primaryTeammate = teammate;
-
-    for (const t of activeTasksInWindow) {
-      tabIdSet.add(t.activeTabId);
-      const tabObj = windowTabMap.get(t.activeTabId);
-      if (existingGroupId === null && Number.isInteger(tabObj?.groupId) && tabObj.groupId !== -1) {
-        existingGroupId = tabObj.groupId;
-      }
-      if (t.teammate?.slot === 0) {
-        primaryTeammate = t.teammate;
-      } else if (!primaryTeammate && t.teammate) {
-        primaryTeammate = t.teammate;
+    if (task) {
+      for (const tid of [task.activeTabId, ...(Array.isArray(task.childTabIds) ? task.childTabIds : [])]) {
+        if (!tid) continue;
+        const tabObj = windowTabMap.get(tid);
+        if (!windowTabs?.length || (tabObj && !tabObj.pinned)) {
+          tabIdSet.add(tid);
+        }
       }
     }
 
     const tabIds = [...tabIdSet];
-    let groupId = null;
+    let existingGroupId = task?.tabGroupId ?? null;
+    if (existingGroupId !== null && typeof chrome.tabGroups?.query === 'function') {
+      const existingGroups = await chrome.tabGroups.query({ windowId }).catch(() => null);
+      if (Array.isArray(existingGroups) && !existingGroups.some((g) => g?.id === existingGroupId)) {
+        existingGroupId = null;
+      }
+    }
 
+    let groupId = null;
     if (existingGroupId !== null) {
       try {
         groupId = await chrome.tabs.group({ groupId: existingGroupId, tabIds });
       } catch {
-        yogiTabGroupIdByWindow.delete(windowId);
         groupId = null;
       }
     }
@@ -872,16 +950,24 @@ export async function syncYogiTabGroup({ tabId, plan, locale = 'ko', teammate = 
     }
 
     if (Number.isInteger(groupId)) {
-      yogiTabGroupIdByWindow.set(windowId, groupId);
-      const color = VALID_TAB_GROUP_COLORS.has(primaryTeammate?.tabGroupColor)
-        ? primaryTeammate.tabGroupColor
-        : 'purple';
-      const title = locale === 'en' ? 'Yogi' : '요기';
+      const color = pickTaskTabGroupColor(store, task, teammate || task?.teammate);
+      const title = formatTaskGroupTitle(task?.goal || goal, locale || task?.locale || 'ko');
       await chrome.tabGroups.update(groupId, {
         title,
         color,
         collapsed: false,
       }).catch(() => {});
+
+      if (task?.taskId) {
+        await mutateStore((st) => {
+          const s = st.tasksById[task.taskId];
+          if (!s) return;
+          s.tabGroupId = groupId;
+          s.tabGroupTitle = title;
+          s.tabGroupColor = color;
+        });
+      }
+      yogiTabGroupIdByWindow.set(windowId, groupId);
       return groupId;
     }
     return null;
@@ -890,14 +976,20 @@ export async function syncYogiTabGroup({ tabId, plan, locale = 'ko', teammate = 
   }
 }
 
-export async function ungroupYogiTabIfIdle(tabId) {
+export async function ungroupYogiTabIfIdle(tabId, expectedGroupId = null, remainingTasks = null) {
   if (!tabId || !chrome.tabs?.ungroup) return;
   try {
     const store = await ensureStoreLoaded();
-    const hasActiveOnTab = Object.values(store.tasksById).some(
+    const taskPool = Array.isArray(remainingTasks)
+      ? remainingTasks
+      : (remainingTasks && typeof remainingTasks === 'object'
+        ? Object.values(remainingTasks)
+        : Object.values(store.tasksById));
+
+    const hasActiveOnTab = taskPool.some(
       (t) =>
         t &&
-        (t.status === 'running' || t.status === 'awaiting_approval') &&
+        ACTIVE_TEAMMATE_STATUSES.has(t.status) &&
         (t.activeTabId === tabId || t.childTabIds?.includes(tabId))
     );
     if (hasActiveOnTab) return;
@@ -906,10 +998,16 @@ export async function ungroupYogiTabIfIdle(tabId) {
     if (!tab || !Number.isInteger(tab.groupId) || tab.groupId === -1) return;
 
     const trackedGroupId = yogiTabGroupIdByWindow.get(tab.windowId);
-    let isYogiGroup = trackedGroupId !== undefined && trackedGroupId === tab.groupId;
+    let isYogiGroup = (expectedGroupId !== null && expectedGroupId === tab.groupId)
+      || (trackedGroupId !== undefined && trackedGroupId === tab.groupId);
     if (!isYogiGroup && chrome.tabGroups?.get) {
       const grp = await chrome.tabGroups.get(tab.groupId).catch(() => null);
-      if (grp && (grp.title === '요기' || grp.title === 'Yogi')) {
+      if (grp && (
+        grp.title === '요기' ||
+        grp.title === 'Yogi' ||
+        grp.title?.startsWith('요기 ·') ||
+        grp.title?.startsWith('Yogi ·')
+      )) {
         isYogiGroup = true;
       }
     }
@@ -919,7 +1017,7 @@ export async function ungroupYogiTabIfIdle(tabId) {
 
     const windowTabs = await chrome.tabs.query({ windowId: tab.windowId }).catch(() => []);
     const windowTabIds = new Set((windowTabs || []).map((t) => t.id));
-    const anyTaskInWindow = Object.values(store.tasksById).some(
+    const anyTaskInWindow = taskPool.some(
       (t) => t && ACTIVE_TEAMMATE_STATUSES.has(t.status) && windowTabIds.has(t.activeTabId)
     );
     if (!anyTaskInWindow) {
@@ -928,7 +1026,7 @@ export async function ungroupYogiTabIfIdle(tabId) {
   } catch {}
 }
 
-export async function cleanupFinishedTaskTabs(state) {
+export async function cleanupFinishedTaskTabs(state, remainingTasks = null) {
   if (!state) return;
   const tabIds = [
     ...new Set([state.activeTabId, ...(Array.isArray(state.childTabIds) ? state.childTabIds : [])].filter(Boolean)),
@@ -936,8 +1034,14 @@ export async function cleanupFinishedTaskTabs(state) {
   if (tabIds.length === 0) return;
 
   const store = await ensureStoreLoaded();
+  const taskPool = Array.isArray(remainingTasks)
+    ? remainingTasks
+    : (remainingTasks && typeof remainingTasks === 'object'
+      ? Object.values(remainingTasks)
+      : Object.values(store.tasksById));
+
   for (const tid of tabIds) {
-    const otherActive = Object.values(store.tasksById).some(
+    const otherActive = taskPool.some(
       (t) =>
         t &&
         t.taskId !== state.taskId &&
@@ -946,7 +1050,7 @@ export async function cleanupFinishedTaskTabs(state) {
     );
     if (otherActive) continue;
     await syncTabFaviconBadge(tid, { active: false }).catch(() => {});
-    await ungroupYogiTabIfIdle(tid).catch(() => {});
+    await ungroupYogiTabIfIdle(tid, state.tabGroupId ?? null, taskPool.filter((t) => t && t.taskId !== state.taskId)).catch(() => {});
   }
 }
 
@@ -969,7 +1073,7 @@ export async function maybeTriggerTaskConfetti(state) {
         try {
           await chrome.tabs.sendMessage(state.activeTabId, payload);
         } catch {
-          const hasOriginPerm = await chrome.permissions?.contains?.({ origins: ['https://*/*', 'http://*/*'] }).catch(() => false);
+          const hasOriginPerm = await hasTabOriginPermission(tab.url);
           if (hasOriginPerm && chrome.scripting?.executeScript) {
             await chrome.scripting.executeScript({
               target: { tabId: state.activeTabId },
@@ -1020,7 +1124,7 @@ async function completeFirstUseGuideIfActive(state) {
         try {
           await chrome.tabs.sendMessage(targetTabId, syncPayload);
         } catch {
-          const hasOriginPerm = await chrome.permissions?.contains?.({ origins: ['https://*/*', 'http://*/*'] }).catch(() => false);
+          const hasOriginPerm = await hasTabOriginPermission(tab.url);
           if (hasOriginPerm && chrome.scripting?.executeScript) {
             await chrome.scripting.executeScript({
               target: { tabId: targetTabId },
@@ -1193,9 +1297,82 @@ function waitForTabSettled(tabId, timeoutMs = 8000) {
   });
 }
 
+async function executeVaultFillOnTab(state, args = {}) {
+  const tabId = state.activeTabId;
+  const tab = await chrome.tabs.get(tabId).catch(() => null);
+  const tabUrl = tab?.url || state.tabUrl || '';
+  const cred = await decryptVaultEntryForDomain(args.vaultId, tabUrl);
+  const payload = {
+    usernameRef: args.usernameRef || null,
+    passwordRef: args.passwordRef || null,
+    username: cred.username,
+    password: cred.password,
+    submit: Boolean(args.submit),
+  };
+  let navigatedDuringExec = false;
+  let res = await chrome.tabs.sendMessage(tabId, {
+    type: 'YOGI_FILL_VAULT',
+    ...payload,
+  }).catch((err) => {
+    if (/message port closed|channel closed|receiving end does not exist/i.test(err?.message || '')) {
+      navigatedDuringExec = true;
+      return null;
+    }
+    return null;
+  });
+
+  if (navigatedDuringExec) {
+    await waitForTabSettled(tabId, 6000);
+    await ensureMounted(tabId, { hidePanel: state.hideOnPagePanel !== false }).catch(() => {});
+    return { outcome: 'navigated', detail: `Filled Yogi Vault credential for ${cred.domain}` };
+  }
+
+  if (!res || res.ok === false || res.error === 'Unknown message type') {
+    res = await chrome.tabs.sendMessage(tabId, {
+      type: 'YOGI_EXECUTE_ACTION',
+      action: { tool: 'fill_vault_credential', args: payload },
+    }).catch((err) => {
+      if (/message port closed|channel closed|receiving end does not exist/i.test(err?.message || '')) {
+        navigatedDuringExec = true;
+        return null;
+      }
+      return { outcome: 'error', detail: 'tab_unreachable' };
+    });
+    if (navigatedDuringExec) {
+      await waitForTabSettled(tabId, 6000);
+      await ensureMounted(tabId, { hidePanel: state.hideOnPagePanel !== false }).catch(() => {});
+      return { outcome: 'navigated', detail: `Filled Yogi Vault credential for ${cred.domain}` };
+    }
+  }
+
+  const outcome = res?.outcome === 'error' || res?.outcome === 'no_change' ? res.outcome : 'changed';
+  return {
+    outcome,
+    detail: `Filled Yogi Vault credential for ${cred.domain}`,
+  };
+}
+
 async function executeActionOnTab(state, action, signal) {
   const tabId = state.activeTabId;
   const { tool, args = {} } = action;
+
+  if (tool === 'fill_vault_credential') {
+    return executeVaultFillOnTab(state, args);
+  }
+
+  if (tool === 'batch_actions' && Array.isArray(args.steps) && args.steps.some((s) => s?.tool === 'fill_vault_credential')) {
+    const steps = args.steps.slice(0, 5);
+    const details = [];
+    for (let i = 0; i < steps.length; i++) {
+      const sub = steps[i];
+      const subRes = await executeActionOnTab(state, { tool: sub.tool, args: { ...sub, reason: args.reason } }, signal);
+      details.push(sub.tool === 'fill_vault_credential' ? (subRes.detail || 'Filled Yogi Vault credential') : `${sub.tool}:${subRes.outcome}`);
+      if (subRes.outcome === 'navigated' || subRes.outcome === 'error') {
+        return { outcome: subRes.outcome, detail: details.join(', ') };
+      }
+    }
+    return { outcome: 'changed', detail: details.join(', ') };
+  }
 
   if (tool === 'wait') {
     const ms = Math.min(4000, Math.max(400, Number(args.ms) || 1000));
@@ -1443,10 +1620,12 @@ async function executeActionOnTab(state, action, signal) {
     });
     state.activeTabId = created.id;
     await syncYogiTabGroup({
+      taskId: state.taskId,
       tabId: created.id,
       plan: cachedConcurrencyCap.plan,
       locale: state.locale,
       teammate: state.teammate,
+      goal: state.goal,
       force: state.executionMode === 'background',
     });
     await waitForTabSettled(created.id);
@@ -1671,6 +1850,34 @@ async function runLoop(taskId) {
 
       const restricted = isRestrictedUrl(activeTab.url);
 
+      if (!restricted && !(await hasTabOriginPermission(activeTab.url))) {
+        let permHost = '';
+        let permOrigin = '';
+        try {
+          const parsedUrl = new URL(activeTab.url);
+          permHost = parsedUrl.host;
+          permOrigin = `${parsedUrl.origin}/*`;
+        } catch {}
+        state = await mutateStore((store) => {
+          const s = store.tasksById[taskId];
+          if (!s) return null;
+          s.status = 'awaiting_permission';
+          s.permissionRequest = {
+            origin: permOrigin,
+            host: permHost,
+            tabId: state.activeTabId,
+            goal: s.goal,
+            teammateId: s.teammateId,
+            mode: s.executionMode,
+          };
+          s.liveStatus = s.locale === 'en' ? 'Site access needed' : '사이트 권한이 필요해요';
+          s.updatedAt = Date.now();
+          return s;
+        });
+        await pushStateToTab(state);
+        break;
+      }
+
       state = await mutateStore((store) => {
         const s = store.tasksById[taskId];
         if (!s) return null;
@@ -1739,10 +1946,10 @@ async function runLoop(taskId) {
           recoveryHint ||
           snapshot.hasCanvas ||
           Boolean(snapshot.activeModal) ||
-          viewportElementCount > 30 ||
+          viewportElementCount > 45 ||
           (snapshot.elements?.length || 0) < 4
         );
-        screenshotDetail = needsHighDetail ? 'high' : 'auto';
+        screenshotDetail = needsHighDetail ? 'high' : 'low';
         const shouldCaptureSom = shouldCaptureSomForStep({
           restricted,
           stepHistory: state.stepHistory,
@@ -1798,6 +2005,19 @@ async function runLoop(taskId) {
             }
           : null);
 
+      const vaultMatches = !restricted && snapshot.url
+        ? await getMatchingVaultMetadata(snapshot.url).catch(() => [])
+        : [];
+      const boundedStepHistory = (state.stepHistory || []).slice(-8).map((s) => ({
+        step: s.step,
+        url: s.url,
+        tool: s.tool,
+        ref: s.ref || null,
+        refLabel: s.refLabel || null,
+        outcome: s.outcome || 'changed',
+        detail: s.detail || '',
+      }));
+
       const observation = {
         goal: state.goal,
         locale: state.locale,
@@ -1812,6 +2032,9 @@ async function runLoop(taskId) {
         screenshotDetail,
         viewport: snapshot.viewport || null,
         scroll: snapshot.scroll,
+        ...(typeof snapshot.scrollPercent === 'number' ? { scrollPercent: snapshot.scrollPercent } : {}),
+        ...(typeof snapshot.canScrollDown === 'boolean' ? { canScrollDown: snapshot.canScrollDown } : {}),
+        ...(typeof snapshot.canScrollUp === 'boolean' ? { canScrollUp: snapshot.canScrollUp } : {}),
         activeModal: snapshot.activeModal,
         focusedRef,
         viewportElementCount,
@@ -1819,10 +2042,11 @@ async function runLoop(taskId) {
         stepDelta,
         pageText: snapshot.pageText,
         elements: snapshot.elements,
+        ...(vaultMatches.length ? { vaultMatches } : {}),
         openTabs,
         plan: state.plan || null,
         extractedData: state.lastExtractedData || null,
-        stepHistory: state.stepHistory.slice(-12),
+        stepHistory: boundedStepHistory,
         userAnswers: state.userAnswers.slice(-6),
         ...(conversationHistory.length ? { conversationHistory } : {}),
         ...(effectiveCharacter ? { character: effectiveCharacter } : {}),
@@ -2006,6 +2230,60 @@ async function runLoop(taskId) {
       }
 
       if (action.tool === 'ask_user') {
+        const dupQuestion = detectDuplicateQuestion(state.askedQuestions || [], action.args?.question);
+        if (dupQuestion?.duplicate) {
+          const priorAns = dupQuestion.priorAnswer || '(already answered)';
+          const sternWarning = state.locale === 'en'
+            ? `DUPLICATE QUESTION BLOCKED: You already asked this question and the user answered: "${priorAns}". Do NOT ask again—act immediately with this answer or call finish().`
+            : `중복 질문 차단: 이미 같은 질문을 해서 사용자가 "${priorAns}"라고 답했어요. 다시 묻지 말고 이 답변을 반영해 즉시 실행하거나 finish()를 호출하세요.`;
+          state = await mutateStore((store) => {
+            const s = store.tasksById[taskId];
+            if (!s) return null;
+            s.pendingLoopWarning = sternWarning;
+            s.stepHistory.push({
+              step: s.stepsUsed,
+              url: snapshot.url,
+              tool: 'ask_user',
+              outcome: 'blocked_loop',
+              detail: 'duplicate_question_blocked',
+            });
+            s.updatedAt = Date.now();
+            return s;
+          });
+          let consecutiveDupQuestions = 0;
+          const hist = state?.stepHistory || [];
+          for (let i = hist.length - 1; i >= 0; i -= 1) {
+            if (hist[i]?.detail === 'duplicate_question_blocked') consecutiveDupQuestions += 1;
+            else break;
+          }
+          const breaker = evaluateCircuitBreaker(hist, snapshot.url, state.locale);
+          if (consecutiveDupQuestions >= 2 || breaker.circuitOpen) {
+            const handoffQuestion = consecutiveDupQuestions >= 2
+              ? (state.locale === 'en'
+                ? `Yogi paused because it attempted to repeat an already-answered question (previous answer: "${priorAns}"). Give a brief hint or tap Resume to continue.`
+                : `이미 답변받은 질문을 반복하려 해 잠시 멈췄어요(이전 답변: "${priorAns}"). 간단한 힌트를 주시거나 이어서 진행을 눌러 주세요.`)
+              : breaker.pauseQuestion;
+            state = await mutateStore((store) => {
+              const s = store.tasksById[taskId];
+              if (!s) return null;
+              s.status = 'awaiting_approval';
+              s.pendingApproval = {
+                kind: 'handoff',
+                question: handoffQuestion,
+                options: null,
+                pendingAction: null,
+              };
+              s.liveStatus = s.locale === 'en' ? 'Needs your hint' : '도움이 필요해요';
+              s.updatedAt = Date.now();
+              return s;
+            });
+            await pushStateToTab(state);
+            await maybeNotifyTaskEvent(state, 'awaiting_approval', handoffQuestion);
+            break;
+          }
+          await pushStateToTab(state);
+          continue;
+        }
         const isApprovalAsk = (action.args?.kind || 'choice') === 'approval';
         if (effectiveTurboMode && isApprovalAsk) {
           let consecutiveAutoApprovals = 0;
@@ -2300,6 +2578,189 @@ export async function startTask({
   }
 
   const activeTabInfo = tabId ? await chrome.tabs.get(tabId).catch(() => null) : null;
+  const directSearch = isDirectWebSearchGoal(cleanGoal, activeTabInfo?.url || '') && executionMode !== 'background';
+
+  if (directSearch) {
+    const searchTabId = tabId || activeTabInfo?.id || null;
+    const concurrency = evaluateConcurrencyAllowance({
+      tasksById: store.tasksById,
+      maxConcurrentTasks: tierCap.value,
+      targetTabId: searchTabId || -1,
+    });
+    if (!concurrency.allowed) {
+      throw buildConcurrencyLimitError(tierCap, prefs.locale);
+    }
+
+    const prevOnTab = searchTabId ? await getTaskForTab(searchTabId) : null;
+    const prevForTeammate = Object.values(store.tasksById).find(
+      (t) => t && (t.teammateId || t.teammate?.id) === persistentTeammate.id
+    ) || null;
+    const continuationSource = prevForTeammate || (prevOnTab && (!prevOnTab.teammateId || prevOnTab.teammateId === persistentTeammate.id) ? prevOnTab : null);
+
+    if (prevOnTab) loopControllers.get(prevOnTab.taskId)?.abort();
+    if (prevForTeammate && prevForTeammate.taskId !== prevOnTab?.taskId) {
+      loopControllers.get(prevForTeammate.taskId)?.abort();
+    }
+
+    const priorMessages = continuationSource ? (continuationSource.messages || []).slice(-16) : [];
+    const teammate = { ...persistentTeammate };
+    const taskId = crypto.randomUUID();
+    const conversationId = continuationSource?.conversationId || taskId;
+    const initialState = {
+      taskId,
+      conversationId,
+      conversationTitle: continuationSource?.conversationTitle || cleanGoal.slice(0, 80),
+      goal: cleanGoal,
+      status: 'running',
+      executionMode: 'foreground',
+      activeTabId: searchTabId,
+      tabUrl: String(activeTabInfo?.url || '').slice(0, 500),
+      tabTitle: String(activeTabInfo?.title || cleanGoal).slice(0, 60),
+      childTabIds: [],
+      tabGroupId: null,
+      tabGroupTitle: '',
+      tabGroupColor: null,
+      teammateId: teammate.id,
+      teammate,
+      hideOnPagePanel,
+      mode: prefs.mode,
+      locale: prefs.locale,
+      turboMode: Boolean(prefs.turboMode),
+      liveStatus: prefs.locale === 'en' ? 'Searching the web...' : '웹에서 찾는 중...',
+      stepsUsed: 0,
+      maxSteps: tierCap.plan === 'max' ? 512 : (tierCap.plan === 'pro' ? 256 : 30),
+      plan: null,
+      lastScreenshotUrl: null,
+      lastPerceptionDigest: null,
+      lastExtractedData: null,
+      lastWebSources: null,
+      hasGeneratedArtifact: false,
+      forceHighDetailSom: false,
+      pendingLoopWarning: null,
+      stepHistory: [],
+      askedQuestions: [],
+      userAnswers: [],
+      approvedIntents: [],
+      approvalBypassNextConsequential: false,
+      approvedStepQuota: 0,
+      pendingApproval: null,
+      permissionRequest: null,
+      paywall: null,
+      error: null,
+      updatedAt: Date.now(),
+      messages: [...priorMessages, { role: 'user', text: cleanGoal, ts: Date.now() }],
+    };
+
+    await mutateStore((st) => {
+      if (prevOnTab) delete st.tasksById[prevOnTab.taskId];
+      if (prevForTeammate && prevForTeammate.taskId !== prevOnTab?.taskId) {
+        delete st.tasksById[prevForTeammate.taskId];
+        for (const [k, v] of Object.entries(st.tabToTaskId)) {
+          if (v === prevForTeammate.taskId) delete st.tabToTaskId[k];
+        }
+      }
+      st.tasksById[taskId] = initialState;
+      if (searchTabId) st.tabToTaskId[String(searchTabId)] = taskId;
+    });
+
+    await updateTeammate(teammate.id, { lastTaskId: taskId, ...(searchTabId ? { lastTabId: searchTabId } : {}) }, { isProOrMax }).catch(() => null);
+    await persistTaskToHistory(initialState, { syncRemote: false });
+    await pushStateToTab(initialState);
+
+    try {
+      const searchRes = await requestWebSearch({
+        taskId,
+        observationId: crypto.randomUUID(),
+        goal: cleanGoal,
+        query: cleanGoal,
+        locale: prefs.locale,
+      });
+      const sources = Array.isArray(searchRes?.sources) ? searchRes.sources : [];
+      let answerText = String(searchRes?.summary || '').trim()
+        || (prefs.locale === 'en' ? 'Here is what I found.' : '검색 결과를 정리했어요.');
+      if (sources.length > 0 && !sources.some((s) => s?.url && answerText.includes(s.url))) {
+        const heading = prefs.locale === 'en' ? '**Sources**' : '**출처**';
+        const bullets = sources
+          .filter((s) => s?.url)
+          .slice(0, 5)
+          .map((s) => `- [${String(s.title || s.url).replace(/[\[\]]/g, '')}](${s.url})`)
+          .join('\n');
+        if (bullets) {
+          answerText = `${answerText}\n\n${heading}\n${bullets}`;
+        }
+      }
+
+      const doneState = await mutateStore((st) => {
+        const s = st.tasksById[taskId];
+        if (!s) return null;
+        s.status = 'done';
+        s.stepsUsed = 1;
+        s.liveStatus = s.locale === 'en' ? 'Done' : '완료';
+        s.lastWebSources = sources;
+        s.lastExtractedData = answerText.slice(0, 5800);
+        s.updatedAt = Date.now();
+        s.messages.push({
+          role: 'agent',
+          text: answerText,
+          ts: Date.now(),
+          ...(sources.length ? { sources } : {}),
+        });
+        return s;
+      });
+      await persistTaskToHistory(doneState, { syncRemote: true });
+      updateRemoteProfile({ incrementCompleted: true }).catch(() => {});
+      await pushStateToTab(doneState);
+      await cleanupFinishedTaskTabs(doneState);
+      await completeFirstUseGuideIfActive(doneState);
+      await maybeTriggerTaskConfetti(doneState);
+      await maybeNotifyTaskEvent(doneState, 'done', answerText);
+      return doneState;
+    } catch (err) {
+      if (isPaywallError(err)) {
+        const paywallErr = err.code === 'paywall_required' && err.feature
+          ? err
+          : buildPaywallError(err.feature || 'upgrade', {
+              plan: err.plan || cachedConcurrencyCap.plan || 'free',
+              message: err.message,
+              locale: prefs.locale,
+              used: err.used,
+              limit: err.limit,
+            });
+        emitPaywallRequired(paywallErr);
+        const paused = await mutateStore((st) => {
+          const s = st.tasksById[taskId];
+          if (!s) return null;
+          s.status = 'paused';
+          s.liveStatus = s.locale === 'en' ? 'Upgrade required' : '업그레이드 필요';
+          s.error = paywallErr.message;
+          s.paywall = {
+            code: 'paywall_required',
+            feature: paywallErr.feature,
+            plan: paywallErr.plan || 'free',
+            requiresUpgrade: true,
+          };
+          s.updatedAt = Date.now();
+          return s;
+        });
+        await pushStateToTab(paused);
+        await cleanupFinishedTaskTabs(paused);
+        return paused;
+      }
+      const errState = await mutateStore((st) => {
+        const s = st.tasksById[taskId];
+        if (!s) return null;
+        s.status = 'error';
+        s.liveStatus = s.locale === 'en' ? 'Paused' : '멈춤';
+        s.error = err?.message || (s.locale === 'en' ? 'Something went wrong. Please try again.' : '검색 중 문제가 생겼어요. 다시 시도해 주세요.');
+        s.updatedAt = Date.now();
+        return s;
+      });
+      await pushStateToTab(errState);
+      await cleanupFinishedTaskTabs(errState);
+      return errState;
+    }
+  }
+
   const resolvedExecutionMode = classifyExecutionMode({
     goal: cleanGoal,
     activeTabUrl: activeTabInfo?.url || '',
@@ -2380,6 +2841,21 @@ export async function startTask({
 
   const priorMessages = continuationSource ? (continuationSource.messages || []).slice(-16) : [];
   const tabInfo = await chrome.tabs.get(targetTabId).catch(() => null);
+  const targetUrl = tabInfo?.url || '';
+  const needsSitePermission = Boolean(
+    targetUrl &&
+    !isRestrictedUrl(targetUrl) &&
+    !(await hasTabOriginPermission(targetUrl))
+  );
+  let permHost = '';
+  let permOrigin = '';
+  if (needsSitePermission) {
+    try {
+      const parsedPermUrl = new URL(targetUrl);
+      permHost = parsedPermUrl.host;
+      permOrigin = `${parsedPermUrl.origin}/*`;
+    } catch {}
+  }
   const teammate = { ...persistentTeammate };
 
   const taskId = crypto.randomUUID();
@@ -2389,21 +2865,26 @@ export async function startTask({
     conversationId,
     conversationTitle: continuationSource?.conversationTitle || cleanGoal.slice(0, 80),
     goal: cleanGoal,
-    status: 'running',
+    status: needsSitePermission ? 'awaiting_permission' : 'running',
     executionMode: resolvedExecutionMode,
     activeTabId: targetTabId,
-    tabUrl: String(tabInfo?.url || '').slice(0, 500),
+    tabUrl: String(targetUrl).slice(0, 500),
     tabTitle: String(tabInfo?.title || cleanGoal).slice(0, 60),
     childTabIds: [],
+    tabGroupId: null,
+    tabGroupTitle: '',
+    tabGroupColor: null,
     teammateId: teammate.id,
     teammate,
     hideOnPagePanel,
     mode: prefs.mode,
     locale: prefs.locale,
     turboMode: Boolean(prefs.turboMode),
-    liveStatus: resolvedExecutionMode === 'background'
-      ? (prefs.locale === 'en' ? 'Working in background...' : '백그라운드에서 작업 중...')
-      : (prefs.locale === 'en' ? 'Looking at the page...' : '화면을 살펴보는 중...'),
+    liveStatus: needsSitePermission
+      ? (prefs.locale === 'en' ? 'Site access needed' : '사이트 권한이 필요해요')
+      : (resolvedExecutionMode === 'background'
+        ? (prefs.locale === 'en' ? 'Working in background...' : '백그라운드에서 작업 중...')
+        : (prefs.locale === 'en' ? 'Looking at the page...' : '화면을 살펴보는 중...')),
     stepsUsed: 0,
     maxSteps: tierCap.plan === 'max' ? 512 : (tierCap.plan === 'pro' ? 256 : 30),
     plan: null,
@@ -2415,11 +2896,22 @@ export async function startTask({
     forceHighDetailSom: false,
     pendingLoopWarning: null,
     stepHistory: [],
+    askedQuestions: [],
     userAnswers: [],
     approvedIntents: [],
     approvalBypassNextConsequential: false,
     approvedStepQuota: 0,
     pendingApproval: null,
+    permissionRequest: needsSitePermission
+      ? {
+          origin: permOrigin,
+          host: permHost,
+          tabId: targetTabId,
+          goal: cleanGoal,
+          teammateId: teammate.id,
+          mode: resolvedExecutionMode,
+        }
+      : null,
     paywall: null,
     error: null,
     updatedAt: Date.now(),
@@ -2440,11 +2932,19 @@ export async function startTask({
 
   await updateTeammate(teammate.id, { lastTaskId: taskId, lastTabId: targetTabId }, { isProOrMax }).catch(() => null);
 
+  if (needsSitePermission) {
+    await persistTaskToHistory(state, { syncRemote: false });
+    await pushStateToTab(state);
+    return state;
+  }
+
   await syncYogiTabGroup({
+    taskId,
     tabId: targetTabId,
     plan: tierCap.plan,
     locale: prefs.locale,
     teammate,
+    goal: cleanGoal,
     force: resolvedExecutionMode === 'background',
   });
 
@@ -2491,6 +2991,9 @@ export async function reopenConversation({ conversationId, tabId } = {}) {
     tabUrl: String(tabInfo?.url || thread.tabUrl || '').slice(0, 500),
     tabTitle: String(tabInfo?.title || thread.tabTitle || thread.title).slice(0, 60),
     childTabIds: [],
+    tabGroupId: null,
+    tabGroupTitle: '',
+    tabGroupColor: null,
     teammateId: teammate.id || DEFAULT_TEAMMATE_ID,
     teammate,
     hideOnPagePanel: true,
@@ -2508,11 +3011,13 @@ export async function reopenConversation({ conversationId, tabId } = {}) {
     forceHighDetailSom: false,
     pendingLoopWarning: null,
     stepHistory: [],
+    askedQuestions: [],
     userAnswers: [],
     approvedIntents: [],
     approvalBypassNextConsequential: false,
     approvedStepQuota: 0,
     pendingApproval: null,
+    permissionRequest: null,
     error: null,
     updatedAt: Date.now(),
     messages: thread.messages || [],
@@ -2535,7 +3040,9 @@ async function resolveTargetTaskId(taskId, tabId) {
     if (t) return t.taskId;
   }
   const store = await ensureStoreLoaded();
-  const running = Object.values(store.tasksById).find((t) => t.status === 'running' || t.status === 'awaiting_approval');
+  const running = Object.values(store.tasksById).find((t) =>
+    t.status === 'running' || t.status === 'awaiting_approval' || t.status === 'awaiting_permission'
+  );
   if (running) return running.taskId;
   const latest = Object.values(store.tasksById).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))[0];
   return latest?.taskId || null;
@@ -2588,10 +3095,78 @@ export async function resumeTask({ taskId, tabId } = {}) {
   });
   if (state?.status === 'running') {
     await syncYogiTabGroup({
+      taskId: state.taskId,
       tabId: state.activeTabId,
       plan: tierCap.plan,
       locale: state.locale,
       teammate: state.teammate,
+      goal: state.goal,
+      force: state.executionMode === 'background',
+    });
+    await pushStateToTab(state);
+    runLoop(id);
+  }
+  return state;
+}
+
+export async function resumeTaskAfterPermission({ taskId, tabId } = {}) {
+  const storeSnapshot = await ensureStoreLoaded();
+  let id = taskId;
+  if (!id && tabId) {
+    const byTab = await getTaskForTab(tabId);
+    if (byTab) id = byTab.taskId;
+  }
+  if (!id) {
+    const awaiting = Object.values(storeSnapshot.tasksById).find((t) => t?.status === 'awaiting_permission');
+    id = awaiting?.taskId || null;
+  }
+  if (!id) return null;
+
+  const candidate = storeSnapshot.tasksById[id];
+  if (!candidate) return null;
+  if (candidate.status !== 'awaiting_permission') {
+    return resumeTask({ taskId: id, tabId });
+  }
+
+  const targetTab = candidate.activeTabId ? await chrome.tabs.get(candidate.activeTabId).catch(() => null) : null;
+  const checkUrl = targetTab?.url || candidate.permissionRequest?.origin?.replace(/\/\*$/, '') || candidate.tabUrl || '';
+  if (checkUrl && !isRestrictedUrl(checkUrl)) {
+    const permitted = await hasTabOriginPermission(checkUrl);
+    if (!permitted) {
+      return candidate;
+    }
+  }
+
+  const tierCap = await resolveAccountTierCap();
+  const concurrency = evaluateConcurrencyAllowance({
+    tasksById: storeSnapshot.tasksById,
+    maxConcurrentTasks: tierCap.value,
+    targetTabId: candidate.activeTabId,
+  });
+  if (!concurrency.allowed) {
+    throw buildConcurrencyLimitError(tierCap, candidate.locale || 'ko');
+  }
+
+  const state = await mutateStore((store) => {
+    const s = store.tasksById[id];
+    if (!s || s.status !== 'awaiting_permission') return s || null;
+    s.status = 'running';
+    s.permissionRequest = null;
+    s.error = null;
+    s.pendingApproval = null;
+    s.liveStatus = s.locale === 'en' ? 'Looking at the page...' : '화면을 살펴보는 중...';
+    s.updatedAt = Date.now();
+    return s;
+  });
+
+  if (state?.status === 'running') {
+    await syncYogiTabGroup({
+      taskId: state.taskId,
+      tabId: state.activeTabId,
+      plan: tierCap.plan,
+      locale: state.locale,
+      teammate: state.teammate,
+      goal: state.goal,
       force: state.executionMode === 'background',
     });
     await pushStateToTab(state);
@@ -2626,6 +3201,7 @@ export async function clearConversation({ taskId, tabId } = {}) {
   const id = await resolveTargetTaskId(taskId, tabId);
   let clearedTabId = tabId;
   let clearedChildTabIds = [];
+  let clearedGroupId = null;
   if (id) {
     pendingLoopRestart.delete(id);
     loopControllers.get(id)?.abort();
@@ -2634,6 +3210,7 @@ export async function clearConversation({ taskId, tabId } = {}) {
       if (s) {
         clearedTabId = clearedTabId || s.activeTabId;
         clearedChildTabIds = Array.isArray(s.childTabIds) ? [...s.childTabIds] : [];
+        clearedGroupId = s.tabGroupId ?? null;
         delete store.tasksById[id];
       }
       for (const [k, v] of Object.entries(store.tabToTaskId)) {
@@ -2650,7 +3227,7 @@ export async function clearConversation({ taskId, tabId } = {}) {
   }
   for (const tid of tabsToCleanup) {
     await syncTabFaviconBadge(tid, { active: false });
-    await ungroupYogiTabIfIdle(tid);
+    await ungroupYogiTabIfIdle(tid, clearedGroupId);
   }
 }
 
@@ -2715,7 +3292,26 @@ export async function resolveApproval({ taskId, tabId, decision, option } = {}) 
         await pushStateToTab(paused);
         return paused;
       }
-      throw err;
+      const errMsg = String(err?.message || err || 'Action execution failed');
+      const errored = await mutateStore((store) => {
+        const s = store.tasksById[id];
+        if (!s) return null;
+        s.status = 'error';
+        s.error = errMsg;
+        s.liveStatus = s.locale === 'en' ? 'Action failed' : '실행 실패';
+        s.stepHistory.push({
+          step: s.stepsUsed,
+          tool: pending.pendingAction.tool,
+          outcome: 'error',
+          detail: errMsg.slice(0, 160),
+        });
+        s.updatedAt = Date.now();
+        return s;
+      });
+      await persistTaskToHistory(errored, { syncRemote: false });
+      await pushStateToTab(errored);
+      await maybeNotifyTaskEvent(errored, 'error', errMsg);
+      return errored;
     }
     await mutateStore((store) => {
       const s = store.tasksById[id];
@@ -2734,6 +3330,10 @@ export async function resolveApproval({ taskId, tabId, decision, option } = {}) 
         });
       }
       const actionUrl = s.lastPerceptionDigest?.url || s.tabUrl || '';
+      const isVaultFill = pending.pendingAction.tool === 'fill_vault_credential';
+      const safeReason = isVaultFill
+        ? (execRes.detail || 'Filled Yogi Vault credential')
+        : String(pending.pendingAction.args?.reason || '').slice(0, 120);
       const approvedEntry = {
         kind: pending.kind || 'approval',
         reasonCode: pending.reasonCode || null,
@@ -2742,7 +3342,7 @@ export async function resolveApproval({ taskId, tabId, decision, option } = {}) 
         origin: safeUrlOrigin(actionUrl),
         tool: String(pending.pendingAction.tool || '').trim().toLowerCase() || null,
         ref: String(pending.pendingAction.args?.ref || '').trim().toLowerCase() || null,
-        reason: String(pending.pendingAction.args?.reason || '').slice(0, 120),
+        reason: safeReason,
         approvedStep: s.stepsUsed,
         followUpBudget: pending.reasonCode === 'consequential_action' ? 1 : 0,
         approvedAt: Date.now(),
@@ -2758,9 +3358,9 @@ export async function resolveApproval({ taskId, tabId, decision, option } = {}) 
       s.stepHistory.push({
         step: s.stepsUsed,
         tool: pending.pendingAction.tool,
-        reason: pending.pendingAction.args?.reason || '',
+        reason: safeReason,
         outcome: execRes.outcome || 'changed',
-        detail: 'user_approved: ' + (execRes.detail || ''),
+        detail: isVaultFill ? (execRes.detail || 'Filled Yogi Vault credential') : ('user_approved: ' + (execRes.detail || '')),
       });
     });
   } else {
@@ -2801,6 +3401,16 @@ export async function resolveApproval({ taskId, tabId, decision, option } = {}) 
         question: pending.question,
         answer: answerText,
       });
+      if (pending.question) {
+        if (!Array.isArray(s.askedQuestions)) s.askedQuestions = [];
+        const normQ = String(pending.question).toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim();
+        s.askedQuestions.push({
+          question: pending.question,
+          normalized: normQ,
+          tokens: normQ ? normQ.split(/\s+/).filter(Boolean) : [],
+          answer: answerText,
+        });
+      }
       if (cleanReply) {
         s.messages.push({ role: 'user', text: cleanReply, ts: Date.now() });
       }
@@ -2869,10 +3479,12 @@ export function registerNavigationListeners() {
       await syncTabFaviconBadge(prevTabId, { active: false });
     }
     await syncYogiTabGroup({
+      taskId: matching.taskId,
       tabId: tab.id,
       plan: cachedConcurrencyCap.plan,
       locale: matching.locale,
       teammate: matching.teammate,
+      goal: matching.goal,
       force: matching.executionMode === 'background',
     });
     await broadcastTasks(matching.taskId);
@@ -2895,6 +3507,13 @@ export function registerNavigationListeners() {
         yogiTabGroupIdByWindow.delete(winId);
       }
     }
+    void mutateStore((st) => {
+      for (const s of Object.values(st.tasksById || {})) {
+        if (s && s.tabGroupId === group.id) {
+          s.tabGroupId = null;
+        }
+      }
+    }).catch(() => {});
   });
 
   const handleNavComplete = async (details) => {

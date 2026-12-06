@@ -118,8 +118,8 @@ function serializeWrite(fn) {
 
 function detectLocale(explicitLocale) {
   if (explicitLocale === 'en' || explicitLocale === 'ko') return explicitLocale;
-  const uiLang = globalThis.chrome?.i18n?.getUILanguage?.() || 'ko';
-  return /^en\b/i.test(uiLang) ? 'en' : 'ko';
+  const uiLang = globalThis.chrome?.i18n?.getUILanguage?.() || globalThis.navigator?.language || 'en';
+  return /^ko\b/i.test(uiLang) ? 'ko' : 'en';
 }
 
 function normalizeShape(rawShape, fallback = 'cursor') {

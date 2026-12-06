@@ -74,6 +74,18 @@ export function requestWakeWordCheck({ audioBase64, mimeType = 'audio/webm', loc
   );
 }
 
+export function requestVoicePreview({ voice = 'gentle', locale = 'ko', signal } = {}) {
+  return authenticatedPost(
+    API_PATH,
+    {
+      action: 'voice_preview',
+      voice,
+      locale,
+    },
+    { signal, timeout: 15_000 }
+  );
+}
+
 export function requestCheckout({
   tier = 'pro',
   months = 1,
@@ -82,6 +94,7 @@ export function requestCheckout({
   expectedPriceMinor,
   expectedBudgetKrw,
   applyExitOffer = false,
+  allowCycleSwitch = false,
 }) {
   return authenticatedPost(
     API_PATH,
@@ -94,6 +107,7 @@ export function requestCheckout({
       ...(expectedPriceMinor !== undefined ? { expectedPriceMinor } : {}),
       ...(expectedBudgetKrw !== undefined ? { expectedBudgetKrw } : {}),
       ...(applyExitOffer ? { applyExitOffer: true } : {}),
+      ...(allowCycleSwitch ? { allowCycleSwitch: true } : {}),
     },
     { timeout: 20_000 }
   );

@@ -75,22 +75,114 @@ export function checkDuplicateBeforeExecute(stepHistory, currentUrl, action, loc
   };
 }
 
-// Checks after a step whether the global 3-step no-progress circuit breaker should pause and ask user.
+function normalizeQuestionText(raw) {
+  return String(raw || '')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function tokenizeQuestion(normalized) {
+  if (!normalized) return new Set();
+  return new Set(normalized.split(/\s+/).filter(Boolean));
+}
+
+export function detectDuplicateQuestion(askedQuestions, newQuestion) {
+  const normNew = normalizeQuestionText(newQuestion);
+  if (!normNew) {
+    return { duplicate: false, isDuplicate: false, similarity: 0, matched: null, priorAnswer: '' };
+  }
+  const newTokens = tokenizeQuestion(normNew);
+  let maxSim = 0;
+
+  for (const item of Array.isArray(askedQuestions) ? askedQuestions : []) {
+    if (!item) continue;
+    const rawOld = typeof item === 'string' ? item : (item.normalized || item.question || '');
+    const normOld = normalizeQuestionText(rawOld);
+    if (!normOld) continue;
+
+    if (normNew === normOld) {
+      return {
+        duplicate: true,
+        isDuplicate: true,
+        similarity: 1,
+        matched: typeof item === 'object' ? item : { question: item, normalized: normOld },
+        priorAnswer: typeof item === 'object' ? String(item.answer || '') : '',
+      };
+    }
+
+    const oldTokens = item?.tokens instanceof Set
+      ? item.tokens
+      : (Array.isArray(item?.tokens) ? new Set(item.tokens) : tokenizeQuestion(normOld));
+    if (newTokens.size === 0 || oldTokens.size === 0) continue;
+
+    let intersection = 0;
+    for (const tok of newTokens) {
+      if (oldTokens.has(tok)) intersection += 1;
+    }
+    const union = newTokens.size + oldTokens.size - intersection;
+    const jaccard = union > 0 ? intersection / union : 0;
+    if (jaccard > maxSim) maxSim = jaccard;
+
+    if (jaccard >= 0.72) {
+      return {
+        duplicate: true,
+        isDuplicate: true,
+        similarity: jaccard,
+        matched: typeof item === 'object' ? item : { question: item, normalized: normOld },
+        priorAnswer: typeof item === 'object' ? String(item.answer || '') : '',
+      };
+    }
+  }
+
+  return {
+    duplicate: false,
+    isDuplicate: false,
+    similarity: maxSim,
+    matched: null,
+    priorAnswer: '',
+  };
+}
+
+// Checks after a step whether the no-progress circuit breaker should pause and ask user.
 export function evaluateCircuitBreaker(stepHistory, currentUrl, locale = 'ko') {
   const relevant = (stepHistory || []).filter((s) => !NON_PROGRESS_IGNORED_TOOLS.has(s.tool));
+  const urlKey = normalizeUrlKey(currentUrl);
+  const isNoProgressOnUrl = (s) => Boolean(
+    s &&
+    normalizeUrlKey(s.url) === urlKey &&
+    (s.outcome === 'no_change' || s.outcome === 'error' || s.outcome === 'blocked_loop')
+  );
+  const isKo = locale !== 'en';
+
+  if (relevant.length >= 2) {
+    const [s1, s2] = relevant.slice(-2);
+    if (
+      isNoProgressOnUrl(s1) &&
+      isNoProgressOnUrl(s2) &&
+      Boolean(s1.fingerprint && s1.fingerprint === s2.fingerprint)
+    ) {
+      return {
+        circuitOpen: true,
+        reason: 'duplicate_fingerprint',
+        pauseQuestion: isKo
+          ? '같은 동작이 연속으로 두 번 변화 없이 막혀 잠시 멈췄어요. 원하시는 위치나 다음 단계를 한마디로 알려주시거나 직접 한 번 눌러 주시면 바로 이어서 할게요.'
+          : 'Paused after 2 consecutive identical actions produced no visible change on this page. Give Yogi a quick hint or click the next control yourself, then tap Resume.',
+      };
+    }
+  }
+
   if (relevant.length < 3) return { circuitOpen: false };
 
   const last3 = relevant.slice(-3);
-  const urlKey = normalizeUrlKey(currentUrl);
-  const allSamePageNoProgress = last3.every(
-    (s) => normalizeUrlKey(s.url) === urlKey && (s.outcome === 'no_change' || s.outcome === 'error' || s.outcome === 'blocked_loop')
-  );
+  const allSamePageNoProgress = last3.every(isNoProgressOnUrl);
 
   if (!allSamePageNoProgress) return { circuitOpen: false };
 
-  const isKo = locale !== 'en';
   return {
     circuitOpen: true,
+    reason: 'three_no_progress',
     pauseQuestion: isKo
       ? '같은 화면에서 세 번 연속으로 변화가 없어 잠시 멈췄어요. 원하시는 위치나 다음 단계를 한마디로 알려주시거나 직접 한 번 눌러 주시면 바로 이어서 할게요.'
       : 'Paused after 3 consecutive steps with no visible change on this page. Give Yogi a quick hint or click the next control yourself, then tap Resume.',

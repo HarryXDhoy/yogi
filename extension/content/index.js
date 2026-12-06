@@ -663,6 +663,17 @@
       return true;
     }
 
+    if (msg.type === 'YOGI_FILL_VAULT') {
+      Promise.resolve(
+        Executor.fillVaultCredential
+          ? Executor.fillVaultCredential(msg)
+          : Executor.execute({ tool: 'fill_vault_credential', args: msg })
+      )
+        .then((res) => sendResponse({ ok: res?.outcome !== 'error', ...(res || {}) }))
+        .catch((err) => sendResponse({ ok: false, outcome: 'error', detail: err?.code || 'vault_fill_failed' }));
+      return true;
+    }
+
     if (msg.type === 'YOGI_VERIFY_FIELD') {
       Promise.resolve(Executor?.verifyField?.(msg))
         .then((res) => sendResponse(res || { verified: false, value: '' }))
@@ -697,15 +708,38 @@
     }
 
     if (msg.type === 'YOGI_CUSTOM_PET_UPDATED') {
-      const nextPet = msg.customPet ?? null;
+      const rawPet = msg.customPet ?? null;
       const nextChar = msg.character !== undefined ? msg.character : undefined;
       if (!teammateOverrideActive) {
         refreshCharacterFromStorage();
       }
+      if (rawPet && !rawPet.dataUrl && chrome.storage?.local?.get) {
+        Promise.resolve(chrome.storage.local.get(['yogiActiveCustomPet']))
+          .then((local) => {
+            const hydratedPet = local?.yogiActiveCustomPet || rawPet;
+            CompanionPanel.sync?.({
+              prefs: {
+                ...(nextChar !== undefined ? { character: nextChar } : {}),
+                customPet: hydratedPet,
+              },
+            });
+            sendResponse({ ok: true });
+          })
+          .catch(() => {
+            CompanionPanel.sync?.({
+              prefs: {
+                ...(nextChar !== undefined ? { character: nextChar } : {}),
+                customPet: rawPet,
+              },
+            });
+            sendResponse({ ok: true });
+          });
+        return true;
+      }
       CompanionPanel.sync?.({
         prefs: {
           ...(nextChar !== undefined ? { character: nextChar } : {}),
-          customPet: nextPet,
+          customPet: rawPet,
         },
       });
       sendResponse({ ok: true });

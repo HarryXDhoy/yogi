@@ -28,7 +28,7 @@ import {
   runWakeWordCheck,
   runWebSearch,
 } from './openai.mjs';
-import { mintRealtimeSession } from './realtime.mjs';
+import { mintRealtimeSession, runVoicePreview } from './realtime.mjs';
 
 const EXTENSION_ORIGIN = 'chrome-extension://pkdhonmhnimkehmfdklgkgjieaeiiolc';
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -163,6 +163,26 @@ function sanitizeStepDelta(raw) {
   return out;
 }
 
+function sanitizeVaultMatches(raw) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  for (const item of raw.slice(0, 8)) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    const id = typeof item.id === 'string' ? item.id.trim().slice(0, 128) : '';
+    const domain = typeof item.domain === 'string' ? item.domain.trim().slice(0, 255) : '';
+    if (!id || !domain) continue;
+    const label = typeof item.label === 'string' ? item.label.trim().slice(0, 120) : '';
+    const usernameHint = typeof item.usernameHint === 'string' ? item.usernameHint.trim().slice(0, 120) : '';
+    out.push({
+      id,
+      label,
+      domain,
+      usernameHint,
+    });
+  }
+  return out;
+}
+
 function validateObservation(obs) {
   if (!obs || typeof obs !== 'object' || Array.isArray(obs)) {
     throw problem(400, 'invalid', '현재 화면 정보가 누락되었어요.');
@@ -196,6 +216,10 @@ function validateObservation(obs) {
     : null;
   const viewportElementCount = sanitizeBoundedNonNegativeInt(obs.viewportElementCount, 1000);
   const stepNumber = sanitizeBoundedNonNegativeInt(obs.stepNumber, 2000);
+  const vaultMatches = sanitizeVaultMatches(obs.vaultMatches);
+  const scrollPercent = (typeof obs.scrollPercent === 'number' && Number.isFinite(obs.scrollPercent))
+    ? Math.max(0, Math.min(100, Math.round(obs.scrollPercent)))
+    : null;
 
   return {
     goal,
@@ -211,6 +235,9 @@ function validateObservation(obs) {
       ? { width: Number(obs.viewport.width) || 0, height: Number(obs.viewport.height) || 0 }
       : null,
     scroll: obs.scroll && typeof obs.scroll === 'object' ? obs.scroll : null,
+    ...(scrollPercent !== null ? { scrollPercent } : {}),
+    ...(typeof obs.canScrollDown === 'boolean' ? { canScrollDown: obs.canScrollDown } : {}),
+    ...(typeof obs.canScrollUp === 'boolean' ? { canScrollUp: obs.canScrollUp } : {}),
     activeModal: typeof obs.activeModal === 'string' ? obs.activeModal.slice(0, 300) : null,
     pageText: typeof obs.pageText === 'string' ? obs.pageText.slice(0, 6000) : '',
     ...(ariaTree ? { ariaTree } : {}),
@@ -218,6 +245,7 @@ function validateObservation(obs) {
     ...(obs.focusedRef !== undefined ? { focusedRef } : {}),
     ...(viewportElementCount !== null ? { viewportElementCount } : {}),
     ...(stepNumber !== null ? { stepNumber } : {}),
+    ...(vaultMatches.length ? { vaultMatches } : {}),
     elements,
     openTabs,
     stepHistory,
@@ -370,6 +398,7 @@ export function createHandler(env, send = fetch) {
     allowedOrigins.add('chrome-extension://' + storeId);
   }
   const wakeCheckHitsByUser = new Map();
+  const voicePreviewHitsByUser = new Map();
   const rawWakeCap = Number(env('YOGI_WAKE_CHECK_PER_MIN'));
   const wakeCheckPerMinuteCap = Number.isInteger(rawWakeCap) && rawWakeCap > 0 ? rawWakeCap : 20;
 
@@ -484,11 +513,11 @@ export function createHandler(env, send = fetch) {
             isPaid: status.isPaid,
             trial: status.trial,
             trialEligible: status.trialEligible,
-            billingMonths: status.billingMonths,
+            billingMonths: status.billingMonths ?? null,
             provider: status.provider || null,
             currency: status.currency || null,
             proUntil: status.proUntil,
-            cancelAtPeriodEnd: status.cancelAtPeriodEnd,
+            cancelAtPeriodEnd: Boolean(status.cancelAtPeriodEnd),
             customPetsEnabled: Boolean(status.customPetsEnabled ?? (status.plan === 'pro' || status.plan === 'max')),
             monthlyBudgetKrw,
             legacyProUpgradeAvailable,
@@ -812,6 +841,7 @@ export function createHandler(env, send = fetch) {
             p_provider: sale.provider,
             p_currency: sale.currency,
             p_price_minor: sale.priceMinor,
+            p_allow_cycle_switch: Boolean(body.allowCycleSwitch),
           });
           if (quote?.error === 'already_pro') {
             throw problem(409, 'already_pro', '이미 해당 유료 이용권을 사용 중이에요.');
@@ -1061,6 +1091,19 @@ export function createHandler(env, send = fetch) {
           return json(result);
         }
 
+        case 'voice_preview': {
+          const result = await runVoicePreview({
+            env,
+            send,
+            userId: user.userId,
+            voice: body.voice,
+            locale: body.locale,
+            signal: request.signal,
+            hitsByUser: voicePreviewHitsByUser,
+          });
+          return json(result);
+        }
+
         case 'wake_check': {
           enforceWakeCheckRateLimit(user.userId);
           const activeConfig = resolveOpenAIConfig(env, 'free') || resolveOpenAIConfig(env, 'pro');
@@ -1096,9 +1139,10 @@ export function createHandler(env, send = fetch) {
             throw problem(503, 'setup', '운영자가 OpenAI API 설정을 확인해야 해요.');
           }
 
-          const proPricingReady = Boolean(proConfig && pricingSchedule(env, proConfig.model));
-          const upperHold = proPricingReady ? reserveCostMicro(env, proConfig.model, 8000, 1600) : 0;
-          const minHold = proPricingReady ? reserveCostMicro(env, proConfig.model, 1, PRESERVED_PRICING.MIN_OUTPUT_TOKENS) : 1;
+          const proSearchModel = proConfig ? (proConfig.searchModel || proConfig.model) : null;
+          const proPricingReady = Boolean(proConfig && pricingSchedule(env, proSearchModel));
+          const upperHold = proPricingReady ? reserveCostMicro(env, proSearchModel, 8000, 1600) : 0;
+          const minHold = proPricingReady ? reserveCostMicro(env, proSearchModel, 1, PRESERVED_PRICING.MIN_OUTPUT_TOKENS) : 1;
 
           const reservation = await db.rpc('yogi_reserve_step', {
             p_user_id: user.userId,
@@ -1143,6 +1187,7 @@ export function createHandler(env, send = fetch) {
               config: activeConfig,
               query,
               locale,
+              searchContextSize: body.searchContextSize,
               billing: { settle, rollback },
               signal: request.signal,
             });

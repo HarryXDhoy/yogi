@@ -9,6 +9,7 @@ globalThis.YogiContent = globalThis.YogiContent || {};
 globalThis.YogiContent.Overlay = (() => {
   const SVG_NS = 'http://www.w3.org/2000/svg';
   const HEX_RE = /^#[0-9a-f]{6}$/i;
+  const STATUS_PILL_POS_KEY = 'yogiStatusPillPos';
   const COLOR_MAP = Object.freeze({
     coral: '#ef4444',
     yogi: '#885cf5',
@@ -57,8 +58,10 @@ globalThis.YogiContent.Overlay = (() => {
   let targetX = 0;
   let targetY = 0;
   let moveStartTs = 0;
-  let moveDur = 280;
+  let moveDur = 500;
   let isMoving = false;
+  let savedPillPos = null;
+  let arrivalResolvers = [];
 
   let leanDeg = 0;
   let leanVel = 0;
@@ -81,6 +84,19 @@ globalThis.YogiContent.Overlay = (() => {
 
   function easeOutCubic(t) {
     return 1 - Math.pow(1 - t, 3);
+  }
+
+  function easeInOutCubic(t) {
+    return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+  }
+
+  function resolveArrivalWaiters() {
+    if (!arrivalResolvers.length) return;
+    const list = arrivalResolvers;
+    arrivalResolvers = [];
+    for (const fn of list) {
+      try { fn(); } catch {}
+    }
   }
 
   function cubicBezierAt(p0, p1, p2, p3, t) {
@@ -219,8 +235,8 @@ globalThis.YogiContent.Overlay = (() => {
 
     if (isMoving) {
       const elapsed = now - moveStartTs;
-      const rawT = clamp(elapsed / moveDur, 0, 1);
-      const t = easeOutCubic(rawT);
+      const rawT = moveDur <= 0 ? 1 : clamp(elapsed / moveDur, 0, 1);
+      const t = easeInOutCubic(rawT);
       const nextX = cubicBezierAt(startX, ctrl1X, ctrl2X, targetX, t);
       const nextY = cubicBezierAt(startY, ctrl1Y, ctrl2Y, targetY, t);
       vx = (nextX - curX) / Math.max(dt * 60, 0.25);
@@ -233,6 +249,7 @@ globalThis.YogiContent.Overlay = (() => {
         curY = targetY;
         isMoving = false;
         avatarCtrl?.setGaze?.(0, 0);
+        resolveArrivalWaiters();
       } else {
         const speed = Math.hypot(vx, vy);
         if (speed > 0.2) {
@@ -269,6 +286,166 @@ globalThis.YogiContent.Overlay = (() => {
     animRafId = requestAnimationFrame(stepCursorPhysics);
   }
 
+  function clearPillDraggedPosition(el) {
+    if (!el) return;
+    delete el.dataset.dragged;
+    delete el.dataset.dragging;
+    el.removeAttribute?.('data-dragged');
+    el.removeAttribute?.('data-dragging');
+    el.style.left = '';
+    el.style.top = '';
+    el.style.right = '';
+    el.style.bottom = '';
+    el.style.transform = '';
+  }
+
+  function applySavedPillPosition(el, pos = savedPillPos) {
+    if (!el || !pos || !Number.isFinite(pos.xRatio) || !Number.isFinite(pos.yRatio)) return;
+    if (el === captionEl && captionEl.dataset.mode === 'voice') return;
+    const vw = window.innerWidth || 1200;
+    const vh = window.innerHeight || 900;
+    const rect = typeof el.getBoundingClientRect === 'function' ? el.getBoundingClientRect() : null;
+    const w = Math.max(120, Math.round(rect?.width || 280));
+    const h = Math.max(32, Math.round(rect?.height || 40));
+    const maxLeft = Math.max(8, vw - w - 8);
+    const maxTop = Math.max(8, vh - h - 8);
+    const x = clamp(Math.round(pos.xRatio * Math.max(1, vw - w)), 8, maxLeft);
+    let y = clamp(Math.round(pos.yRatio * Math.max(1, vh - h)), 8, maxTop);
+    if (el === captionEl && captionEl.dataset.mode !== 'voice' && pillEl?.dataset?.visible === 'true') {
+      const pillRect = typeof pillEl.getBoundingClientRect === 'function' ? pillEl.getBoundingClientRect() : null;
+      const parsedPillTop = parseFloat(pillEl.style.top);
+      const pillH = Math.max(32, Math.round(pillRect?.height || 40));
+      const pillTop = Number.isFinite(parsedPillTop)
+        ? Math.round(parsedPillTop)
+        : (Number.isFinite(pillRect?.top) && pillRect.height > 0 ? Math.round(pillRect.top) : y);
+      const belowY = Math.round(pillTop + pillH + 8);
+      const aboveY = Math.round(pillTop - h - 8);
+      if (belowY <= maxTop) {
+        y = clamp(belowY, 8, maxTop);
+      } else if (aboveY >= 8) {
+        y = clamp(aboveY, 8, maxTop);
+      } else {
+        y = clamp(belowY, 8, maxTop);
+      }
+    }
+    el.dataset.dragged = 'true';
+    el.setAttribute?.('data-dragged', 'true');
+    el.style.right = 'auto';
+    el.style.bottom = 'auto';
+    el.style.transform = 'none';
+    el.style.left = `${x}px`;
+    el.style.top = `${y}px`;
+  }
+
+  function clampDraggedPillToViewport(el) {
+    if (!el || el.dataset.dragged !== 'true') return;
+    if (el === captionEl && captionEl.dataset.mode === 'voice') return;
+    const vw = window.innerWidth || 1200;
+    const vh = window.innerHeight || 900;
+    const rect = typeof el.getBoundingClientRect === 'function' ? el.getBoundingClientRect() : null;
+    const w = Math.max(80, Math.round(rect?.width || 240));
+    const h = Math.max(28, Math.round(rect?.height || 40));
+    const curLeft = parseFloat(el.style.left);
+    const curTop = parseFloat(el.style.top);
+    if (Number.isFinite(curLeft) && Number.isFinite(curTop)) {
+      el.style.left = `${clamp(Math.round(curLeft), 8, Math.max(8, vw - w - 8))}px`;
+      el.style.top = `${clamp(Math.round(curTop), 8, Math.max(8, vh - h - 8))}px`;
+    } else if (savedPillPos) {
+      applySavedPillPosition(el, savedPillPos);
+    }
+  }
+
+  function attachStatusPillDrag(el, { isVoiceBlocked = false } = {}) {
+    if (!el) return;
+    let dragState = null;
+
+    el.addEventListener?.('pointerdown', (e) => {
+      if (isVoiceBlocked && el.dataset.mode === 'voice') return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      if (e.target?.closest?.('button')) return;
+      const rect = typeof el.getBoundingClientRect === 'function'
+        ? el.getBoundingClientRect()
+        : { left: Math.round(((window.innerWidth || 1200) - 280) / 2), top: 14, width: 280, height: 40 };
+      const vw = window.innerWidth || 1200;
+      const vh = window.innerHeight || 900;
+      const w = Math.max(80, Math.round(rect.width || 280));
+      const h = Math.max(28, Math.round(rect.height || 40));
+      const startLeft = clamp(Math.round(rect.left), 8, Math.max(8, vw - w - 8));
+      const startTop = clamp(Math.round(rect.top), 8, Math.max(8, vh - h - 8));
+      dragState = {
+        pointerId: e.pointerId,
+        startClientX: e.clientX,
+        startClientY: e.clientY,
+        startLeft,
+        startTop,
+        width: w,
+        height: h,
+        moved: false,
+      };
+      el.dataset.dragging = 'true';
+      el.setAttribute?.('data-dragging', 'true');
+      try { el.setPointerCapture?.(e.pointerId); } catch {}
+    });
+
+    el.addEventListener?.('pointermove', (e) => {
+      if (!dragState) return;
+      const dx = e.clientX - dragState.startClientX;
+      const dy = e.clientY - dragState.startClientY;
+      if (!dragState.moved && Math.hypot(dx, dy) < 2) return;
+      dragState.moved = true;
+      const vw = window.innerWidth || 1200;
+      const vh = window.innerHeight || 900;
+      const nextLeft = clamp(Math.round(dragState.startLeft + dx), 8, Math.max(8, vw - dragState.width - 8));
+      const nextTop = clamp(Math.round(dragState.startTop + dy), 8, Math.max(8, vh - dragState.height - 8));
+      dragState.lastLeft = nextLeft;
+      dragState.lastTop = nextTop;
+      el.dataset.dragged = 'true';
+      el.setAttribute?.('data-dragged', 'true');
+      el.style.right = 'auto';
+      el.style.bottom = 'auto';
+      el.style.transform = 'none';
+      el.style.left = `${nextLeft}px`;
+      el.style.top = `${nextTop}px`;
+    });
+
+    const endDrag = (e) => {
+      if (!dragState) return;
+      const finished = dragState;
+      dragState = null;
+      delete el.dataset.dragging;
+      el.removeAttribute?.('data-dragging');
+      try {
+        if (finished.pointerId !== undefined) el.releasePointerCapture?.(finished.pointerId);
+      } catch {}
+      if (finished.moved && Number.isFinite(finished.lastLeft) && Number.isFinite(finished.lastTop)) {
+        const vw = window.innerWidth || 1200;
+        const vh = window.innerHeight || 900;
+        const xRatio = clamp(finished.lastLeft / Math.max(1, vw - finished.width), 0, 1);
+        const yRatio = clamp(finished.lastTop / Math.max(1, vh - finished.height), 0, 1);
+        savedPillPos = { xRatio, yRatio };
+        globalThis.chrome?.storage?.local?.set?.({ [STATUS_PILL_POS_KEY]: savedPillPos })?.catch?.(() => {});
+        if (el === pillEl && captionEl?.dataset?.visible === 'true' && captionEl.dataset.mode !== 'voice') {
+          applySavedPillPosition(captionEl, savedPillPos);
+        }
+      }
+      void e;
+    };
+
+    el.addEventListener?.('pointerup', endDrag);
+    el.addEventListener?.('pointercancel', endDrag);
+
+    el.addEventListener?.('dblclick', (e) => {
+      if (isVoiceBlocked && el.dataset.mode === 'voice') return;
+      if (e.target?.closest?.('button')) return;
+      savedPillPos = null;
+      clearPillDraggedPosition(pillEl);
+      if (captionEl && captionEl.dataset.mode !== 'voice') {
+        clearPillDraggedPosition(captionEl);
+      }
+      globalThis.chrome?.storage?.local?.remove?.(STATUS_PILL_POS_KEY)?.catch?.(() => {});
+    });
+  }
+
   function mount(shadowRoot, { onInterrupt, onStop }) {
     root = shadowRoot;
     onInterruptCb = onInterrupt;
@@ -278,7 +455,9 @@ globalThis.YogiContent.Overlay = (() => {
     auraEl.className = 'yogi-aura';
 
     pillEl = document.createElement('div');
-    pillEl.className = 'yogi-takeover-pill';
+    pillEl.className = 'yogi-takeover-pill yogi-driving-pill';
+    pillEl.dataset.statusPill = 'true';
+    pillEl.setAttribute?.('data-status-pill', 'true');
     pillEl.innerHTML = `
       <span class="gb-dots"><i></i><i></i><i></i></span>
       <span class="yogi-takeover-text">요기가 작업 중 · Esc 또는 중지 버튼으로 바로 멈춤</span>
@@ -300,7 +479,7 @@ globalThis.YogiContent.Overlay = (() => {
     annotationSvg.setAttribute('class', 'yogi-annotation-layer');
     annotationSvg.setAttribute('aria-hidden', 'true');
 
-    // Crisp Floating Dark Bottom-Center Subtitle Pill
+    // Crisp Floating Top-Center Status Pill (Voice subtitles switch to bottom-center via data-mode="voice")
     captionEl = document.createElement('div');
     captionEl.className = 'yogi-caption-pill';
     captionEl.innerHTML = `
@@ -312,6 +491,31 @@ globalThis.YogiContent.Overlay = (() => {
     captionEl.querySelector('.yogi-caption-close').addEventListener('click', () => {
       hideVoiceSubtitle();
       clearAnnotations();
+    });
+
+    attachStatusPillDrag(pillEl, { isVoiceBlocked: false });
+    attachStatusPillDrag(captionEl, { isVoiceBlocked: true });
+
+    Promise.resolve()
+      .then(() => globalThis.chrome?.storage?.local?.get?.([STATUS_PILL_POS_KEY]))
+      .then((res) => {
+        const pos = res?.[STATUS_PILL_POS_KEY];
+        if (pos && Number.isFinite(pos.xRatio) && Number.isFinite(pos.yRatio)) {
+          savedPillPos = {
+            xRatio: clamp(pos.xRatio, 0, 1),
+            yRatio: clamp(pos.yRatio, 0, 1),
+          };
+          applySavedPillPosition(pillEl, savedPillPos);
+          if (captionEl?.dataset?.visible === 'true' && captionEl.dataset.mode !== 'voice') {
+            applySavedPillPosition(captionEl, savedPillPos);
+          }
+        }
+      })
+      .catch(() => {});
+
+    window.addEventListener?.('resize', () => {
+      clampDraggedPillToViewport(pillEl);
+      clampDraggedPillToViewport(captionEl);
     });
 
     // High-visibility Customizable Living Yogi Cursor
@@ -419,6 +623,12 @@ globalThis.YogiContent.Overlay = (() => {
     syncCursorSvgClass();
 
     if (isDriving) {
+      if (pillEl && savedPillPos) {
+        applySavedPillPosition(pillEl, savedPillPos);
+        if (captionEl?.dataset?.visible === 'true' && captionEl.dataset.mode !== 'voice') {
+          applySavedPillPosition(captionEl, savedPillPos);
+        }
+      }
       if (subtitlesEnabled && liveStatusText && !voiceSubtitleActive) {
         showCaption(liveStatusText, { isExplicitAnnotation: false });
       }
@@ -478,6 +688,7 @@ globalThis.YogiContent.Overlay = (() => {
 
     if (prefersReducedMotion() || typeof requestAnimationFrame !== 'function') {
       isMoving = false;
+      moveDur = 0;
       curX = destX;
       curY = destY;
       targetX = destX;
@@ -486,6 +697,7 @@ globalThis.YogiContent.Overlay = (() => {
       leanVel = 0;
       avatarCtrl?.setGaze?.(0, 0);
       applyCursorTransforms(1, 1);
+      resolveArrivalWaiters();
       return;
     }
 
@@ -495,11 +707,13 @@ globalThis.YogiContent.Overlay = (() => {
 
     if (dist < 1.5) {
       isMoving = false;
+      moveDur = 500;
       curX = destX;
       curY = destY;
       targetX = destX;
       targetY = destY;
       applyCursorTransforms(1, 1);
+      resolveArrivalWaiters();
       return;
     }
 
@@ -507,7 +721,7 @@ globalThis.YogiContent.Overlay = (() => {
     startY = curY;
     targetX = destX;
     targetY = destY;
-    moveDur = clamp(Math.round(220 + dist * 0.24), 220, 420);
+    moveDur = clamp(Math.round(460 + dist * 0.45), 500, 920);
     moveStartTs = performance.now();
     isMoving = true;
 
@@ -699,6 +913,7 @@ globalThis.YogiContent.Overlay = (() => {
     if (!clean) return;
     clearVoiceSubtitleTimer();
     voiceSubtitleActive = true;
+    clearPillDraggedPosition(captionEl);
     const isSpeaking = String(Boolean(speaking && !done));
     captionEl.dataset.mode = 'voice';
     captionEl.dataset.speaking = isSpeaking;
@@ -751,6 +966,9 @@ globalThis.YogiContent.Overlay = (() => {
     explicitAnnotationCaption = Boolean(isExplicitAnnotation);
     captionTextEl.textContent = text;
     captionEl.dataset.visible = 'true';
+    if (savedPillPos && captionEl.dataset.mode !== 'voice') {
+      applySavedPillPosition(captionEl, savedPillPos);
+    }
   }
 
   function clearAnnotations() {
@@ -785,9 +1003,32 @@ globalThis.YogiContent.Overlay = (() => {
     cursorHasPlaced = false;
     leanDeg = 0;
     leanVel = 0;
+    resolveArrivalWaiters();
     applyCursorTransforms(1, 1);
     if (ringEl) ringEl.dataset.visible = 'false';
     if (cursorEl) cursorEl.dataset.visible = 'false';
+  }
+
+  function getLastMoveDuration() {
+    return prefersReducedMotion() ? 0 : moveDur;
+  }
+
+  function waitForCursorSettle() {
+    if (!isMoving || prefersReducedMotion() || typeof requestAnimationFrame !== 'function') {
+      return Promise.resolve();
+    }
+    const maxWait = clamp(moveDur + 40, 120, 960);
+    return new Promise((resolve) => {
+      let done = false;
+      const finish = () => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        resolve();
+      };
+      const timer = setTimeout(finish, maxWait);
+      arrivalResolvers.push(finish);
+    });
   }
 
   return Object.freeze({
@@ -806,5 +1047,8 @@ globalThis.YogiContent.Overlay = (() => {
     clearAnnotations,
     pulseClick,
     hideCursor,
+    getLastMoveDuration,
+    waitForCursorSettle,
+    easeInOutCubic,
   });
 })();

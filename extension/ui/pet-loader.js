@@ -807,6 +807,36 @@
     });
   }
 
+  function stripPetPayload(pet) {
+    if (!pet || typeof pet !== 'object') return null;
+    return {
+      id: pet.id || null,
+      name: pet.name || '',
+      mode: pet.mode || 'image',
+      updatedAt: pet.updatedAt || Date.now(),
+    };
+  }
+
+  async function ensureLegacyPetTrimmed(pet) {
+    if (!pet || pet.mode !== 'spritesheet' || !pet.dataUrl || pet.statesTrimmed === true) {
+      return pet;
+    }
+    const trimmed = await trimPetSpriteStates(pet).catch(() => pet);
+    if (trimmed && trimmed.statesTrimmed === true) {
+      try {
+        const db = await openDb();
+        await new Promise((resolve, reject) => {
+          const tx = db.transaction(STORE_NAME, 'readwrite');
+          tx.objectStore(STORE_NAME).put(trimmed);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error);
+        });
+        db.close();
+      } catch {}
+    }
+    return trimmed || pet;
+  }
+
   async function mirrorActivePetToStorageAndBg(pet) {
     let storageErr = null;
     if (global.chrome?.storage?.local) {
@@ -824,10 +854,17 @@
 
     if (typeof global.chrome?.runtime?.sendMessage === 'function') {
       try {
-        await global.chrome.runtime.sendMessage({
-          type: 'YOGI_CUSTOM_PET_CHANGED',
-          pet: pet || null,
-        });
+        const meta = stripPetPayload(pet);
+        await Promise.race([
+          Promise.resolve(global.chrome.runtime.sendMessage({
+            type: 'YOGI_CUSTOM_PET_CHANGED',
+            pet: meta,
+            petId: meta?.id || null,
+            updatedAt: Date.now(),
+            cleared: !meta,
+          })),
+          new Promise((resolve) => setTimeout(resolve, 250)),
+        ]);
       } catch (err) {
         console.warn?.('[YogiPetLoader] Failed to notify background of custom pet change:', err);
       }
@@ -839,8 +876,9 @@
   }
 
   async function savePetToStore(pet) {
+    const prepared = await ensureLegacyPetTrimmed(pet);
     const petToSave = {
-      ...pet,
+      ...prepared,
       updatedAt: Date.now(),
     };
     try {
@@ -871,15 +909,23 @@
         req.onerror = () => reject(req.error);
       });
       db.close();
-      return rows.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+      const sorted = rows.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+      const trimmedRows = [];
+      for (const row of sorted) {
+        trimmedRows.push(await ensureLegacyPetTrimmed(row));
+      }
+      return trimmedRows;
     } catch {
       const res = await global.chrome?.storage?.local?.get(ACTIVE_STORAGE_KEY).catch(() => null);
-      return res?.[ACTIVE_STORAGE_KEY] ? [res[ACTIVE_STORAGE_KEY]] : [];
+      if (!res?.[ACTIVE_STORAGE_KEY]) return [];
+      const row = await ensureLegacyPetTrimmed(res[ACTIVE_STORAGE_KEY]);
+      return [row];
     }
   }
 
   async function setActivePet(pet) {
-    const nextPet = pet ? { ...pet, updatedAt: pet.updatedAt || Date.now() } : null;
+    const prepared = pet ? await ensureLegacyPetTrimmed(pet) : null;
+    const nextPet = prepared ? { ...prepared, updatedAt: prepared.updatedAt || Date.now() } : null;
     await mirrorActivePetToStorageAndBg(nextPet);
     return nextPet;
   }
@@ -887,7 +933,13 @@
   async function getActivePet() {
     try {
       const res = await global.chrome?.storage?.local?.get(ACTIVE_STORAGE_KEY);
-      return res?.[ACTIVE_STORAGE_KEY] || null;
+      const raw = res?.[ACTIVE_STORAGE_KEY] || null;
+      if (!raw) return null;
+      const trimmed = await ensureLegacyPetTrimmed(raw);
+      if (trimmed && trimmed.statesTrimmed && !raw.statesTrimmed) {
+        await global.chrome?.storage?.local?.set?.({ [ACTIVE_STORAGE_KEY]: trimmed }).catch(() => {});
+      }
+      return trimmed;
     } catch {
       return null;
     }
@@ -929,6 +981,7 @@
     parsePetJson,
     parsePetZipBuffer,
     parseUploadedFiles,
+    stripPetPayload,
     savePetToStore,
     listStoredPets,
     setActivePet,

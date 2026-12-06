@@ -10,7 +10,7 @@
   <link rel="stylesheet" href="sidepanel.css">
 </head>
 <body class="gb-root">
-  <div class="sp-shell">
+  <div class="sp-shell" id="spShell" data-rail-collapsed="true">
     <!-- Grok-Bot Left Vertical Teammate Rail -->
     <aside class="sp-rail" id="spTeammateRail" aria-label="Yogi teammates">
       <div class="sp-rail-list" id="spRailList"></div>
@@ -27,7 +27,10 @@
     <!-- Grok-Bot Persistent Teammate Creator / Editor Drawer -->
     <section class="sp-tm-creator gb-enter" id="spTeammateCreator" role="dialog" aria-modal="true" aria-label="New Yogi teammate" hidden>
       <div class="sp-tm-creator-head">
-        <strong class="sp-tm-creator-title" id="spTmCreatorTitle" data-i18n="teammateCreatorTitle">새 요기 팀메이트</strong>
+        <div class="sp-tm-creator-title-wrap">
+          <strong class="sp-tm-creator-title" id="spTmCreatorTitle" data-i18n="teammateCreatorTitle">새 요기 팀메이트</strong>
+          <button type="button" class="gb-info-btn" data-info-key="teammates" aria-label="Details">?</button>
+        </div>
         <button type="button" class="gb-icon-btn sp-tab-picker-close" id="spTmCloseBtn" aria-label="Close">×</button>
       </div>
       <div class="sp-tm-creator-body">
@@ -195,6 +198,7 @@
               <span class="sp-wakeword-dot" aria-hidden="true"></span>
               <span id="spWakeWordLabel">웨이크워드 꺼짐</span>
             </button>
+            <button type="button" class="gb-info-btn" id="spWakeWordInfoBtn" data-info-key="wakeWord" aria-label="Details">?</button>
           </div>
           <span class="sp-bg-quota-hint" id="spBgQuotaHint" hidden></span>
         </div>
@@ -216,6 +220,7 @@
   <script src="i18n/index.js"></script>
   <script src="ui/markdown.js"></script>
   <script src="ui/theme-sync.js"></script>
+  <script src="ui/info-popover.js"></script>
   <script src="content/confetti.js"></script>
   <script src="content/pet-renderer.js"></script>
   <script src="ui/paywall.js"></script>

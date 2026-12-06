@@ -6,36 +6,188 @@ body {
 }
 
 .settings-shell {
-  max-width: 820px;
+  max-width: 1020px;
   margin: 0 auto;
-  padding: 36px 24px 64px;
+  padding: 28px 24px 64px;
 }
 
-.settings-header {
+.settings-layout {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+}
+
+/* ==================== Left Sticky ChatGPT-Style Sidebar ==================== */
+.settings-sidebar {
+  position: sticky;
+  top: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 12px;
+  border-radius: 20px;
+  background: var(--gb-bg-ivory);
+  border: 0.5px solid var(--gb-border-default);
+  box-shadow: var(--gb-shadow-card);
+}
+
+.settings-sidebar-brand {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  margin-bottom: 24px;
+  gap: 10px;
+  padding: 2px 4px;
 }
 
-.settings-brand {
-  display: flex;
-  align-items: center;
-  gap: 14px;
+.settings-sidebar-title {
+  min-width: 0;
 }
 
-.settings-brand h1 {
+.settings-sidebar-title h1 {
   margin: 0;
-  font-size: 24px;
-  font-weight: 550;
+  font-size: 16px;
+  font-weight: 650;
   letter-spacing: -0.02em;
+  line-height: 1.25;
 }
 
-.settings-brand p {
-  margin: 3px 0 0;
+.settings-sidebar-title p {
+  margin: 2px 0 0;
+  font-size: 11.5px;
+  color: var(--gb-ink-secondary);
+  line-height: 1.35;
+}
+
+.settings-search-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.settings-search-icon {
+  position: absolute;
+  left: 10px;
+  color: var(--gb-ink-tertiary);
+  pointer-events: none;
+}
+
+.settings-search-input {
+  width: 100%;
+  height: 34px;
+  padding: 0 28px 0 30px;
+  border-radius: var(--gb-radius-pill);
+  border: 0.5px solid var(--gb-border-control);
+  background: var(--gb-bg-elevated);
+  color: var(--gb-ink-primary);
+  font-family: inherit;
+  font-size: 12.5px;
+  outline: 0;
+  transition: border-color var(--gb-dur-micro) var(--gb-ease), box-shadow var(--gb-dur-micro) var(--gb-ease);
+}
+
+.settings-search-input:focus {
+  border-color: var(--gb-accent-yogi);
+  box-shadow: 0 0 0 3px var(--gb-accent-yogi-glow);
+}
+
+.settings-search-input::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+}
+
+.settings-search-clear {
+  position: absolute;
+  right: 6px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 0;
+  background: var(--gb-bg-card-subtle);
+  color: var(--gb-ink-secondary);
+  font-size: 13px;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.settings-search-clear[hidden] {
+  display: none;
+}
+
+.settings-search-clear:hover {
+  background: var(--gb-bg-hover);
+  color: var(--gb-ink-primary);
+}
+
+.settings-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.settings-nav-btn {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 9px 11px;
+  border-radius: 12px;
+  border: 0;
+  background: transparent;
+  color: var(--gb-ink-secondary);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 550;
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background var(--gb-dur-micro) var(--gb-ease), color var(--gb-dur-micro) var(--gb-ease);
+}
+
+.settings-nav-btn:hover {
+  background: var(--gb-bg-hover);
+  color: var(--gb-ink-primary);
+}
+
+.settings-nav-btn[aria-selected="true"] {
+  background: var(--gb-bg-elevated);
+  color: var(--gb-ink-primary);
+  font-weight: 650;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
+}
+
+.settings-nav-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: transparent;
+  flex: none;
+  transition: background var(--gb-dur-micro) var(--gb-ease);
+}
+
+.settings-nav-btn[aria-selected="true"] .settings-nav-dot {
+  background: var(--gb-accent-yogi);
+}
+
+.settings-sidebar-status {
+  min-height: 24px;
+  display: flex;
+  align-items: center;
+}
+
+.settings-content {
+  min-width: 0;
+}
+
+.settings-search-empty {
+  padding: 28px 20px;
+  border-radius: 20px;
+  background: var(--gb-bg-ivory);
+  border: 0.5px solid var(--gb-border-default);
+  text-align: center;
   font-size: 13.5px;
   color: var(--gb-ink-secondary);
+  margin-bottom: 16px;
 }
 
 .settings-grid {
@@ -48,8 +200,25 @@ body {
   background: var(--gb-bg-ivory);
   border: 0.5px solid var(--gb-border-default);
   border-radius: 24px;
-  padding: 24px 26px;
+  padding: 22px 24px;
   box-shadow: var(--gb-shadow-card);
+}
+
+.settings-card[hidden],
+.settings-card[data-active="false"] {
+  display: none;
+}
+
+.settings-shell[data-searching="true"] .settings-card {
+  display: block;
+}
+
+.settings-shell[data-searching="true"] .settings-card[data-search-match="false"] {
+  display: none;
+}
+
+[data-settings-row][data-search-match="false"] {
+  display: none !important;
 }
 
 .card-head {
@@ -59,10 +228,25 @@ body {
   gap: 12px;
 }
 
+.card-title-row,
+.pref-label-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.card-sub-line {
+  margin: 4px 0 0;
+  font-size: 12.5px;
+  color: var(--gb-ink-secondary);
+  line-height: 1.4;
+}
+
 .card-head h2 {
   margin: 0;
   font-size: 17px;
-  font-weight: 550;
+  font-weight: 600;
   letter-spacing: -0.015em;
 }
 
@@ -77,7 +261,8 @@ body {
 .account-signed-out p {
   margin: 0;
   color: var(--gb-ink-secondary);
-  max-width: 44ch;
+  max-width: 46ch;
+  font-size: 13px;
 }
 
 .profile-row {
@@ -135,7 +320,7 @@ body {
   color: var(--gb-ink-secondary);
 }
 
-/* v2.6 Weekly + Monthly Credit Gauges & Extra Credit Top-Up Box */
+/* Weekly + Monthly Credit Gauges & Extra Credit Top-Up Box */
 .allowance-sub-block {
   margin-top: 12px;
   padding-top: 12px;
@@ -176,6 +361,51 @@ body {
 .extra-credits-meta {
   display: inline-flex;
   align-items: center;
+  gap: 8px;
+}
+
+/* Monthly <-> Annual Billing Cycle Switch Box */
+.cycle-switch-box {
+  background: var(--gb-bg-elevated);
+  border: 0.5px solid var(--gb-border-default);
+  border-radius: var(--gb-radius-card);
+  padding: 14px 16px;
+  margin-bottom: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cycle-switch-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cycle-switch-title {
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.cycle-switch-desc,
+.cycle-switch-hint {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--gb-ink-secondary);
+}
+
+.cycle-switch-groble {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cycle-switch-actions {
+  display: flex;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
@@ -287,7 +517,7 @@ body {
   display: flex;
   align-items: flex-start;
   gap: 12px;
-  padding: 14px 16px;
+  padding: 12px 14px;
   border-radius: var(--gb-radius-card);
   background: var(--gb-bg-elevated);
   border: 0.5px solid var(--gb-border-hairline);
@@ -322,11 +552,18 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding: 10px 0;
+  padding: 11px 0;
 }
 
 .pref-row + .pref-row {
   border-top: 0.5px solid var(--gb-border-hairline);
+}
+
+.voice-picker-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
 }
 
 .gb-select {
@@ -366,6 +603,151 @@ body {
   background: var(--gb-bg-elevated);
   color: var(--gb-ink-primary);
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.1);
+}
+
+/* ==================== Yogi Vault Tab ==================== */
+.vault-badge-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+  flex-wrap: wrap;
+}
+
+.vault-security-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: var(--gb-radius-pill);
+  background: var(--gb-success-soft);
+  color: var(--gb-success);
+  font-size: 11.5px;
+  font-weight: 650;
+}
+
+.vault-toast {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--gb-accent-yogi);
+}
+
+.vault-form {
+  background: var(--gb-bg-elevated);
+  border: 0.5px solid var(--gb-border-default);
+  border-radius: var(--gb-radius-card);
+  padding: 16px;
+  margin-bottom: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.vault-form[hidden] {
+  display: none;
+}
+
+.vault-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.vault-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--gb-ink-secondary);
+}
+
+.vault-form-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.vault-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.vault-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--gb-bg-elevated);
+  border: 0.5px solid var(--gb-border-hairline);
+}
+
+.vault-item-main {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.vault-item-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.vault-item-label {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--gb-ink-primary);
+}
+
+.vault-domain-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: var(--gb-radius-pill);
+  background: var(--gb-accent-yogi-soft);
+  color: var(--gb-accent-yogi);
+  font-family: var(--gb-font-mono);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.vault-item-sub {
+  font-size: 12px;
+  color: var(--gb-ink-secondary);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.vault-item-mask {
+  font-family: var(--gb-font-mono);
+  letter-spacing: 0.08em;
+  color: var(--gb-ink-tertiary);
+}
+
+.vault-item-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
+.vault-empty {
+  padding: 22px 14px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--gb-ink-secondary);
+  background: var(--gb-bg-elevated);
+  border-radius: 14px;
+  border: 0.5px dashed var(--gb-border-control);
 }
 
 .help-row {
@@ -536,7 +918,8 @@ kbd {
 .settings-card a:focus-visible,
 .settings-card select:focus-visible,
 .settings-portal-btn:focus-visible,
-.settings-footer a:focus-visible {
+.settings-footer a:focus-visible,
+.settings-nav-btn:focus-visible {
   outline: 2px solid var(--gb-accent-yogi);
   outline-offset: 2px;
   box-shadow: 0 0 0 3px var(--gb-accent-yogi-glow);
@@ -547,18 +930,44 @@ kbd {
 }
 
 .settings-footer {
-  margin-top: 24px;
-  padding-top: 16px;
+  margin-top: 20px;
+  padding-top: 14px;
   border-top: 0.5px solid var(--gb-border-hairline);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: center;
-  gap: 8px 14px;
+  justify-content: flex-start;
+  gap: 8px 12px;
 }
 
-@media (max-width: 720px) {
-  .plans-compare {
+@media (max-width: 759px) {
+  .settings-shell {
+    padding: 16px 14px 48px;
+  }
+  .settings-layout {
+    grid-template-columns: 1fr;
+    gap: 14px;
+  }
+  .settings-sidebar {
+    position: static;
+    padding: 12px;
+  }
+  .settings-nav {
+    flex-direction: row;
+    overflow-x: auto;
+    padding-bottom: 2px;
+    scrollbar-width: none;
+  }
+  .settings-nav::-webkit-scrollbar {
+    display: none;
+  }
+  .settings-nav-btn {
+    width: auto;
+    flex: none;
+    padding: 7px 12px;
+  }
+  .plans-compare,
+  .vault-form-grid {
     grid-template-columns: 1fr;
   }
   .pref-row {
@@ -567,7 +976,7 @@ kbd {
   }
 }
 
-/* v2.6 Slice 3: Custom Pet Drag-and-Drop Zone */
+/* Custom Pet Drag-and-Drop Zone */
 .cs-pets-box {
   transition: border-color 160ms ease, background 160ms ease, box-shadow 160ms ease;
 }

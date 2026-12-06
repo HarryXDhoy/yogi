@@ -191,10 +191,12 @@ globalThis.YogiContent.Observer = (() => {
     const tag = el.tagName.toLowerCase();
     if (tag === 'input' || tag === 'textarea') {
       if (['button', 'submit', 'reset'].includes((el.type || '').toLowerCase()) && el.value) return cleanText(el.value);
-      return cleanText(el.placeholder || el.title || el.name || '');
+      return cleanText(el.placeholder || el.getAttribute?.('aria-placeholder') || el.getAttribute?.('data-placeholder') || el.title || el.name || '');
     }
     const text = cleanText(el.innerText || el.textContent || '');
     if (text) return text;
+    const ariaPlaceholder = el.getAttribute?.('aria-placeholder') || el.getAttribute?.('data-placeholder');
+    if (ariaPlaceholder) return cleanText(ariaPlaceholder);
     const imgAlt = el.querySelector?.('img[alt]')?.getAttribute?.('alt') ||
       el.querySelector?.('svg title')?.textContent;
     return cleanText(imgAlt || el.title || el.getAttribute?.('name') || '');
@@ -511,13 +513,17 @@ globalThis.YogiContent.Observer = (() => {
     return false;
   }
 
-  function extractVisibleText() {
-    const walker = document.createTreeWalker(document.body || document.documentElement, NodeFilter.SHOW_TEXT, {
+  function collectTextFromRoot(rootEl, maxChars = 5400, skipChrome = false) {
+    if (!rootEl) return '';
+    const walker = document.createTreeWalker(rootEl, NodeFilter.SHOW_TEXT, {
       acceptNode(node) {
         const parent = node.parentElement;
         if (!parent) return NodeFilter.FILTER_REJECT;
         if (isInsideYogiHost(parent)) return NodeFilter.FILTER_REJECT;
-        if (parent.closest('script, style, noscript, template, input, textarea, [contenteditable="true"], [contenteditable=""], [contenteditable="plaintext-only"]')) {
+        if (parent.closest?.('script, style, noscript, template, input, textarea, [contenteditable="true"], [contenteditable=""], [contenteditable="plaintext-only"]')) {
+          return NodeFilter.FILTER_REJECT;
+        }
+        if (skipChrome && parent.closest?.('nav, footer, [role="navigation"], [role="contentinfo"]')) {
           return NodeFilter.FILTER_REJECT;
         }
         const t = node.nodeValue?.trim();
@@ -530,13 +536,33 @@ globalThis.YogiContent.Observer = (() => {
     const parts = [];
     let total = 0;
     let n;
-    while ((n = walker.nextNode()) && total < 5400) {
+    while ((n = walker.nextNode()) && total < maxChars) {
       const chunk = n.nodeValue.replace(/\s+/g, ' ').trim();
       if (!chunk) continue;
       parts.push(chunk);
       total += chunk.length + 1;
     }
-    return parts.join(' ').slice(0, 5400);
+    return parts.join(' ').slice(0, maxChars);
+  }
+
+  function extractVisibleText() {
+    const mainEl = document.querySelector?.('main, article, [role="main"]');
+    const chunks = [];
+    if (mainEl && !isInsideYogiHost(mainEl)) {
+      const mainText = collectTextFromRoot(mainEl, 4000, false);
+      if (mainText) chunks.push(mainText);
+    }
+    const remaining = 5400 - chunks.join(' ').length;
+    if (remaining > 200) {
+      const bodyText = collectTextFromRoot(document.body || document.documentElement, 5400, Boolean(mainEl));
+      if (bodyText) {
+        if (!chunks.length) return bodyText.slice(0, 5400);
+        if (!chunks[0].includes(bodyText.slice(0, 80))) {
+          chunks.push(bodyText.slice(0, remaining));
+        }
+      }
+    }
+    return chunks.join(' ').slice(0, 5400);
   }
 
   function buildCandidateRecord(el, doc, win, frameOffset, fIdx, vis, modalInfo, domOrder, vh, vw) {
@@ -588,8 +614,20 @@ globalThis.YogiContent.Observer = (() => {
     if (fIdx > 0) item.frame = fIdx;
     if (tag === 'input') item.inputType = inputType || 'text';
     if (el.getAttribute?.('name')) item.name = cleanText(el.getAttribute('name'), 40);
-    if (el.getAttribute?.('placeholder')) item.placeholder = cleanText(el.getAttribute('placeholder'), 60);
+    const rawPh = el.getAttribute?.('placeholder') || el.getAttribute?.('aria-placeholder') || el.getAttribute?.('data-placeholder');
+    if (rawPh) item.placeholder = cleanText(rawPh, 60);
     if (el.getAttribute?.('autocomplete')) item.autocomplete = cleanText(el.getAttribute('autocomplete'), 32);
+
+    const composerHay = [label, item.placeholder, item.name, el.getAttribute?.('aria-label')].filter(Boolean).join(' ');
+    const isComposer = Boolean(
+      editable &&
+      (
+        ceFlag ||
+        tag === 'textarea' ||
+        role === 'textbox' && /message|chat|reply|comment|composer|prompt|메시지|채팅|답장|댓글|입력창|물어보/i.test(composerHay)
+      )
+    );
+    if (isComposer) item.composer = true;
 
     // Action-preview metadata
     if (tag === 'a' && el.getAttribute?.('href')) {
@@ -669,6 +707,7 @@ globalThis.YogiContent.Observer = (() => {
     }
     parts.push(`[ref=${item.ref}]`);
     if (item.editable) parts.push('[editable]');
+    if (item.composer) parts.push('[composer]');
     if (item.placeholder && item.placeholder !== item.label) {
       parts.push(`[placeholder="${escapeYamlText(item.placeholder, 40)}"]`);
     }
@@ -1283,19 +1322,30 @@ globalThis.YogiContent.Observer = (() => {
 
     const activeModal = modalInfo.el ? cleanText(modalInfo.el.innerText, 240) : null;
 
+    const scrollY = Math.round(window.scrollY || 0);
+    const scrollHeight = Math.round(document.documentElement?.scrollHeight || document.body?.scrollHeight || 0);
+    const viewportHeight = Math.round(window.innerHeight || 0);
+    const maxScroll = Math.max(0, scrollHeight - viewportHeight);
+    const scrollPercent = maxScroll > 0 ? Math.min(100, Math.max(0, Math.round((scrollY / maxScroll) * 100))) : 0;
+    const canScrollUp = scrollY > 4;
+    const canScrollDown = maxScroll > 4 && scrollY < maxScroll - 4;
+
     return {
       url: location.href,
       title: document.title || '',
       viewport: {
         width: Math.round(window.innerWidth || 0),
-        height: Math.round(window.innerHeight || 0),
+        height: viewportHeight,
       },
       scroll: {
-        x: Math.round(window.scrollX),
-        y: Math.round(window.scrollY),
-        height: Math.round(document.documentElement.scrollHeight),
-        viewportHeight: Math.round(window.innerHeight),
+        x: Math.round(window.scrollX || 0),
+        y: scrollY,
+        height: scrollHeight,
+        viewportHeight,
       },
+      scrollPercent,
+      canScrollDown,
+      canScrollUp,
       hasCanvas: Boolean(document.querySelector('canvas, [role="application"]')),
       activeModal,
       focusedRef,

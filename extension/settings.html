@@ -10,301 +10,454 @@
   <link rel="stylesheet" href="settings.css">
 </head>
 <body class="gb-root">
-  <div class="settings-shell">
-    <header class="settings-header">
-      <div class="settings-brand">
-        <svg class="yogi-brand-mark" width="32" height="32" viewBox="0 0 32 32" fill="none" role="img" aria-label="Yogi" style="flex:none;filter:drop-shadow(0 4px 10px var(--gb-accent-yogi-glow))">
-          <defs>
-            <linearGradient id="yogiBrandGradSettings" x1="15%" y1="10%" x2="85%" y2="92%">
-              <stop offset="0%" style="stop-color:var(--gb-accent-yogi)" stop-opacity="0.88"/>
-              <stop offset="55%" style="stop-color:var(--gb-accent-yogi)"/>
-              <stop offset="100%" style="stop-color:var(--gb-accent-yogi-hover)"/>
-            </linearGradient>
-          </defs>
-          <path d="M 6.2 5.0 C 5.2 4.6 4.4 5.4 4.8 6.4 L 11.4 26.2 C 11.9 27.5 13.7 27.6 14.4 26.4 L 17.6 19.8 C 18.0 19.0 18.7 18.4 19.6 18.0 L 26.4 14.9 C 27.7 14.3 27.6 12.4 26.3 11.9 Z" fill="url(#yogiBrandGradSettings)"/>
-          <rect x="10.45" y="10.7" width="2.3" height="4.6" rx="1.15" fill="var(--gb-accent-on-yogi, #ffffff)"/>
-          <rect x="14.65" y="10.7" width="2.3" height="4.6" rx="1.15" fill="var(--gb-accent-on-yogi, #ffffff)"/>
-        </svg>
-        <div>
-          <h1 data-i18n="settingsTitle">요기 설정</h1>
-          <p data-i18n="settingsSubtitle">계정·캐릭터·화면 설정을 한눈에 깔끔하게 관리해요.</p>
+  <div class="settings-shell" id="settingsShell">
+    <div class="settings-layout">
+      <!-- Left Sticky ChatGPT-Style Sidebar -->
+      <aside class="settings-sidebar" id="settingsSidebar" aria-label="Settings navigation">
+        <div class="settings-sidebar-brand">
+          <svg class="yogi-brand-mark" width="28" height="28" viewBox="0 0 32 32" fill="none" role="img" aria-label="Yogi" style="flex:none;filter:drop-shadow(0 4px 10px var(--gb-accent-yogi-glow))">
+            <defs>
+              <linearGradient id="yogiBrandGradSettings" x1="15%" y1="10%" x2="85%" y2="92%">
+                <stop offset="0%" style="stop-color:var(--gb-accent-yogi)" stop-opacity="0.88"/>
+                <stop offset="55%" style="stop-color:var(--gb-accent-yogi)"/>
+                <stop offset="100%" style="stop-color:var(--gb-accent-yogi-hover)"/>
+              </linearGradient>
+            </defs>
+            <path d="M 6.2 5.0 C 5.2 4.6 4.4 5.4 4.8 6.4 L 11.4 26.2 C 11.9 27.5 13.7 27.6 14.4 26.4 L 17.6 19.8 C 18.0 19.0 18.7 18.4 19.6 18.0 L 26.4 14.9 C 27.7 14.3 27.6 12.4 26.3 11.9 Z" fill="url(#yogiBrandGradSettings)"/>
+            <rect x="10.45" y="10.7" width="2.3" height="4.6" rx="1.15" fill="var(--gb-accent-on-yogi, #ffffff)"/>
+            <rect x="14.65" y="10.7" width="2.3" height="4.6" rx="1.15" fill="var(--gb-accent-on-yogi, #ffffff)"/>
+          </svg>
+          <div class="settings-sidebar-title">
+            <h1 data-i18n="settingsTitle">요기 설정</h1>
+            <p data-i18n="settingsSubtitle">요기 설정과 이용권을 깔끔하게 관리해요.</p>
+          </div>
         </div>
+
+        <div class="settings-search-wrap">
+          <svg class="settings-search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input type="search" id="settingsSearchInput" class="settings-search-input" placeholder="설정 검색..." autocomplete="off">
+          <button type="button" id="settingsSearchClearBtn" class="settings-search-clear" aria-label="Clear search" hidden>×</button>
+        </div>
+
+        <nav class="settings-nav" role="tablist" aria-label="Settings sections">
+          <button type="button" class="settings-nav-btn" role="tab" data-settings-tab="general" aria-selected="true">
+            <span class="settings-nav-dot" aria-hidden="true"></span>
+            <span data-i18n="settingsTabGeneral">일반</span>
+          </button>
+          <button type="button" class="settings-nav-btn" role="tab" data-settings-tab="character" aria-selected="false">
+            <span class="settings-nav-dot" aria-hidden="true"></span>
+            <span data-i18n="settingsTabCharacter">캐릭터 &amp; 펫</span>
+          </button>
+          <button type="button" class="settings-nav-btn" role="tab" data-settings-tab="voice" aria-selected="false">
+            <span class="settings-nav-dot" aria-hidden="true"></span>
+            <span data-i18n="settingsTabVoice">음성</span>
+          </button>
+          <button type="button" class="settings-nav-btn" role="tab" data-settings-tab="vault" aria-selected="false">
+            <span class="settings-nav-dot" aria-hidden="true"></span>
+            <span data-i18n="settingsTabVault">요기 Vault</span>
+          </button>
+          <button type="button" class="settings-nav-btn" role="tab" data-settings-tab="billing" aria-selected="false">
+            <span class="settings-nav-dot" aria-hidden="true"></span>
+            <span data-i18n="settingsTabBilling">결제 및 크레딧</span>
+          </button>
+          <button type="button" class="settings-nav-btn" role="tab" data-settings-tab="help" aria-selected="false">
+            <span class="settings-nav-dot" aria-hidden="true"></span>
+            <span data-i18n="settingsTabHelp">도움말</span>
+          </button>
+        </nav>
+
+        <div class="settings-sidebar-status">
+          <span id="savedToast" class="gb-chip" data-state="listening" hidden><span class="gb-chip-dot"></span><span data-i18n="savedToast">저장했어요</span></span>
+        </div>
+      </aside>
+
+      <!-- Right Content Pane -->
+      <div class="settings-content">
+        <div id="settingsTrialBannerSlot" style="margin-bottom:14px;border-radius:16px;overflow:hidden" hidden></div>
+        <div id="legacyProUpgradeBanner" style="margin-bottom:14px;border-radius:16px;overflow:hidden" hidden></div>
+        <div id="settingsSearchEmpty" class="settings-search-empty" hidden data-i18n="settingsSearchEmpty">일치하는 설정 항목이 없어요.</div>
+
+        <main class="settings-grid" id="settingsPanels">
+          <!-- Tab 1: General (Action Mode, Turbo, Appearance, Language, Corner Yogi, Subtitles, Confetti) -->
+          <section class="settings-card" id="generalSection" data-settings-panel="general" data-active="true" data-search-keywords="general mode auto ask guide turbo theme dark light system language korean english corner subtitles confetti 일반 동작 방식 자동 매번 확인 안내 터보 모드 테마 다크 라이트 시스템 언어 한국어 영어 코너 요기 자막 축하 효과">
+            <div class="card-head">
+              <div class="card-title-row">
+                <h2 data-i18n="cardModeTitle">작업 방식</h2>
+                <button type="button" class="gb-info-btn" data-info-key="actionMode" aria-label="Details">?</button>
+              </div>
+            </div>
+            <div class="gb-divider"></div>
+            <div class="mode-list" role="radiogroup" aria-label="How Yogi acts">
+              <label class="mode-option" data-settings-row data-search-keywords="auto automatic default mode 자동 기본 동작 방식">
+                <input type="radio" name="actionMode" value="auto">
+                <div>
+                  <strong data-i18n="modeAutoTitle">자동으로 진행 (기본)</strong>
+                  <p data-i18n="modeAutoDesc">일반 작업은 바로 진행하고 결제·전송·삭제·로그인만 확인받아요.</p>
+                </div>
+              </label>
+              <label class="mode-option" data-settings-row data-search-keywords="ask first confirm mode 매번 확인">
+                <input type="radio" name="actionMode" value="ask">
+                <div>
+                  <strong data-i18n="modeAskTitle">매번 확인</strong>
+                  <p data-i18n="modeAskDesc">클릭이나 입력 전마다 확인 카드를 보여줘요.</p>
+                </div>
+              </label>
+              <label class="mode-option" data-settings-row data-search-keywords="guide only highlight mode 안내만">
+                <input type="radio" name="actionMode" value="guide">
+                <div>
+                  <strong data-i18n="modeGuideTitle">안내만</strong>
+                  <p data-i18n="modeGuideDesc">클릭 없이 화면에 표시와 자막으로만 안내해요.</p>
+                </div>
+              </label>
+            </div>
+            <div class="gb-divider"></div>
+
+            <div class="pref-row pref-row-turbo" id="turbo" data-settings-row data-search-keywords="turbo mode fast immediate skip confirm 터보 모드 바로 실행">
+              <div id="turboModeSection" class="pref-meta">
+                <div class="pref-label-row">
+                  <label for="turboModeToggle" class="pref-label" data-i18n="turboModeLabel">터보 모드</label>
+                  <button type="button" class="gb-info-btn" data-info-key="turboMode" aria-label="Details">?</button>
+                </div>
+                <span class="pref-hint" data-i18n="turboModeHint">결제·전송·삭제를 포함한 모든 작업을 확인 카드 없이 바로 실행합니다.</span>
+                <span class="pref-status" id="turboModeStatusLabel" data-i18n="turboModeOff">꺼짐 (기본 · 민감 작업은 확인 후 실행)</span>
+              </div>
+              <label class="gb-switch">
+                <input type="checkbox" id="turboModeToggle" aria-label="Turbo Mode">
+                <span class="gb-switch-track"><span class="gb-switch-thumb"></span></span>
+              </label>
+            </div>
+
+            <div class="pref-row" data-settings-row data-search-keywords="theme appearance dark light system 화면 테마 다크 라이트 시스템">
+              <span data-i18n="themeLabel">화면 테마</span>
+              <div class="seg-group" id="themeGroup">
+                <button type="button" class="seg-btn" data-theme-val="system" data-i18n="themeSystem">시스템 자동</button>
+                <button type="button" class="seg-btn" data-theme-val="light" data-i18n="themeLight">라이트</button>
+                <button type="button" class="seg-btn" data-theme-val="dark" data-i18n="themeDark">다크</button>
+              </div>
+            </div>
+
+            <div class="pref-row" data-settings-row data-search-keywords="language locale korean english 언어 한국어 영어">
+              <span data-i18n="languageLabel">언어</span>
+              <div class="seg-group" id="langGroup">
+                <button type="button" class="seg-btn" data-lang-val="ko" data-i18n="langKo">한국어</button>
+                <button type="button" class="seg-btn" data-lang-val="en" data-i18n="langEn">English</button>
+              </div>
+            </div>
+
+            <div class="pref-row" data-settings-row data-search-keywords="corner launcher floating yogi button 모서리 요기 버튼">
+              <div class="pref-label-row">
+                <span data-i18n="cornerLauncherLabel">웹페이지 모서리 요기 버튼</span>
+                <button type="button" class="gb-info-btn" data-info-key="cornerLauncher" aria-label="Details">?</button>
+              </div>
+              <div class="seg-group" id="cornerLauncherGroup">
+                <button type="button" class="seg-btn" data-corner-val="on" data-i18n="cornerLauncherOn">켜짐</button>
+                <button type="button" class="seg-btn" data-corner-val="off" data-i18n="cornerLauncherOff">꺼짐</button>
+              </div>
+            </div>
+
+            <div class="pref-row" data-settings-row data-search-keywords="subtitles captions status pill 작업 자막 배지">
+              <div class="pref-label-row">
+                <span data-i18n="subtitlesLabel">화면 작업 자막</span>
+                <button type="button" class="gb-info-btn" data-info-key="subtitles" aria-label="Details">?</button>
+              </div>
+              <div class="seg-group" id="subtitlesGroup">
+                <button type="button" class="seg-btn" data-sub-val="on" data-i18n="subtitlesOn">켜짐</button>
+                <button type="button" class="seg-btn" data-sub-val="off" data-i18n="subtitlesOff">꺼짐</button>
+              </div>
+            </div>
+
+            <div class="pref-row" id="confettiRow" data-settings-row data-search-keywords="confetti celebration finish effect 축하 효과">
+              <div class="pref-meta">
+                <div class="pref-label-row">
+                  <label for="confettiToggle" class="pref-label" data-i18n="confettiLabel">작업 완료 축하 효과 (Confetti)</label>
+                  <button type="button" class="gb-info-btn" data-info-key="confetti" aria-label="Details">?</button>
+                </div>
+                <span class="pref-status" id="confettiStatusLabel" data-i18n="confettiOn">켜짐</span>
+              </div>
+              <label class="gb-switch">
+                <input type="checkbox" id="confettiToggle" checked aria-label="Confetti">
+                <span class="gb-switch-track"><span class="gb-switch-thumb"></span></span>
+              </label>
+            </div>
+          </section>
+
+          <!-- Tab 2: Character & Pets -->
+          <section class="settings-card" id="character-studio" data-settings-panel="character" data-active="false" hidden data-search-keywords="character studio pet avatar color eyes accessory custom zip image 캐릭터 스튜디오 펫 아바타 색상 눈 액세서리 커스텀 업로드">
+            <div class="card-head">
+              <div>
+                <h2 data-i18n="studioTitle">캐릭터 스튜디오</h2>
+                <p class="card-sub-line" data-i18n="studioSubtitle">이름·모양·색상과 커스텀 펫을 설정해요.</p>
+              </div>
+            </div>
+            <div class="gb-divider"></div>
+            <div id="characterStudioMount" data-settings-row data-search-keywords="character pet shape color eyes accessory upload 캐릭터 펫 모양 색상 눈 액세서리 업로드"></div>
+          </section>
+
+          <!-- Tab 3: Voice (Antigravity Voice Picker + Wake Word) -->
+          <section class="settings-card" id="voiceSection" data-settings-panel="voice" data-active="false" hidden data-search-keywords="voice picker audio preview marin cedar coral ash sage verse shimmer alloy wake word hey yogi microphone 음성 목소리 미리듣기 웨이크워드 요기야 마이크">
+            <div class="card-head">
+              <div class="card-title-row">
+                <h2 data-i18n="settingsTabVoice">음성</h2>
+                <button type="button" class="gb-info-btn" data-info-key="voiceStyle" aria-label="Details">?</button>
+              </div>
+            </div>
+            <div class="gb-divider"></div>
+
+            <div class="pref-row" data-settings-row data-search-keywords="voice style picker preview marin cedar coral ash sage verse shimmer alloy 목소리 선택 미리듣기">
+              <div class="pref-meta">
+                <span class="pref-label" data-i18n="voiceStyleLabel">실시간 음성 목소리</span>
+                <span class="pref-status" id="voicePickerCurrentLabel">마린 · 차분하고 또렷한</span>
+              </div>
+              <div class="voice-picker-actions">
+                <button type="button" id="openVoicePickerBtn" class="gb-btn gb-btn-sm gb-btn-primary" data-i18n="voicePickerOpenBtn">목소리 선택 및 미리듣기</button>
+                <select id="voiceSelect" class="gb-select" hidden aria-hidden="true">
+                  <option value="gentle" data-i18n="voiceGentle">마린 · 차분하고 또렷한</option>
+                  <option value="calm" data-i18n="voiceCalm">시더 · 안정적이고 차분한</option>
+                  <option value="bright" data-i18n="voiceBright">코랄 · 밝고 활기찬</option>
+                  <option value="warm" data-i18n="voiceWarm">애쉬 · 따뜻하고 친근한</option>
+                  <option value="sage" data-i18n="voiceSage">세이지 · 명료하고 지적인</option>
+                  <option value="verse" data-i18n="voiceVerse">버스 · 자연스럽고 부드러운</option>
+                  <option value="shimmer" data-i18n="voiceShimmer">시머 · 산뜻하고 경쾌한</option>
+                  <option value="alloy" data-i18n="voiceAlloy">알로이 · 균형 잡힌 기본</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="pref-row pref-row-wakeword" id="wakeword" data-settings-row data-search-keywords="wake word hey yogi microphone mic 호출 대기 요기야 마이크">
+              <div id="wakeWordSection" class="pref-meta">
+                <div class="pref-label-row">
+                  <label for="wakeWordToggle" class="pref-label" data-i18n="wakeWordLabel">"요기야" 음성 호출 대기</label>
+                  <button type="button" class="gb-info-btn" data-info-key="wakeWord" aria-label="Details">?</button>
+                </div>
+                <span class="pref-hint" data-i18n="wakeWordHint">대기 중 비용 0원 · 호출 시 음성 연결</span>
+                <span class="pref-status" id="wakeWordStatusLabel" data-i18n="wakeWordOff">웨이크워드 꺼짐</span>
+                <button type="button" id="wakeWordGrantBtn" class="gb-btn gb-btn-sm gb-btn-primary wakeword-grant-btn" data-i18n="wakeWordGrantEnableBtn" hidden>마이크 권한 허용 및 호출 대기 켜기</button>
+              </div>
+              <label class="gb-switch">
+                <input type="checkbox" id="wakeWordToggle" aria-label="Wake word">
+                <span class="gb-switch-track"><span class="gb-switch-thumb"></span></span>
+              </label>
+            </div>
+          </section>
+
+          <!-- Tab 4: Yogi Vault (Local-Only Encrypted Logins) -->
+          <section class="settings-card" id="vaultSection" data-settings-panel="vault" data-active="false" hidden data-search-keywords="vault password login credential domain account encrypt local security 볼트 비밀번호 로그인 계정 도메인 암호화 로컬">
+            <div class="card-head">
+              <div>
+                <div class="card-title-row">
+                  <h2 data-i18n="vaultTitle">요기 Vault</h2>
+                  <button type="button" class="gb-info-btn" data-info-key="vaultEncryption" aria-label="Details">?</button>
+                </div>
+                <p class="card-sub-line" data-i18n="vaultSubtitle">로그인 정보를 이 기기에만 암호화해 보관해요.</p>
+              </div>
+              <button type="button" id="vaultAddBtn" class="gb-btn gb-btn-sm gb-btn-primary" data-i18n="vaultAddBtn">+ 로그인 추가</button>
+            </div>
+            <div class="gb-divider"></div>
+
+            <div class="vault-badge-bar" data-settings-row data-search-keywords="vault encrypt local security 로컬 암호화">
+              <span class="vault-security-badge" data-i18n="vaultLocalBadge">이 기기 전용 암호화 · 클라우드 미전송</span>
+              <span id="vaultStatusToast" class="vault-toast" hidden></span>
+            </div>
+
+            <form id="vaultFormWrap" class="vault-form" hidden>
+              <input type="hidden" id="vaultEntryId" value="">
+              <div class="vault-form-grid">
+                <label class="vault-field">
+                  <span data-i18n="vaultLabelField">계정 별칭</span>
+                  <input type="text" id="vaultLabelInput" class="cs-input" maxlength="80" autocomplete="off" placeholder="예: 네이버 개인, 회사 노션">
+                </label>
+                <label class="vault-field">
+                  <span data-i18n="vaultDomainField">사이트 주소 (도메인)</span>
+                  <input type="text" id="vaultDomainInput" class="cs-input" maxlength="120" autocomplete="off" placeholder="예: naver.com">
+                </label>
+                <label class="vault-field">
+                  <span data-i18n="vaultUsernameField">아이디 또는 이메일</span>
+                  <input type="text" id="vaultUsernameInput" class="cs-input" maxlength="160" autocomplete="off" placeholder="예: user@example.com">
+                </label>
+                <label class="vault-field">
+                  <span data-i18n="vaultPasswordField">비밀번호</span>
+                  <input type="password" id="vaultPasswordInput" class="cs-input" maxlength="256" autocomplete="new-password" placeholder="비밀번호 입력">
+                </label>
+              </div>
+              <p id="vaultFormError" class="settings-error" hidden></p>
+              <div class="vault-form-actions">
+                <button type="button" id="vaultCancelBtn" class="gb-btn gb-btn-sm gb-btn-ghost" data-i18n="vaultCancelBtn">취소</button>
+                <button type="submit" id="vaultSaveBtn" class="gb-btn gb-btn-sm gb-btn-primary" data-i18n="vaultSaveBtn">암호화해 저장</button>
+              </div>
+            </form>
+
+            <div id="vaultList" class="vault-list" data-settings-row data-search-keywords="vault saved logins domain password account 저장된 로그인"></div>
+            <div id="vaultEmptyState" class="vault-empty" data-i18n="vaultEmpty">저장된 로그인이 없어요. 자주 쓰는 사이트를 추가해 보세요.</div>
+          </section>
+
+          <!-- Tab 5: Billing & Credits -->
+          <section class="settings-card" id="billingSection" data-settings-panel="billing" data-active="false" hidden data-search-keywords="billing account plan pro max free credits weekly monthly topup extra polar groble annual cycle switch cancel portal 결제 계정 이용권 플랜 프로 맥스 무료 크레딧 주간 월간 추가 충전 연간 월간 전환 해지 포털">
+            <div class="card-head">
+              <h2 data-i18n="cardAccountTitle">계정 및 이용권</h2>
+              <button type="button" id="refreshStatusBtn" class="gb-btn gb-btn-sm gb-btn-ghost" data-i18n="refreshStatus">상태 새로고침</button>
+            </div>
+            <div class="gb-divider"></div>
+
+            <div id="signedOutCard" class="account-signed-out" hidden data-settings-row data-search-keywords="sign in google login 로그인">
+              <p data-i18n="cardAccountSignedOut">Google 로그인으로 매달 10건 무료 및 7일 Pro 체험을 시작하세요.</p>
+              <button type="button" id="settingsSignInBtn" class="gb-btn gb-btn-primary" data-i18n="signInCta">Google로 시작하기</button>
+            </div>
+
+            <div id="signedInCard" hidden>
+              <div class="profile-row" data-settings-row data-search-keywords="account profile portal cancel sign out 계정 프로필 구독 관리 로그아웃">
+                <div class="profile-meta">
+                  <strong id="accountName">Google</strong>
+                  <span id="accountEmail"></span>
+                </div>
+                <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+                  <button type="button" id="openBillingPortalBtn" class="gb-btn gb-btn-sm gb-btn-secondary settings-portal-btn" data-i18n="billingPortalBtn" hidden>구독 관리 포털 열기</button>
+                  <button type="button" id="manageSubBtn" class="gb-btn gb-btn-sm gb-btn-ghost" data-i18n="manageSubBtn" hidden>구독 관리 / 해지 안내</button>
+                  <button type="button" id="signOutBtn" class="gb-btn gb-btn-sm gb-btn-secondary" data-i18n="signOut">로그아웃</button>
+                </div>
+              </div>
+
+              <div class="allowance-box" data-settings-row data-search-keywords="weekly monthly credits rollover quota 주간 월간 크레딧 이월 잔액">
+                <div class="allowance-top">
+                  <span class="pref-label-row">
+                    <span class="allowance-plan" id="activePlanLabel">무료</span>
+                    <button type="button" class="gb-info-btn" data-info-key="weeklyCredits" aria-label="Details">?</button>
+                  </span>
+                  <span class="allowance-numbers" id="allowanceNumbers">0 / 10</span>
+                </div>
+                <div class="allowance-bar"><div class="allowance-fill" id="allowanceFill" style="width: 0%"></div></div>
+                <p class="allowance-reset" id="allowanceReset"></p>
+
+                <div class="allowance-sub-block" id="monthlyAllowanceBlock" hidden>
+                  <div class="allowance-top allowance-top-sub">
+                    <span class="allowance-sub-label" data-i18n="monthlyCreditsLabel">월간 총 사용량</span>
+                    <span class="allowance-numbers" id="monthlyAllowanceNumbers"></span>
+                  </div>
+                  <div class="allowance-bar allowance-bar-sub"><div class="allowance-fill allowance-fill-sub" id="monthlyAllowanceFill" style="width: 0%"></div></div>
+                  <p class="allowance-reset" id="monthlyAllowanceReset"></p>
+                </div>
+
+                <div class="extra-credits-row" id="extraCreditsRow" hidden>
+                  <span class="extra-credits-label" data-i18n="extraCreditsLabel">추가 크레딧 잔액</span>
+                  <span class="extra-credits-meta">
+                    <strong id="extraCreditsBalance">0</strong>
+                    <span class="sw-discount-pill" data-i18n="extraCreditsRollover">이월 유지</span>
+                  </span>
+                </div>
+              </div>
+
+              <!-- Monthly <-> Annual Billing Cycle Switch UI (active paid non-trial users) -->
+              <div class="cycle-switch-box" id="billingCycleSwitchRow" hidden data-settings-row data-search-keywords="billing cycle switch monthly annual polar groble 결제 주기 변경 월간 연간 전환">
+                <div class="cycle-switch-head">
+                  <div class="pref-label-row">
+                    <strong class="cycle-switch-title" data-i18n="billingCycleSwitchTitle">결제 주기 변경 (월간 ↔ 연간)</strong>
+                    <button type="button" class="gb-info-btn" data-info-key="billingCycle" aria-label="Details">?</button>
+                  </div>
+                  <span class="sw-discount-pill" id="billingCycleCurrentLabel">Pro 월간 구독 중</span>
+                </div>
+                <p class="cycle-switch-desc" id="billingCycleDesc" data-i18n="billingCycleSwitchDesc">연간 결제는 2개월 무료(17% 할인)가 적용돼요.</p>
+                <div id="billingCyclePolarBox" class="cycle-switch-actions" hidden>
+                  <button type="button" id="billingCyclePortalBtn" class="gb-btn gb-btn-sm gb-btn-secondary" data-i18n="billingCyclePolarBtn">구독 포털에서 월간↔연간 변경</button>
+                </div>
+                <div id="billingCycleGrobleBox" class="cycle-switch-groble" hidden>
+                  <p class="cycle-switch-hint" id="billingCycleHint"></p>
+                  <div class="cycle-switch-actions">
+                    <button type="button" id="billingCycleCancelBtn" class="gb-btn gb-btn-sm gb-btn-secondary" data-i18n="billingCycleGrobleStep1" hidden>1. 기존 구독 먼저 해지하기</button>
+                    <button type="button" id="billingCycleSwitchConfirmBtn" class="gb-btn gb-btn-sm gb-btn-primary" hidden>2. 해지 완료 · 연간으로 전환</button>
+                    <button type="button" id="billingCycleDirectSwitchBtn" class="gb-btn gb-btn-sm gb-btn-primary" hidden>연간으로 전환 (2개월 무료)</button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="topup-box" id="topupSection" data-settings-row data-search-keywords="topup extra credits one-time pack 추가 크레딧 충전">
+                <div class="topup-head">
+                  <strong data-i18n="topupSectionTitle">1회성 추가 크레딧 충전</strong>
+                  <span class="sw-discount-pill" id="topupFreeHint" data-i18n="freeTopupValueBadge" hidden>Pro 구독이 크레딧당 최대 3배+ 더 알뜰해요</span>
+                </div>
+                <p class="topup-sub" id="topupSub" data-i18n="topupSectionSub">필요할 때만 1회성 충전 · 미소진 크레딧은 만료 없이 이월돼요.</p>
+                <div class="topup-actions" id="topupPacksRow">
+                  <button type="button" id="topupSmallBtn" class="gb-btn gb-btn-sm gb-btn-secondary" data-topup-size="small">5,000원 · 4,500 크레딧</button>
+                  <button type="button" id="topupLargeBtn" class="gb-btn gb-btn-sm gb-btn-secondary" data-topup-size="large">10,000원 · 9,500 크레딧</button>
+                </div>
+              </div>
+
+              <div id="plansSection" data-settings-row data-search-keywords="plans pricing pro max free krw usd annual monthly 요금제 가격 프로 맥스 무료 원화 달러 연간 월간">
+                <div class="sw-toggles" style="margin-bottom:12px">
+                  <div class="seg-group" id="settingsCurrGroup">
+                    <button type="button" class="seg-btn" data-curr-val="KRW" aria-pressed="true" data-i18n="currencyKrw">한국 원화 (₩)</button>
+                    <button type="button" class="seg-btn" data-curr-val="USD" aria-pressed="false" data-i18n="currencyUsd">Global USD ($)</button>
+                  </div>
+                  <div class="seg-group" id="settingsIntGroup">
+                    <button type="button" class="seg-btn" data-int-val="12" aria-pressed="true" data-i18n="billingCycleAnnual">연간 (2개월 무료 · 17% 할인)</button>
+                    <button type="button" class="seg-btn" data-int-val="1" aria-pressed="false" data-i18n="billingCycleMonthly">월간</button>
+                  </div>
+                </div>
+
+                <div class="plans-compare" id="plansCompare">
+                  <div class="plan-box">
+                    <div class="plan-title" data-i18n="planFreeName">무료</div>
+                    <div class="plan-price" id="priceFree">0원 / 월 10건</div>
+                    <p class="plan-desc" data-i18n="planFreeDesc">매달 1일(한국시간) 초기화 · 동시 1탭 · 기본 캐릭터 4색</p>
+                    <button type="button" id="openPaywallBtn" class="gb-btn gb-btn-sm gb-btn-secondary" data-i18n="trialStartBtn">7일 무료로 Pro 체험하기</button>
+                  </div>
+                  <div class="plan-box plan-box-pro">
+                    <div class="plan-title" data-i18n="planProName">요기 Pro</div>
+                    <div class="plan-price" id="pricePro"><s class="sw-price-orig">₩118,800</s> <span class="sw-price-now">₩99,000/년</span> <span class="sw-discount-pill">2개월 무료 · 17% 할인</span></div>
+                    <p class="plan-desc" data-i18n="planProDesc">월 8,900 크레딧 (주간 2,225 크레딧) · 동시 2탭 · 커스텀 캐릭터 파일 업로드 · 자동 초과 과금 없음</p>
+                    <button type="button" id="upgradeProBtn" class="gb-btn gb-btn-sm gb-btn-primary">Pro 시작하기</button>
+                  </div>
+                  <div class="plan-box plan-box-pro">
+                    <div class="plan-title" data-i18n="planMaxName">요기 Max</div>
+                    <div class="plan-price" id="priceMax"><s class="sw-price-orig">₩238,800</s> <span class="sw-price-now">₩199,000/년</span> <span class="sw-discount-pill">2개월 무료 · 17% 할인</span></div>
+                    <p class="plan-desc" data-i18n="planMaxDesc">월 18,900 크레딧 (주간 4,725 크레딧) · 동시 6탭 · 긴 작업·음성 한도 대폭 확대 · 커스텀 캐릭터 업로드</p>
+                    <button type="button" id="upgradeMaxBtn" class="gb-btn gb-btn-sm gb-btn-secondary">Max 시작하기</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <p id="billingError" class="settings-error" hidden></p>
+          </section>
+
+          <!-- Tab 6: Help & Shortcuts -->
+          <section class="settings-card" id="helpSection" data-settings-panel="help" data-active="false" hidden data-search-keywords="help shortcut keyboard onboarding welcome feedback privacy website 도움말 단축키 온보딩 피드백 개인정보 홈페이지">
+            <div class="card-head">
+              <h2 data-i18n="cardHelpTitle">도움말 및 단축키</h2>
+            </div>
+            <div class="gb-divider"></div>
+
+            <div class="help-row" data-settings-row data-search-keywords="shortcut side panel alt shift y 단축키 사이드 패널">
+              <span data-i18n="shortcutOpenLabel">요기 사이드 패널 열기</span>
+              <span class="shortcut-keys"><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>Y</kbd></span>
+            </div>
+            <div class="help-row" data-settings-row data-search-keywords="shortcut voice alt shift v 단축키 음성">
+              <span data-i18n="shortcutVoiceLabel">실시간 음성 켜기 / 끄기</span>
+              <span class="shortcut-keys"><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>V</kbd></span>
+            </div>
+
+            <div class="help-links" data-settings-row data-search-keywords="change shortcut replay welcome onboarding 단축키 변경 온보딩">
+              <button type="button" id="changeShortcutBtn" class="gb-btn gb-btn-sm gb-btn-secondary" data-i18n="changeShortcutBtn">단축키 변경</button>
+              <button type="button" id="openWelcomeBtn" class="gb-btn gb-btn-sm gb-btn-secondary" data-i18n="openWelcomeBtn">온보딩 체험 다시 보기</button>
+            </div>
+
+            <footer class="settings-footer" data-settings-row data-search-keywords="website privacy feedback 홈페이지 개인정보처리방침 개선 의견">
+              <a href="https://yogi-yogi.vercel.app/" target="_blank" rel="noopener noreferrer" class="gb-btn gb-btn-sm gb-btn-ghost" data-i18n="websiteBtn">요기 홈페이지</a>
+              <a href="https://yogi-yogi.vercel.app/privacy.html" target="_blank" rel="noopener noreferrer" class="gb-btn gb-btn-sm gb-btn-ghost" data-i18n="privacyBtn">개인정보처리방침</a>
+              <a href="https://yogi-yogi.vercel.app/feedback" target="_blank" rel="noopener noreferrer" class="gb-btn gb-btn-sm gb-btn-ghost" data-i18n="feedbackBtn">개선 의견 보내기</a>
+            </footer>
+          </section>
+        </main>
       </div>
-      <span id="savedToast" class="gb-chip" data-state="listening" hidden><span class="gb-chip-dot"></span><span data-i18n="savedToast">저장했어요</span></span>
-    </header>
-
-    <div id="settingsTrialBannerSlot" style="margin-bottom:14px;border-radius:16px;overflow:hidden" hidden></div>
-    <div id="legacyProUpgradeBanner" style="margin-bottom:14px;border-radius:16px;overflow:hidden" hidden></div>
-
-    <main class="settings-grid">
-      <!-- Card 1: Account & v2.2 Plans (Free / Pro / Max + Dual KRW/USD + Superwall) -->
-      <section class="settings-card">
-        <div class="card-head">
-          <h2 data-i18n="cardAccountTitle">계정 및 이용권</h2>
-          <button type="button" id="refreshStatusBtn" class="gb-btn gb-btn-sm gb-btn-ghost" data-i18n="refreshStatus">상태 새로고침</button>
-        </div>
-        <div class="gb-divider"></div>
-
-        <div id="signedOutCard" class="account-signed-out" hidden>
-          <p data-i18n="cardAccountSignedOut">Google 계정으로 로그인하면 매달 10건의 무료 작업과 7일 무료 Pro 체험을 바로 쓸 수 있어요.</p>
-          <button type="button" id="settingsSignInBtn" class="gb-btn gb-btn-primary" data-i18n="signInCta">Google로 시작하기</button>
-        </div>
-
-        <div id="signedInCard" hidden>
-          <div class="profile-row">
-            <div class="profile-meta">
-              <strong id="accountName">Google</strong>
-              <span id="accountEmail"></span>
-            </div>
-            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-              <button type="button" id="openBillingPortalBtn" class="gb-btn gb-btn-sm gb-btn-secondary settings-portal-btn" data-i18n="billingPortalBtn" hidden>구독 관리 포털 열기</button>
-              <button type="button" id="manageSubBtn" class="gb-btn gb-btn-sm gb-btn-ghost" data-i18n="manageSubBtn" hidden>구독 관리 / 해지 안내</button>
-              <button type="button" id="signOutBtn" class="gb-btn gb-btn-sm gb-btn-secondary" data-i18n="signOut">로그아웃</button>
-            </div>
-          </div>
-
-          <div class="allowance-box">
-            <div class="allowance-top">
-              <span class="allowance-plan" id="activePlanLabel">무료</span>
-              <span class="allowance-numbers" id="allowanceNumbers">0 / 10</span>
-            </div>
-            <div class="allowance-bar"><div class="allowance-fill" id="allowanceFill" style="width: 0%"></div></div>
-            <p class="allowance-reset" id="allowanceReset"></p>
-
-            <div class="allowance-sub-block" id="monthlyAllowanceBlock" hidden>
-              <div class="allowance-top allowance-top-sub">
-                <span class="allowance-sub-label" data-i18n="monthlyCreditsLabel">월간 총 사용량</span>
-                <span class="allowance-numbers" id="monthlyAllowanceNumbers"></span>
-              </div>
-              <div class="allowance-bar allowance-bar-sub"><div class="allowance-fill allowance-fill-sub" id="monthlyAllowanceFill" style="width: 0%"></div></div>
-              <p class="allowance-reset" id="monthlyAllowanceReset"></p>
-            </div>
-
-            <div class="extra-credits-row" id="extraCreditsRow" hidden>
-              <span class="extra-credits-label" data-i18n="extraCreditsLabel">추가 크레딧 잔액</span>
-              <span class="extra-credits-meta">
-                <strong id="extraCreditsBalance">0</strong>
-                <span class="sw-discount-pill" data-i18n="extraCreditsRollover">이월 유지</span>
-              </span>
-            </div>
-          </div>
-
-          <div class="topup-box" id="topupSection">
-            <div class="topup-head">
-              <strong data-i18n="topupSectionTitle">1회성 추가 크레딧 충전</strong>
-              <span class="sw-discount-pill" id="topupFreeHint" data-i18n="freeTopupValueBadge" hidden>Pro 구독이 크레딧당 최대 3배+ 더 알뜰해요</span>
-            </div>
-            <p class="topup-sub" id="topupSub" data-i18n="topupSectionSub">필요할 때만 1회성으로 충전해요. 미소진 크레딧은 초기화 후에도 계속 이월됩니다.</p>
-            <div class="topup-actions" id="topupPacksRow">
-              <button type="button" id="topupSmallBtn" class="gb-btn gb-btn-sm gb-btn-secondary" data-topup-size="small">5,000원 · 4,500 크레딧</button>
-              <button type="button" id="topupLargeBtn" class="gb-btn gb-btn-sm gb-btn-secondary" data-topup-size="large">10,000원 · 9,500 크레딧</button>
-            </div>
-          </div>
-
-          <div id="plansSection">
-            <div class="sw-toggles" style="margin-bottom:12px">
-              <div class="seg-group" id="settingsCurrGroup">
-                <button type="button" class="seg-btn" data-curr-val="KRW" aria-pressed="true" data-i18n="currencyKrw">한국 원화 (₩)</button>
-                <button type="button" class="seg-btn" data-curr-val="USD" aria-pressed="false" data-i18n="currencyUsd">Global USD ($)</button>
-              </div>
-              <div class="seg-group" id="settingsIntGroup">
-                <button type="button" class="seg-btn" data-int-val="12" aria-pressed="true" data-i18n="billingCycleAnnual">연간 (2개월 무료 · 17% 할인)</button>
-                <button type="button" class="seg-btn" data-int-val="1" aria-pressed="false" data-i18n="billingCycleMonthly">월간</button>
-              </div>
-            </div>
-
-            <div class="plans-compare" id="plansCompare">
-              <div class="plan-box">
-                <div class="plan-title" data-i18n="planFreeName">무료</div>
-                <div class="plan-price" id="priceFree">0원 / 월 10건</div>
-                <p class="plan-desc" data-i18n="planFreeDesc">매달 1일(한국시간) 초기화 · 동시 1탭 · 기본 캐릭터 4색</p>
-                <button type="button" id="openPaywallBtn" class="gb-btn gb-btn-sm gb-btn-secondary" data-i18n="trialStartBtn">7일 무료로 Pro 체험하기</button>
-              </div>
-              <div class="plan-box plan-box-pro">
-                <div class="plan-title" data-i18n="planProName">요기 Pro</div>
-                <div class="plan-price" id="pricePro"><s class="sw-price-orig">₩118,800</s> <span class="sw-price-now">₩99,000/년</span> <span class="sw-discount-pill">2개월 무료 · 17% 할인</span></div>
-                <p class="plan-desc" data-i18n="planProDesc">월 8,900 크레딧 (주간 2,225 크레딧) · 동시 2탭 · 커스텀 캐릭터 파일 업로드 · 자동 초과 과금 없음</p>
-                <button type="button" id="upgradeProBtn" class="gb-btn gb-btn-sm gb-btn-primary">Pro 시작하기</button>
-              </div>
-              <div class="plan-box plan-box-pro">
-                <div class="plan-title" data-i18n="planMaxName">요기 Max</div>
-                <div class="plan-price" id="priceMax"><s class="sw-price-orig">₩238,800</s> <span class="sw-price-now">₩199,000/년</span> <span class="sw-discount-pill">2개월 무료 · 17% 할인</span></div>
-                <p class="plan-desc" data-i18n="planMaxDesc">월 18,900 크레딧 (주간 4,725 크레딧) · 동시 6탭 · 긴 작업·음성 한도 대폭 확대 · 커스텀 캐릭터 업로드</p>
-                <button type="button" id="upgradeMaxBtn" class="gb-btn gb-btn-sm gb-btn-secondary">Max 시작하기</button>
-              </div>
-            </div>
-          </div>
-        </div>
-        <p id="billingError" class="settings-error" hidden></p>
-      </section>
-
-      <!-- Card 2: Dots Character Studio & Pro/Max ChatGPT Pets -->
-      <section class="settings-card" id="character-studio">
-        <div class="card-head">
-          <div>
-            <h2 data-i18n="studioTitle">캐릭터 스튜디오</h2>
-            <p style="margin:4px 0 0;font-size:12.5px;color:var(--gb-ink-secondary)" data-i18n="studioSubtitle"></p>
-          </div>
-        </div>
-        <div class="gb-divider"></div>
-        <div id="characterStudioMount"></div>
-      </section>
-
-      <!-- Card 3: How Yogi Acts (3-way selector) -->
-      <section class="settings-card">
-        <div class="card-head">
-          <h2 data-i18n="cardModeTitle">작업 방식</h2>
-        </div>
-        <div class="gb-divider"></div>
-        <div class="mode-list" role="radiogroup" aria-label="How Yogi acts">
-          <label class="mode-option">
-            <input type="radio" name="actionMode" value="auto">
-            <div>
-              <strong data-i18n="modeAutoTitle">자동으로 진행 (기본)</strong>
-              <p data-i18n="modeAutoDesc">검색·이동·스크롤·캔버스 그리기·초안 작성은 바로 진행하고, 결제·전송·삭제·비밀번호만 먼저 물어봐요.</p>
-            </div>
-          </label>
-          <label class="mode-option">
-            <input type="radio" name="actionMode" value="ask">
-            <div>
-              <strong data-i18n="modeAskTitle">매번 확인</strong>
-              <p data-i18n="modeAskDesc">클릭하거나 입력하기 전에 항상 확인 카드를 보여줘요.</p>
-            </div>
-          </label>
-          <label class="mode-option">
-            <input type="radio" name="actionMode" value="guide">
-            <div>
-              <strong data-i18n="modeGuideTitle">안내만</strong>
-              <p data-i18n="modeGuideDesc">직접 누르지 않고 어디를 누르면 되는지 박스·화살표·자막과 커서로 가리켜만 줘요.</p>
-            </div>
-          </label>
-        </div>
-        <div class="gb-divider"></div>
-        <div class="pref-row pref-row-turbo" id="turbo">
-          <div id="turboModeSection" class="pref-meta">
-            <label for="turboModeToggle" class="pref-label" data-i18n="turboModeLabel">터보 모드</label>
-            <span class="pref-hint" data-i18n="turboModeHint">결제·전송·삭제를 포함한 모든 작업을 확인 카드 없이 바로 실행합니다.</span>
-            <span class="pref-status" id="turboModeStatusLabel" data-i18n="turboModeOff">꺼짐 (기본 · 민감 작업은 확인 후 실행)</span>
-          </div>
-          <label class="gb-switch">
-            <input type="checkbox" id="turboModeToggle" aria-label="Turbo Mode">
-            <span class="gb-switch-track"><span class="gb-switch-thumb"></span></span>
-          </label>
-        </div>
-      </section>
-
-      <!-- Card 4: Voice, Subtitles & Appearance -->
-      <section class="settings-card">
-        <div class="card-head">
-          <h2 data-i18n="cardVoiceThemeTitle">음성, 자막 및 화면</h2>
-        </div>
-        <div class="gb-divider"></div>
-
-        <div class="pref-row">
-          <span data-i18n="cornerLauncherLabel">웹페이지 모서리 요기 버튼</span>
-          <div class="seg-group" id="cornerLauncherGroup">
-            <button type="button" class="seg-btn" data-corner-val="on" data-i18n="cornerLauncherOn">켜짐</button>
-            <button type="button" class="seg-btn" data-corner-val="off" data-i18n="cornerLauncherOff">꺼짐</button>
-          </div>
-        </div>
-
-        <div class="pref-row">
-          <span data-i18n="subtitlesLabel">화면 하단 실시간 자막</span>
-          <div class="seg-group" id="subtitlesGroup">
-            <button type="button" class="seg-btn" data-sub-val="on" data-i18n="subtitlesOn">켜짐</button>
-            <button type="button" class="seg-btn" data-sub-val="off" data-i18n="subtitlesOff">꺼짐</button>
-          </div>
-        </div>
-
-        <div class="pref-row pref-row-wakeword" id="wakeword">
-          <div id="wakeWordSection" class="pref-meta">
-            <label for="wakeWordToggle" class="pref-label" data-i18n="wakeWordLabel">"요기야" 음성 호출 대기</label>
-            <span class="pref-hint" data-i18n="wakeWordHint">마이크 대기 중 비용 0원 · 호출 시 실시간 음성 자동 연결</span>
-            <span class="pref-status" id="wakeWordStatusLabel" data-i18n="wakeWordOff">웨이크워드 꺼짐</span>
-            <button type="button" id="wakeWordGrantBtn" class="gb-btn gb-btn-sm gb-btn-primary wakeword-grant-btn" data-i18n="wakeWordGrantEnableBtn" hidden>마이크 권한 허용 및 호출 대기 켜기</button>
-          </div>
-          <label class="gb-switch">
-            <input type="checkbox" id="wakeWordToggle" aria-label="Wake word">
-            <span class="gb-switch-track"><span class="gb-switch-thumb"></span></span>
-          </label>
-        </div>
-
-        <div class="pref-row">
-          <label for="voiceSelect" data-i18n="voiceStyleLabel">실시간 음성 목소리</label>
-          <select id="voiceSelect" class="gb-select">
-            <option value="gentle" data-i18n="voiceGentle">차분하고 부드러운 목소리</option>
-            <option value="calm" data-i18n="voiceCalm">안정적인 낮은 목소리</option>
-            <option value="bright" data-i18n="voiceBright">밝고 또렷한 목소리</option>
-            <option value="warm" data-i18n="voiceWarm">따뜻한 대화형 목소리</option>
-          </select>
-        </div>
-
-        <div class="pref-row" id="confettiRow">
-          <div class="pref-meta">
-            <label for="confettiToggle" class="pref-label" data-i18n="confettiLabel">작업 완료 축하 효과 (Confetti)</label>
-            <span class="pref-status" id="confettiStatusLabel" data-i18n="confettiOn">켜짐</span>
-          </div>
-          <label class="gb-switch">
-            <input type="checkbox" id="confettiToggle" checked aria-label="Confetti">
-            <span class="gb-switch-track"><span class="gb-switch-thumb"></span></span>
-          </label>
-        </div>
-
-        <div class="pref-row">
-          <span data-i18n="themeLabel">화면 테마</span>
-          <div class="seg-group" id="themeGroup">
-            <button type="button" class="seg-btn" data-theme-val="system" data-i18n="themeSystem">시스템 자동</button>
-            <button type="button" class="seg-btn" data-theme-val="light" data-i18n="themeLight">라이트</button>
-            <button type="button" class="seg-btn" data-theme-val="dark" data-i18n="themeDark">다크</button>
-          </div>
-        </div>
-
-        <div class="pref-row">
-          <span data-i18n="languageLabel">언어</span>
-          <div class="seg-group" id="langGroup">
-            <button type="button" class="seg-btn" data-lang-val="ko" data-i18n="langKo">한국어</button>
-            <button type="button" class="seg-btn" data-lang-val="en" data-i18n="langEn">English</button>
-          </div>
-        </div>
-      </section>
-
-      <!-- Card 5: Help & Shortcuts -->
-      <section class="settings-card">
-        <div class="card-head">
-          <h2 data-i18n="cardHelpTitle">도움말 및 단축키</h2>
-        </div>
-        <div class="gb-divider"></div>
-
-        <div class="help-row">
-          <span data-i18n="shortcutOpenLabel">요기 사이드 패널 열기</span>
-          <span class="shortcut-keys"><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>Y</kbd></span>
-        </div>
-        <div class="help-row">
-          <span data-i18n="shortcutVoiceLabel">실시간 음성 켜기 / 끄기</span>
-          <span class="shortcut-keys"><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>V</kbd></span>
-        </div>
-
-        <div class="help-links">
-          <button type="button" id="changeShortcutBtn" class="gb-btn gb-btn-sm gb-btn-secondary" data-i18n="changeShortcutBtn">단축키 변경</button>
-          <button type="button" id="openWelcomeBtn" class="gb-btn gb-btn-sm gb-btn-secondary" data-i18n="openWelcomeBtn">온보딩 체험 다시 보기</button>
-        </div>
-      </section>
-    </main>
-
-    <footer class="settings-footer">
-      <a href="https://yogi-yogi.vercel.app/" target="_blank" rel="noopener noreferrer" class="gb-btn gb-btn-sm gb-btn-ghost" data-i18n="websiteBtn">요기 홈페이지</a>
-      <a href="https://yogi-yogi.vercel.app/privacy.html" target="_blank" rel="noopener noreferrer" class="gb-btn gb-btn-sm gb-btn-ghost" data-i18n="privacyBtn">개인정보처리방침</a>
-      <a href="https://yogi-yogi.vercel.app/feedback" target="_blank" rel="noopener noreferrer" class="gb-btn gb-btn-sm gb-btn-ghost" data-i18n="feedbackBtn">개선 의견 보내기</a>
-    </footer>
+    </div>
   </div>
 
   <script src="i18n/ko.js"></script>
   <script src="i18n/en.js"></script>
   <script src="i18n/index.js"></script>
   <script src="ui/theme-sync.js"></script>
+  <script src="ui/info-popover.js"></script>
   <script src="content/pet-renderer.js"></script>
   <script src="ui/pet-loader.js"></script>
   <script src="ui/paywall.js"></script>
+  <script src="ui/voice-picker.js"></script>
   <script src="ui/character-studio.js"></script>
   <script src="settings.js"></script>
 </body>

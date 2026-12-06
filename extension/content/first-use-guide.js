@@ -41,7 +41,7 @@
   let shadow = null;
   let rootWrap = null;
   let guide = null;
-  let locale = 'ko';
+  let locale = null;
   let theme = 'system';
   let character = null;
   let step4Closed = false;
@@ -49,8 +49,8 @@
 
   function resolveLocale() {
     if (locale === 'en' || locale === 'ko') return locale;
-    const lang = globalThis.navigator?.language || 'ko';
-    return /^en\b/i.test(lang) ? 'en' : 'ko';
+    const lang = globalThis.chrome?.i18n?.getUILanguage?.() || globalThis.navigator?.language || 'en';
+    return /^ko\b/i.test(lang) ? 'ko' : 'en';
   }
 
   function msgText(key) {
@@ -355,7 +355,7 @@
       if (guide?.step === 4 && !guide.dismissed) step4Closed = false;
       render();
     } else if (area === 'sync') {
-      if (changes.locale) locale = changes.locale.newValue || 'ko';
+      if (changes.locale) locale = changes.locale.newValue || null;
       if (changes.theme) theme = changes.theme.newValue || 'system';
       if (changes.yogiCharacter) character = changes.yogiCharacter.newValue || null;
       syncTheme();

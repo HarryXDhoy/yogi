@@ -1,7 +1,7 @@
 // 100% OpenAI Realtime API ephemeral client secret minting for Gemini-Live-style voice.
 // Enforces atomic per-user (4/min, 20/day, 100/mo) and global (20/min, 120/day, 2,000/mo) caps.
 import { problem } from '../_shared/supabase.mjs';
-import { PRESERVED_PRICING } from './billing.mjs';
+import { PRESERVED_PRICING, resolveOpenAIConfig, trimEnv } from './billing.mjs';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ALLOWED_REALTIME_MODELS = new Set([
@@ -10,12 +10,154 @@ const ALLOWED_REALTIME_MODELS = new Set([
   'gpt-realtime',
   'gpt-realtime-mini',
 ]);
-const VOICE_MAP = Object.freeze({
+export const DEFAULT_VOICE_KEY = 'gentle';
+export const VOICE_MAP = Object.freeze({
   gentle: 'marin',
   calm: 'cedar',
   bright: 'coral',
   warm: 'ash',
+  sage: 'sage',
+  verse: 'verse',
+  shimmer: 'shimmer',
+  alloy: 'alloy',
 });
+export const VOICE_PRESETS = Object.freeze([
+  Object.freeze({
+    key: 'gentle',
+    openaiVoice: 'marin',
+    nameKo: '마린',
+    nameEn: 'Marin',
+    captionKo: '차분하고 또렷한',
+    captionEn: 'Clear & gentle',
+  }),
+  Object.freeze({
+    key: 'calm',
+    openaiVoice: 'cedar',
+    nameKo: '시더',
+    nameEn: 'Cedar',
+    captionKo: '안정적이고 차분한',
+    captionEn: 'Calm & steady',
+  }),
+  Object.freeze({
+    key: 'bright',
+    openaiVoice: 'coral',
+    nameKo: '코랄',
+    nameEn: 'Coral',
+    captionKo: '밝고 활기찬',
+    captionEn: 'Bright & upbeat',
+  }),
+  Object.freeze({
+    key: 'warm',
+    openaiVoice: 'ash',
+    nameKo: '애쉬',
+    nameEn: 'Ash',
+    captionKo: '따뜻하고 친근한',
+    captionEn: 'Warm & conversational',
+  }),
+  Object.freeze({
+    key: 'sage',
+    openaiVoice: 'sage',
+    nameKo: '세이지',
+    nameEn: 'Sage',
+    captionKo: '명료하고 지적인',
+    captionEn: 'Crisp & thoughtful',
+  }),
+  Object.freeze({
+    key: 'verse',
+    openaiVoice: 'verse',
+    nameKo: '버스',
+    nameEn: 'Verse',
+    captionKo: '자연스럽고 부드러운',
+    captionEn: 'Natural & expressive',
+  }),
+  Object.freeze({
+    key: 'shimmer',
+    openaiVoice: 'shimmer',
+    nameKo: '시머',
+    nameEn: 'Shimmer',
+    captionKo: '산뜻하고 경쾌한',
+    captionEn: 'Light & lively',
+  }),
+  Object.freeze({
+    key: 'alloy',
+    openaiVoice: 'alloy',
+    nameKo: '알로이',
+    nameEn: 'Alloy',
+    captionKo: '균형 잡힌 기본',
+    captionEn: 'Balanced & neutral',
+  }),
+]);
+
+const MAX_VOICE_PREVIEW_BYTES = 2 * 1024 * 1024;
+const defaultPreviewHitsByUser = new Map();
+
+function enforceVoicePreviewRateLimit(hitsByUser, userId, env) {
+  const rawCap = Number(trimEnv(env, 'YOGI_VOICE_PREVIEW_PER_MIN'));
+  const cap = Number.isInteger(rawCap) && rawCap > 0 ? rawCap : 30;
+  const now = Date.now();
+  const cutoff = now - 60_000;
+  if (hitsByUser.size > 1000) {
+    for (const [uid, times] of hitsByUser.entries()) {
+      const active = times.filter((ts) => ts > cutoff);
+      if (active.length) hitsByUser.set(uid, active);
+      else hitsByUser.delete(uid);
+    }
+  }
+  const existing = (hitsByUser.get(userId) || []).filter((ts) => ts > cutoff);
+  if (existing.length >= cap) {
+    hitsByUser.set(userId, existing);
+    throw problem(429, 'rate_limited', '목소리 미리듣기 요청이 잠시 너무 많아요. 잠시 후 다시 시도해 주세요.');
+  }
+  existing.push(now);
+  hitsByUser.set(userId, existing);
+}
+
+function bytesToBase64(bytes) {
+  let binary = '';
+  const chunkSize = 0x4000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
+}
+
+async function readPreviewAudioBytes(res) {
+  const cl = Number(res.headers?.get?.('content-length'));
+  if (Number.isFinite(cl) && cl > MAX_VOICE_PREVIEW_BYTES) {
+    throw problem(502, 'invalid', '미리듣기 음성 크기가 허용 범위를 초과했어요.');
+  }
+  const reader = res.body?.getReader?.();
+  if (!reader) {
+    const buf = await res.arrayBuffer();
+    if (buf.byteLength > MAX_VOICE_PREVIEW_BYTES) {
+      throw problem(502, 'invalid', '미리듣기 음성 크기가 허용 범위를 초과했어요.');
+    }
+    return new Uint8Array(buf);
+  }
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > MAX_VOICE_PREVIEW_BYTES) {
+        await reader.cancel();
+        throw problem(502, 'invalid', '미리듣기 음성 크기가 허용 범위를 초과했어요.');
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return out;
+}
 
 export const REALTIME_TOOLS = Object.freeze([
   {
@@ -140,7 +282,7 @@ export async function mintRealtimeSession({ env, db, send = fetch, userId, body,
     throw problem(400, 'invalid', '음성 세션 요청 형식이 올바르지 않아요.');
   }
   const locale = body?.locale === 'en' ? 'en' : 'ko';
-  const voiceKey = typeof body?.voice === 'string' && Object.hasOwn(VOICE_MAP, body.voice) ? body.voice : 'gentle';
+  const voiceKey = typeof body?.voice === 'string' && Object.hasOwn(VOICE_MAP, body.voice) ? body.voice : DEFAULT_VOICE_KEY;
   const voice = VOICE_MAP[voiceKey];
   const pageContext = body?.pageContext && typeof body.pageContext === 'object' ? body.pageContext : null;
   const character = body?.character && typeof body.character === 'object' ? body.character : null;
@@ -243,5 +385,93 @@ export async function mintRealtimeSession({ env, db, send = fetch, userId, body,
     model,
     voice,
     webrtcUrl: 'https://api.openai.com/v1/realtime/calls?model=' + encodeURIComponent(model),
+  };
+}
+
+export async function runVoicePreview({
+  env,
+  send = fetch,
+  userId,
+  voice,
+  locale = 'ko',
+  signal,
+  hitsByUser = defaultPreviewHitsByUser,
+}) {
+  const cleanUserId = typeof userId === 'string' ? userId.trim() : '';
+  if (!cleanUserId) {
+    throw problem(401, 'login', 'Google로 로그인해 주세요.');
+  }
+
+  const config = resolveOpenAIConfig(env, 'free');
+  if (!config) {
+    throw problem(503, 'setup', '운영자가 OpenAI API 설정을 확인해야 해요.');
+  }
+
+  enforceVoicePreviewRateLimit(hitsByUser, cleanUserId, env);
+
+  const normalizedVoice = typeof voice === 'string' && Object.hasOwn(VOICE_MAP, voice)
+    ? voice
+    : DEFAULT_VOICE_KEY;
+  const openaiVoice = VOICE_MAP[normalizedVoice];
+  const isEn = locale === 'en';
+  const input = isEn
+    ? "Hi, I'm Yogi! What can I help you get done today?"
+    : '안녕하세요, 요기예요! 오늘 어떤 일을 도와드릴까요?';
+
+  const rawTtsModel = trimEnv(env, 'YOGI_TTS_MODEL');
+  const ttsModel = (rawTtsModel && rawTtsModel.length <= 180 && !/[\x00-\x1f\x7f]/.test(rawTtsModel))
+    ? rawTtsModel
+    : 'gpt-4o-mini-tts';
+
+  const effectiveSignal = signal
+    ? AbortSignal.any([signal, AbortSignal.timeout(15_000)])
+    : AbortSignal.timeout(15_000);
+
+  let res;
+  try {
+    res = await send(`${config.baseUrl}/audio/speech`, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${config.apiKey}`,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({
+        model: ttsModel,
+        voice: openaiVoice,
+        input,
+        response_format: 'mp3',
+      }),
+      redirect: 'error',
+      cache: 'no-store',
+      signal: effectiveSignal,
+    });
+  } catch {
+    throw problem(503, 'network', '목소리 미리듣기 서버에 연결하지 못했어요.');
+  }
+
+  if (res.status === 402) {
+    throw problem(503, 'provider_billing', '요기 운영자가 OpenAI 결제 상태를 확인해야 해요.');
+  }
+  if (res.status === 429) {
+    throw problem(503, 'provider_busy', '목소리 미리듣기 요청이 몰렸어요. 잠시 후 다시 시도해 주세요.');
+  }
+  if ([400, 401, 403, 404].includes(res.status)) {
+    throw problem(503, 'setup', '운영자가 OpenAI 음성 설정을 확인해야 해요.');
+  }
+  if (!res.ok) {
+    throw problem(502, 'network', '목소리 미리듣기 음성을 가져오지 못했어요.');
+  }
+
+  const bytes = await readPreviewAudioBytes(res);
+  if (!bytes || bytes.byteLength === 0) {
+    throw problem(502, 'invalid', '미리듣기 음성 데이터가 비어 있어요.');
+  }
+
+  return {
+    ok: true,
+    voice: normalizedVoice,
+    openaiVoice,
+    mimeType: 'audio/mpeg',
+    audioBase64: bytesToBase64(bytes),
   };
 }

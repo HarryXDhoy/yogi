@@ -160,16 +160,35 @@
       return Array.from(dataTransfer.files || []);
     }
 
+    function stripPetPayload(pet) {
+      if (typeof Loader?.stripPetPayload === 'function') {
+        return Loader.stripPetPayload(pet);
+      }
+      if (!pet || typeof pet !== 'object') return null;
+      return {
+        id: pet.id || null,
+        name: pet.name || '',
+        mode: pet.mode || 'image',
+        updatedAt: pet.updatedAt || Date.now(),
+      };
+    }
+
     function notifyCustomPetSync(normalizedChar, { preserveLocalPet = false } = {}) {
       try {
         const pet = paid && normalizedChar?.useCustomPet ? activePet : null;
-        global.chrome?.runtime?.sendMessage?.({
-          type: 'YOGI_CUSTOM_PET_CHANGED',
-          pet,
-          character: normalizedChar,
-          isProOrMax: paid,
-          preserveLocalPet,
-        })?.catch?.(() => {});
+        const meta = stripPetPayload(pet);
+        Promise.resolve(
+          global.chrome?.runtime?.sendMessage?.({
+            type: 'YOGI_CUSTOM_PET_CHANGED',
+            pet: meta,
+            petId: meta?.id || null,
+            updatedAt: Date.now(),
+            cleared: !meta && !preserveLocalPet,
+            character: normalizedChar,
+            isProOrMax: paid,
+            preserveLocalPet,
+          })
+        ).catch(() => {});
       } catch {}
     }
 
@@ -543,14 +562,17 @@
         uploadError = '';
         try {
           const pet = await Loader.parseUploadedFiles(fileList);
+          activePet = pet;
+          storedPets = [pet, ...storedPets.filter((p) => p.id !== pet.id)];
+          character.useCustomPet = true;
+          character.customPetId = pet.id;
+          render();
           const savedPet = await Loader.savePetToStore(pet);
           activePet = savedPet || pet;
           storedPets = await Loader.listStoredPets();
-          character.useCustomPet = true;
-          character.customPetId = activePet.id;
           await saveCharacter();
           notifyCustomPetSync(character, { preserveLocalPet: false });
-          render();
+          renderPreviewOnly();
         } catch (err) {
           uploadError = formatPetUploadError(err);
           render();
@@ -642,14 +664,15 @@
               return;
             }
             uploadError = '';
+            activePet = pet;
+            character.useCustomPet = true;
+            character.customPetId = pet.id;
+            render();
             try {
-              activePet = pet;
-              await Loader?.setActivePet(pet);
-              character.useCustomPet = true;
-              character.customPetId = pet.id;
+              const saved = await Loader?.setActivePet(pet);
+              if (saved) activePet = saved;
               await saveCharacter();
               notifyCustomPetSync(character, { preserveLocalPet: false });
-              render();
             } catch (err) {
               uploadError = formatPetUploadError(err);
               render();

@@ -546,6 +546,24 @@ export const AGENT_TOOLS = Object.freeze([
   },
   {
     type: 'function',
+    name: 'fill_vault_credential',
+    description: 'Securely fill a saved Yogi Vault login (username/password) on the current HTTPS page using vaultId from observation.vaultMatches, without exposing any password.',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        vaultId: { type: 'string', description: 'Exact vault entry ID from observation.vaultMatches.' },
+        usernameRef: { type: 'string', description: 'Optional element ref ID for the username or email input field.' },
+        passwordRef: { type: 'string', description: 'Optional element ref ID for the password input field.' },
+        submit: { type: 'boolean', description: 'Submit the login form or press Enter after filling if true.' },
+        reason: { type: 'string', description: 'Short, friendly user-facing status in the user locale (max 60 chars).' },
+        planStepUpdate: PLAN_STEP_UPDATE_SCHEMA,
+      },
+      required: ['vaultId', 'reason'],
+    },
+  },
+  {
+    type: 'function',
     name: 'ask_user',
     description: 'Pause and show a crisp interactive card (with optional clickable pills AND inline text reply input) when a real user decision, parameter (e.g., an equation or filter), approval for a consequential action, or login/CAPTCHA handoff is required.',
     parameters: {
@@ -670,13 +688,13 @@ export function buildAgentInstructions(locale = 'ko', mode = 'auto', character =
     '7. Freehand <canvas> Drawing: On interactive canvas apps (GeoGebra, Excalidraw, whiteboards, paint apps), use draw_canvas(ref?, strokes, reason) with polyline, circle, rect, polygon, or function_curve strokes to draw cleanly right on the canvas!',
     '8. Restricted Chrome pages: If observation.isRestrictedPage is true (e.g., New Tab, Chrome Web Store, Chrome Settings), DOM interaction is unavailable—immediately use web_search(query) or navigate(url) / open_tab(url).',
     '9. Online Research & Fast Reading: Prefer web_search for live facts, URLs, prices, or multi-site comparisons. Use extract_content(scope) or find_in_page(query) when reading long pages or tables.',
-    '10. Batch for Speed: When a safe micro-sequence is obvious on the current page (e.g., click search box -> type query -> press Enter), use batch_actions(2-5 steps) in ONE turn.',
+    '10. Batch for Speed: Strongly prefer batch_actions(2-5 steps) in ONE turn whenever a safe micro-sequence is obvious on the current page (e.g., click search box -> type query -> press Enter, or filling adjacent inputs) instead of wasting multiple turns.',
     '11. Freeform Visual Teaching (HeyClicky style): Use annotate(style="box"|"circle"|"underline"|"arrow"|"freehand", color, clearPrevious, caption) to draw clear marks anywhere on screen with a crisp dark bottom-center subtitle pill.',
     '12. Act Immediately on Step 1 + Inline Checklist: NEVER waste Step 1 solely on update_plan. On Step 1, immediately call your first real browser or web_search tool (and optionally attach planStepUpdate: { steps } to that action tool call for 3+ step workflows).',
     '13. ZERO LOOPS — Hard Self-Correction: Always inspect observation.stepDelta, stepHistory, and loopWarning. NEVER repeat an identical failing (tool, ref) after no_change or zero stepDelta. Immediately pivot.',
     sensitiveActionRule,
-    '15. Login walls, CAPTCHAs, or paywalls: NEVER pretend to bypass them. Call ask_user(kind="handoff") so the user can complete that step and let Yogi resume.',
-    '16. Rich Markdown Final Answers: Call finish(summary, evidence) ONLY when verified by the latest observation, extractedData, canvas draw, or web_search results. Format summary cleanly in Markdown (bold key values, bullet lists, compact tables, clickable links).',
+    '15. Login walls, Yogi Vault, CAPTCHAs, or paywalls: When a login page is shown and observation.vaultMatches contains a matching account, call fill_vault_credential(vaultId, usernameRef?, passwordRef?, submit?, reason) immediately instead of asking the user to type their password manually! Only call ask_user(kind="handoff") when no matching account exists in observation.vaultMatches or a CAPTCHA/2FA/paywall blocks progress.',
+    '16. Finish Immediately + Rich Markdown Answers: Call finish(summary, evidence) immediately once the user goal is visibly achieved—never burn an extra turn just to double-check. Format summary cleanly in Markdown (bold key values, bullet lists, compact tables, clickable links) backed by the latest observation, extractedData, canvas draw, or web_search results.',
     creationRule,
   ];
 

@@ -71,6 +71,20 @@ export const V22_PRICING = Object.freeze({
 
 const SCALE = 1_000_000n;
 const PAID_TIERS = new Set(['pro', 'max']);
+export const MODEL_PRICING_DEFAULTS = Object.freeze({
+  'gpt-5.4-mini': Object.freeze({
+    inputKrwPerMillion: 1100,
+    cachedInputKrwPerMillion: 110,
+    outputKrwPerMillion: 6600,
+  }),
+});
+
+export function trimEnv(env, key) {
+  if (typeof env !== 'function') return '';
+  const val = env(key);
+  return typeof val === 'string' ? val.trim() : '';
+}
+
 export const V24_MEDIA_PRICING = Object.freeze({
   DEFAULT_IMAGE_MODEL: 'gpt-image-1',
   IMAGE_GEN_KRW: 60,
@@ -267,6 +281,10 @@ export function resolveOpenAIConfig(env, plan = 'free') {
   if (!planModel || planModel.length > 180 || /[\x00-\x1f\x7f]/.test(planModel)) return null;
 
   const vision = (env('YOGI_MODEL_VISION') ?? 'true').trim() !== 'false';
+  const rawSearchModel = trimEnv(env, 'YOGI_SEARCH_MODEL');
+  const searchModel = (rawSearchModel && rawSearchModel.length <= 180 && !/[\x00-\x1f\x7f]/.test(rawSearchModel))
+    ? rawSearchModel
+    : planModel;
   const rawImageModel = env('YOGI_IMAGE_MODEL')?.trim() || V24_MEDIA_PRICING.DEFAULT_IMAGE_MODEL;
   const imageModel = (rawImageModel && rawImageModel.length <= 180 && !/[\x00-\x1f\x7f]/.test(rawImageModel))
     ? rawImageModel
@@ -274,6 +292,7 @@ export function resolveOpenAIConfig(env, plan = 'free') {
   return {
     apiKey,
     model: planModel,
+    searchModel,
     imageModel,
     baseUrl: 'https://api.openai.com/v1',
     vision,
@@ -299,19 +318,45 @@ export function resolveCodeInterpreterSessionMicro(env) {
 }
 
 export function pricingSchedule(env, modelName) {
-  const pricedModel = env('YOGI_PRO_PRICED_MODEL')?.trim() || PRESERVED_PRICING.DEFAULT_MODEL;
-  if (!modelName || modelName !== pricedModel) {
-    if (!env('YOGI_PRO_INPUT_KRW_PER_MILLION')?.trim() || !env('YOGI_PRO_OUTPUT_KRW_PER_MILLION')?.trim()) {
-      return null;
-    }
+  if (!modelName) return null;
+  const pricedModel = trimEnv(env, 'YOGI_PRO_PRICED_MODEL') || PRESERVED_PRICING.DEFAULT_MODEL;
+  const configuredSearchModel = trimEnv(env, 'YOGI_SEARCH_MODEL');
+  const modelDefaults = Object.hasOwn(MODEL_PRICING_DEFAULTS, modelName)
+    ? MODEL_PRICING_DEFAULTS[modelName]
+    : null;
+  const isSearchModel = Boolean(configuredSearchModel && modelName === configuredSearchModel);
+  const hasExplicitProRates = Boolean(trimEnv(env, 'YOGI_PRO_INPUT_KRW_PER_MILLION') && trimEnv(env, 'YOGI_PRO_OUTPUT_KRW_PER_MILLION'));
+
+  if (modelName !== pricedModel && !modelDefaults && !isSearchModel && !hasExplicitProRates) {
+    return null;
   }
-  const rawContext = (env('YOGI_PRO_CONTEXT_TOKENS') || '922000').trim();
+
+  const rawContext = trimEnv(env, 'YOGI_PRO_CONTEXT_TOKENS') || '922000';
   if (!/^[1-9]\d{0,7}$/.test(rawContext)) return null;
 
-  const input = parseRateMicro(env('YOGI_PRO_INPUT_KRW_PER_MILLION') || String(PRESERVED_PRICING.INPUT_KRW_PER_MILLION));
-  const output = parseRateMicro(env('YOGI_PRO_OUTPUT_KRW_PER_MILLION') || String(PRESERVED_PRICING.OUTPUT_KRW_PER_MILLION));
-  const rawCached = env('YOGI_PRO_CACHED_INPUT_KRW_PER_MILLION') ?? String(PRESERVED_PRICING.CACHED_INPUT_KRW_PER_MILLION);
-  const cached = rawCached.trim() ? parseRateMicro(rawCached, true) : input;
+  let input;
+  let output;
+  let cached;
+
+  if (modelName !== pricedModel && (modelDefaults || isSearchModel)) {
+    const customIn = isSearchModel ? trimEnv(env, 'YOGI_SEARCH_INPUT_KRW_PER_MILLION') : '';
+    const customOut = isSearchModel ? trimEnv(env, 'YOGI_SEARCH_OUTPUT_KRW_PER_MILLION') : '';
+    const customCached = isSearchModel ? trimEnv(env, 'YOGI_SEARCH_CACHED_INPUT_KRW_PER_MILLION') : '';
+
+    const proIn = trimEnv(env, 'YOGI_PRO_INPUT_KRW_PER_MILLION') || String(PRESERVED_PRICING.INPUT_KRW_PER_MILLION);
+    const proOut = trimEnv(env, 'YOGI_PRO_OUTPUT_KRW_PER_MILLION') || String(PRESERVED_PRICING.OUTPUT_KRW_PER_MILLION);
+    const proCached = env('YOGI_PRO_CACHED_INPUT_KRW_PER_MILLION') ?? String(PRESERVED_PRICING.CACHED_INPUT_KRW_PER_MILLION);
+
+    input = parseRateMicro(customIn || (modelDefaults ? String(modelDefaults.inputKrwPerMillion) : proIn));
+    output = parseRateMicro(customOut || (modelDefaults ? String(modelDefaults.outputKrwPerMillion) : proOut));
+    const rawCached = customCached || (modelDefaults ? String(modelDefaults.cachedInputKrwPerMillion) : proCached);
+    cached = rawCached.trim() ? parseRateMicro(rawCached, true) : input;
+  } else {
+    input = parseRateMicro(trimEnv(env, 'YOGI_PRO_INPUT_KRW_PER_MILLION') || String(PRESERVED_PRICING.INPUT_KRW_PER_MILLION));
+    output = parseRateMicro(trimEnv(env, 'YOGI_PRO_OUTPUT_KRW_PER_MILLION') || String(PRESERVED_PRICING.OUTPUT_KRW_PER_MILLION));
+    const rawCached = env('YOGI_PRO_CACHED_INPUT_KRW_PER_MILLION') ?? String(PRESERVED_PRICING.CACHED_INPUT_KRW_PER_MILLION);
+    cached = rawCached.trim() ? parseRateMicro(rawCached, true) : input;
+  }
 
   if (input === null || output === null || cached === null || cached > input) return null;
   const context = Math.min(Number(rawContext), PRESERVED_PRICING.SHORT_CONTEXT_LIMIT);

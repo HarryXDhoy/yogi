@@ -765,10 +765,10 @@ html, body {
 
 .sp-signin-card {
   width: 100%;
-  background: var(--gb-bg-ivory);
-  border: 0.5px solid var(--gb-border-hairline);
+  background: transparent;
+  border: 0;
   border-radius: var(--gb-radius-shell);
-  padding: 24px 18px;
+  padding: 20px 14px;
   text-align: center;
   display: flex;
   flex-direction: column;
@@ -1077,6 +1077,13 @@ html, body {
   background: var(--gb-bg-chrome);
   border-bottom: 0.5px solid var(--gb-border-hairline);
   flex: none;
+}
+
+.sp-tm-creator-title-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
 }
 
 .sp-tm-creator-title {
@@ -1536,4 +1543,81 @@ html, body {
 
 .sp-artifact-dl-btn {
   flex: none;
+}
+
+/* ==================== v2.7 1-Click Site Control Permission Card & Vault Card ==================== */
+.sp-permission-card {
+  background: var(--gb-bg-ivory);
+  border: 0.5px solid var(--gb-accent-yogi-border, var(--gb-border-default));
+  border-radius: var(--gb-radius-card);
+  padding: 13px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-shadow: var(--gb-shadow-card);
+}
+
+.sp-permission-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sp-permission-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 650;
+  color: var(--gb-accent-yogi);
+}
+
+.sp-permission-host {
+  font-family: var(--gb-font-mono);
+  font-size: 11px;
+  padding: 2px 7px;
+  border-radius: var(--gb-radius-pill);
+  background: var(--gb-bg-card-subtle);
+  color: var(--gb-ink-secondary);
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sp-permission-title {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--gb-ink-primary);
+  line-height: 1.38;
+}
+
+.sp-permission-desc {
+  margin: 0;
+  font-size: 12px;
+  color: var(--gb-ink-secondary);
+  line-height: 1.4;
+}
+
+.sp-permission-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: 2px;
+}
+
+.sp-permission-err {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--gb-danger);
+}
+
+.yogi-approval-card[data-reason="vault_credential_fill"] {
+  border-color: var(--gb-accent-yogi-border, var(--gb-border-default));
+}
+
+.yogi-approval-card[data-reason="vault_credential_fill"] .yogi-approval-badge {
+  color: var(--gb-accent-yogi);
 }

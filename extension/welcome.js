@@ -690,12 +690,23 @@
     chrome.runtime.openOptionsPage?.();
   });
 
+  async function syncOnboardingPrefs() {
+    persistCharacter({ immediate: true });
+    await chrome.storage.local.set({ onboardingComplete: true });
+  }
+
   finishWelcomeBtn.addEventListener('click', async () => {
     finishWelcomeBtn.disabled = true;
     try {
-      persistCharacter({ immediate: true });
-      await chrome.storage.local.set({ onboardingComplete: true });
-      await chrome.runtime.sendMessage({ type: 'YOGI_START_FIRST_USE_GUIDE' }).catch(() => {});
+      await syncOnboardingPrefs();
+      const landingUrl = locale === 'ko'
+        ? 'https://yogi-yogi.vercel.app/?lang=ko'
+        : 'https://yogi-yogi.vercel.app/?lang=en';
+      await chrome.runtime.sendMessage({
+        type: 'YOGI_START_FIRST_USE_GUIDE',
+        openNewTab: true,
+        url: landingUrl,
+      }).catch(() => {});
     } catch {
       // Best-effort guide launch before closing onboarding tab
     } finally {
