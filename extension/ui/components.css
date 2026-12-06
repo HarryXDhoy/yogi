@@ -1494,6 +1494,20 @@
   gap: 8px;
 }
 
+.sw-topup-cta {
+  border: 1px solid var(--gb-border-strong);
+  background: var(--gb-bg-card);
+  color: var(--gb-ink-primary);
+  border-radius: 9999px;
+  padding: 6px 12px;
+  font-weight: 600;
+}
+
+.sw-topup-cta:hover:not(:disabled) {
+  border-color: var(--gb-accent-yogi);
+  background: var(--gb-accent-yogi-soft);
+}
+
 .sw-exit-card {
   background: var(--gb-bg-ivory);
   border: 0.5px solid var(--gb-border-default);

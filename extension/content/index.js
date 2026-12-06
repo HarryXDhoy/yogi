@@ -696,6 +696,22 @@
       return false;
     }
 
+    if (msg.type === 'YOGI_CUSTOM_PET_UPDATED') {
+      const nextPet = msg.customPet ?? null;
+      const nextChar = msg.character !== undefined ? msg.character : undefined;
+      if (!teammateOverrideActive) {
+        refreshCharacterFromStorage();
+      }
+      CompanionPanel.sync?.({
+        prefs: {
+          ...(nextChar !== undefined ? { character: nextChar } : {}),
+          customPet: nextPet,
+        },
+      });
+      sendResponse({ ok: true });
+      return false;
+    }
+
     if (msg.type === 'YOGI_VOICE_EVENT') {
       VoiceClient.handleBackgroundEvent(msg);
       if (msg.state === 'ended' || msg.state === 'error' || msg.surface === 'bottom_bar') {

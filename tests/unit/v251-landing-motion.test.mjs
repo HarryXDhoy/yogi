@@ -127,9 +127,10 @@ test('v2.5.1 landing mobile + studio preview: 480px breakpoint, preview has no w
   );
 });
 
-test('v2.5.1 manifest: version 2.5.1 and zero alarms', () => {
+test('manifest: version >= 2.5.1 (2.6.0) and zero alarms', () => {
   const manifest = JSON.parse(read('extension/manifest.json'));
-  assert.equal(manifest.version, '2.5.1');
+  assert.equal(manifest.version, '2.6.0');
+  assert.ok((manifest.permissions || []).includes('unlimitedStorage'));
   assert.ok(!(manifest.permissions || []).includes('alarms'));
   assert.ok(!(manifest.optional_permissions || []).includes('alarms'));
 });

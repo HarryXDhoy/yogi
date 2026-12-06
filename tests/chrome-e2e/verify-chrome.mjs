@@ -304,12 +304,14 @@ async function main() {
         version: m.version,
         hasNotifications: (m.permissions || []).includes('notifications'),
         hasDownloads: (m.permissions || []).includes('downloads'),
+        hasUnlimitedStorage: (m.permissions || []).includes('unlimitedStorage'),
         hasAlarms: (m.permissions || []).includes('alarms'),
       };
     })()`);
-    assert.equal(swManifestCheck.version, '2.5.1');
+    assert.equal(swManifestCheck.version, '2.6.0');
     assert.equal(swManifestCheck.hasNotifications, true);
     assert.equal(swManifestCheck.hasDownloads, true);
+    assert.equal(swManifestCheck.hasUnlimitedStorage, true);
     assert.equal(swManifestCheck.hasAlarms, false);
 
     // Open restricted chrome://newtab/ and exercise toggle-voice / voice state lifecycle cleanly
@@ -1587,9 +1589,480 @@ async function main() {
     guidePage.client.close();
     console.log('✓ Gate G: Yogi v2.5.1 SW uninstall URL, collapsible rail, >2 Pro teammates, dynamic Mint/Coral theme, 0-rebuild micLevel, Settings portal/footer/toggles, sign-in-first checkout, First-Use Guide & Confetti verified');
 
+    // ==================== Gate H: Yogi v2.6.0 Real Chrome E2E ====================
+    // H1. Wake-word surface routing: Side Panel closed -> bottom #yogi-live-chat-dock without opening Companion Panel; handoff on Side Panel open
+    const liveDockPage = await openPage(cdpPort, `http://127.0.0.1:${port}/app/`);
+    await liveDockPage.client.eval(`(() => {
+      const listeners = [];
+      window.__yogiV26Dispatch = (msg) => listeners.forEach((fn) => fn(msg, {}, () => {}));
+      window.__yogiV26Messages = [];
+      window.chrome = {
+        runtime: {
+          getURL: (p) => ${JSON.stringify(`chrome-extension://${EXPECTED_EXT_ID}/`)} + p,
+          sendMessage: async (msg) => {
+            window.__yogiV26Messages.push(msg);
+            if (msg?.type === 'YOGI_GET_PLAN_FLAGS') return { ok: true, isProOrMax: true, plan: 'pro' };
+            if (msg?.type === 'YOGI_GET_ACTIVE_CUSTOM_PET') return { ok: true, customPet: null, character: { color: '#885cf5', shape: 'cursor', eyes: 'classic', accessory: 'none' }, isProOrMax: true };
+            return { ok: true };
+          },
+          onMessage: { addListener: (fn) => listeners.push(fn) },
+        },
+        storage: {
+          local: { get: async () => ({ yogiActiveCustomPet: null, yogiPlanIsPaid: true }), set: async () => {} },
+          sync: { get: async () => ({ locale: 'ko', theme: 'light', subtitlesEnabled: true, yogiCharacter: { color: '#885cf5', shape: 'cursor', eyes: 'classic', accessory: 'none' } }), set: async () => {} },
+          onChanged: { addListener: () => {} },
+        },
+      };
+    })()`);
+    for (const rel of [
+      'i18n/ko.js',
+      'i18n/en.js',
+      'i18n/index.js',
+      'ui/theme-sync.js',
+      'content/pet-renderer.js',
+      'content/observer.js',
+      'content/overlay-cursor.js',
+      'content/som-overlay.js',
+      'content/executor.js',
+      'content/voice-client.js',
+      'content/companion-panel.js',
+      'content/index.js',
+    ]) {
+      await liveDockPage.client.eval(fs.readFileSync(path.join(extDir, rel), 'utf8'));
+    }
+    await sleep(160);
+    const liveDockCheck = await liveDockPage.client.eval(`(async () => {
+      window.__yogiV26Dispatch({ type: 'YOGI_SYNC_UI', hidePanel: true, prefs: { locale: 'ko', theme: 'light' } });
+      await new Promise((r) => setTimeout(r, 40));
+      window.__yogiV26Dispatch({
+        type: 'YOGI_VOICE_EVENT',
+        surface: 'bottom_bar',
+        state: 'listening',
+        micLevel: 0.72,
+        muted: false,
+        userTranscript: '요기야 오늘 일정 정리해줘',
+        transcript: '네! 현재 화면을 보고 바로 정리해 드릴게요.',
+      });
+      await new Promise((r) => setTimeout(r, 80));
+      const host = document.getElementById('yogi-v2-shadow-host');
+      const sr = host?.shadowRoot;
+      const dock = sr?.getElementById('yogi-live-chat-dock');
+      const dockLayer = sr?.querySelector('.yogi-dock-layer');
+      const userLine = dock?.querySelector('[data-role="liveUserLine"]')?.textContent || '';
+      const yogiLine = dock?.querySelector('[data-role="liveYogiLine"]')?.textContent || '';
+      const hasAvatar = Boolean(dock?.querySelector('[data-role="liveAvatar"] .yogi-pet-living'));
+      const barsCount = dock?.querySelectorAll('[data-role="liveBars"] i')?.length || 0;
+      const visibleBeforeHandoff = Boolean(dock && !dock.hidden);
+      const panelHidden = Boolean(dockLayer?.hidden);
+      return { visibleBeforeHandoff, panelHidden, userLine, yogiLine, hasAvatar, barsCount };
+    })()`);
+    assert.equal(liveDockCheck.visibleBeforeHandoff, true, '#yogi-live-chat-dock must be visible on surface=bottom_bar');
+    assert.equal(liveDockCheck.panelHidden, true, 'Expanded Companion Panel must stay hidden while only bottom Live Chat dock is active');
+    assert.equal(liveDockCheck.hasAvatar, true, 'Live dock must render living Yogi avatar');
+    assert.equal(liveDockCheck.barsCount, 5, 'Live dock must render 5 mic level bars');
+    assert.match(liveDockCheck.userLine, /요기야/);
+    assert.match(liveDockCheck.yogiLine, /정리해/);
+    await liveDockPage.client.screenshot('v26-live-chat-dock.png');
+    const handoffCheck = await liveDockPage.client.eval(`(async () => {
+      window.__yogiV26Dispatch({ type: 'YOGI_SIDEPANEL_STATE', open: true });
+      await new Promise((r) => setTimeout(r, 50));
+      const dock = document.getElementById('yogi-v2-shadow-host')?.shadowRoot?.getElementById('yogi-live-chat-dock');
+      return { hiddenAfterHandoff: Boolean(dock?.hidden) };
+    })()`);
+    assert.equal(handoffCheck.hiddenAfterHandoff, true, '#yogi-live-chat-dock must hide cleanly when Side Panel opens');
+    assert.equal(liveDockPage.errors.length, 0, `Gate H1 page errors: ${liveDockPage.errors.join('; ')}`);
+    liveDockPage.client.close();
+
+    // H2 & H3 & H4a. Settings v2.6: Turbo Mode toggle, Drag-and-Drop (.jpg + v2 8x11 .codex-pet.zip with blank cols 6-7),
+    // zero-flicker in-place <canvas> setState, and Weekly + Monthly Credits + Top-Up UI (zero won AI budget)
+    const settingsV26 = await openPage(cdpPort, `chrome-extension://${EXPECTED_EXT_ID}/settings.html`);
+    await settingsV26.client.send('Page.addScriptToEvaluateOnNewDocument', {
+      source: `(() => {
+        const mockProStatus = {
+          state: 'signed_in',
+          email: 'pro@yogi.test',
+          plan: 'pro',
+          isPaid: true,
+          trial: false,
+          monthlyBudgetKrw: 8900,
+          extraCredits: 4500,
+          usage: {
+            unit: 'credits',
+            used: 820,
+            limit: 2225,
+            resetsAt: '2026-12-13T00:00:00.000Z',
+            period: 'week',
+            weekly: { used: 820, limit: 2225, resetsAt: '2026-12-13T00:00:00.000Z' },
+            monthly: { used: 2104, limit: 8900, resetsAt: '2027-01-05T00:00:00.000Z' },
+            extraCredits: 4500,
+          },
+          topupPacks: [
+            { id: 'pro_s', size: 'small', priceKrw: 5000, priceUsdCents: 399, credits: 4500 },
+            { id: 'pro_l', size: 'large', priceKrw: 10000, priceUsdCents: 799, credits: 9500 },
+          ],
+        };
+        if (window.chrome?.runtime?.sendMessage) {
+          const origSend = window.chrome.runtime.sendMessage.bind(window.chrome.runtime);
+          window.chrome.runtime.sendMessage = async (msg) => {
+            if (msg?.type === 'YOGI_GET_STATUS') return { ok: true, data: mockProStatus };
+            if (msg?.type === 'YOGI_START_TOPUP_CHECKOUT') return { ok: true, data: { url: 'https://checkout.yogi.test/topup' } };
+            return origSend(msg);
+          };
+        }
+      })();`,
+    });
+    await settingsV26.client.send('Page.reload', { ignoreCache: true });
+    await sleep(450);
+    await settingsV26.client.screenshot('v26-settings-credits-top.png');
+    const settingsV26Res = await settingsV26.client.eval(`(async () => {
+      // Turbo Mode toggle persistence
+      const turboToggle = document.getElementById('turboModeToggle');
+      const hadTurboToggle = Boolean(turboToggle);
+      let turboStoredOn = false;
+      if (turboToggle) {
+        turboToggle.checked = true;
+        turboToggle.dispatchEvent(new Event('change', { bubbles: true }));
+        await new Promise((r) => setTimeout(r, 80));
+        const syncAfter = await chrome.storage.sync.get(['turboMode']);
+        turboStoredOn = syncAfter?.turboMode === true;
+      }
+
+      // Build a real JPEG file via canvas
+      const jpgCanvas = document.createElement('canvas');
+      jpgCanvas.width = 96;
+      jpgCanvas.height = 96;
+      const jctx = jpgCanvas.getContext('2d');
+      jctx.fillStyle = '#885cf5';
+      jctx.fillRect(0, 0, 96, 96);
+      jctx.fillStyle = '#ffffff';
+      jctx.fillRect(24, 24, 48, 48);
+      const jpgBlob = await new Promise((res) => jpgCanvas.toBlob(res, 'image/jpeg', 0.9));
+      const jpgFile = new File([jpgBlob], 'companion.jpg', { type: 'image/jpeg' });
+
+      // Build a real ChatGPT Pets v2 8x11 PNG spritesheet where cols 0..5 are drawn and cols 6..7 are 100% transparent
+      const cols = 8, rows = 11, cw = 16, ch = 16;
+      const sheetCanvas = document.createElement('canvas');
+      sheetCanvas.width = cols * cw;
+      sheetCanvas.height = rows * ch;
+      const sctx = sheetCanvas.getContext('2d');
+      for (let r = 0; r < rows; r++) {
+        const filledCols = r === 5 ? 8 : 6; // failed=8f, idle/running/waiting/review=6f (cols 6-7 transparent!)
+        for (let c = 0; c < filledCols; c++) {
+          sctx.fillStyle = r === 7 ? '#ff6b6b' : '#52c47c';
+          sctx.fillRect(c * cw + 2, r * ch + 2, cw - 4, ch - 4);
+        }
+      }
+      const pngBlob = await new Promise((res) => sheetCanvas.toBlob(res, 'image/png'));
+      const pngBytes = new Uint8Array(await pngBlob.arrayBuffer());
+      const petJsonBytes = new TextEncoder().encode(JSON.stringify({
+        name: 'Unicorn Gundam Chibi',
+        spriteVersionNumber: 2,
+        cols: 8,
+        rows: 11,
+        frameWidth: cw,
+        frameHeight: ch,
+      }));
+
+      // Build a valid STORED (method 0) ZIP archive containing pet.json + spritesheet.png
+      function crc32(bytes) {
+        let crc = 0xffffffff;
+        for (let i = 0; i < bytes.length; i++) {
+          crc ^= bytes[i];
+          for (let j = 0; j < 8; j++) crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
+        }
+        return (crc ^ 0xffffffff) >>> 0;
+      }
+      function makeZip(entries) {
+        const chunks = [];
+        const central = [];
+        let offset = 0;
+        for (const e of entries) {
+          const nameBytes = new TextEncoder().encode(e.name);
+          const c = crc32(e.data);
+          const lh = new ArrayBuffer(30 + nameBytes.length);
+          const dv = new DataView(lh);
+          dv.setUint32(0, 0x04034b50, true);
+          dv.setUint16(4, 20, true);
+          dv.setUint16(8, 0, true);
+          dv.setUint32(14, c, true);
+          dv.setUint32(18, e.data.length, true);
+          dv.setUint32(22, e.data.length, true);
+          dv.setUint16(26, nameBytes.length, true);
+          new Uint8Array(lh, 30).set(nameBytes);
+          chunks.push(new Uint8Array(lh), e.data);
+
+          const chBuf = new ArrayBuffer(46 + nameBytes.length);
+          const cdv = new DataView(chBuf);
+          cdv.setUint32(0, 0x02014b50, true);
+          cdv.setUint16(4, 20, true);
+          cdv.setUint16(6, 20, true);
+          cdv.setUint16(10, 0, true);
+          cdv.setUint32(16, c, true);
+          cdv.setUint32(20, e.data.length, true);
+          cdv.setUint32(24, e.data.length, true);
+          cdv.setUint16(28, nameBytes.length, true);
+          cdv.setUint32(42, offset, true);
+          new Uint8Array(chBuf, 46).set(nameBytes);
+          central.push(new Uint8Array(chBuf));
+          offset += lh.byteLength + e.data.length;
+        }
+        const centralStart = offset;
+        let centralLen = 0;
+        for (const c of central) { chunks.push(c); centralLen += c.length; }
+        const eocd = new ArrayBuffer(22);
+        const edv = new DataView(eocd);
+        edv.setUint32(0, 0x06054b50, true);
+        edv.setUint16(8, entries.length, true);
+        edv.setUint16(10, entries.length, true);
+        edv.setUint32(12, centralLen, true);
+        edv.setUint32(16, centralStart, true);
+        chunks.push(new Uint8Array(eocd));
+        const total = chunks.reduce((s, a) => s + a.length, 0);
+        const out = new Uint8Array(total);
+        let pos = 0;
+        for (const a of chunks) { out.set(a, pos); pos += a.length; }
+        return out;
+      }
+
+      const zipBytes = makeZip([
+        { name: 'pet.json', data: petJsonBytes },
+        { name: 'spritesheet.png', data: pngBytes },
+      ]);
+      const zipFile = new File([zipBytes], 'unicorn-gundam-chibi.codex-pet.zip', { type: 'application/zip' });
+
+      let petsBox = document.querySelector('.cs-pets-box');
+      const unlockedBeforeDrop = petsBox?.dataset?.locked === 'false';
+
+      // 1) Drag-over visual state
+      const dtOver = new DataTransfer();
+      dtOver.items.add(jpgFile);
+      petsBox.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dtOver }));
+      const dragOverAttr = petsBox.getAttribute('data-drag-over');
+
+      // 2) Drop .jpg file
+      const dtJpg = new DataTransfer();
+      dtJpg.items.add(jpgFile);
+      petsBox.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dtJpg }));
+      await new Promise((r) => setTimeout(r, 400));
+      const jpgErr = document.querySelector('.cs-pets-box .settings-error')?.textContent || '';
+
+      // 3) Re-query .cs-pets-box (re-rendered after JPG upload) and drop v2 8x11 .codex-pet.zip file
+      petsBox = document.querySelector('.cs-pets-box');
+      const dtZip = new DataTransfer();
+      dtZip.items.add(zipFile);
+      petsBox.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dtZip }));
+      await new Promise((r) => setTimeout(r, 500));
+      const zipErr = document.querySelector('.cs-pets-box .settings-error')?.textContent || '';
+
+      const storedLocal = await chrome.storage.local.get(['yogiActiveCustomPet']);
+      const activePet = storedLocal?.yogiActiveCustomPet || null;
+
+      // 4) Verify zero-flicker in-place setState preserves exact <canvas> node
+      const testBox = document.createElement('div');
+      document.body.appendChild(testBox);
+      const ctrl = globalThis.YogiPetRenderer.mountAvatar(testBox, {
+        character: { useCustomPet: true },
+        customPet: activePet,
+        size: 48,
+        state: 'idle',
+        isProOrMax: true,
+      });
+      await new Promise((r) => setTimeout(r, 120));
+      const canvasBefore = testBox.querySelector('canvas');
+      ctrl.setState('running');
+      await new Promise((r) => setTimeout(r, 60));
+      const canvasAfter = testBox.querySelector('canvas');
+      const canvasPreserved = Boolean(canvasBefore && canvasBefore === canvasAfter && canvasAfter.isConnected);
+      ctrl.destroy();
+      testBox.remove();
+
+      const bodyText = document.body.innerText || '';
+      const hasForbiddenWonBudget = /(AI 예산|원어치|남은 AI 예산|4,500원 예산|8,900원 AI|18,900원 AI)/.test(bodyText);
+      const hasWeeklyCredits = bodyText.includes('820') && bodyText.includes('2,225') && bodyText.includes('8,900') && bodyText.includes('4,500');
+      document.querySelector('.cs-pets-box')?.scrollIntoView({ behavior: 'instant', block: 'center' });
+      await new Promise((r) => setTimeout(r, 120));
+
+      return {
+        unlockedBeforeDrop,
+        hadTurboToggle,
+        turboStoredOn,
+        dragOverAttr,
+        jpgErr,
+        zipErr,
+        activePetName: activePet?.name || '',
+        idleFrames: activePet?.states?.idle?.frames ?? null,
+        runningRow: activePet?.states?.running?.row ?? null,
+        failedFrames: activePet?.states?.failed?.frames ?? null,
+        canvasPreserved,
+        hasForbiddenWonBudget,
+        hasWeeklyCredits,
+      };
+    })()`);
+    assert.equal(settingsV26Res.unlockedBeforeDrop, true, 'Pro status must unlock .cs-pets-box dropzone');
+    assert.equal(settingsV26Res.hadTurboToggle, true, 'Settings must include #turboModeToggle');
+    assert.equal(settingsV26Res.turboStoredOn, true, 'Toggling #turboModeToggle must persist turboMode=true');
+    assert.equal(settingsV26Res.dragOverAttr, 'true', '.cs-pets-box must set data-drag-over="true" on dragover');
+    assert.equal(settingsV26Res.jpgErr, '', 'Dropping a .jpg pet must succeed with zero error');
+    assert.equal(settingsV26Res.zipErr, '', 'Dropping a v2 .codex-pet.zip must succeed with zero error');
+    assert.equal(settingsV26Res.activePetName, 'Unicorn Gundam Chibi', 'Dropped v2 pet must become active in chrome.storage.local');
+    assert.equal(settingsV26Res.idleFrames, 6, 'Alpha blank-cell trimmer must clamp idle frames to 6 (skipping blank cols 6-7)');
+    assert.equal(settingsV26Res.runningRow, 7, 'v2 running animation must map to row 7');
+    assert.equal(settingsV26Res.failedFrames, 8, 'v2 failed animation must keep 8 non-empty frames');
+    assert.equal(settingsV26Res.canvasPreserved, true, 'pet-renderer setState must preserve the exact <canvas> node in place (zero flicker)');
+    assert.equal(settingsV26Res.hasForbiddenWonBudget, false, 'Settings must expose zero raw won AI budget copy');
+    assert.equal(settingsV26Res.hasWeeklyCredits, true, 'Settings must render weekly (820/2,225), monthly (2,104/8,900), and extra (4,500) credits');
+    await settingsV26.client.screenshot('v26-settings-custom-pet-credits.png');
+    assert.equal(settingsV26.errors.length, 0, `Gate H2/H3 Settings errors: ${settingsV26.errors.join('; ')}`);
+    settingsV26.client.close();
+
+    // H3b. Corner Pet live web page verification: active custom pet renders <canvas> on live webpage!
+    const activePetForCorner = await swClient.eval(`chrome.storage.local.get(['yogiActiveCustomPet'])`);
+    assert.ok(activePetForCorner?.yogiActiveCustomPet?.dataUrl, 'Active custom pet must be persisted in chrome.storage.local');
+    const cornerPetPage = await openPage(cdpPort, `http://127.0.0.1:${port}/app/`);
+    await cornerPetPage.client.eval(`(() => {
+      const pet = ${JSON.stringify(activePetForCorner.yogiActiveCustomPet)};
+      const listeners = [];
+      window.__cornerDispatch = (msg) => listeners.forEach((fn) => fn(msg, {}, () => {}));
+      window.chrome = {
+        runtime: {
+          getURL: (p) => ${JSON.stringify(`chrome-extension://${EXPECTED_EXT_ID}/`)} + p,
+          sendMessage: async (msg) => {
+            if (msg?.type === 'YOGI_GET_ACTIVE_CUSTOM_PET') {
+              return { ok: true, customPet: pet, character: { color: '#885cf5', shape: 'cursor', eyes: 'classic', accessory: 'none', useCustomPet: true }, isProOrMax: true };
+            }
+            if (msg?.type === 'YOGI_GET_PLAN_FLAGS') return { ok: true, isProOrMax: true, plan: 'pro' };
+            return { ok: true };
+          },
+          onMessage: { addListener: (fn) => listeners.push(fn) },
+        },
+        storage: {
+          local: { get: async () => ({ yogiActiveCustomPet: pet, yogiPlanIsPaid: true }), set: async () => {} },
+          sync: { get: async () => ({ locale: 'ko', cornerLauncherEnabled: true, yogiCharacter: { color: '#885cf5', shape: 'cursor', eyes: 'classic', accessory: 'none', useCustomPet: true } }), set: async () => {} },
+          onChanged: { addListener: () => {} },
+        },
+      };
+    })()`);
+    await cornerPetPage.client.eval(fs.readFileSync(path.join(extDir, 'content/pet-renderer.js'), 'utf8'));
+    await cornerPetPage.client.eval(fs.readFileSync(path.join(extDir, 'content/corner-launcher.js'), 'utf8'));
+    await sleep(300);
+    const cornerV26Check = await cornerPetPage.client.eval(`(() => {
+      const host = document.getElementById('yogi-corner-launcher-host');
+      const sr = host?.shadowRoot;
+      const canvas = sr?.querySelector('canvas');
+      const living = sr?.querySelector('.yogi-pet-living');
+      return {
+        hasHost: Boolean(host),
+        hasCanvas: Boolean(canvas),
+        canvasWidth: canvas?.width || 0,
+        canvasHeight: canvas?.height || 0,
+        hasLiving: Boolean(living),
+      };
+    })()`);
+    assert.equal(cornerV26Check.hasHost, true, 'Corner launcher host must mount on live page');
+    assert.equal(cornerV26Check.hasCanvas, true, 'Corner pet on live page MUST render the active custom pet via <canvas>');
+    assert.ok(cornerV26Check.canvasWidth > 0 && cornerV26Check.canvasHeight > 0, 'Corner pet canvas must have non-zero dimensions');
+    await cornerPetPage.client.screenshot('v26-corner-custom-pet.png');
+    assert.equal(cornerPetPage.errors.length, 0, `Gate H3b corner errors: ${cornerPetPage.errors.join('; ')}`);
+    cornerPetPage.client.close();
+
+    // H2b & H4b. Side Panel TURBO pill + Pro weekly_limit inline top-up card + Free Paywall 3x value badge
+    const spV26 = await openPage(cdpPort, `chrome-extension://${EXPECTED_EXT_ID}/sidepanel.html`);
+    await sleep(300);
+    const spV26Res = await spV26.client.eval(`(async () => {
+      const turboPill = document.getElementById('spTurboPill');
+      const turboVisible = Boolean(turboPill && !turboPill.hidden && turboPill.textContent.trim() === 'TURBO');
+      return { turboVisible };
+    })()`);
+    assert.equal(spV26Res.turboVisible, true, 'Side Panel must show #spTurboPill when turboMode=true');
+    await spV26.client.screenshot('v26-sidepanel-turbo.png');
+    await spV26.client.eval(`chrome.storage.sync.set({ turboMode: false })`);
+
+    // Open Free Paywall modal in Side Panel and verify 3x Pro advantage badge + Free 1-time top-up packs + zero won AI budget
+    const paywallV26Res = await spV26.client.eval(`(async () => {
+      globalThis.YogiPaywall.openPaywallModal({
+        locale: 'ko',
+        initialStep: 3,
+        triggerFeature: 'free_limit',
+        status: {
+          state: 'signed_in',
+          plan: 'free',
+          isPaid: false,
+          trial: false,
+          usage: { unit: 'tasks', used: 10, limit: 10, extraCredits: 0 },
+          topupPacks: [
+            { id: 'free_s', size: 'small', priceKrw: 5000, priceUsdCents: 399, credits: 1500 },
+            { id: 'free_l', size: 'large', priceKrw: 10000, priceUsdCents: 799, credits: 3500 },
+          ],
+        },
+      });
+      await new Promise((r) => setTimeout(r, 150));
+      const overlay = document.getElementById('yogiSuperwallOverlay');
+      const modalText = overlay?.innerText || '';
+      return {
+        has3xBadge: modalText.includes('Pro 구독이 크레딧당 최대 3배+ 더 알뜰해요'),
+        hasFreeSmallPack: modalText.includes('1,500 크레딧'),
+        hasFreeLargePack: modalText.includes('3,500 크레딧'),
+        hasProCredits: modalText.includes('8,900 크레딧'),
+        hasForbiddenWonBudget: /(AI 예산|원어치|4,500원 예산|8,900원 AI|18,900원 AI)/.test(modalText),
+      };
+    })()`);
+    assert.equal(paywallV26Res.has3xBadge, true, 'Free Paywall must show 3x+ Pro advantage badge');
+    assert.equal(paywallV26Res.hasFreeSmallPack, true, 'Free Paywall must show 1,500 credits small pack');
+    assert.equal(paywallV26Res.hasFreeLargePack, true, 'Free Paywall must show 3,500 credits large pack');
+    assert.equal(paywallV26Res.hasProCredits, true, 'Paywall must display Pro credits');
+    assert.equal(paywallV26Res.hasForbiddenWonBudget, false, 'Paywall must expose zero raw won AI budget strings');
+    await spV26.client.screenshot('v26-paywall-free-topup.png');
+    assert.equal(spV26.errors.length, 0, `Gate H4b Side Panel errors: ${spV26.errors.join('; ')}`);
+    spV26.client.close();
+
+    // H4c. Landing #pricing KO & EN visual + text verification (zero raw won AI budget strings)
+    const landingV26 = await openPage(cdpPort, `http://127.0.0.1:${port}/landing/index.html?lang=ko`);
+    await sleep(350);
+    const landingV26Ko = await landingV26.client.eval(`(async () => {
+      document.querySelectorAll('[data-reveal]').forEach((el) => { el.dataset.reveal = 'visible'; });
+      const pricing = document.getElementById('pricing');
+      pricing?.scrollIntoView({ behavior: 'instant', block: 'start' });
+      await new Promise((r) => setTimeout(r, 200));
+      const pricingText = pricing?.innerText || '';
+      const fullText = document.body.innerText || '';
+      return {
+        hasProWeekly: pricingText.includes('월 8,900 크레딧 (주간 2,225 크레딧)'),
+        hasMaxWeekly: pricingText.includes('월 18,900 크레딧 (주간 4,725 크레딧)'),
+        hasTopupCallout: pricingText.includes('추가 크레딧 팩:') && pricingText.includes('4,500 크레딧') && pricingText.includes('9,500 크레딧'),
+        hasForbiddenWonBudget: /(AI 예산|8,900원|18,900원|4,500원어치|9,500원어치)/.test(fullText),
+      };
+    })()`);
+    assert.equal(landingV26Ko.hasProWeekly, true, 'Landing KO #pricing must show Pro monthly + weekly credits');
+    assert.equal(landingV26Ko.hasMaxWeekly, true, 'Landing KO #pricing must show Max monthly + weekly credits');
+    assert.equal(landingV26Ko.hasTopupCallout, true, 'Landing KO #pricing must show rollover extra credit pack callout');
+    assert.equal(landingV26Ko.hasForbiddenWonBudget, false, 'Landing KO must contain zero raw won AI budget strings');
+    await landingV26.client.screenshot('v26-landing-pricing-ko.png');
+
+    await landingV26.client.send('Page.navigate', { url: `http://127.0.0.1:${port}/landing/index.html?lang=en` });
+    await sleep(400);
+    const landingV26En = await landingV26.client.eval(`(async () => {
+      document.querySelectorAll('[data-reveal]').forEach((el) => { el.dataset.reveal = 'visible'; });
+      const pricing = document.getElementById('pricing');
+      pricing?.scrollIntoView({ behavior: 'instant', block: 'start' });
+      await new Promise((r) => setTimeout(r, 200));
+      const pricingText = pricing?.innerText || '';
+      return {
+        hasProWeeklyEn: pricingText.includes('8,900 monthly credits (2,225/week)'),
+        hasMaxWeeklyEn: pricingText.includes('18,900 monthly credits (4,725/week)'),
+        hasTopupEn: pricingText.includes('Extra Credit Packs:') && pricingText.includes('4,500 credits'),
+      };
+    })()`);
+    assert.equal(landingV26En.hasProWeeklyEn, true, 'Landing EN #pricing must show Pro monthly + weekly credits');
+    assert.equal(landingV26En.hasMaxWeeklyEn, true, 'Landing EN #pricing must show Max monthly + weekly credits');
+    assert.equal(landingV26En.hasTopupEn, true, 'Landing EN #pricing must show Extra Credit Packs callout');
+    await landingV26.client.screenshot('v26-landing-pricing-en.png');
+    assert.equal(landingV26.errors.length, 0, `Gate H4c Landing errors: ${landingV26.errors.join('; ')}`);
+    landingV26.client.close();
+    console.log('✓ Gate H: Yogi v2.6.0 wake-word bottom Live Chat dock & handoff, Turbo Mode toggle + TURBO pill, drag-drop .jpg/.codex-pet.zip + 6f alpha trim + zero-flicker <canvas> + Corner Pet live sync, Credits/Weekly/Top-Up UI, Free Paywall 3x badge & Landing #pricing KO/EN verified');
+
     assert.equal(swErrors.length, 0, `Service worker errors: ${swErrors.join('; ')}`);
     swClient.close();
-    console.log('ALL YOGI v2.5.1 REAL CHROME E2E GATES PASSED! Shots:', shotsDir);
+    console.log('ALL YOGI v2.6.0 REAL CHROME E2E GATES PASSED! Shots:', shotsDir);
   } finally {
     chrome.kill('SIGTERM');
     await new Promise((r) => {
