@@ -485,23 +485,36 @@
 
   async function refreshCharacterFromStorage() {
     try {
-      const [sync, local, planFlags] = await Promise.all([
-        chrome.storage.sync.get(['yogiCharacter', 'subtitlesEnabled', 'theme']),
-        chrome.storage.local.get(['yogiActiveCustomPet', 'yogiPlanIsPaid']),
+      const [sync, petState, planFlags] = await Promise.all([
+        Promise.resolve().then(() => chrome.storage?.sync?.get?.(['yogiCharacter', 'subtitlesEnabled', 'theme', 'annotationAutoFadeMs'])).catch(() => ({})),
+        Promise.resolve().then(() => chrome.runtime?.sendMessage?.({ type: 'YOGI_GET_ACTIVE_CUSTOM_PET' })).catch(() => null),
         Promise.resolve().then(() => chrome.runtime?.sendMessage?.({ type: 'YOGI_GET_PLAN_FLAGS' })).catch(() => null),
       ]);
+      let local = {};
+      if (!petState?.ok) {
+        local = await Promise.resolve()
+          .then(() => chrome.storage?.local?.get?.(['yogiActiveCustomPet', 'yogiPlanIsPaid']))
+          .catch(() => ({})) || {};
+      }
       if (sync?.theme) applyTheme(sync.theme);
+      if (sync?.annotationAutoFadeMs !== undefined) {
+        Overlay.setAnnotationAutoFadeMs?.(sync.annotationAutoFadeMs);
+      }
+      const customPet = petState?.ok ? (petState.customPet || null) : (local?.yogiActiveCustomPet || null);
+      const character = sync?.yogiCharacter || (petState?.ok ? petState.character : null) || null;
       const isProOrMax = (planFlags?.ok && planFlags.isProOrMax !== undefined)
         ? Boolean(planFlags.isProOrMax)
-        : Boolean(local?.yogiPlanIsPaid);
+        : (petState?.ok && petState.isProOrMax !== undefined
+          ? Boolean(petState.isProOrMax)
+          : Boolean(local?.yogiPlanIsPaid || (customPet?.dataUrl && character?.useCustomPet)));
       Overlay.setSubtitlesEnabled(sync?.subtitlesEnabled !== false);
       CompanionPanel.applyPrefs({ isProOrMax });
       if (!teammateOverrideActive) {
-        const normalized = globalThis.YogiPetRenderer?.normalizeCharacter?.(sync?.yogiCharacter || {}, { isProOrMax });
+        const normalized = globalThis.YogiPetRenderer?.normalizeCharacter?.(character || {}, { isProOrMax });
         syncHostAccentTheme(normalized?.color || '#885cf5');
         Overlay.setCharacter({
-          character: sync?.yogiCharacter || null,
-          customPet: local?.yogiActiveCustomPet || null,
+          character,
+          customPet,
           isProOrMax,
         });
       }
@@ -555,11 +568,41 @@
       return false;
     }
 
+    if (msg.type === 'YOGI_SYNC_PREFS') {
+      const p = msg.prefs || msg;
+      if (p.theme) applyTheme(p.theme);
+      if (p.locale) {
+        Overlay.updateLocale(p.locale);
+        CompanionPanel.sync?.({ prefs: { locale: p.locale } });
+      }
+      if (p.subtitlesEnabled !== undefined) {
+        Overlay.setSubtitlesEnabled(p.subtitlesEnabled);
+      }
+      if (p.annotationAutoFadeMs !== undefined) {
+        Overlay.setAnnotationAutoFadeMs?.(p.annotationAutoFadeMs);
+      }
+      if (p.character !== undefined && !teammateOverrideActive) {
+        const paid = Boolean(p.isProOrMax);
+        const normalized = globalThis.YogiPetRenderer?.normalizeCharacter?.(p.character || {}, { isProOrMax: paid });
+        syncHostAccentTheme(normalized?.color || '#885cf5');
+        Overlay.setCharacter({
+          character: p.character || null,
+          customPet: p.customPet || null,
+          isProOrMax: paid,
+        });
+      }
+      sendResponse({ ok: true });
+      return false;
+    }
+
     if (msg.type === 'YOGI_SYNC_UI') {
       if (msg.prefs?.theme) applyTheme(msg.prefs.theme);
       if (msg.prefs?.locale) Overlay.updateLocale(msg.prefs.locale);
       if (msg.prefs?.subtitlesEnabled !== undefined) {
         Overlay.setSubtitlesEnabled(msg.prefs.subtitlesEnabled);
+      }
+      if (msg.prefs?.annotationAutoFadeMs !== undefined) {
+        Overlay.setAnnotationAutoFadeMs?.(msg.prefs.annotationAutoFadeMs);
       }
       if (msg.taskState?.status === 'running' && msg.taskState?.teammate) {
         teammateOverrideActive = true;
@@ -701,38 +744,51 @@
     if (msg.type === 'YOGI_CUSTOM_PET_UPDATED') {
       const rawPet = msg.customPet ?? null;
       const nextChar = msg.character !== undefined ? msg.character : undefined;
-      if (!teammateOverrideActive) {
-        refreshCharacterFromStorage();
-      }
-      if (rawPet && !rawPet.dataUrl && chrome.storage?.local?.get) {
-        Promise.resolve(chrome.storage.local.get(['yogiActiveCustomPet']))
-          .then((local) => {
-            const hydratedPet = local?.yogiActiveCustomPet || rawPet;
-            CompanionPanel.sync?.({
-              prefs: {
-                ...(nextChar !== undefined ? { character: nextChar } : {}),
-                customPet: hydratedPet,
-              },
-            });
+      const nextPaid = msg.isProOrMax !== undefined ? Boolean(msg.isProOrMax) : undefined;
+      const applyHydrated = (hydratedPet, hydratedChar, hydratedPaid) => {
+        const resolvedChar = hydratedChar !== undefined ? hydratedChar : nextChar;
+        const resolvedPaid = hydratedPaid !== undefined
+          ? hydratedPaid
+          : Boolean(nextPaid || (hydratedPet?.dataUrl && resolvedChar?.useCustomPet));
+        if (!teammateOverrideActive && (resolvedChar !== undefined || hydratedPet !== undefined)) {
+          const normalized = globalThis.YogiPetRenderer?.normalizeCharacter?.(resolvedChar || {}, { isProOrMax: resolvedPaid });
+          syncHostAccentTheme(normalized?.color || '#885cf5');
+          Overlay.setCharacter({
+            character: resolvedChar || null,
+            customPet: hydratedPet || null,
+            isProOrMax: resolvedPaid,
+          });
+        }
+        CompanionPanel.sync?.({
+          prefs: {
+            ...(resolvedChar !== undefined ? { character: resolvedChar } : {}),
+            ...(hydratedPaid !== undefined || nextPaid !== undefined ? { isProOrMax: resolvedPaid } : {}),
+            customPet: hydratedPet || null,
+          },
+        });
+      };
+
+      if (rawPet && !rawPet.dataUrl) {
+        Promise.resolve()
+          .then(() => chrome.runtime?.sendMessage?.({ type: 'YOGI_GET_ACTIVE_CUSTOM_PET' }))
+          .then((res) => {
+            if (res?.ok) {
+              applyHydrated(res.customPet || rawPet, res.character ?? nextChar, res.isProOrMax ?? nextPaid);
+            } else {
+              applyHydrated(rawPet, nextChar, nextPaid);
+            }
             sendResponse({ ok: true });
           })
           .catch(() => {
-            CompanionPanel.sync?.({
-              prefs: {
-                ...(nextChar !== undefined ? { character: nextChar } : {}),
-                customPet: rawPet,
-              },
-            });
+            applyHydrated(rawPet, nextChar, nextPaid);
             sendResponse({ ok: true });
           });
         return true;
       }
-      CompanionPanel.sync?.({
-        prefs: {
-          ...(nextChar !== undefined ? { character: nextChar } : {}),
-          customPet: rawPet,
-        },
-      });
+      applyHydrated(rawPet, nextChar, nextPaid);
+      if (nextChar === undefined && !teammateOverrideActive) {
+        refreshCharacterFromStorage();
+      }
       sendResponse({ ok: true });
       return false;
     }
@@ -768,6 +824,9 @@
       if (changes.locale?.newValue) {
         Overlay.updateLocale(changes.locale.newValue);
         CompanionPanel.sync({ prefs: { locale: changes.locale.newValue } });
+      }
+      if (changes.annotationAutoFadeMs) {
+        Overlay.setAnnotationAutoFadeMs?.(changes.annotationAutoFadeMs.newValue);
       }
       if (changes.yogiCharacter || changes.subtitlesEnabled) {
         refreshCharacterFromStorage();

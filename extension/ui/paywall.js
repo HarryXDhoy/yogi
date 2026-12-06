@@ -242,7 +242,7 @@
     let selectedGoal = savedGoal || 'automation';
     let step = initialStep || (triggerFeature ? 3 : (savedGoal ? 3 : 1));
     let currency = locale === 'en' ? 'USD' : 'KRW';
-    let interval = 12; // Default Annual to highlight best value
+    let interval = 1; // Monthly default with highlighted Annual switch & discount badge
     let showingExitOffer = false;
     let signingIn = false;
     let busyAction = false;
@@ -690,7 +690,10 @@
         body.appendChild(pers);
       }
 
-      // Currency & Billing Interval Toggles
+      // Currency & Billing Interval Toggles (Monthly default + visually highlighted Annual switch)
+      const monthlyLabel = tr('billingCycleMonthly', locale === 'en' ? 'Monthly' : '월간');
+      const annualShortLabel = locale === 'en' ? 'Annual' : '연간';
+      const annualBadgeLabel = locale === 'en' ? '2 mo free · 17% off' : '2개월 무료 · 17% 할인';
       const controls = document.createElement('div');
       controls.className = 'sw-toggles';
       controls.innerHTML = `
@@ -699,8 +702,11 @@
           <button type="button" class="seg-btn" data-curr="USD" aria-pressed="${currency === 'USD'}">${t('currencyUsd')}</button>
         </div>
         <div class="seg-group" data-sw="intToggle">
-          <button type="button" class="seg-btn" data-int="12" aria-pressed="${interval === 12}">${t('billingCycleAnnual')}</button>
-          <button type="button" class="seg-btn" data-int="1" aria-pressed="${interval === 1}">${t('billingCycleMonthly')}</button>
+          <button type="button" class="seg-btn" data-int="1" aria-pressed="${interval === 1}">${monthlyLabel}</button>
+          <button type="button" class="seg-btn seg-btn-annual-highlight" data-int="12" aria-pressed="${interval === 12}">
+            <span>${annualShortLabel}</span>
+            <span class="pk-discount-badge">${annualBadgeLabel}</span>
+          </button>
         </div>
       `;
       controls.querySelectorAll('[data-curr]').forEach((b) => {
@@ -1053,12 +1059,502 @@
     return { close: () => overlay.remove() };
   }
 
+  function openQuotaExhaustedModal({
+    status = null,
+    reason = '',
+    code = '',
+    message = '',
+    locale = null,
+    i18n = global.YogiI18n,
+    onSignIn = null,
+    onSubscribed = null,
+    onTopupStarted = null,
+    onClose = null,
+  } = {}) {
+    void reason;
+    void code;
+    void message;
+    const existing = document.getElementById('yogiQuotaExhaustedOverlay');
+    if (existing) existing.remove();
+
+    const loc = locale === 'en' || locale === 'ko'
+      ? locale
+      : (/^en\b/i.test(global.document?.documentElement?.lang || '') ? 'en' : 'ko');
+    const isEn = loc === 'en';
+    const tr = (key, fallback, vars) => {
+      if (i18n?.t) {
+        const val = i18n.t(loc, key, vars);
+        if (val && val !== key) return val;
+      }
+      return fallback;
+    };
+
+    let liveStatus = status;
+    let currency = liveStatus?.currency === 'USD'
+      ? 'USD'
+      : (liveStatus?.currency === 'KRW' ? 'KRW' : (isEn ? 'USD' : 'KRW'));
+    let interval = 1; // Monthly default
+    let busy = false;
+    let modalError = '';
+
+    function resolveVariant(st) {
+      if (!st || st.state !== 'signed_in') return 'signed_out';
+      if (st.plan === 'max' && st.isPaid && !st.trial) return 'paid_max';
+      if (st.plan === 'pro' && st.isPaid && !st.trial) return 'paid_pro';
+      return 'free_or_trial';
+    }
+
+    const overlay = document.createElement('div');
+    overlay.id = 'yogiQuotaExhaustedOverlay';
+    overlay.className = 'sw-overlay gb-root';
+    overlay.setAttribute('role', 'dialog');
+    overlay.setAttribute('aria-modal', 'true');
+
+    const dialog = document.createElement('div');
+    dialog.className = 'sw-modal sw-quota-modal gb-enter';
+    overlay.appendChild(dialog);
+    document.body.appendChild(overlay);
+
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault?.();
+        closeModal();
+      }
+    };
+    global.addEventListener?.('keydown', onKeyDown, true);
+
+    function closeModal() {
+      global.removeEventListener?.('keydown', onKeyDown, true);
+      overlay.remove();
+      onClose?.();
+    }
+
+    function formatQuotaPriceHtml(tier, curr, months) {
+      const badge = isEn ? '2 mo free · 17% off' : '2개월 무료 · 17% 할인';
+      if (curr === 'USD') {
+        if (months === 12) {
+          return tier === 'max'
+            ? `<s class="sw-price-orig">$191.88</s> <span class="sw-price-now">$159.90/yr</span> <span class="sw-discount-pill">${badge}</span>`
+            : `<s class="sw-price-orig">$95.88</s> <span class="sw-price-now">$79.90/yr</span> <span class="sw-discount-pill">${badge}</span>`;
+        }
+        return tier === 'max' ? '$15.99 / mo' : '$7.99 / mo';
+      }
+      if (months === 12) {
+        const unit = isEn ? 'yr' : '년';
+        return tier === 'max'
+          ? `<s class="sw-price-orig">₩238,800</s> <span class="sw-price-now">₩199,000/${unit}</span> <span class="sw-discount-pill">${badge}</span>`
+          : `<s class="sw-price-orig">₩118,800</s> <span class="sw-price-now">₩99,000/${unit}</span> <span class="sw-discount-pill">${badge}</span>`;
+      }
+      if (tier === 'max') return isEn ? '₩19,900/mo' : '월 19,900원';
+      return isEn ? '₩9,900/mo' : '월 9,900원';
+    }
+
+    async function handleSignIn() {
+      if (busy) return;
+      busy = true;
+      modalError = '';
+      render();
+      try {
+        if (typeof onSignIn === 'function') {
+          const maybeStatus = await onSignIn();
+          if (maybeStatus && maybeStatus.state === 'signed_in') {
+            liveStatus = maybeStatus;
+            busy = false;
+            render();
+            return;
+          }
+          closeModal();
+          return;
+        }
+        const resp = await global.chrome?.runtime?.sendMessage?.({ type: 'YOGI_SIGN_IN' });
+        if (!resp?.ok) {
+          throw new Error(resp?.error || (isEn ? 'Sign-in cancelled. Try again anytime.' : '로그인이 취소되었어요. 다시 시도해 주세요.'));
+        }
+        let fresh = resp.data || null;
+        try {
+          const stResp = await global.chrome?.runtime?.sendMessage?.({ type: 'YOGI_GET_STATUS' });
+          if (stResp?.ok && stResp.data) fresh = stResp.data;
+        } catch {}
+        if (fresh?.state === 'signed_in') {
+          liveStatus = fresh;
+          closeModal();
+          return;
+        }
+        closeModal();
+      } catch (err) {
+        modalError = err?.message || (isEn ? 'Could not sign in right now.' : '로그인을 완료하지 못했어요.');
+      } finally {
+        busy = false;
+        if (overlay.isConnected) render();
+      }
+    }
+
+    async function handleStartTrial() {
+      if (busy) return;
+      busy = true;
+      modalError = '';
+      render();
+      try {
+        const resp = await global.chrome?.runtime?.sendMessage?.({
+          type: 'YOGI_START_TRIAL',
+          tier: 'pro',
+          days: 7,
+          tasks: 30,
+        });
+        if (!resp?.ok) {
+          throw new Error(resp?.error || (isEn ? 'Could not start free trial.' : '무료 체험을 시작하지 못했어요.'));
+        }
+        onSubscribed?.({ tier: 'pro', trial: true });
+        closeModal();
+      } catch (err) {
+        modalError = err?.message || (isEn ? 'Could not start free trial.' : '무료 체험을 시작하지 못했어요.');
+      } finally {
+        busy = false;
+        if (overlay.isConnected) render();
+      }
+    }
+
+    async function handleSubscriptionCheckout(tier, months) {
+      if (busy) return;
+      busy = true;
+      modalError = '';
+      render();
+      try {
+        const resp = await global.chrome?.runtime?.sendMessage?.({
+          type: 'YOGI_START_CHECKOUT',
+          tier,
+          months,
+          currency,
+        });
+        if (!resp?.ok || !resp.data?.url) {
+          throw new Error(resp?.error || (isEn ? 'Could not open checkout.' : '결제 페이지를 열지 못했어요.'));
+        }
+        global.chrome?.tabs?.create?.({ url: resp.data.url });
+        onSubscribed?.({ tier, months, currency, url: resp.data.url });
+        closeModal();
+      } catch (err) {
+        modalError = err?.message || (isEn ? 'Checkout unavailable right now.' : '결제 페이지를 열지 못했어요.');
+      } finally {
+        busy = false;
+        if (overlay.isConnected) render();
+      }
+    }
+
+    async function handleTopupCheckout(packSize) {
+      if (busy) return;
+      busy = true;
+      modalError = '';
+      render();
+      try {
+        const resp = await global.chrome?.runtime?.sendMessage?.({
+          type: 'YOGI_START_TOPUP_CHECKOUT',
+          packSize,
+          currency,
+        });
+        if (!resp?.ok || !resp.data?.url) {
+          throw new Error(resp?.error || (isEn ? 'Could not open credit pack checkout.' : '추가 크레딧 결제 페이지를 열지 못했어요.'));
+        }
+        global.chrome?.tabs?.create?.({ url: resp.data.url });
+        onTopupStarted?.({ packSize, currency, url: resp.data.url });
+        closeModal();
+      } catch (err) {
+        modalError = err?.message || (isEn ? 'Could not open credit pack checkout.' : '추가 크레딧 결제 페이지를 열지 못했어요.');
+      } finally {
+        busy = false;
+        if (overlay.isConnected) render();
+      }
+    }
+
+    function buildCurrencyToggle() {
+      const currGroup = document.createElement('div');
+      currGroup.className = 'seg-group';
+      currGroup.dataset.qe = 'currToggle';
+      currGroup.innerHTML = `
+        <button type="button" class="seg-btn" data-curr="KRW" aria-pressed="${currency === 'KRW'}">${tr('currencyKrw', '한국 원화 (₩)')}</button>
+        <button type="button" class="seg-btn" data-curr="USD" aria-pressed="${currency === 'USD'}">${tr('currencyUsd', 'Global USD ($)')}</button>
+      `;
+      currGroup.querySelectorAll('[data-curr]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          currency = btn.dataset.curr;
+          render();
+        });
+      });
+      return currGroup;
+    }
+
+    function buildPaidTopupCards() {
+      const isUsd = currency === 'USD';
+      const grid = document.createElement('div');
+      grid.className = 'sw-quota-topup-grid';
+      const packs = [
+        {
+          size: 'small',
+          credits: '4,500 cr',
+          price: isUsd ? '$3.99' : '5,000원',
+          badge: isEn ? 'Rollover' : '이월 가능',
+          featured: false,
+        },
+        {
+          size: 'large',
+          credits: '9,500 cr',
+          price: isUsd ? '$7.99' : '10,000원',
+          badge: isEn ? 'Best value' : '가장 알뜰',
+          featured: true,
+        },
+      ];
+      for (const pk of packs) {
+        const card = document.createElement('div');
+        card.className = `sw-quota-topup-card ${pk.featured ? 'sw-plan-featured' : ''}`;
+        card.innerHTML = `
+          <div class="sw-plan-top">
+            <span class="sw-plan-name">${pk.credits}</span>
+            <span class="sw-plan-badge">${pk.badge}</span>
+          </div>
+          <div class="sw-plan-price">${pk.price}</div>
+          <p class="sw-plan-desc">${isEn ? 'One-time extra credits added instantly.' : '결제 즉시 계정에 추가되는 1회성 크레딧이에요.'}</p>
+          <button type="button" class="gb-btn ${pk.featured ? 'gb-btn-primary' : 'gb-btn-secondary'} sw-plan-cta" data-qe-topup="${pk.size}"></button>
+        `;
+        const btn = card.querySelector(`[data-qe-topup="${pk.size}"]`);
+        btn.disabled = busy;
+        btn.textContent = isEn ? `Add ${pk.credits}` : `${pk.credits} 충전하기`;
+        btn.addEventListener('click', () => handleTopupCheckout(pk.size));
+        grid.appendChild(card);
+      }
+      return grid;
+    }
+
+    function render() {
+      const variant = resolveVariant(liveStatus);
+      overlay.dataset.quotaVariant = variant;
+      overlay.setAttribute?.('data-quota-variant', variant);
+      dialog.dataset.quotaVariant = variant;
+      dialog.setAttribute?.('data-quota-variant', variant);
+      dialog.className = `sw-modal sw-quota-modal ${variant === 'signed_out' ? 'sw-modal-sm' : ''} gb-enter`;
+      dialog.innerHTML = '';
+
+      let headline = '';
+      if (variant === 'signed_out') {
+        headline = isEn ? 'Sign in to keep going' : '계속하려면 로그인해 주세요';
+      } else if (variant === 'paid_pro') {
+        headline = isEn ? "You've used your Pro credits" : 'Pro 크레딧을 모두 사용했어요';
+      } else if (variant === 'paid_max') {
+        headline = isEn ? "You've used your Max credits" : 'Max 크레딧을 모두 사용했어요';
+      } else {
+        headline = isEn
+          ? "You've used your allowance — subscribe to keep going"
+          : '이번 사용량을 모두 썼어요 · 계속하려면 플랜을 시작하세요';
+      }
+
+      const head = document.createElement('div');
+      head.className = 'sw-head';
+      const titleEl = document.createElement('h3');
+      titleEl.className = 'sw-title';
+      titleEl.textContent = headline;
+      const closeBtn = document.createElement('button');
+      closeBtn.type = 'button';
+      closeBtn.className = 'gb-icon-btn';
+      closeBtn.dataset.qe = 'close';
+      closeBtn.setAttribute('aria-label', isEn ? 'Close' : '닫기');
+      closeBtn.textContent = '×';
+      closeBtn.addEventListener('click', closeModal);
+      head.append(titleEl, closeBtn);
+      dialog.appendChild(head);
+
+      const body = document.createElement('div');
+      body.className = 'sw-body';
+
+      if (variant === 'signed_out') {
+        const sub = document.createElement('p');
+        sub.className = 'sw-sub';
+        sub.textContent = isEn
+          ? 'Sign in with Google to save your progress and continue using Yogi.'
+          : 'Google 계정으로 시작하면 바로 요기를 이어서 사용할 수 있어요.';
+        const actions = document.createElement('div');
+        actions.className = 'sw-quota-signin-actions';
+        const signInBtn = document.createElement('button');
+        signInBtn.type = 'button';
+        signInBtn.className = 'gb-btn gb-btn-primary sw-plan-cta';
+        signInBtn.dataset.qe = 'signIn';
+        signInBtn.disabled = busy;
+        signInBtn.textContent = busy
+          ? (isEn ? 'Signing in...' : '로그인 중...')
+          : (isEn ? 'Sign in with Google' : 'Google로 시작하기');
+        signInBtn.addEventListener('click', handleSignIn);
+        actions.appendChild(signInBtn);
+        body.append(sub, actions);
+      } else if (variant === 'paid_pro' || variant === 'paid_max') {
+        const sub = document.createElement('p');
+        sub.className = 'sw-sub';
+        sub.textContent = variant === 'paid_pro'
+          ? (isEn
+            ? 'Top up rollover credits in one click or upgrade to Max for 18,900 cr/mo and 6 parallel tabs.'
+            : '추가 크레딧을 바로 충전하거나 Max(월 18,900 cr · 6탭)로 업그레이드해 이어서 작업하세요.')
+          : (isEn
+            ? 'Add a one-time rollover extra credit pack to continue right away.'
+            : '1회성 추가 크레딧 팩을 충전하면 바로 이어서 사용할 수 있어요.');
+
+        const toggles = document.createElement('div');
+        toggles.className = 'sw-toggles';
+        toggles.appendChild(buildCurrencyToggle());
+
+        body.append(sub, toggles, buildPaidTopupCards());
+
+        if (variant === 'paid_pro') {
+          const upgradeBar = document.createElement('div');
+          upgradeBar.className = 'sw-quota-upgrade-bar';
+          upgradeBar.innerHTML = `
+            <div class="sw-quota-upgrade-copy">
+              <strong>${isEn ? 'Need more monthly headroom?' : '매달 더 넉넉한 크레딧이 필요하신가요?'}</strong>
+              <span>${isEn ? '18,900 cr/mo · 6 parallel tabs' : '18,900 cr/월 · 동시 6탭'}</span>
+            </div>
+            <button type="button" class="gb-btn gb-btn-secondary" data-qe-upgrade="max"></button>
+          `;
+          const upBtn = upgradeBar.querySelector('[data-qe-upgrade="max"]');
+          upBtn.disabled = busy;
+          upBtn.textContent = isEn
+            ? 'Upgrade to Max (18,900 cr/mo · 6 tabs)'
+            : 'Max로 업그레이드 (18,900 cr/월 · 6탭)';
+          upBtn.addEventListener('click', () => handleSubscriptionCheckout('max', 1));
+          body.appendChild(upgradeBar);
+        }
+      } else {
+        // Free / Expired Trial: Pro & Max subscription cards (Monthly default + highlighted Annual) + optional 7-day trial + secondary free_s/free_l packs
+        const monthlyLabel = tr('billingCycleMonthly', isEn ? 'Monthly' : '월간');
+        const annualShortLabel = isEn ? 'Annual' : '연간';
+        const annualBadgeLabel = isEn ? '2 mo free · 17% off' : '2개월 무료 · 17% 할인';
+
+        const toggles = document.createElement('div');
+        toggles.className = 'sw-toggles';
+        toggles.appendChild(buildCurrencyToggle());
+
+        const intGroup = document.createElement('div');
+        intGroup.className = 'seg-group';
+        intGroup.dataset.qe = 'intToggle';
+        intGroup.innerHTML = `
+          <button type="button" class="seg-btn" data-int="1" aria-pressed="${interval === 1}">${monthlyLabel}</button>
+          <button type="button" class="seg-btn seg-btn-annual-highlight" data-int="12" aria-pressed="${interval === 12}">
+            <span>${annualShortLabel}</span>
+            <span class="pk-discount-badge">${annualBadgeLabel}</span>
+          </button>
+        `;
+        intGroup.querySelectorAll('[data-int]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            interval = Number(btn.dataset.int);
+            render();
+          });
+        });
+        toggles.appendChild(intGroup);
+        body.appendChild(toggles);
+
+        if (liveStatus?.trialEligible === true && !liveStatus?.trial) {
+          const trialStrip = document.createElement('div');
+          trialStrip.className = 'sw-trial-hero';
+          trialStrip.innerHTML = `
+            <div>
+              <strong>${tr('trialStartBtn', isEn ? 'Try Pro free for 7 days' : '7일 무료로 Pro 체험하기')}</strong>
+              <p class="sw-promise">${tr('trialPromise', isEn ? 'Cancel anytime before trial ends.' : '체험 종료 전 언제든 무료로 돌아갈 수 있어요.')}</p>
+            </div>
+            <button type="button" class="gb-btn gb-btn-primary" data-qe="startTrial"></button>
+          `;
+          const trialBtn = trialStrip.querySelector('[data-qe="startTrial"]');
+          trialBtn.disabled = busy;
+          trialBtn.textContent = tr('trialStartBtn', isEn ? 'Start 7-day free trial' : '7일 무료 체험 시작');
+          trialBtn.addEventListener('click', handleStartTrial);
+          body.appendChild(trialStrip);
+        }
+
+        const planGrid = document.createElement('div');
+        planGrid.className = 'sw-plan-grid';
+        const plans = [
+          {
+            tier: 'pro',
+            name: tr('planProName', 'Pro'),
+            badge: isEn ? 'POPULAR' : '추천',
+            desc: tr('planProDesc', isEn ? '8,900 cr/mo · 2 parallel tabs · Custom pet' : '월 8,900 크레딧 · 동시 2탭 · 커스텀 펫'),
+            featured: true,
+          },
+          {
+            tier: 'max',
+            name: tr('planMaxName', 'Max'),
+            badge: isEn ? '6 TABS · POWER' : '6탭 · 파워유저',
+            desc: tr('planMaxDesc', isEn ? '18,900 cr/mo · 6 parallel tabs · Extended limits' : '월 18,900 크레딧 · 동시 6탭 · 넉넉한 한도'),
+            featured: false,
+          },
+        ];
+        for (const p of plans) {
+          const card = document.createElement('div');
+          card.className = `sw-plan-card ${p.featured ? 'sw-plan-featured' : ''}`;
+          card.dataset.qePlan = p.tier;
+          card.innerHTML = `
+            <div class="sw-plan-top">
+              <span class="sw-plan-name">${p.name}</span>
+              <span class="sw-plan-badge">${p.badge}</span>
+            </div>
+            <div class="sw-plan-price">${formatQuotaPriceHtml(p.tier, currency, interval)}</div>
+            <p class="sw-plan-desc">${p.desc}</p>
+            <button type="button" class="gb-btn ${p.featured ? 'gb-btn-primary' : 'gb-btn-secondary'} sw-plan-cta" data-qe-checkout="${p.tier}"></button>
+          `;
+          const cta = card.querySelector(`[data-qe-checkout="${p.tier}"]`);
+          cta.disabled = busy;
+          cta.textContent = p.tier === 'max'
+            ? (isEn ? 'Choose Max' : 'Max 시작하기')
+            : (isEn ? 'Choose Pro' : 'Pro 시작하기');
+          cta.addEventListener('click', () => handleSubscriptionCheckout(p.tier, interval));
+          planGrid.appendChild(card);
+        }
+        body.appendChild(planGrid);
+
+        // Compact secondary 1-time extra credit packs (free_s / free_l)
+        const isUsd = currency === 'USD';
+        const topupBox = document.createElement('div');
+        topupBox.className = 'sw-free-topup-box';
+        topupBox.innerHTML = `
+          <div class="sw-free-topup-head">
+            <span class="sw-free-topup-title">${isEn ? 'Or grab a 1-time extra credit pack' : '구독 없이 1회성 추가 크레딧만 충전하기'}</span>
+          </div>
+          <div class="sw-free-topup-actions">
+            <button type="button" class="gb-btn gb-btn-sm gb-btn-ghost sw-topup-cta" data-qe-topup="small" data-pack="free_s">${isUsd ? '$3.99 · 1,500 cr' : '5,000원 · 1,500 cr'}</button>
+            <button type="button" class="gb-btn gb-btn-sm gb-btn-ghost sw-topup-cta" data-qe-topup="large" data-pack="free_l">${isUsd ? '$7.99 · 3,500 cr' : '10,000원 · 3,500 cr'}</button>
+          </div>
+        `;
+        const sBtn = topupBox.querySelector('[data-qe-topup="small"]');
+        const lBtn = topupBox.querySelector('[data-qe-topup="large"]');
+        sBtn.disabled = busy;
+        lBtn.disabled = busy;
+        sBtn.addEventListener('click', () => handleTopupCheckout('small'));
+        lBtn.addEventListener('click', () => handleTopupCheckout('large'));
+        body.appendChild(topupBox);
+      }
+
+      if (modalError) {
+        const errEl = document.createElement('p');
+        errEl.className = 'yogi-bubble-error';
+        errEl.textContent = modalError;
+        body.appendChild(errEl);
+      }
+
+      dialog.appendChild(body);
+    }
+
+    overlay.addEventListener('click', (e) => {
+      if (e.target === overlay) closeModal();
+    });
+
+    render();
+    return {
+      close: closeModal,
+      overlay,
+      getVariant: () => resolveVariant(liveStatus),
+    };
+  }
+
   global.YogiPaywall = Object.freeze({
     shouldShowTrialExpiryBanner,
     renderTrialExpiryBanner,
     shouldShowLegacyProUpgradeBanner,
     renderLegacyProUpgradeBanner,
     openPaywallModal,
+    openQuotaExhaustedModal,
     openRetentionModal,
     openCycleSwitchConfirmModal,
     getGoalLabel,

@@ -1,29 +1,31 @@
-// HeyClicky Visual Execution & Teaching Layer v2.2 inside Shadow DOM:
+// HeyClicky Visual Execution & Teaching Layer v2.9 inside Shadow DOM:
 // - Soft active viewport edge aura
 // - Living Grok-Bot Cursor with 60fps rAF Cubic-Bezier + critically-damped spring physics
 // - Velocity-driven body lean, eye gaze tracking, tactile click squash + ripple
-// - Freeform animated SVG annotations: box, circle, underline, curved arrow, freehand strokes, ring
-// - Crisp bottom-center floating dark subtitle pill + top-center Instant Takeover pill
+// - Freeform animated SVG annotations in Yogi's active color with HeyClicky auto-fade
+// - Strictly non-draggable caption pill ONLY for explicit annotate() captions & live voice subtitles
 globalThis.YogiContent = globalThis.YogiContent || {};
 
 globalThis.YogiContent.Overlay = (() => {
   const SVG_NS = 'http://www.w3.org/2000/svg';
   const HEX_RE = /^#[0-9a-f]{6}$/i;
-  const STATUS_PILL_POS_KEY = 'yogiStatusPillPos';
+  const DEFAULT_YOGI_COLOR = '#885cf5';
   const COLOR_MAP = Object.freeze({
     coral: '#ef4444',
-    yogi: '#885cf5',
+    red: '#ef4444',
+    blue: '#4080ff',
     obsidian: '#1b1a18',
     emerald: '#52c47c',
+    green: '#52c47c',
+    amber: '#f59e0b',
+    orange: '#f97316',
+    pink: '#d9468f',
+    purple: '#885cf5',
   });
-  let activeColor = COLOR_MAP.yogi;
+  let activeColor = DEFAULT_YOGI_COLOR;
 
   let root = null;
   let auraEl = null;
-  let pillEl = null;
-  let pillTextEl = null;
-  let takeoverBtn = null;
-  let stopBtn = null;
   let ringEl = null;
   let cursorEl = null;
   let cursorAvatarEl = null;
@@ -38,6 +40,9 @@ globalThis.YogiContent.Overlay = (() => {
   let explicitAnnotationCaption = false;
   let voiceSubtitleActive = false;
   let voiceSubtitleTimer = null;
+  let annotationAutoFadeMs = 4000;
+  let annotationFadeTimer = null;
+  let annotationClearTimer = null;
   let avatarCtrl = null;
   let lastCharacterKey = '';
   let lastStatus = 'idle';
@@ -60,7 +65,6 @@ globalThis.YogiContent.Overlay = (() => {
   let moveStartTs = 0;
   let moveDur = 500;
   let isMoving = false;
-  let savedPillPos = null;
   let arrivalResolvers = [];
 
   let leanDeg = 0;
@@ -106,11 +110,12 @@ globalThis.YogiContent.Overlay = (() => {
     return uu * u * p0 + 3 * uu * t * p1 + 3 * u * tt * p2 + tt * t * p3;
   }
 
-  function resolveStrokeColor(color, style) {
-    if (color && COLOR_MAP[color]) return COLOR_MAP[color];
-    if (typeof color === 'string' && HEX_RE.test(color)) return color.toLowerCase();
-    if (style === 'underline') return activeColor;
-    return COLOR_MAP.coral;
+  function resolveStrokeColor(color, _style) {
+    const clean = typeof color === 'string' ? color.trim().toLowerCase() : '';
+    if (!clean || clean === 'yogi') return activeColor;
+    if (Object.hasOwn(COLOR_MAP, clean)) return COLOR_MAP[clean];
+    if (HEX_RE.test(clean)) return clean;
+    return activeColor;
   }
 
   function resolvePoint(pt, vw, vh) {
@@ -153,7 +158,7 @@ globalThis.YogiContent.Overlay = (() => {
   }
 
   function applyOverlayAccentColor(nextColor) {
-    activeColor = typeof nextColor === 'string' && HEX_RE.test(nextColor) ? nextColor.toLowerCase() : COLOR_MAP.yogi;
+    activeColor = typeof nextColor === 'string' && HEX_RE.test(nextColor) ? nextColor.toLowerCase() : DEFAULT_YOGI_COLOR;
     const hostEl = root?.host;
     const themePref = hostEl?.getAttribute?.('data-theme') || 'system';
     const darkMode = globalThis.YogiThemeSync?.resolveThemeIsDark?.(themePref) ?? false;
@@ -286,201 +291,41 @@ globalThis.YogiContent.Overlay = (() => {
     animRafId = requestAnimationFrame(stepCursorPhysics);
   }
 
-  function clearPillDraggedPosition(el) {
-    if (!el) return;
-    delete el.dataset.dragged;
-    delete el.dataset.dragging;
-    el.removeAttribute?.('data-dragged');
-    el.removeAttribute?.('data-dragging');
-    el.style.left = '';
-    el.style.top = '';
-    el.style.right = '';
-    el.style.bottom = '';
-    el.style.transform = '';
-  }
-
-  function applySavedPillPosition(el, pos = savedPillPos) {
-    if (!el || !pos || !Number.isFinite(pos.xRatio) || !Number.isFinite(pos.yRatio)) return;
-    if (el === captionEl && captionEl.dataset.mode === 'voice') return;
-    const vw = window.innerWidth || 1200;
-    const vh = window.innerHeight || 900;
-    const rect = typeof el.getBoundingClientRect === 'function' ? el.getBoundingClientRect() : null;
-    const w = Math.max(120, Math.round(rect?.width || 280));
-    const h = Math.max(32, Math.round(rect?.height || 40));
-    const maxLeft = Math.max(8, vw - w - 8);
-    const maxTop = Math.max(8, vh - h - 8);
-    const x = clamp(Math.round(pos.xRatio * Math.max(1, vw - w)), 8, maxLeft);
-    let y = clamp(Math.round(pos.yRatio * Math.max(1, vh - h)), 8, maxTop);
-    if (el === captionEl && captionEl.dataset.mode !== 'voice' && pillEl?.dataset?.visible === 'true') {
-      const pillRect = typeof pillEl.getBoundingClientRect === 'function' ? pillEl.getBoundingClientRect() : null;
-      const parsedPillTop = parseFloat(pillEl.style.top);
-      const pillH = Math.max(32, Math.round(pillRect?.height || 40));
-      const pillTop = Number.isFinite(parsedPillTop)
-        ? Math.round(parsedPillTop)
-        : (Number.isFinite(pillRect?.top) && pillRect.height > 0 ? Math.round(pillRect.top) : y);
-      const belowY = Math.round(pillTop + pillH + 8);
-      const aboveY = Math.round(pillTop - h - 8);
-      if (belowY <= maxTop) {
-        y = clamp(belowY, 8, maxTop);
-      } else if (aboveY >= 8) {
-        y = clamp(aboveY, 8, maxTop);
-      } else {
-        y = clamp(belowY, 8, maxTop);
-      }
+  function clearAnnotationFadeTimers() {
+    if (annotationFadeTimer !== null) {
+      clearTimeout(annotationFadeTimer);
+      annotationFadeTimer = null;
     }
-    el.dataset.dragged = 'true';
-    el.setAttribute?.('data-dragged', 'true');
-    el.style.right = 'auto';
-    el.style.bottom = 'auto';
-    el.style.transform = 'none';
-    el.style.left = `${x}px`;
-    el.style.top = `${y}px`;
-  }
-
-  function clampDraggedPillToViewport(el) {
-    if (!el || el.dataset.dragged !== 'true') return;
-    if (el === captionEl && captionEl.dataset.mode === 'voice') return;
-    const vw = window.innerWidth || 1200;
-    const vh = window.innerHeight || 900;
-    const rect = typeof el.getBoundingClientRect === 'function' ? el.getBoundingClientRect() : null;
-    const w = Math.max(80, Math.round(rect?.width || 240));
-    const h = Math.max(28, Math.round(rect?.height || 40));
-    const curLeft = parseFloat(el.style.left);
-    const curTop = parseFloat(el.style.top);
-    if (Number.isFinite(curLeft) && Number.isFinite(curTop)) {
-      el.style.left = `${clamp(Math.round(curLeft), 8, Math.max(8, vw - w - 8))}px`;
-      el.style.top = `${clamp(Math.round(curTop), 8, Math.max(8, vh - h - 8))}px`;
-    } else if (savedPillPos) {
-      applySavedPillPosition(el, savedPillPos);
+    if (annotationClearTimer !== null) {
+      clearTimeout(annotationClearTimer);
+      annotationClearTimer = null;
     }
   }
 
-  function attachStatusPillDrag(el, { isVoiceBlocked = false } = {}) {
-    if (!el) return;
-    let dragState = null;
-
-    el.addEventListener?.('pointerdown', (e) => {
-      if (isVoiceBlocked && el.dataset.mode === 'voice') return;
-      if (e.pointerType === 'mouse' && e.button !== 0) return;
-      if (e.target?.closest?.('button')) return;
-      const rect = typeof el.getBoundingClientRect === 'function'
-        ? el.getBoundingClientRect()
-        : { left: Math.round(((window.innerWidth || 1200) - 280) / 2), top: 14, width: 280, height: 40 };
-      const vw = window.innerWidth || 1200;
-      const vh = window.innerHeight || 900;
-      const w = Math.max(80, Math.round(rect.width || 280));
-      const h = Math.max(28, Math.round(rect.height || 40));
-      const startLeft = clamp(Math.round(rect.left), 8, Math.max(8, vw - w - 8));
-      const startTop = clamp(Math.round(rect.top), 8, Math.max(8, vh - h - 8));
-      dragState = {
-        pointerId: e.pointerId,
-        startClientX: e.clientX,
-        startClientY: e.clientY,
-        startLeft,
-        startTop,
-        width: w,
-        height: h,
-        moved: false,
-      };
-      el.dataset.dragging = 'true';
-      el.setAttribute?.('data-dragging', 'true');
-      try { el.setPointerCapture?.(e.pointerId); } catch {}
-    });
-
-    el.addEventListener?.('pointermove', (e) => {
-      if (!dragState) return;
-      const dx = e.clientX - dragState.startClientX;
-      const dy = e.clientY - dragState.startClientY;
-      if (!dragState.moved && Math.hypot(dx, dy) < 2) return;
-      dragState.moved = true;
-      const vw = window.innerWidth || 1200;
-      const vh = window.innerHeight || 900;
-      const nextLeft = clamp(Math.round(dragState.startLeft + dx), 8, Math.max(8, vw - dragState.width - 8));
-      const nextTop = clamp(Math.round(dragState.startTop + dy), 8, Math.max(8, vh - dragState.height - 8));
-      dragState.lastLeft = nextLeft;
-      dragState.lastTop = nextTop;
-      el.dataset.dragged = 'true';
-      el.setAttribute?.('data-dragged', 'true');
-      el.style.right = 'auto';
-      el.style.bottom = 'auto';
-      el.style.transform = 'none';
-      el.style.left = `${nextLeft}px`;
-      el.style.top = `${nextTop}px`;
-    });
-
-    const endDrag = (e) => {
-      if (!dragState) return;
-      const finished = dragState;
-      dragState = null;
-      delete el.dataset.dragging;
-      el.removeAttribute?.('data-dragging');
-      try {
-        if (finished.pointerId !== undefined) el.releasePointerCapture?.(finished.pointerId);
-      } catch {}
-      if (finished.moved && Number.isFinite(finished.lastLeft) && Number.isFinite(finished.lastTop)) {
-        const vw = window.innerWidth || 1200;
-        const vh = window.innerHeight || 900;
-        const xRatio = clamp(finished.lastLeft / Math.max(1, vw - finished.width), 0, 1);
-        const yRatio = clamp(finished.lastTop / Math.max(1, vh - finished.height), 0, 1);
-        savedPillPos = { xRatio, yRatio };
-        globalThis.chrome?.storage?.local?.set?.({ [STATUS_PILL_POS_KEY]: savedPillPos })?.catch?.(() => {});
-        if (el === pillEl && captionEl?.dataset?.visible === 'true' && captionEl.dataset.mode !== 'voice') {
-          applySavedPillPosition(captionEl, savedPillPos);
-        }
-      }
-      void e;
-    };
-
-    el.addEventListener?.('pointerup', endDrag);
-    el.addEventListener?.('pointercancel', endDrag);
-
-    el.addEventListener?.('dblclick', (e) => {
-      if (isVoiceBlocked && el.dataset.mode === 'voice') return;
-      if (e.target?.closest?.('button')) return;
-      savedPillPos = null;
-      clearPillDraggedPosition(pillEl);
-      if (captionEl && captionEl.dataset.mode !== 'voice') {
-        clearPillDraggedPosition(captionEl);
-      }
-      globalThis.chrome?.storage?.local?.remove?.(STATUS_PILL_POS_KEY)?.catch?.(() => {});
-    });
+  function setAnnotationAutoFadeMs(ms) {
+    const n = Number(ms);
+    if (!Number.isFinite(n) || n < 0) return;
+    annotationAutoFadeMs = Math.round(n);
   }
 
-  function mount(shadowRoot, { onInterrupt, onStop }) {
+  function mount(shadowRoot, { onInterrupt, onStop } = {}) {
     root = shadowRoot;
     onInterruptCb = onInterrupt;
     onStopCb = onStop;
+    void onStopCb;
 
     auraEl = document.createElement('div');
     auraEl.className = 'yogi-aura';
-
-    pillEl = document.createElement('div');
-    pillEl.className = 'yogi-takeover-pill yogi-driving-pill';
-    pillEl.dataset.statusPill = 'true';
-    pillEl.setAttribute?.('data-status-pill', 'true');
-    pillEl.innerHTML = `
-      <span class="pk-live-dot" data-live="true" aria-hidden="true"></span>
-      <span class="gb-dots"><i></i><i></i><i></i></span>
-      <span class="yogi-takeover-text">요기가 작업 중 · Esc 또는 중지 버튼으로 바로 멈춤</span>
-      <button type="button" class="gb-btn gb-btn-sm gb-btn-secondary" data-action="takeover">내가 할게요</button>
-      <button type="button" class="gb-btn gb-btn-sm gb-btn-danger" data-action="stop">중지</button>
-    `;
-    pillTextEl = pillEl.querySelector('.yogi-takeover-text');
-    takeoverBtn = pillEl.querySelector('[data-action="takeover"]');
-    stopBtn = pillEl.querySelector('[data-action="stop"]');
-
-    takeoverBtn.addEventListener('click', () => onInterruptCb?.('takeover_button'));
-    stopBtn.addEventListener('click', () => onStopCb?.());
 
     ringEl = document.createElement('div');
     ringEl.className = 'yogi-target-ring';
 
     // Animated HeyClicky Freeform Hand-Drawn SVG Annotation Layer
     annotationSvg = document.createElementNS(SVG_NS, 'svg');
-    annotationSvg.setAttribute('class', 'yogi-annotation-layer');
+    annotationSvg.setAttribute('class', 'yogi-annotation-layer yogi-annotation-svg');
     annotationSvg.setAttribute('aria-hidden', 'true');
 
-    // Crisp Floating Top-Center Status Pill (Voice subtitles switch to bottom-center via data-mode="voice")
+    // Strictly non-draggable caption pill ONLY for explicit annotate() captions & live voice subtitles
     captionEl = document.createElement('div');
     captionEl.className = 'yogi-caption-pill';
     captionEl.innerHTML = `
@@ -492,31 +337,6 @@ globalThis.YogiContent.Overlay = (() => {
     captionEl.querySelector('.yogi-caption-close').addEventListener('click', () => {
       hideVoiceSubtitle();
       clearAnnotations();
-    });
-
-    attachStatusPillDrag(pillEl, { isVoiceBlocked: false });
-    attachStatusPillDrag(captionEl, { isVoiceBlocked: true });
-
-    Promise.resolve()
-      .then(() => globalThis.chrome?.storage?.local?.get?.([STATUS_PILL_POS_KEY]))
-      .then((res) => {
-        const pos = res?.[STATUS_PILL_POS_KEY];
-        if (pos && Number.isFinite(pos.xRatio) && Number.isFinite(pos.yRatio)) {
-          savedPillPos = {
-            xRatio: clamp(pos.xRatio, 0, 1),
-            yRatio: clamp(pos.yRatio, 0, 1),
-          };
-          applySavedPillPosition(pillEl, savedPillPos);
-          if (captionEl?.dataset?.visible === 'true' && captionEl.dataset.mode !== 'voice') {
-            applySavedPillPosition(captionEl, savedPillPos);
-          }
-        }
-      })
-      .catch(() => {});
-
-    window.addEventListener?.('resize', () => {
-      clampDraggedPillToViewport(pillEl);
-      clampDraggedPillToViewport(captionEl);
     });
 
     // High-visibility Customizable Living Yogi Cursor
@@ -531,7 +351,7 @@ globalThis.YogiContent.Overlay = (() => {
     cursorAvatarEl = cursorEl.querySelector('.yogi-cursor-avatar');
     cursorLabelEl = cursorEl.querySelector('.yogi-cursor-label');
 
-    root.append(auraEl, annotationSvg, ringEl, cursorEl, pillEl, captionEl);
+    root.append(auraEl, annotationSvg, ringEl, cursorEl, captionEl);
     syncHostDrivingAttr();
     applyOverlayAccentColor(activeColor);
     if (pendingCharacterOpts) {
@@ -559,12 +379,16 @@ globalThis.YogiContent.Overlay = (() => {
 
   function setCharacter({ character = null, customPet = null, isProOrMax = false, status = 'idle' } = {}) {
     lastStatus = status || lastStatus;
+    const effectivePaid = Boolean(isProOrMax || (customPet?.dataUrl && character?.useCustomPet));
     if (!cursorAvatarEl || !globalThis.YogiPetRenderer) {
-      pendingCharacterOpts = { character, customPet, isProOrMax, status: lastStatus };
+      pendingCharacterOpts = { character, customPet, isProOrMax: effectivePaid, status: lastStatus };
+      if (typeof character?.color === 'string' && HEX_RE.test(character.color)) {
+        activeColor = character.color.toLowerCase();
+      }
       return;
     }
-    const normalized = globalThis.YogiPetRenderer.normalizeCharacter(character || {}, { isProOrMax });
-    const usePet = Boolean(isProOrMax && normalized.useCustomPet && customPet?.dataUrl);
+    const normalized = globalThis.YogiPetRenderer.normalizeCharacter(character || {}, { isProOrMax: effectivePaid });
+    const usePet = Boolean(effectivePaid && normalized.useCustomPet && customPet?.dataUrl);
     const key = JSON.stringify({
       shape: normalized.shape,
       color: normalized.color,
@@ -573,7 +397,7 @@ globalThis.YogiContent.Overlay = (() => {
       usePet,
       petId: usePet ? (customPet?.id || 'custom') : null,
       slot: character && Number.isInteger(character.slot) ? character.slot : null,
-      pro: Boolean(isProOrMax),
+      pro: effectivePaid,
     });
     if (key === lastCharacterKey && avatarCtrl) {
       avatarCtrl.setState(effectiveAvatarState());
@@ -588,7 +412,7 @@ globalThis.YogiContent.Overlay = (() => {
       customPet: usePet ? customPet : null,
       size: usePet ? 42 : 34,
       state: effectiveAvatarState(),
-      isProOrMax,
+      isProOrMax: effectivePaid,
       interactive: true,
     });
     syncCursorSvgClass();
@@ -606,36 +430,21 @@ globalThis.YogiContent.Overlay = (() => {
     }
   }
 
-  function updateLocale(locale) {
-    const i18n = globalThis.YogiI18n;
-    if (!pillTextEl || !i18n) return;
-    pillTextEl.textContent = i18n.t(locale, 'takeoverBanner');
-    takeoverBtn.textContent = i18n.t(locale, 'takeOver');
-    stopBtn.textContent = i18n.t(locale, 'stop');
+  function updateLocale(_locale) {
+    // Working status pill removed in v2.9; kept as no-op for caller compatibility.
   }
 
-  function setDriving(active, liveStatusText = '') {
+  function setDriving(active, _liveStatusText = '') {
     isDriving = Boolean(active);
     syncHostDrivingAttr();
     if (auraEl) auraEl.dataset.active = isDriving ? 'true' : 'false';
-    if (pillEl) pillEl.dataset.visible = isDriving ? 'true' : 'false';
     avatarCtrl?.setState(effectiveAvatarState());
     syncFallbackLivingState();
     syncCursorSvgClass();
 
-    if (isDriving) {
-      if (pillEl && savedPillPos) {
-        applySavedPillPosition(pillEl, savedPillPos);
-        if (captionEl?.dataset?.visible === 'true' && captionEl.dataset.mode !== 'voice') {
-          applySavedPillPosition(captionEl, savedPillPos);
-        }
-      }
-      if (subtitlesEnabled && liveStatusText && !voiceSubtitleActive) {
-        showCaption(liveStatusText, { isExplicitAnnotation: false });
-      }
-    } else {
+    if (!isDriving) {
       hideCursor();
-      // Preserve explicit annotate() captions and live voice subtitles! Only clear automatic live-narration captions when idle
+      // Preserve explicit annotate() captions and live voice subtitles
       if (!explicitAnnotationCaption && !voiceSubtitleActive && captionEl) {
         captionEl.dataset.visible = 'false';
       }
@@ -665,9 +474,6 @@ globalThis.YogiContent.Overlay = (() => {
       }
       if (measured && measured.height > 0) {
         labelH = Math.max(measured.height, 34);
-      }
-      if (subtitlesEnabled && isDriving && !explicitAnnotationCaption && !voiceSubtitleActive) {
-        showCaption(cleanLabel, { isExplicitAnnotation: false });
       }
     } else {
       cursorLabelEl.hidden = true;
@@ -849,6 +655,14 @@ globalThis.YogiContent.Overlay = (() => {
     reason = '',
   } = {}) {
     if (!annotationSvg) return;
+    clearAnnotationFadeTimers();
+    annotationSvg.removeAttribute?.('data-fading');
+    if (annotationSvg.dataset) delete annotationSvg.dataset.fading;
+    if (captionEl && captionEl.dataset?.mode !== 'voice') {
+      captionEl.removeAttribute?.('data-fading');
+      if (captionEl.dataset) delete captionEl.dataset.fading;
+    }
+
     if (clearPrevious !== false) {
       annotationSvg.innerHTML = '';
     }
@@ -899,6 +713,37 @@ globalThis.YogiContent.Overlay = (() => {
     }
 
     if (caption) showCaption(caption, { isExplicitAnnotation: true });
+
+    if (annotationAutoFadeMs > 0) {
+      annotationFadeTimer = setTimeout(() => {
+        annotationFadeTimer = null;
+        if (annotationSvg) {
+          annotationSvg.setAttribute?.('data-fading', 'true');
+          if (annotationSvg.dataset) annotationSvg.dataset.fading = 'true';
+        }
+        if (explicitAnnotationCaption && !voiceSubtitleActive && captionEl) {
+          captionEl.setAttribute?.('data-fading', 'true');
+          if (captionEl.dataset) captionEl.dataset.fading = 'true';
+        }
+        annotationClearTimer = setTimeout(() => {
+          annotationClearTimer = null;
+          if (annotationSvg) {
+            annotationSvg.innerHTML = '';
+            annotationSvg.removeAttribute?.('data-fading');
+            if (annotationSvg.dataset) delete annotationSvg.dataset.fading;
+          }
+          if (explicitAnnotationCaption && !voiceSubtitleActive && captionEl) {
+            explicitAnnotationCaption = false;
+            captionEl.dataset.visible = 'false';
+            captionEl.setAttribute?.('data-visible', 'false');
+            captionEl.removeAttribute?.('data-fading');
+            if (captionEl.dataset) delete captionEl.dataset.fading;
+          }
+        }, 340);
+        annotationClearTimer?.unref?.();
+      }, annotationAutoFadeMs);
+      annotationFadeTimer?.unref?.();
+    }
   }
 
   function clearVoiceSubtitleTimer() {
@@ -914,7 +759,8 @@ globalThis.YogiContent.Overlay = (() => {
     if (!clean) return;
     clearVoiceSubtitleTimer();
     voiceSubtitleActive = true;
-    clearPillDraggedPosition(captionEl);
+    captionEl.removeAttribute?.('data-fading');
+    if (captionEl.dataset) delete captionEl.dataset.fading;
     const isSpeaking = String(Boolean(speaking && !done));
     captionEl.dataset.mode = 'voice';
     captionEl.dataset.speaking = isSpeaking;
@@ -948,6 +794,8 @@ globalThis.YogiContent.Overlay = (() => {
 
   function showCaption(caption, { isExplicitAnnotation = true } = {}) {
     if (!captionEl || !captionTextEl) return;
+    // Live working-status narration on webpage is disabled in v2.9; captionEl is strictly for explicit annotate() captions & voice subtitles.
+    if (!isExplicitAnnotation) return;
     const text = String(caption || '').trim();
     if (!text) {
       explicitAnnotationCaption = false;
@@ -956,27 +804,33 @@ globalThis.YogiContent.Overlay = (() => {
       }
       return;
     }
-    if (isExplicitAnnotation) {
-      clearVoiceSubtitleTimer();
-      voiceSubtitleActive = false;
-      delete captionEl.dataset.mode;
-      delete captionEl.dataset.speaking;
-    } else if (voiceSubtitleActive) {
-      return;
-    }
-    explicitAnnotationCaption = Boolean(isExplicitAnnotation);
+    clearVoiceSubtitleTimer();
+    voiceSubtitleActive = false;
+    delete captionEl.dataset.mode;
+    delete captionEl.dataset.speaking;
+    captionEl.removeAttribute?.('data-mode');
+    captionEl.removeAttribute?.('data-speaking');
+    captionEl.removeAttribute?.('data-fading');
+    if (captionEl.dataset) delete captionEl.dataset.fading;
+    explicitAnnotationCaption = true;
     captionTextEl.textContent = text;
     captionEl.dataset.visible = 'true';
-    if (savedPillPos && captionEl.dataset.mode !== 'voice') {
-      applySavedPillPosition(captionEl, savedPillPos);
-    }
+    captionEl.setAttribute?.('data-visible', 'true');
   }
 
   function clearAnnotations() {
+    clearAnnotationFadeTimers();
     explicitAnnotationCaption = false;
-    if (annotationSvg) annotationSvg.innerHTML = '';
+    if (annotationSvg) {
+      annotationSvg.innerHTML = '';
+      annotationSvg.removeAttribute?.('data-fading');
+      if (annotationSvg.dataset) delete annotationSvg.dataset.fading;
+    }
     if (captionEl && !voiceSubtitleActive) {
       captionEl.dataset.visible = 'false';
+      captionEl.setAttribute?.('data-visible', 'false');
+      captionEl.removeAttribute?.('data-fading');
+      if (captionEl.dataset) delete captionEl.dataset.fading;
     }
   }
 
@@ -1037,6 +891,10 @@ globalThis.YogiContent.Overlay = (() => {
     isMounted,
     setCharacter,
     setSubtitlesEnabled,
+    setAnnotationAutoFadeMs,
+    getAnnotationAutoFadeMs: () => annotationAutoFadeMs,
+    getActiveColor: () => activeColor,
+    resolveStrokeColor,
     updateLocale,
     setDriving,
     moveCursor,

@@ -393,13 +393,19 @@
     return new global.Blob([decodeURIComponent(body)], { type: mime });
   }
 
+  function isRenderablePetUrl(dataUrl) {
+    const str = String(dataUrl || '').trim();
+    return /^data:image\//i.test(str) || /^blob:/i.test(str) || /^https?:\/\//i.test(str);
+  }
+
   async function decodeDataUrlToSource(dataUrl) {
-    if (!dataUrl) return null;
-    const isSvg = /^data:image\/svg\+xml\b/i.test(String(dataUrl));
+    if (!dataUrl || !isRenderablePetUrl(dataUrl)) return null;
+    const str = String(dataUrl);
+    const isSvg = /^data:image\/svg\+xml\b/i.test(str);
 
     if (!isSvg && typeof global.createImageBitmap === 'function' && typeof global.Blob === 'function') {
       try {
-        const blob = dataUrlToBlob(dataUrl);
+        const blob = dataUrlToBlob(str);
         if (blob) {
           const bmp = await global.createImageBitmap(blob);
           if (bmp && (bmp.width > 0 || bmp.height > 0)) {
@@ -416,21 +422,24 @@
           el.decoding = 'async';
           el.onload = () => resolve(el);
           el.onerror = (err) => reject(err);
-          el.src = dataUrl;
+          el.src = str;
         });
-        if (img && ((img.naturalWidth || img.width || 0) > 0)) {
+        if (typeof img?.decode === 'function') {
+          try { await img.decode(); } catch {}
+        }
+        if (img && ((img.naturalWidth || img.width || 0) > 0) && ((img.naturalHeight || img.height || 0) > 0)) {
           return img;
         }
       } catch {}
     }
 
-    // Final attempt with createImageBitmap if SVG fallback failed or Image unavailable
+    // Final attempt with createImageBitmap if Image failed or unavailable
     if (typeof global.createImageBitmap === 'function' && typeof global.Blob === 'function') {
       try {
-        const blob = dataUrlToBlob(dataUrl);
+        const blob = dataUrlToBlob(str);
         if (blob) {
           const bmp = await global.createImageBitmap(blob);
-          if (bmp) return bmp;
+          if (bmp && (bmp.width > 0 || bmp.height > 0)) return bmp;
         }
       } catch {}
     }
@@ -648,7 +657,14 @@
     let gazeGroup = null;
     let eyesGroup = null;
     let livingWrap = null;
-    let activeCharacter = normalizeCharacter(character, { isProOrMax });
+    const swAuthorizedCustomPet = Boolean(
+      customPet
+      && typeof customPet.dataUrl === 'string'
+      && customPet.dataUrl.length > 0
+      && character?.useCustomPet
+    );
+    const effectivePaid = Boolean(isProOrMax || swAuthorizedCustomPet);
+    let activeCharacter = normalizeCharacter(character, { isProOrMax: effectivePaid });
 
     // In-place state for mounted custom pets (prevents DOM/canvas teardown on setState)
     let mountedMode = 'svg'; // 'svg' | 'spritesheet' | 'image'
@@ -865,7 +881,46 @@
       timer?.unref?.();
     }
 
-    function mountStaticImageCanvas(targetWrap, boxSize) {
+    function mountSvgFallback(targetWrap) {
+      if (destroyed || !targetWrap) return;
+      stopSpriteTimer();
+      mountedMode = 'svg';
+      spriteCanvas = null;
+      spriteSource = null;
+      targetWrap.innerHTML = buildCharacterSvg(activeCharacter, { size, state: currentState });
+      gazeGroup = targetWrap.querySelector?.('[data-yogi-gaze]') || null;
+      eyesGroup = targetWrap.querySelector?.('[data-yogi-eyes]') || null;
+      applyEyeTransform();
+      scheduleBlink();
+    }
+
+    function mountImgElementFallback(targetWrap, boxSize, onErrorFallback) {
+      if (destroyed || !targetWrap) return null;
+      if (!isRenderablePetUrl(customPet?.dataUrl)) {
+        onErrorFallback?.();
+        return null;
+      }
+      targetWrap.innerHTML = '';
+      const img = document.createElement('img');
+      img.className = 'yogi-pet-image-fallback';
+      img.src = customPet.dataUrl;
+      img.alt = customPet.name || 'Yogi Pet';
+      img.width = boxSize;
+      img.height = boxSize;
+      img.style.cssText = `width:${boxSize}px;height:${boxSize}px;object-fit:contain;border-radius:8px;display:block;`;
+      if (img.dataset) {
+        img.dataset.petId = customPet?.id || '';
+        img.dataset.petMode = 'image';
+      }
+      img.addEventListener?.('error', () => {
+        if (destroyed) return;
+        onErrorFallback?.();
+      }, { once: true });
+      targetWrap.appendChild(img);
+      return img;
+    }
+
+    function mountStaticImageCanvas(targetWrap, boxSize, { allowImgFallback = true } = {}) {
       const dpr = Math.max(1, Math.min(3, Number(global.devicePixelRatio) || 1));
       const canvas = document.createElement('canvas');
       canvas.className = 'yogi-pet-image-canvas';
@@ -878,21 +933,42 @@
       }
       targetWrap.appendChild(canvas);
 
+      const handleDecodeFailure = () => {
+        if (destroyed || !targetWrap) return;
+        if (allowImgFallback && isRenderablePetUrl(customPet?.dataUrl)) {
+          mountImgElementFallback(targetWrap, boxSize, () => mountSvgFallback(targetWrap));
+        } else {
+          mountSvgFallback(targetWrap);
+        }
+      };
+
       getOrDecodePetBitmap(customPet).then((entry) => {
-        if (destroyed || !entry?.bitmap) return;
+        if (destroyed) return;
+        if (!entry?.bitmap) {
+          handleDecodeFailure();
+          return;
+        }
         const ctx = canvas.getContext?.('2d');
-        if (!ctx || typeof ctx.drawImage !== 'function') return;
-        const sw = entry.width || entry.bitmap.width || boxSize;
-        const sh = entry.height || entry.bitmap.height || boxSize;
-        const scale = Math.min(canvas.width / sw, canvas.height / sh);
-        const dw = sw * scale;
-        const dh = sh * scale;
-        const dx = (canvas.width - dw) / 2;
-        const dy = (canvas.height - dh) / 2;
-        ctx.clearRect(0, 0, canvas.width, canvas.height);
-        ctx.imageSmoothingEnabled = true;
-        ctx.drawImage(entry.bitmap, 0, 0, sw, sh, dx, dy, dw, dh);
-      }).catch(() => {});
+        if (!ctx || typeof ctx.drawImage !== 'function') {
+          handleDecodeFailure();
+          return;
+        }
+        try {
+          const sw = entry.width || entry.bitmap.naturalWidth || entry.bitmap.width || boxSize;
+          const sh = entry.height || entry.bitmap.naturalHeight || entry.bitmap.height || boxSize;
+          const scale = Math.min(canvas.width / sw, canvas.height / sh);
+          const dw = sw * scale;
+          const dh = sh * scale;
+          const dx = (canvas.width - dw) / 2;
+          const dy = (canvas.height - dh) / 2;
+          ctx.clearRect(0, 0, canvas.width, canvas.height);
+          ctx.imageSmoothingEnabled = true;
+          ctx.drawImage(entry.bitmap, 0, 0, sw, sh, dx, dy, dw, dh);
+          if (canvas.dataset) canvas.dataset.decoded = 'true';
+        } catch {
+          handleDecodeFailure();
+        }
+      }).catch(handleDecodeFailure);
       return canvas;
     }
 
@@ -910,7 +986,7 @@
       mountedMode = 'svg';
       containerEl.innerHTML = '';
 
-      activeCharacter = normalizeCharacter(character, { isProOrMax });
+      activeCharacter = normalizeCharacter(character, { isProOrMax: effectivePaid });
 
       livingWrap = document.createElement('span');
       livingWrap.className = 'yogi-pet-living';
@@ -948,7 +1024,10 @@
           drawCurrentSpriteFrame();
           getOrDecodePetBitmap(customPet).then((entry) => {
             if (destroyed || mountedMode !== 'spritesheet' || spriteCanvas !== canvas) return;
-            if (!entry?.bitmap) return;
+            if (!entry?.bitmap) {
+              mountImgElementFallback(livingWrap, size, () => mountSvgFallback(livingWrap));
+              return;
+            }
             spriteSource = entry.bitmap;
             if (entry.repairedStates) {
               spriteStates = entry.repairedStates;
@@ -956,11 +1035,15 @@
             spriteFrame = 0;
             drawCurrentSpriteFrame();
             scheduleNextSpriteFrame();
-          }).catch(() => {});
+          }).catch(() => {
+            if (destroyed || mountedMode !== 'spritesheet' || spriteCanvas !== canvas) return;
+            mountImgElementFallback(livingWrap, size, () => mountSvgFallback(livingWrap));
+          });
           return;
         }
 
-        // Standalone image pet: animated GIF keeps <img> (with CSP canvas fallback); static images render via cached ImageBitmap -> <canvas>
+        // Standalone image pet: animated GIF keeps <img> (with canvas -> SVG fallback);
+        // static images (PNG/JPG/WebP/SVG/BMP/AVIF/ICO) render via ImageBitmap -> <canvas> -> <img> -> SVG fallback.
         mountedMode = 'image';
         if (isGifCustomPet(customPet)) {
           const img = document.createElement('img');
@@ -972,24 +1055,20 @@
           img.addEventListener?.('error', () => {
             if (destroyed || !livingWrap) return;
             livingWrap.innerHTML = '';
-            mountStaticImageCanvas(livingWrap, size);
+            mountStaticImageCanvas(livingWrap, size, { allowImgFallback: false });
           }, { once: true });
           livingWrap.appendChild(img);
           containerEl.appendChild(livingWrap);
           return;
         }
 
-        mountStaticImageCanvas(livingWrap, size);
+        mountStaticImageCanvas(livingWrap, size, { allowImgFallback: true });
         containerEl.appendChild(livingWrap);
         return;
       }
 
-      livingWrap.innerHTML = buildCharacterSvg(activeCharacter, { size, state: currentState });
       containerEl.appendChild(livingWrap);
-      gazeGroup = livingWrap.querySelector?.('[data-yogi-gaze]') || null;
-      eyesGroup = livingWrap.querySelector?.('[data-yogi-eyes]') || null;
-      applyEyeTransform();
-      scheduleBlink();
+      mountSvgFallback(livingWrap);
     }
 
     render();
