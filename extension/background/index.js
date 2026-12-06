@@ -7,8 +7,10 @@
 // - Chrome Tab Groups, Favicon Character Badges, Context Suggestions, Dual KRW/USD checkout, 7-day Pro trial, Synced History, OpenAI Realtime Voice.
 import { isRestrictedUrl } from './anti-loop.js';
 import {
+  claimReferral,
   createTopupCheckout,
   fetchAccountStatus,
+  getReferralSummary,
   requestBillingPortal,
   requestCheckout,
   requestRealtimeSession,
@@ -25,9 +27,11 @@ import {
 } from './history.js';
 import { syncToolbarIcon } from './icon-sync.js';
 import {
+  broadcastSyncPrefs,
   clearConversation,
   clearNotificationTarget,
   ensureMounted,
+  followUp,
   getActiveTaskState,
   getAllTasks,
   getNotificationTarget,
@@ -70,14 +74,30 @@ const CORNER_SCRIPT_ID = 'yogi-corner-launcher';
 const VAULT_CAPTURE_SCRIPT_ID = 'yogi-vault-capture';
 const UNINSTALL_SURVEY_URL = 'https://docs.google.com/forms/d/e/1FAIpQLSe7oJUaZhT3rH0RNQ01X8_Q776CA8P889arVkCNYdBq4UZE9Q/viewform';
 const FIRST_USE_GUIDE_KEY = 'yogiFirstUseGuide';
+const LAST_QUOTA_EXHAUSTED_KEY = 'yogiLastQuotaExhausted';
+const PENDING_REF_CODE_KEY = 'yogiPendingRefCode';
+const DEFAULT_UPDATE_URL = 'https://chromewebstore.google.com/detail/klhgppkgfeldolidgodhgfnchoakdbol';
+const VERSION_MANIFEST_URL = 'https://yogi-yogi.vercel.app/version.json';
+const UPDATE_SNOOZE_MS = 86_400_000;
+const UPDATE_CACHE_TTL_MS = 30 * 60_000;
 const VAULT_OFFER_TTL_MS = 60_000;
 const POST_LOGIN_REDIRECT_TTL_MS = 12_000;
+const TERMINAL_REFERRAL_ERROR_CODES = new Set([
+  'self_referral',
+  'already_claimed',
+  'already_paid',
+  'invalid',
+  'invalid_code',
+  'not_found',
+]);
 const sidePanelPortsByWindow = new Map(); // windowId -> Set<chrome.runtime.Port>
+const activeTabSelections = new Map(); // tabId -> { text, url, title, windowId, updatedAt }
 const voiceMountedTabs = new Set(); // tabId -> already attempted subtitle mount this voice session
 const voicePreviewCache = new Map(); // `${voice}:${locale}` -> { voice, openaiVoice, mimeType, audioBase64 }
 const pendingVaultSaveOffers = new Map(); // offerId -> { domain, origin, username, password, usernameMasked, isUpdate, matchingId, tabId, createdAt }
 const postLoginTabs = new Map(); // tabId -> { offerId, expiresAt }
 let cachedStatusEntry = { status: null, fetchedAt: 0 };
+let cachedVersionInfo = { latestVersion: null, updateUrl: DEFAULT_UPDATE_URL, checkedAt: 0 };
 let voiceSessionState = 'idle'; // 'idle' | 'connecting' | 'listening' | 'speaking'
 let voiceActiveTabId = null;
 let voiceActiveWindowId = null;
@@ -125,6 +145,159 @@ async function persistPlanFlagAndSyncIcon(isPaid) {
   return paid;
 }
 
+export function compareSemver(a, b) {
+  const parse = (v) => String(v || '')
+    .trim()
+    .replace(/^v/i, '')
+    .split('-')[0]
+    .split('.')
+    .map((part) => {
+      const n = Number.parseInt(part, 10);
+      return Number.isFinite(n) && n >= 0 ? n : 0;
+    });
+  const pa = parse(a);
+  const pb = parse(b);
+  const len = Math.max(pa.length, pb.length, 3);
+  for (let i = 0; i < len; i += 1) {
+    const na = pa[i] ?? 0;
+    const nb = pb[i] ?? 0;
+    if (na < nb) return -1;
+    if (na > nb) return 1;
+  }
+  return 0;
+}
+
+function updateCachedVersionFromStatus(status) {
+  const cv = status?.clientVersion;
+  if (!cv || typeof cv !== 'object') return false;
+  const latest = typeof cv.latest === 'string' && cv.latest.trim()
+    ? cv.latest.trim()
+    : (typeof cv.latestVersion === 'string' && cv.latestVersion.trim() ? cv.latestVersion.trim() : null);
+  if (!latest) return false;
+  const updateUrl = typeof cv.updateUrl === 'string' && /^https?:\/\//i.test(cv.updateUrl.trim())
+    ? cv.updateUrl.trim()
+    : DEFAULT_UPDATE_URL;
+  cachedVersionInfo = { latestVersion: latest, updateUrl, checkedAt: Date.now() };
+  return true;
+}
+
+async function resolveLatestVersionInfo({ force = false } = {}) {
+  const now = Date.now();
+  if (!force && cachedVersionInfo.latestVersion && now - cachedVersionInfo.checkedAt < UPDATE_CACHE_TTL_MS) {
+    return cachedVersionInfo;
+  }
+
+  try {
+    const signedIn = await hasSignedInSession().catch(() => false);
+    if (signedIn) {
+      const status = await getCachedAccountStatus({ force }).catch(() => null);
+      if (status?.state === 'signed_in' && updateCachedVersionFromStatus(status)) {
+        return cachedVersionInfo;
+      }
+    }
+  } catch {}
+
+  try {
+    const res = await fetch(VERSION_MANIFEST_URL, {
+      method: 'GET',
+      cache: 'no-store',
+      credentials: 'omit',
+      signal: typeof AbortSignal?.timeout === 'function' ? AbortSignal.timeout(8_000) : undefined,
+    });
+    if (res?.ok) {
+      const data = await res.json().catch(() => null);
+      const latest = typeof data?.latestVersion === 'string' && data.latestVersion.trim()
+        ? data.latestVersion.trim()
+        : (typeof data?.latest === 'string' && data.latest.trim() ? data.latest.trim() : null);
+      const updateUrl = typeof data?.updateUrl === 'string' && /^https?:\/\//i.test(data.updateUrl.trim())
+        ? data.updateUrl.trim()
+        : DEFAULT_UPDATE_URL;
+      if (latest) {
+        cachedVersionInfo = { latestVersion: latest, updateUrl, checkedAt: Date.now() };
+        return cachedVersionInfo;
+      }
+    }
+  } catch {}
+
+  return cachedVersionInfo;
+}
+
+function sanitizeReferralCode(raw) {
+  return String(raw || '')
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '')
+    .slice(0, 16);
+}
+
+function isTerminalReferralError(err) {
+  if (!err || typeof err !== 'object') return false;
+  if (TERMINAL_REFERRAL_ERROR_CODES.has(err.code)) return true;
+  if (TERMINAL_REFERRAL_ERROR_CODES.has(err.reason)) return true;
+  return err.status === 400 || err.status === 404 || err.status === 409;
+}
+
+export async function tryAutoClaimPendingReferral() {
+  try {
+    const local = await chrome.storage?.local?.get?.([PENDING_REF_CODE_KEY]).catch(() => ({}));
+    let code = sanitizeReferralCode(local?.[PENDING_REF_CODE_KEY]);
+
+    if (!code && typeof chrome.tabs?.query === 'function' && typeof chrome.scripting?.executeScript === 'function') {
+      let landingTabs = await chrome.tabs.query({ url: 'https://yogi-yogi.vercel.app/*' }).catch(() => null);
+      if (!Array.isArray(landingTabs)) {
+        const allTabs = await chrome.tabs.query({}).catch(() => []);
+        landingTabs = (allTabs || []).filter((t) => typeof t?.url === 'string' && t.url.startsWith('https://yogi-yogi.vercel.app/'));
+      }
+      for (const tab of landingTabs || []) {
+        if (!tab?.id || tab.discarded) continue;
+        try {
+          const results = await chrome.scripting.executeScript({
+            target: { tabId: tab.id },
+            func: () => {
+              try {
+                const raw = localStorage.getItem('yogiRefCode');
+                if (!raw) return null;
+                try {
+                  const parsed = JSON.parse(raw);
+                  if (parsed && typeof parsed === 'object') {
+                    if (parsed.expiresAt && Date.now() > Number(parsed.expiresAt)) return null;
+                    return typeof parsed.code === 'string' ? parsed.code : null;
+                  }
+                } catch {}
+                return raw;
+              } catch {
+                return null;
+              }
+            },
+          });
+          const extracted = sanitizeReferralCode(results?.[0]?.result);
+          if (extracted.length >= 4) {
+            code = extracted;
+            break;
+          }
+        } catch {
+          // Restricted or navigating landing tab — ignore safely
+        }
+      }
+    }
+
+    if (!code || code.length < 4) return null;
+
+    try {
+      const res = await claimReferral(code);
+      await chrome.storage?.local?.remove?.(PENDING_REF_CODE_KEY).catch(() => {});
+      return { ok: true, code, data: res };
+    } catch (err) {
+      if (isTerminalReferralError(err)) {
+        await chrome.storage?.local?.remove?.(PENDING_REF_CODE_KEY).catch(() => {});
+      }
+      return { ok: false, code, error: err?.code || err?.message || 'claim_failed' };
+    }
+  } catch {
+    return null;
+  }
+}
+
 async function getCachedAccountStatus({ force = false } = {}) {
   const now = Date.now();
   if (!force && cachedStatusEntry.status && now - cachedStatusEntry.fetchedAt < 45_000) {
@@ -133,6 +306,7 @@ async function getCachedAccountStatus({ force = false } = {}) {
   const status = await fetchAccountStatus();
   cachedStatusEntry = { status, fetchedAt: Date.now() };
   if (status?.state === 'signed_in') {
+    updateCachedVersionFromStatus(status);
     const isPaid = resolvePaidFromStatus(status);
     try {
       await chrome.storage?.local?.set?.({ yogiPlanIsPaid: isPaid });
@@ -362,19 +536,47 @@ function configureSidePanelBehavior() {
   chrome.sidePanel?.setPanelBehavior?.({ openPanelOnActionClick: true }).catch(() => {});
 }
 
-// Dynamically register/unregister the unobtrusive corner Yogi launcher on http(s):// pages
+async function resolveGrantedOriginSchemes() {
+  if (typeof chrome.permissions?.contains !== 'function') return [];
+  const [hasHttps, hasHttp] = await Promise.all([
+    chrome.permissions.contains({ origins: ['https://*/*'] }).catch(() => false),
+    chrome.permissions.contains({ origins: ['http://*/*'] }).catch(() => false),
+  ]);
+  const matches = [];
+  if (hasHttps) matches.push('https://*/*');
+  if (hasHttp) matches.push('http://*/*');
+  return matches;
+}
+
+function tabMatchesGrantedSchemes(rawUrl, grantedSchemes) {
+  if (typeof rawUrl !== 'string' || !rawUrl || isRestrictedUrl(rawUrl)) return false;
+  if (rawUrl.startsWith('https://')) return grantedSchemes.includes('https://*/*');
+  if (rawUrl.startsWith('http://')) return grantedSchemes.includes('http://*/*');
+  return false;
+}
+
+// Dynamically register/unregister the unobtrusive corner Yogi launcher + selection quote detector on http(s):// pages
 async function syncCornerLauncherRegistration() {
   if (!chrome.scripting?.registerContentScripts) return;
   try {
-    const hasOriginPerm = await chrome.permissions.contains({ origins: ['https://*/*', 'http://*/*'] });
+    const grantedMatches = await resolveGrantedOriginSchemes();
+    const hasOriginPerm = grantedMatches.length > 0;
     const syncPrefs = await chrome.storage.sync.get(['cornerLauncherEnabled']);
     const enabled = hasOriginPerm && syncPrefs?.cornerLauncherEnabled !== false;
 
     const existing = await chrome.scripting.getRegisteredContentScripts({ ids: [CORNER_SCRIPT_ID] }).catch(() => []);
-    const desiredFiles = ['ui/theme-sync.js', 'content/pet-renderer.js', 'content/corner-launcher.js'];
+    const desiredFiles = [
+      'ui/theme-sync.js',
+      'content/pet-renderer.js',
+      'content/corner-launcher.js',
+      'content/selection-quote.js',
+    ];
     if (enabled) {
+      const existingMatches = Array.isArray(existing[0]?.matches) ? [...existing[0].matches].sort() : [];
+      const targetMatches = [...grantedMatches].sort();
       const needsUpdate = existing.length === 0 ||
-        JSON.stringify(existing[0]?.js || []) !== JSON.stringify(desiredFiles);
+        JSON.stringify(existing[0]?.js || []) !== JSON.stringify(desiredFiles) ||
+        JSON.stringify(existingMatches) !== JSON.stringify(targetMatches);
       if (needsUpdate) {
         if (existing.length > 0) {
           await chrome.scripting.unregisterContentScripts({ ids: [CORNER_SCRIPT_ID] }).catch(() => {});
@@ -383,12 +585,27 @@ async function syncCornerLauncherRegistration() {
           {
             id: CORNER_SCRIPT_ID,
             js: desiredFiles,
-            matches: ['https://*/*', 'http://*/*'],
+            matches: grantedMatches,
             excludeMatches: ['https://chromewebstore.google.com/*', 'https://chrome.google.com/webstore*'],
             runAt: 'document_idle',
             persistAcrossSessions: true,
           },
         ]);
+      }
+
+      // Proactively inject into all already-open non-restricted matching tabs (guarded by idempotency flags in content scripts)
+      if (typeof chrome.scripting.executeScript === 'function' && typeof chrome.tabs?.query === 'function') {
+        const openTabs = await chrome.tabs.query({}).catch(() => []);
+        await Promise.all(
+          (openTabs || [])
+            .filter((t) => t?.id && !t.discarded && tabMatchesGrantedSchemes(t.url, grantedMatches))
+            .map((t) =>
+              chrome.scripting.executeScript({
+                target: { tabId: t.id },
+                files: desiredFiles,
+              }).catch(() => {})
+            )
+        );
       }
     } else if (existing.length > 0) {
       await chrome.scripting.unregisterContentScripts({ ids: [CORNER_SCRIPT_ID] });
@@ -402,12 +619,16 @@ async function syncCornerLauncherRegistration() {
 async function syncVaultCaptureRegistration() {
   if (!chrome.scripting?.registerContentScripts) return;
   try {
-    const hasOriginPerm = await chrome.permissions.contains({ origins: ['https://*/*', 'http://*/*'] });
+    const grantedMatches = await resolveGrantedOriginSchemes();
+    const hasOriginPerm = grantedMatches.length > 0;
     const existing = await chrome.scripting.getRegisteredContentScripts({ ids: [VAULT_CAPTURE_SCRIPT_ID] }).catch(() => []);
     const desiredFiles = ['content/vault-capture.js'];
     if (hasOriginPerm) {
+      const existingMatches = Array.isArray(existing[0]?.matches) ? [...existing[0].matches].sort() : [];
+      const targetMatches = [...grantedMatches].sort();
       const needsUpdate = existing.length === 0 ||
-        JSON.stringify(existing[0]?.js || []) !== JSON.stringify(desiredFiles);
+        JSON.stringify(existing[0]?.js || []) !== JSON.stringify(desiredFiles) ||
+        JSON.stringify(existingMatches) !== JSON.stringify(targetMatches);
       if (needsUpdate) {
         if (existing.length > 0) {
           await chrome.scripting.unregisterContentScripts({ ids: [VAULT_CAPTURE_SCRIPT_ID] }).catch(() => {});
@@ -416,7 +637,7 @@ async function syncVaultCaptureRegistration() {
           {
             id: VAULT_CAPTURE_SCRIPT_ID,
             js: desiredFiles,
-            matches: ['https://*/*', 'http://*/*'],
+            matches: grantedMatches,
             excludeMatches: ['https://chromewebstore.google.com/*', 'https://chrome.google.com/webstore*'],
             runAt: 'document_idle',
             persistAcrossSessions: true,
@@ -566,25 +787,35 @@ chrome.runtime.onInstalled.addListener((details) => {
 });
 
 chrome.storage?.onChanged?.addListener((changes, area) => {
-  if (area === 'sync' && changes.yogiCharacter) {
-    void (async () => {
-      const [local, sync] = await Promise.all([
-        chrome.storage?.local?.get?.(['yogiPlanIsPaid']).catch(() => ({})),
-        chrome.storage?.sync?.get?.(['locale']).catch(() => ({})),
-      ]);
-      const isProOrMax = Boolean(local?.yogiPlanIsPaid);
-      const nextChar = changes.yogiCharacter.newValue || null;
-      await syncPrimaryTeammateFromCharacter(nextChar, { isProOrMax, locale: sync?.locale }).catch(() => {});
-      await syncToolbarIcon({ character: nextChar, isProOrMax }).catch(() => {});
-    })();
-  } else if (area === 'sync' && changes.wakeWordEnabled) {
-    void (async () => {
-      if (changes.wakeWordEnabled.newValue === true) {
-        await maybeAutoStartWakeWord();
-      } else {
-        await stopWakeWordListening({ closeIfIdle: true });
-      }
-    })();
+  if (area === 'sync') {
+    if (changes.yogiCharacter) {
+      void (async () => {
+        const [local, sync] = await Promise.all([
+          chrome.storage?.local?.get?.(['yogiPlanIsPaid']).catch(() => ({})),
+          chrome.storage?.sync?.get?.(['locale']).catch(() => ({})),
+        ]);
+        const isProOrMax = Boolean(local?.yogiPlanIsPaid);
+        const nextChar = changes.yogiCharacter.newValue || null;
+        await syncPrimaryTeammateFromCharacter(nextChar, { isProOrMax, locale: sync?.locale }).catch(() => {});
+        await syncToolbarIcon({ character: nextChar, isProOrMax }).catch(() => {});
+        await syncCornerLauncherRegistration().catch(() => {});
+      })();
+    }
+    if (changes.cornerLauncherEnabled) {
+      void syncCornerLauncherRegistration().catch(() => {});
+    }
+    if (changes.annotationAutoFadeMs) {
+      void broadcastSyncPrefs().catch(() => {});
+    }
+    if (changes.wakeWordEnabled) {
+      void (async () => {
+        if (changes.wakeWordEnabled.newValue === true) {
+          await maybeAutoStartWakeWord();
+        } else {
+          await stopWakeWordListening({ closeIfIdle: true });
+        }
+      })();
+    }
   } else if (area === 'local' && changes.yogiPlanIsPaid) {
     void (async () => {
       const sync = await chrome.storage?.sync?.get?.(['yogiCharacter', 'locale']).catch(() => ({}));
@@ -977,7 +1208,7 @@ async function resolveGuideTargetTab({ tabId, url, locale, openNewTab = false } 
       if (chrome.scripting?.executeScript && (await hasTabOriginPermission(refreshed?.url || defaultLandingUrl))) {
         await chrome.scripting.executeScript({
           target: { tabId: created.id },
-          files: ['ui/theme-sync.js', 'content/pet-renderer.js', 'content/corner-launcher.js'],
+          files: ['ui/theme-sync.js', 'content/pet-renderer.js', 'content/corner-launcher.js', 'content/selection-quote.js'],
         }).catch(() => {});
         await chrome.scripting.executeScript({
           target: { tabId: created.id },
@@ -1171,12 +1402,42 @@ async function stopVoiceSession() {
 chrome.tabs.onRemoved.addListener((tabId) => {
   voiceMountedTabs.delete(tabId);
   postLoginTabs.delete(tabId);
+  activeTabSelections.delete(tabId);
   if (tabId === voiceActiveTabId) {
     voiceActiveTabId = null;
   }
 });
 
+chrome.tabs?.onActivated?.addListener((activeInfo) => {
+  if (!activeInfo || !Number.isInteger(activeInfo.tabId)) return;
+  const sel = activeTabSelections.get(activeInfo.tabId) || null;
+  chrome.runtime?.sendMessage?.({
+    type: 'YOGI_PAGE_SELECTION_CHANGED',
+    tabId: activeInfo.tabId,
+    windowId: Number.isInteger(activeInfo.windowId) ? activeInfo.windowId : (sel?.windowId ?? null),
+    text: sel?.text || '',
+    url: sel?.url || '',
+    title: sel?.title || '',
+  })?.catch?.(() => {});
+});
+
 chrome.tabs?.onUpdated?.addListener((tabId, changeInfo, tab) => {
+  if (changeInfo?.url) {
+    const prev = activeTabSelections.get(tabId);
+    if (prev && prev.url !== changeInfo.url) {
+      activeTabSelections.delete(tabId);
+      if (tab?.active) {
+        chrome.runtime?.sendMessage?.({
+          type: 'YOGI_PAGE_SELECTION_CHANGED',
+          tabId,
+          windowId: Number.isInteger(tab?.windowId) ? tab.windowId : (prev.windowId ?? null),
+          text: '',
+          url: changeInfo.url,
+          title: tab?.title || '',
+        })?.catch?.(() => {});
+      }
+    }
+  }
   if (changeInfo?.status !== 'complete') return;
   void (async () => {
     const local = await chrome.storage?.local?.get?.([FIRST_USE_GUIDE_KEY]).catch(() => ({}));
@@ -1226,6 +1487,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         cachedStatusEntry.fetchedAt = 0;
         const status = await getCachedAccountStatus({ force: true });
         await persistPlanFlagAndSyncIcon(resolvePaidFromStatus(status));
+        void tryAutoClaimPendingReferral().catch(() => null);
         return { ok: true, data: status };
       }
 
@@ -1523,6 +1785,188 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         };
       }
 
+      case 'YOGI_GET_CORNER_STATE': {
+        let winId = sender?.tab?.windowId ?? msg.windowId;
+        if (!Number.isInteger(winId) && senderTabId) {
+          const tab = await chrome.tabs?.get?.(senderTabId).catch(() => null);
+          winId = tab?.windowId;
+        }
+        const [local, sync] = await Promise.all([
+          chrome.storage?.local?.get?.(['yogiActiveCustomPet', 'yogiPlanIsPaid', 'yogiCornerBottom']).catch(() => ({})),
+          chrome.storage?.sync?.get?.(['cornerLauncherEnabled', 'locale', 'theme', 'yogiCharacter']).catch(() => ({})),
+        ]);
+        let isProOrMax = Boolean(local?.yogiPlanIsPaid);
+        if (local?.yogiPlanIsPaid === undefined) {
+          try {
+            const status = await getCachedAccountStatus({ force: false });
+            if (status?.state === 'signed_in') {
+              isProOrMax = resolvePaidFromStatus(status);
+            }
+          } catch {}
+        }
+        const locale = await resolveLocalePref(sync?.locale);
+        const rawBottom = Number(local?.yogiCornerBottom);
+        const cornerBottom = Number.isFinite(rawBottom)
+          ? Math.round(Math.max(16, Math.min(2000, rawBottom)))
+          : 20;
+        return {
+          ok: true,
+          enabled: sync?.cornerLauncherEnabled !== false,
+          locale,
+          theme: sync?.theme || 'system',
+          cornerBottom,
+          character: sync?.yogiCharacter || null,
+          customPet: local?.yogiActiveCustomPet || null,
+          isProOrMax,
+          sidePanelOpen: isSidePanelOpenForWindow(winId),
+        };
+      }
+
+      case 'YOGI_SET_CORNER_BOTTOM': {
+        const raw = Number(msg.bottom);
+        if (!Number.isFinite(raw)) {
+          return { ok: false, code: 'invalid', error: 'Invalid corner bottom position' };
+        }
+        const clamped = Math.round(Math.max(16, Math.min(2000, raw)));
+        await chrome.storage?.local?.set?.({ yogiCornerBottom: clamped }).catch(() => {});
+        return { ok: true, bottom: clamped };
+      }
+
+      case 'YOGI_PAGE_SELECTION_CHANGED': {
+        const tabId = Number.isInteger(sender?.tab?.id)
+          ? sender.tab.id
+          : (Number.isInteger(Number(msg.tabId)) ? Number(msg.tabId) : null);
+        const windowId = Number.isInteger(sender?.tab?.windowId)
+          ? sender.tab.windowId
+          : (Number.isInteger(Number(msg.windowId)) ? Number(msg.windowId) : null);
+        const text = typeof msg.text === 'string'
+          ? msg.text.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '').trim().slice(0, 1200)
+          : '';
+        const url = typeof msg.url === 'string'
+          ? msg.url.trim().slice(0, 1024)
+          : String(sender?.tab?.url || '').slice(0, 1024);
+        const title = typeof msg.title === 'string'
+          ? msg.title.replace(/[\r\n\u0000-\u001F\u007F]+/g, ' ').trim().slice(0, 300)
+          : String(sender?.tab?.title || '').slice(0, 300);
+
+        if (tabId !== null) {
+          if (!text) {
+            activeTabSelections.delete(tabId);
+          } else {
+            activeTabSelections.set(tabId, {
+              text,
+              url,
+              title,
+              windowId,
+              updatedAt: Date.now(),
+            });
+          }
+        }
+
+        const isActiveSender = sender?.tab ? Boolean(sender.tab.active) : Boolean(msg.active);
+        if (isActiveSender) {
+          chrome.runtime?.sendMessage?.({
+            type: 'YOGI_PAGE_SELECTION_CHANGED',
+            tabId,
+            windowId,
+            text,
+            url,
+            title,
+          })?.catch?.(() => {});
+        }
+        return { ok: true };
+      }
+
+      case 'YOGI_GET_ACTIVE_PAGE_SELECTION': {
+        let targetTabId = Number.isInteger(Number(msg.tabId)) ? Number(msg.tabId) : null;
+        if (targetTabId === null) {
+          let tabs = [];
+          if (Number.isInteger(Number(msg.windowId))) {
+            tabs = await chrome.tabs?.query?.({ active: true, windowId: Number(msg.windowId) }).catch(() => []) || [];
+          } else {
+            tabs = await chrome.tabs?.query?.({ active: true, lastFocusedWindow: true }).catch(() => []) || [];
+            if (!tabs.length) {
+              tabs = await chrome.tabs?.query?.({ active: true, currentWindow: true }).catch(() => []) || [];
+            }
+          }
+          targetTabId = tabs?.[0]?.id ?? null;
+        }
+        const selection = targetTabId !== null ? (activeTabSelections.get(targetTabId) || null) : null;
+        return { ok: true, selection };
+      }
+
+      case 'YOGI_GET_UPDATE_STATUS': {
+        const currentVersion = String(chrome.runtime?.getManifest?.()?.version || '0.0.0').trim();
+        const info = await resolveLatestVersionInfo({ force: Boolean(msg.force) });
+        const latestVersion = info.latestVersion || currentVersion;
+        const updateUrl = info.updateUrl || DEFAULT_UPDATE_URL;
+        const updateAvailable = Boolean(info.latestVersion && compareSemver(currentVersion, info.latestVersion) < 0);
+        const local = await chrome.storage?.local?.get?.(['yogiUpdateDismissedVersion', 'yogiUpdateDismissedAt']).catch(() => ({}));
+        const dismissedAt = Number(local?.yogiUpdateDismissedAt);
+        const snoozed = Boolean(
+          updateAvailable &&
+          local?.yogiUpdateDismissedVersion === latestVersion &&
+          Number.isFinite(dismissedAt) &&
+          (Date.now() - dismissedAt) < UPDATE_SNOOZE_MS
+        );
+        return {
+          ok: true,
+          currentVersion,
+          latestVersion,
+          updateUrl,
+          updateAvailable,
+          snoozed,
+        };
+      }
+
+      case 'YOGI_DISMISS_UPDATE': {
+        const version = String(msg.version || cachedVersionInfo.latestVersion || '').trim();
+        await chrome.storage?.local?.set?.({
+          yogiUpdateDismissedVersion: version,
+          yogiUpdateDismissedAt: Date.now(),
+        }).catch(() => {});
+        return { ok: true, version };
+      }
+
+      case 'YOGI_GET_REFERRAL_SUMMARY': {
+        const data = await getReferralSummary();
+        return { ok: true, data };
+      }
+
+      case 'YOGI_CLAIM_REFERRAL': {
+        const cleanCode = sanitizeReferralCode(msg.code);
+        try {
+          const data = await claimReferral(cleanCode);
+          await chrome.storage?.local?.remove?.(PENDING_REF_CODE_KEY).catch(() => {});
+          return { ok: true, data };
+        } catch (err) {
+          if (isTerminalReferralError(err)) {
+            await chrome.storage?.local?.remove?.(PENDING_REF_CODE_KEY).catch(() => {});
+          }
+          throw err;
+        }
+      }
+
+      case 'YOGI_SAVE_PENDING_REF_CODE': {
+        const cleanCode = sanitizeReferralCode(msg.code);
+        if (cleanCode) {
+          await chrome.storage?.local?.set?.({ [PENDING_REF_CODE_KEY]: cleanCode }).catch(() => {});
+        } else {
+          await chrome.storage?.local?.remove?.(PENDING_REF_CODE_KEY).catch(() => {});
+        }
+        return { ok: true, code: cleanCode || null };
+      }
+
+      case 'YOGI_GET_QUOTA_EXHAUSTED': {
+        const local = await chrome.storage?.local?.get?.([LAST_QUOTA_EXHAUSTED_KEY]).catch(() => ({}));
+        return { ok: true, data: local?.[LAST_QUOTA_EXHAUSTED_KEY] || null };
+      }
+
+      case 'YOGI_DISMISS_QUOTA_EXHAUSTED': {
+        await chrome.storage?.local?.remove?.(LAST_QUOTA_EXHAUSTED_KEY).catch(() => {});
+        return { ok: true };
+      }
+
       case 'YOGI_GET_SIDEPANEL_STATE': {
         let winId = sender?.tab?.windowId ?? msg.windowId;
         if (!Number.isInteger(winId) && senderTabId) {
@@ -1661,7 +2105,9 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
       case 'YOGI_START_TASK': {
         const targetTabId = senderTabId || (await chrome.tabs.query({ active: true, currentWindow: true }))[0]?.id || null;
-        const canSpawnWithoutTab = msg.executionMode === 'background' || (msg.teammateId && msg.teammateId !== 'tm_default');
+        const canSpawnWithoutTab = msg.executionMode === 'background'
+          || msg.selectedTool === 'web_search'
+          || (msg.teammateId && msg.teammateId !== 'tm_default');
         if (!targetTabId && !canSpawnWithoutTab) throw new Error('활성 탭을 찾지 못했어요.');
         const fromContentPanel = Boolean(sender?.tab?.id && !msg.fromSidePanel);
         void advanceFirstUseGuideStep(3);
@@ -1677,6 +2123,30 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
             executionMode: msg.executionMode || null,
             attachments: msg.attachments || null,
             forceBrowserSearch: Boolean(msg.forceBrowserSearch),
+            selectedTool: msg.selectedTool || null,
+            pageQuote: msg.pageQuote || null,
+          }),
+        };
+      }
+
+      case 'YOGI_FOLLOW_UP': {
+        const targetTabId = senderTabId || (await chrome.tabs.query({ active: true, currentWindow: true }))[0]?.id || null;
+        const fromContentPanel = Boolean(sender?.tab?.id && !msg.fromSidePanel);
+        return {
+          ok: true,
+          data: await followUp({
+            taskId: msg.taskId || null,
+            tabId: targetTabId,
+            goal: msg.goal || msg.text || '',
+            conversationId: msg.conversationId || null,
+            hideOnPagePanel: !fromContentPanel,
+            teammateId: msg.teammateId || null,
+            activeTeammateId: msg.activeTeammateId || null,
+            executionMode: msg.executionMode || null,
+            attachments: msg.attachments || null,
+            forceBrowserSearch: Boolean(msg.forceBrowserSearch),
+            selectedTool: msg.selectedTool || null,
+            pageQuote: msg.pageQuote || null,
           }),
         };
       }
@@ -2217,8 +2687,15 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       ok: false,
       code: err?.code || 'error',
       error: err?.message || '오류가 발생했어요.',
+      ...(Number.isInteger(err?.status) ? { status: err.status } : {}),
+      ...(err?.quotaState !== undefined ? { quotaState: err.quotaState } : {}),
+      ...(err?.reason !== undefined ? { reason: err.reason } : {}),
       ...(err?.feature !== undefined ? { feature: err.feature } : {}),
       ...(err?.plan !== undefined ? { plan: err.plan } : {}),
+      ...(err?.isPaid !== undefined ? { isPaid: Boolean(err.isPaid) } : {}),
+      ...(err?.trial !== undefined ? { trial: Boolean(err.trial) } : {}),
+      ...(err?.resetsAt !== undefined ? { resetsAt: err.resetsAt } : {}),
+      ...(Array.isArray(err?.topupPacks) ? { topupPacks: err.topupPacks } : {}),
       ...(err?.cap !== undefined ? { cap: err.cap } : {}),
       ...(err?.used !== undefined ? { used: err.used } : {}),
       ...(err?.limit !== undefined ? { limit: err.limit } : {}),

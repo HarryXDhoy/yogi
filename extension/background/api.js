@@ -1,7 +1,171 @@
-// Typed client for Supabase Edge Function /functions/v1/yogi-api (v2.2)
+// Typed client for Supabase Edge Function /functions/v1/yogi-api (v2.9)
 import { authenticatedPost, getServiceConfig, hasSignedInSession } from './auth.js';
 
 const API_PATH = '/functions/v1/yogi-api';
+const SESSION_KEY = 'yogiV2Session';
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const VALID_PREFERRED_TOOLS = new Set([
+  'web_search',
+  'browser_auto',
+  'draw_annotate',
+  'create_file',
+  'generate_image',
+]);
+
+function sanitizePreferredTool(raw) {
+  if (typeof raw !== 'string') return null;
+  const clean = raw.trim();
+  return VALID_PREFERRED_TOOLS.has(clean) ? clean : null;
+}
+
+function sanitizePageQuote(raw) {
+  if (!raw) return null;
+  if (typeof raw === 'string') {
+    const text = raw.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '').trim().slice(0, 1200);
+    return text ? { text, url: '', title: '' } : null;
+  }
+  if (typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const text = typeof raw.text === 'string'
+    ? raw.text.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '').trim().slice(0, 1200)
+    : '';
+  if (!text) return null;
+  const url = typeof raw.url === 'string' ? raw.url.trim().slice(0, 1024) : '';
+  const title = typeof raw.title === 'string'
+    ? raw.title.replace(/[\r\n\u0000-\u001F\u007F]+/g, ' ').trim().slice(0, 300)
+    : '';
+  return { text, url, title };
+}
+
+function makeApiError(code, message, status = null, data = null) {
+  const err = new Error(message || '요기 서버 요청을 처리하지 못했어요.');
+  err.code = code || (status === 401 ? 'login' : (status === 402 ? 'paywall_required' : (status === 429 ? 'quota_exceeded' : 'network')));
+  if (Number.isInteger(status)) err.status = status;
+  if (data && typeof data === 'object') {
+    if (data.quotaState !== undefined) err.quotaState = data.quotaState;
+    if (data.reason !== undefined) err.reason = data.reason;
+    if (data.plan !== undefined) err.plan = data.plan;
+    if (data.isPaid !== undefined) err.isPaid = Boolean(data.isPaid);
+    if (data.trial !== undefined) err.trial = Boolean(data.trial);
+    if (data.trialEligible !== undefined) err.trialEligible = Boolean(data.trialEligible);
+    if (data.currency !== undefined) err.currency = data.currency;
+    if (data.feature !== undefined) err.feature = data.feature;
+    if (data.requiresUpgrade !== undefined) err.requiresUpgrade = Boolean(data.requiresUpgrade);
+    if (data.used !== undefined) err.used = data.used;
+    if (data.limit !== undefined) err.limit = data.limit;
+    if (data.resetsAt !== undefined) err.resetsAt = data.resetsAt;
+    if (data.weekly !== undefined) err.weekly = data.weekly;
+    if (data.monthly !== undefined) err.monthly = data.monthly;
+    if (data.extraCredits !== undefined) err.extraCredits = data.extraCredits;
+    if (Array.isArray(data.topupPacks)) err.topupPacks = data.topupPacks;
+  }
+  return err;
+}
+
+async function readLocalSession(cfg) {
+  if (!cfg) return null;
+  const stored = await chrome.storage?.local?.get?.(SESSION_KEY).catch(() => null);
+  const row = stored?.[SESSION_KEY];
+  if (
+    !row ||
+    row.origin !== cfg.origin ||
+    !UUID_RE.test(row.userId || '') ||
+    typeof row.accessToken !== 'string' ||
+    typeof row.refreshToken !== 'string' ||
+    !Number.isFinite(row.expiresAt)
+  ) {
+    return null;
+  }
+  return row;
+}
+
+async function authenticatedApiRequest(path, { method = 'POST', body = undefined, signal, timeout = 30_000 } = {}) {
+  const cfg = getServiceConfig();
+  if (!cfg) throw makeApiError('setup', '요기 서비스 연결 설정을 확인해 주세요.');
+
+  let session = await readLocalSession(cfg);
+  if (!session) throw makeApiError('login', 'Google로 로그인해 주세요.', 401);
+
+  if (session.expiresAt - Date.now() < 60_000) {
+    await authenticatedPost(API_PATH, { action: 'status' }, { signal, timeout: 15_000 });
+    session = await readLocalSession(cfg);
+    if (!session) throw makeApiError('login', 'Google로 로그인해 주세요.', 401);
+  }
+
+  const execFetch = async (accessToken) => {
+    const headers = {
+      apikey: cfg.publishableKey,
+      authorization: 'Bearer ' + accessToken,
+    };
+    if (method !== 'GET' && method !== 'HEAD') {
+      headers['content-type'] = 'application/json';
+    }
+    const combined = signal
+      ? AbortSignal.any([signal, AbortSignal.timeout(timeout)])
+      : AbortSignal.timeout(timeout);
+
+    let response;
+    let data = null;
+    try {
+      response = await fetch(cfg.origin + path, {
+        method,
+        headers,
+        ...(method !== 'GET' && method !== 'HEAD' ? { body: JSON.stringify(body ?? {}) } : {}),
+        signal: combined,
+        credentials: 'omit',
+        redirect: 'error',
+        cache: 'no-store',
+        referrerPolicy: 'no-referrer',
+      });
+      if (response.status !== 204) data = await response.json().catch(() => null);
+    } catch (err) {
+      if (signal?.aborted) throw err;
+      throw makeApiError('network', '요기 서버에 연결하지 못했어요. 네트워크를 확인해 주세요.');
+    }
+    return { response, data };
+  };
+
+  let result = await execFetch(session.accessToken);
+  if (result.response.status === 401) {
+    const prevToken = session.accessToken;
+    await authenticatedPost(API_PATH, { action: 'status' }, { signal, timeout: 15_000 });
+    session = await readLocalSession(cfg);
+    if (!session) throw makeApiError('login', '다시 Google로 로그인해 주세요.', 401);
+    if (session.accessToken !== prevToken) {
+      result = await execFetch(session.accessToken);
+    }
+  }
+
+  if (!result.response.ok) {
+    const status = result.response.status;
+    const data = result.data && typeof result.data === 'object' ? result.data : null;
+    const code = data?.code || (status === 401 ? 'login' : (status === 402 ? 'paywall_required' : (status === 429 ? 'quota_exceeded' : 'network')));
+    if (status === 401) {
+      await chrome.storage?.local?.remove?.(SESSION_KEY).catch(() => {});
+    }
+    const message = data?.message || '요기 서버 요청을 처리하지 못했어요.';
+    const err = makeApiError(code, message, status, data);
+    if (status === 429 && (code === 'weekly_limit' || code === 'monthly_limit')) {
+      try {
+        chrome.runtime?.sendMessage?.({
+          type: 'YOGI_QUOTA_LIMIT',
+          code,
+          reason: data?.reason || code,
+          plan: data?.plan || null,
+          quotaState: data?.quotaState || null,
+          message,
+          resetsAt: data?.resetsAt || null,
+          weekly: data?.weekly || null,
+          monthly: data?.monthly || null,
+          extraCredits: data?.extraCredits ?? 0,
+          topupPacks: Array.isArray(data?.topupPacks) ? data.topupPacks : [],
+        })?.catch?.(() => {});
+      } catch {}
+    }
+    throw err;
+  }
+
+  return result.data;
+}
 
 export async function fetchAccountStatus({ signal } = {}) {
   if (!getServiceConfig()) return { state: 'setup' };
@@ -15,20 +179,44 @@ export async function fetchAccountStatus({ signal } = {}) {
   }
 }
 
-export function requestAgentStep({ taskId, observationId, observation, screenshot, turboMode = false, signal }) {
-  return authenticatedPost(
-    API_PATH,
-    {
+export function requestAgentStep({
+  taskId,
+  observationId,
+  observation,
+  screenshot,
+  turboMode = false,
+  preferredTool = null,
+  pageQuote = null,
+  signal,
+}) {
+  const cleanPreferredTool = sanitizePreferredTool(preferredTool ?? observation?.preferredTool);
+  const cleanPageQuote = sanitizePageQuote(pageQuote ?? observation?.pageQuote);
+  const nextObservation = observation && typeof observation === 'object'
+    ? {
+        ...observation,
+        ...(cleanPreferredTool ? { preferredTool: cleanPreferredTool } : {}),
+        ...(cleanPageQuote ? { pageQuote: cleanPageQuote } : {}),
+      }
+    : observation;
+
+  return authenticatedApiRequest(API_PATH, {
+    method: 'POST',
+    body: {
       action: 'agent_step',
       taskId,
       observationId,
-      observation,
+      observation: nextObservation,
       turboMode: Boolean(turboMode),
+      ...(cleanPreferredTool ? { preferredTool: cleanPreferredTool } : {}),
+      ...(cleanPageQuote ? { pageQuote: cleanPageQuote } : {}),
       ...(screenshot ? { screenshot } : {}),
     },
-    { signal, timeout: 75_000 }
-  );
+    signal,
+    timeout: 75_000,
+  });
 }
+
+export const agentStep = requestAgentStep;
 
 export function requestWebSearch({
   taskId,
@@ -39,6 +227,8 @@ export function requestWebSearch({
   conversationHistory,
   attachmentsContext,
   attachments,
+  preferredTool = null,
+  pageQuote = null,
   signal,
 }) {
   const cleanHistory = Array.isArray(conversationHistory)
@@ -56,10 +246,12 @@ export function requestWebSearch({
   const cleanAttachments = Array.isArray(attachments) && attachments.length > 0
     ? attachments.slice(0, 3)
     : null;
+  const cleanPreferredTool = sanitizePreferredTool(preferredTool);
+  const cleanPageQuote = sanitizePageQuote(pageQuote);
 
-  return authenticatedPost(
-    API_PATH,
-    {
+  return authenticatedApiRequest(API_PATH, {
+    method: 'POST',
+    body: {
       action: 'web_search',
       taskId,
       observationId,
@@ -69,15 +261,20 @@ export function requestWebSearch({
       ...(cleanHistory.length ? { conversationHistory: cleanHistory } : {}),
       ...(cleanAttachmentsContext ? { attachmentsContext: cleanAttachmentsContext } : {}),
       ...(cleanAttachments ? { attachments: cleanAttachments } : {}),
+      ...(cleanPreferredTool ? { preferredTool: cleanPreferredTool } : {}),
+      ...(cleanPageQuote ? { pageQuote: cleanPageQuote } : {}),
     },
-    { signal, timeout: 55_000 }
-  );
+    signal,
+    timeout: 55_000,
+  });
 }
 
+export const webSearch = requestWebSearch;
+
 export function requestRealtimeSession({ sessionId, locale, voice, pageContext, character, turboMode = false, signal }) {
-  return authenticatedPost(
-    API_PATH,
-    {
+  return authenticatedApiRequest(API_PATH, {
+    method: 'POST',
+    body: {
       action: 'realtime_session',
       sessionId,
       locale,
@@ -86,8 +283,9 @@ export function requestRealtimeSession({ sessionId, locale, voice, pageContext, 
       turboMode: Boolean(turboMode),
       ...(character ? { character } : {}),
     },
-    { signal, timeout: 20_000 }
-  );
+    signal,
+    timeout: 20_000,
+  });
 }
 
 export function requestWakeWordCheck({ audioBase64, mimeType = 'audio/webm', locale = 'ko', signal } = {}) {
@@ -226,21 +424,22 @@ export async function updateRemoteProfile(payload) {
 }
 
 export function requestCheckFeatureQuota({ feature, consume = true, signal } = {}) {
-  return authenticatedPost(
-    API_PATH,
-    {
+  return authenticatedApiRequest(API_PATH, {
+    method: 'POST',
+    body: {
       action: 'check_feature_quota',
       feature,
       consume: Boolean(consume),
     },
-    { signal, timeout: 15_000 }
-  );
+    signal,
+    timeout: 15_000,
+  });
 }
 
 export function requestGenerateImage({ taskId, observationId, prompt, size = '1024x1024', locale = 'ko', signal } = {}) {
-  return authenticatedPost(
-    API_PATH,
-    {
+  return authenticatedApiRequest(API_PATH, {
+    method: 'POST',
+    body: {
       action: 'generate_image',
       taskId,
       observationId,
@@ -248,8 +447,9 @@ export function requestGenerateImage({ taskId, observationId, prompt, size = '10
       ...(size ? { size } : {}),
       locale,
     },
-    { signal, timeout: 90_000 }
-  );
+    signal,
+    timeout: 90_000,
+  });
 }
 
 export function requestCodeInterpreter({
@@ -289,9 +489,9 @@ export function requestCodeInterpreter({
       }))
     : null;
 
-  return authenticatedPost(
-    API_PATH,
-    {
+  return authenticatedApiRequest(API_PATH, {
+    method: 'POST',
+    body: {
       action: 'code_interpreter',
       taskId,
       observationId,
@@ -301,6 +501,58 @@ export function requestCodeInterpreter({
       ...(cleanAttachments ? { attachments: cleanAttachments } : {}),
       locale,
     },
-    { signal, timeout: 120_000 }
-  );
+    signal,
+    timeout: 120_000,
+  });
+}
+
+export async function getReferralSummary({ signal } = {}) {
+  try {
+    return await authenticatedApiRequest(`${API_PATH}/v1/referral`, {
+      method: 'GET',
+      signal,
+      timeout: 15_000,
+    });
+  } catch (err) {
+    if (err?.status === 405 || err?.status === 404 || (err?.status === 400 && err?.code === 'invalid')) {
+      return authenticatedApiRequest(API_PATH, {
+        method: 'POST',
+        body: { action: 'referral_summary' },
+        signal,
+        timeout: 15_000,
+      });
+    }
+    throw err;
+  }
+}
+
+export async function claimReferral(codeOrOpts, { signal } = {}) {
+  const rawCode = (codeOrOpts && typeof codeOrOpts === 'object') ? codeOrOpts.code : codeOrOpts;
+  const resolvedSignal = signal || (codeOrOpts && typeof codeOrOpts === 'object' ? codeOrOpts.signal : undefined);
+  const cleanCode = String(rawCode || '')
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '')
+    .slice(0, 16);
+  if (!cleanCode) {
+    throw makeApiError('invalid', '초대 코드를 확인해 주세요.', 400);
+  }
+  try {
+    return await authenticatedApiRequest(`${API_PATH}/v1/referral/claim`, {
+      method: 'POST',
+      body: { action: 'referral_claim', code: cleanCode },
+      signal: resolvedSignal,
+      timeout: 15_000,
+    });
+  } catch (err) {
+    if (err?.status === 404) {
+      return authenticatedApiRequest(API_PATH, {
+        method: 'POST',
+        body: { action: 'referral_claim', code: cleanCode },
+        signal: resolvedSignal,
+        timeout: 15_000,
+      });
+    }
+    throw err;
+  }
 }
