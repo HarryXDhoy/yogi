@@ -10,6 +10,8 @@ const EVENT_KINDS = new Map([
   ['subscription.terminated', 'terminated'],
   ['payment.completed', 'paid'],
   ['payment.refunded', 'refund'],
+  ['PAYMENT_COMPLETED', 'paid'],
+  ['PAYMENT_REFUNDED', 'refund'],
   ['one_time_payment.completed', 'paid'],
   ['one_time_payment.refunded', 'refund'],
 ]);
@@ -106,9 +108,11 @@ function parseEventArgs(event, kind, deliveryKey, env) {
   const isTopup = topupIds.includes(productId)
     || paymentType === 'ONE_TIME'
     || paymentType === 'SINGLE'
+    || paymentType === 'GENERAL'
     || String(obj.metadata?.order_kind || '').toLowerCase() === 'topup'
     || String(event?.type || '').startsWith('payment.')
-    || String(event?.type || '').startsWith('one_time_payment.');
+    || String(event?.type || '').startsWith('one_time_payment.')
+    || String(event?.type || '').toUpperCase().startsWith('PAYMENT_');
 
   const rawEmail = obj.purchaser?.email || obj.buyer?.email || obj.purchaserEmail || null;
   const buyerEmail = typeof rawEmail === 'string' && rawEmail.includes('@') && rawEmail.length <= 254
