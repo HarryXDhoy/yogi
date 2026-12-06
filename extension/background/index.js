@@ -54,18 +54,29 @@ import {
 } from './teammates.js';
 import {
   deleteVaultEntry,
+  excludeVaultDomain,
+  findMatchingVaultCredentialState,
   getVaultEntryForEdit,
+  isDomainExcludedFromVault,
+  listExcludedVaultDomains,
   listVaultEntries,
+  normalizeVaultDomain,
+  removeExcludedVaultDomain,
   saveVaultEntry,
 } from './vault.js';
 
 const OFFSCREEN_URL = 'offscreen/voice.html';
 const CORNER_SCRIPT_ID = 'yogi-corner-launcher';
+const VAULT_CAPTURE_SCRIPT_ID = 'yogi-vault-capture';
 const UNINSTALL_SURVEY_URL = 'https://docs.google.com/forms/d/e/1FAIpQLSe7oJUaZhT3rH0RNQ01X8_Q776CA8P889arVkCNYdBq4UZE9Q/viewform';
 const FIRST_USE_GUIDE_KEY = 'yogiFirstUseGuide';
+const VAULT_OFFER_TTL_MS = 60_000;
+const POST_LOGIN_REDIRECT_TTL_MS = 12_000;
 const sidePanelPortsByWindow = new Map(); // windowId -> Set<chrome.runtime.Port>
 const voiceMountedTabs = new Set(); // tabId -> already attempted subtitle mount this voice session
 const voicePreviewCache = new Map(); // `${voice}:${locale}` -> { voice, openaiVoice, mimeType, audioBase64 }
+const pendingVaultSaveOffers = new Map(); // offerId -> { domain, origin, username, password, usernameMasked, isUpdate, matchingId, tabId, createdAt }
+const postLoginTabs = new Map(); // tabId -> { offerId, expiresAt }
 let cachedStatusEntry = { status: null, fetchedAt: 0 };
 let voiceSessionState = 'idle'; // 'idle' | 'connecting' | 'listening' | 'speaking'
 let voiceActiveTabId = null;
@@ -387,6 +398,114 @@ async function syncCornerLauncherRegistration() {
   }
 }
 
+// Independently register Aside-style Vault Auto-Save detector whenever host origin permission is granted
+async function syncVaultCaptureRegistration() {
+  if (!chrome.scripting?.registerContentScripts) return;
+  try {
+    const hasOriginPerm = await chrome.permissions.contains({ origins: ['https://*/*', 'http://*/*'] });
+    const existing = await chrome.scripting.getRegisteredContentScripts({ ids: [VAULT_CAPTURE_SCRIPT_ID] }).catch(() => []);
+    const desiredFiles = ['content/vault-capture.js'];
+    if (hasOriginPerm) {
+      const needsUpdate = existing.length === 0 ||
+        JSON.stringify(existing[0]?.js || []) !== JSON.stringify(desiredFiles);
+      if (needsUpdate) {
+        if (existing.length > 0) {
+          await chrome.scripting.unregisterContentScripts({ ids: [VAULT_CAPTURE_SCRIPT_ID] }).catch(() => {});
+        }
+        await chrome.scripting.registerContentScripts([
+          {
+            id: VAULT_CAPTURE_SCRIPT_ID,
+            js: desiredFiles,
+            matches: ['https://*/*', 'http://*/*'],
+            excludeMatches: ['https://chromewebstore.google.com/*', 'https://chrome.google.com/webstore*'],
+            runAt: 'document_idle',
+            persistAcrossSessions: true,
+          },
+        ]);
+      }
+    } else if (existing.length > 0) {
+      await chrome.scripting.unregisterContentScripts({ ids: [VAULT_CAPTURE_SCRIPT_ID] });
+    }
+  } catch {
+    // Host permissions not yet granted or restricted context
+  }
+}
+
+function pruneExpiredVaultOffers() {
+  const now = Date.now();
+  for (const [id, offer] of pendingVaultSaveOffers.entries()) {
+    if (!offer || (now - Number(offer.createdAt || 0)) > VAULT_OFFER_TTL_MS) {
+      pendingVaultSaveOffers.delete(id);
+    }
+  }
+  for (const [tabId, entry] of postLoginTabs.entries()) {
+    if (!entry || now > Number(entry.expiresAt || 0) || !pendingVaultSaveOffers.has(entry.offerId)) {
+      postLoginTabs.delete(tabId);
+    }
+  }
+}
+
+function clearPostLoginOffer(offerId) {
+  for (const [tabId, entry] of postLoginTabs.entries()) {
+    if (entry?.offerId === offerId) {
+      postLoginTabs.delete(tabId);
+    }
+  }
+}
+
+function maskUsernameForPrompt(username) {
+  const raw = String(username || '').trim();
+  if (!raw) return '';
+  const atIdx = raw.indexOf('@');
+  if (atIdx > 0) {
+    const local = raw.slice(0, atIdx);
+    const dom = raw.slice(atIdx + 1);
+    const prefix = local.length <= 2 ? local.slice(0, 1) : local.slice(0, 2);
+    return `${prefix}***@${dom}`;
+  }
+  const prefix = raw.length <= 2 ? raw.slice(0, 1) : raw.slice(0, 2);
+  return `${prefix}***`;
+}
+
+function isAllowedVaultOriginUrl(rawUrl) {
+  try {
+    const u = new URL(String(rawUrl || '').trim());
+    const h = u.hostname.toLowerCase();
+    return u.protocol === 'https:' || (u.protocol === 'http:' && (h === 'localhost' || h === '127.0.0.1' || h === '[::1]'));
+  } catch {
+    return false;
+  }
+}
+
+async function deliverVaultSavePromptToTab(tabId, offerId, offer) {
+  if (!Number.isInteger(tabId) || !offer) return false;
+  const payload = {
+    type: 'YOGI_SHOW_VAULT_SAVE_PROMPT',
+    offerId,
+    domain: offer.domain,
+    usernameMasked: offer.usernameMasked,
+    isUpdate: Boolean(offer.isUpdate),
+  };
+  try {
+    await chrome.tabs.sendMessage(tabId, payload);
+    return true;
+  } catch {
+    if (chrome.scripting?.executeScript) {
+      try {
+        await chrome.scripting.executeScript({
+          target: { tabId },
+          files: ['content/vault-capture.js'],
+        });
+        await chrome.tabs.sendMessage(tabId, payload);
+        return true;
+      } catch {
+        return false;
+      }
+    }
+    return false;
+  }
+}
+
 function stripPetPayload(pet) {
   if (!pet || typeof pet !== 'object') return null;
   return {
@@ -419,6 +538,7 @@ async function broadcastCustomPetUpdate({ customPet = null, character = null, is
 ensureUninstallSurvey();
 configureSidePanelBehavior();
 syncCornerLauncherRegistration();
+syncVaultCaptureRegistration();
 void syncToolbarIcon().catch(() => {});
 void refreshPlanFlagAndIcon().catch(() => {});
 void maybeAutoStartWakeWord().catch(() => {});
@@ -427,6 +547,7 @@ chrome.runtime.onStartup?.addListener(() => {
   ensureUninstallSurvey();
   configureSidePanelBehavior();
   syncCornerLauncherRegistration();
+  syncVaultCaptureRegistration();
   void refreshPlanFlagAndIcon().catch(() => {});
   void maybeAutoStartWakeWord().catch(() => {});
 });
@@ -436,6 +557,7 @@ chrome.runtime.onInstalled.addListener((details) => {
   ensureUninstallSurvey();
   configureSidePanelBehavior();
   syncCornerLauncherRegistration();
+  syncVaultCaptureRegistration();
   void refreshPlanFlagAndIcon().catch(() => {});
   void maybeAutoStartWakeWord().catch(() => {});
   if (details.reason === 'install') {
@@ -494,8 +616,24 @@ chrome.notifications?.onClicked?.addListener(async (notifId) => {
   }
 });
 
-chrome.permissions?.onAdded?.addListener(() => syncCornerLauncherRegistration());
-chrome.permissions?.onRemoved?.addListener(() => syncCornerLauncherRegistration());
+chrome.permissions?.onAdded?.addListener(() => {
+  syncCornerLauncherRegistration();
+  syncVaultCaptureRegistration();
+});
+chrome.permissions?.onRemoved?.addListener(() => {
+  syncCornerLauncherRegistration();
+  syncVaultCaptureRegistration();
+});
+
+chrome.webNavigation?.onCompleted?.addListener((details) => {
+  if (!details || details.frameId !== 0) return;
+  pruneExpiredVaultOffers();
+  const pending = postLoginTabs.get(details.tabId);
+  if (!pending) return;
+  const offer = pendingVaultSaveOffers.get(pending.offerId);
+  if (!offer || !isAllowedVaultOriginUrl(details.url)) return;
+  void deliverVaultSavePromptToTab(details.tabId, pending.offerId, offer);
+});
 
 // Keyboard shortcut for live voice toggle (Alt+Shift+V)
 chrome.commands?.onCommand?.addListener((command, tab) => {
@@ -818,7 +956,7 @@ function waitForTabComplete(tabId, timeoutMs = 8000) {
 async function resolveGuideTargetTab({ tabId, url, locale, openNewTab = false } = {}) {
   const defaultLandingUrl = typeof url === 'string' && /^https?:\/\//i.test(url)
     ? url
-    : (locale === 'en' ? 'https://yogi-yogi.vercel.app/?lang=en' : 'https://yogi-yogi.vercel.app/?lang=ko');
+    : (locale === 'en' ? 'https://yogi-yogi.vercel.app/study?lang=en' : 'https://yogi-yogi.vercel.app/study?lang=ko');
 
   if (openNewTab === true) {
     const focusedWin = await chrome.windows?.getLastFocused?.({ windowTypes: ['normal'] }).catch(() => null);
@@ -840,6 +978,10 @@ async function resolveGuideTargetTab({ tabId, url, locale, openNewTab = false } 
         await chrome.scripting.executeScript({
           target: { tabId: created.id },
           files: ['ui/theme-sync.js', 'content/pet-renderer.js', 'content/corner-launcher.js'],
+        }).catch(() => {});
+        await chrome.scripting.executeScript({
+          target: { tabId: created.id },
+          files: ['content/vault-capture.js'],
         }).catch(() => {});
         await chrome.scripting.executeScript({
           target: { tabId: created.id },
@@ -1028,6 +1170,7 @@ async function stopVoiceSession() {
 
 chrome.tabs.onRemoved.addListener((tabId) => {
   voiceMountedTabs.delete(tabId);
+  postLoginTabs.delete(tabId);
   if (tabId === voiceActiveTabId) {
     voiceActiveTabId = null;
   }
@@ -1527,10 +1670,13 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           data: await startTask({
             tabId: targetTabId,
             goal: msg.goal,
+            conversationId: msg.conversationId || null,
             hideOnPagePanel: !fromContentPanel,
             teammateId: msg.teammateId || null,
             activeTeammateId: msg.activeTeammateId || null,
             executionMode: msg.executionMode || null,
+            attachments: msg.attachments || null,
+            forceBrowserSearch: Boolean(msg.forceBrowserSearch),
           }),
         };
       }
@@ -1543,6 +1689,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
       case 'YOGI_RESUME_AFTER_PERMISSION': {
         await syncCornerLauncherRegistration().catch(() => {});
+        await syncVaultCaptureRegistration().catch(() => {});
         return {
           ok: true,
           data: await resumeTaskAfterPermission({
@@ -1770,6 +1917,124 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         }
         const entry = await getVaultEntryForEdit(msg.id);
         return { ok: true, entry };
+      }
+
+      case 'YOGI_VAULT_OFFER_SAVE': {
+        pruneExpiredVaultOffers();
+        if (sender?.tab?.url && !isAllowedVaultOriginUrl(sender?.tab?.url)) {
+          return { ok: false, code: 'forbidden', message: 'HTTPS 환경에서만 안전하게 저장할 수 있어요.' };
+        }
+        if (sender?.url && !sender.url.startsWith('chrome-extension://') && !isAllowedVaultOriginUrl(sender.url)) {
+          return { ok: false, code: 'forbidden', message: 'HTTPS 환경에서만 안전하게 저장할 수 있어요.' };
+        }
+        const originUrl = sender?.tab?.url || msg.origin || sender?.url || '';
+        const tabId = Number.isInteger(sender?.tab?.id) ? sender.tab.id : (Number.isInteger(msg.tabId) ? msg.tabId : null);
+        if (!isAllowedVaultOriginUrl(originUrl) || !tabId) {
+          return { ok: false, code: 'forbidden', error: 'Invalid Vault capture origin or tab' };
+        }
+        const domain = normalizeVaultDomain(sender?.tab?.url || msg.domain || originUrl);
+        const username = String(msg.username || '').trim();
+        const password = typeof msg.password === 'string' ? msg.password : '';
+        if (!domain || !username || !password) {
+          return { ok: true, skipped: 'incomplete' };
+        }
+        if (await isDomainExcludedFromVault(domain)) {
+          return { ok: true, skipped: 'excluded' };
+        }
+        const matchState = await findMatchingVaultCredentialState(domain, username, password);
+        if (matchState.status === 'exact_match') {
+          return { ok: true, skipped: 'exact_match' };
+        }
+        const offerId = typeof crypto?.randomUUID === 'function'
+          ? `voffer_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`
+          : `voffer_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+        const isUpdate = matchState.status === 'update';
+        const usernameMasked = maskUsernameForPrompt(username);
+        const offer = {
+          domain,
+          origin: originUrl,
+          username,
+          password,
+          usernameMasked,
+          isUpdate,
+          matchingId: matchState.matchingId || null,
+          tabId,
+          createdAt: Date.now(),
+        };
+        pendingVaultSaveOffers.set(offerId, offer);
+        postLoginTabs.set(tabId, { offerId, expiresAt: Date.now() + POST_LOGIN_REDIRECT_TTL_MS });
+        await deliverVaultSavePromptToTab(tabId, offerId, offer);
+        return { ok: true, offerId, isUpdate, domain, usernameMasked };
+      }
+
+      case 'YOGI_VAULT_CONFIRM_SAVE': {
+        pruneExpiredVaultOffers();
+        const isValidSender = Boolean(sender?.tab?.id) ||
+          (typeof sender?.url === 'string' && sender.url.startsWith('chrome-extension://'));
+        if (!isValidSender) {
+          return { ok: false, code: 'forbidden', error: 'Unauthorized sender' };
+        }
+        const offerId = typeof msg.offerId === 'string' ? msg.offerId.trim() : '';
+        const offer = offerId ? pendingVaultSaveOffers.get(offerId) : null;
+        if (!offer) {
+          return { ok: false, expired: true };
+        }
+        pendingVaultSaveOffers.delete(offerId);
+        clearPostLoginOffer(offerId);
+        const entry = await saveVaultEntry({
+          ...(offer.isUpdate && offer.matchingId ? { id: offer.matchingId } : {}),
+          label: offer.domain,
+          domain: offer.domain,
+          username: offer.username,
+          password: offer.password,
+        });
+        return { ok: true, entry };
+      }
+
+      case 'YOGI_VAULT_DISMISS_SAVE': {
+        const isValidSender = Boolean(sender?.tab?.id) ||
+          (typeof sender?.url === 'string' && sender.url.startsWith('chrome-extension://'));
+        if (!isValidSender) {
+          return { ok: false, code: 'forbidden', error: 'Unauthorized sender' };
+        }
+        const offerId = typeof msg.offerId === 'string' ? msg.offerId.trim() : '';
+        if (offerId) {
+          pendingVaultSaveOffers.delete(offerId);
+          clearPostLoginOffer(offerId);
+        }
+        return { ok: true };
+      }
+
+      case 'YOGI_VAULT_EXCLUDE_DOMAIN': {
+        const isValidSender = Boolean(sender?.tab?.id) ||
+          (typeof sender?.url === 'string' && sender.url.startsWith('chrome-extension://'));
+        if (!isValidSender) {
+          return { ok: false, code: 'forbidden', error: 'Unauthorized sender' };
+        }
+        const offerId = typeof msg.offerId === 'string' ? msg.offerId.trim() : '';
+        const offer = offerId ? pendingVaultSaveOffers.get(offerId) : null;
+        const targetDomain = msg.domain || offer?.domain || sender?.tab?.url || '';
+        if (offerId) {
+          pendingVaultSaveOffers.delete(offerId);
+          clearPostLoginOffer(offerId);
+        }
+        const domains = await excludeVaultDomain(targetDomain);
+        return { ok: true, domains };
+      }
+
+      case 'YOGI_VAULT_LIST_EXCLUDED': {
+        if (typeof sender?.url !== 'string' || !sender.url.startsWith('chrome-extension://')) {
+          return { ok: false, code: 'forbidden', error: 'Unauthorized sender' };
+        }
+        return { ok: true, domains: await listExcludedVaultDomains() };
+      }
+
+      case 'YOGI_VAULT_REMOVE_EXCLUDED': {
+        if (typeof sender?.url !== 'string' || !sender.url.startsWith('chrome-extension://')) {
+          return { ok: false, code: 'forbidden', error: 'Unauthorized sender' };
+        }
+        const domains = await removeExcludedVaultDomain(msg.domain);
+        return { ok: true, domains };
       }
 
       case 'YOGI_START_FIRST_USE_GUIDE': {

@@ -467,7 +467,8 @@ test('v2.3 Unified Frameless Grok-Bot Brand Assets: crisp RGBA PNGs with transpa
     'landing/privacy.html',
   ]) {
     const src = fs.readFileSync(path.join(rootDir, htmlFile), 'utf8');
-    assert.ok(src.includes(canonicalPathFragment), `${htmlFile} must use unified frameless Grok-Bot cursor SVG`);
+    assert.ok(src.includes('yogi-brand-mark'), `${htmlFile} must include unified soft-3D yogi-brand-mark class`);
+    assert.ok(src.includes(canonicalPathFragment), `${htmlFile} must use unified soft-3D Yogi brand SVG path`);
   }
 
   const sidepanelCss = fs.readFileSync(path.join(rootDir, 'extension/sidepanel.css'), 'utf8');

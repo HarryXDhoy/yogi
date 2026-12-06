@@ -27,8 +27,10 @@ import {
   isRestrictedUrl,
 } from './anti-loop.js';
 import { cdpClick, cdpDrag, cdpDrawStrokes, cdpHover, cdpPressKey, cdpTypeText } from './debugger-input.js';
+import { sanitizeAttachmentsForRequest, sanitizeAttachmentsForStorage } from './attachments.js';
 import { getConversationThread, saveConversationThread } from './history.js';
 import { evaluateActionSafety } from './safety.js';
+import { distillTaskIntoSiteMemory, getSiteMemoryForUrl } from './site-memory.js';
 import { syncToolbarIcon } from './icon-sync.js';
 import {
   DEFAULT_TEAMMATE_ID,
@@ -53,7 +55,7 @@ const CONTENT_FILES = [
   'content/executor.js',
   'content/voice-client.js',
   'content/companion-panel.js',
-  'content/confetti.js',
+  'content/vault-capture.js',
   'content/index.js',
 ];
 
@@ -73,16 +75,40 @@ const ACTIVE_TEAMMATE_STATUSES = new Set(['running', 'awaiting_approval', 'await
 const NON_VISUAL_SKIP_TOOLS = new Set(['web_search', 'wait', 'create_file', 'generate_rich_file', 'generate_image']);
 const REF_TOKEN_RE = /\s*\[ref=[a-z0-9_-]+\]/gi;
 
-const PAGE_OR_DOM_ACTION_RE = /(?:이\s*(?:페이지|화면|사이트|웹페이지|문서|글|기사|표|영상|동영상|버튼|링크|입력칸|폼|그래프)|현재\s*(?:페이지|화면|탭|사이트)|여기(?:를|서|에|에다가)?|클릭|눌러|누르|입력해|써\s*줘|작성해|타이핑|스크롤|그려|그리|캔버스|칠판|지오지브라|로그인|로그\s*인|비밀번호|예약|결제|구매|주문|장바구니|이메일\s*(?:전송|보내)|전송해|발송해|보내\s*줘|다운로드|파일로|엑셀|워드|스프레드시트|보고서|이미지\s*(?:만들|생성)|그림\s*(?:만들|생성)|사진\s*(?:만들|생성)|제출|삭제|새\s*탭|열어\s*줘|방문|이동해|들어가|동그라미|밑줄|강조|안내만|백그라운드|\b(?:this\s+(?:page|site|website|tab|screen|article|video|form|table)|current\s+(?:page|tab|screen)|click|tap|press|type|fill|scroll|draw|canvas|sketch|log\s*in|sign\s*in|password|vault|book|reserve|checkout|buy|purchase|pay|order|cart|send\s+(?:an?\s+)?(?:email|message)|download|create\s+(?:a\s+)?file|spreadsheet|report|generate\s+(?:an?\s+)?image|submit|delete|open\s+(?:a\s+)?tab|navigate|visit|go\s+to|highlight|annotate)\b)/i;
+const PAGE_OR_DOM_ACTION_RE = /(?:이\s*(?:페이지|화면|사이트|웹페이지|글|기사|표|영상|동영상|버튼|링크|입력칸|폼|그래프)|현재\s*(?:페이지|화면|탭|사이트)|여기(?:를|서|에|에다가)?|클릭|눌러|누르|입력해|써\s*줘|작성해|타이핑|스크롤|그려|그리|캔버스|칠판|지오지브라|로그인|로그\s*인|비밀번호|예약|결제|구매|주문|장바구니|이메일\s*(?:전송|보내)|전송해|발송해|보내\s*줘|다운로드|파일로|엑셀|워드|스프레드시트|보고서|이미지\s*(?:만들|생성)|그림\s*(?:만들|생성)|사진\s*(?:만들|생성)|제출|삭제|새\s*탭|열어\s*줘|방문|이동해|들어가|동그라미|밑줄|강조|안내만|백그라운드|\b(?:this\s+(?:page|site|website|tab|screen|article|video|form|table)|current\s+(?:page|tab|screen)|click|tap|press|type|fill|scroll|draw|canvas|sketch|log\s*in|sign\s*in|password|vault|book|reserve|checkout|buy|purchase|pay|order|cart|send\s+(?:an?\s+)?(?:email|message)|download|create\s+(?:a\s+)?file|spreadsheet|report|generate\s+(?:an?\s+)?image|submit|delete|open\s+(?:a\s+)?tab|navigate|visit|go\s+to|highlight|annotate)\b)/i;
+const ACTIVE_TAB_DOC_REF_RE = /(?:이\s*(?:pdf|피디에프|파일|문서|자료|논문|슬라이드)|현재\s*(?:pdf|파일|문서)|열린\s*(?:pdf|파일|문서)|\b(?:this|the\s+current|the\s+open)\s+(?:pdf|file|doc|document|paper|slides?)\b)/i;
 const NON_DIRECT_ACTION_RE = /(?:\.(?:xlsx|docx|pdf|csv|md|html|svg)(?![a-z0-9_])|\b(?:export|save\s+as)\b|(?<!how\s+to\s+)\b(?:open|play)\s+(?!source\b)|내보내기|저장해|만들어|확인해|열어|이메일|\b(?:email|gmail|inbox)\b)/i;
 const DIRECT_WEB_SEARCH_RE = /(?:날씨|기온|미세먼지|뉴스|속보|헤드라인|환율|주가|주식|코스피|나스닥|비트코인|코인|시세|가격|얼마|최저가|번역|영어로|한국어로|뜻|의미|차이|비교|추천|순위|랭킹|방법|어떻게|언제|어디|누구|무엇|뭐야|뭔가요|알려\s*줘|알려\s*주세요|검색해|찾아\s*줘|찾아\s*주세요|정의|레시피|가사|일정|시간표|경기\s*결과|스코어|요약|\b(?:what(?:'s|\s+is|\s+are|\s+was|\s+were)?|who(?:'s|\s+is|\s+are|\s+was)?|when(?:'s|\s+is|\s+was|\s+does)?|where(?:'s|\s+is|\s+are)?|why(?:\s+is|\s+are|\s+do|\s+does)?|how\s+(?:to|do|does|did|many|much|long|far|old|is|are)|weather|forecast|news|headlines|price|cost|exchange\s+rate|stock|bitcoin|crypto|translate|translation|meaning|definition|compare|comparison|vs\.?|versus|difference|recommend|best|top\s+\d+|latest|current|today|score|results|search(?:\s+for)?|look\s+up|find\s+out|who\s+won|explain)\b|\?$)/i;
+const KO_SITE_TARGETED_RE = /(?:구글\s*스칼라|구글\s*독스|구글|네이버|유튜브|다음|카카오|빙|덕덕고|클래스룸|노션|쿠팡|에브리타임|위키피디아)(?:에서|에|으로|로)[\s\S]{0,80}(?:검색|찾아|찾기|열어|봐|입력|쓰|작성|정리|요약|저장|기록|적어|붙여|올려|추가|수정|편집|넣어)|(?:구글\s*스칼라|구글\s*독스|구글|네이버|유튜브|다음|카카오|빙|덕덕고|클래스룸|노션|쿠팡|에브리타임|위키피디아)\s+(?:검색|찾아|열어|작성)|(?:검색|찾아|찾기|열어|봐|입력|쓰|작성|정리|요약|저장|기록|적어|붙여|올려|추가|수정|편집|넣어)[\s\S]{0,80}(?:구글\s*스칼라|구글\s*독스|구글|네이버|유튜브|클래스룸|노션|쿠팡|에브리타임|위키피디아)(?:에서|에|으로|로)/i;
+const EN_SITE_TARGETED_RE = /\b(?:search|look\s*up|find|open|write|type|summarize|organi[sz]e|save|add|append|edit|create|draft|put)\b[\s\S]{0,60}\b(?:on|in|at|into)\s+(?:google\s+scholar|google\s+docs|google|naver|youtube|bing|scholar|classroom|notion|amazon|wikipedia)\b|\b(?:on|in|at|into)\s+(?:google\s+scholar|google\s+docs|google|naver|youtube|bing|scholar|classroom|notion|amazon|wikipedia)\b[\s\S]{0,60}\b(?:search|find|open|write|type|summarize|organi[sz]e|save|add|append|edit|create|draft|put)\b|\bopen\s+(?:google|youtube|naver|docs|classroom|notion)\b/i;
+const EXPLICIT_ON_PAGE_RE = /(?:브라우저에서\s*직접|화면에서\s*(?:직접\s*)?(?:검색|찾아)|탭\s*열어서|이\s*페이지에서|\bon\s+this\s+(?:site|page)\b|\bin\s+(?:chrome|the\s+browser)\b)/i;
+const FILE_EDIT_INTENT_RE = /(?:구글\s*독스|클래스룸|노션|이\s*페이지|폼|입력칸|문서에\s*(?:써|작성|넣어|붙여|정리|요약)|제출|\b(?:google\s*docs|classroom|notion|fill\s+in|write\s+(?:into|on)|submit)\b)/i;
 
-export function isDirectWebSearchGoal(goal, activeTabUrl = '') {
+export function isDirectWebSearchGoal(goal, activeTabUrl = '', opts = {}) {
+  const {
+    hasAttachments = false,
+    hasFileEditIntent = false,
+    forceBrowserSearch = false,
+    attachments = null,
+  } = opts && typeof opts === 'object' ? opts : {};
+
+  if (forceBrowserSearch === true) return false;
   const text = String(goal || '').trim();
   if (!text) return false;
   if (extractUrlFromGoal(text)) return false;
+  if (EXPLICIT_ON_PAGE_RE.test(text)) return false;
+  if (KO_SITE_TARGETED_RE.test(text) || EN_SITE_TARGETED_RE.test(text)) return false;
+
+  const inferredFileEdit = Boolean(hasFileEditIntent || FILE_EDIT_INTENT_RE.test(text));
+  if (hasAttachments && inferredFileEdit) return false;
+  if (!hasAttachments && ACTIVE_TAB_DOC_REF_RE.test(text)) return false;
+  if (Array.isArray(attachments) && attachments.some((a) => a?.kind === 'pdf' && a?.dataUrl)) {
+    return false;
+  }
+
   if (PAGE_OR_DOM_ACTION_RE.test(text) || NON_DIRECT_ACTION_RE.test(text)) return false;
   if (BACKGROUND_EXPLICIT_RE.test(text) || FOREGROUND_ACTION_RE.test(text)) return false;
+  if (hasAttachments && !inferredFileEdit) return true;
   if (DIRECT_WEB_SEARCH_RE.test(text)) return true;
   void activeTabUrl;
   return false;
@@ -713,9 +739,17 @@ async function mutateStore(mutator) {
 
 async function broadcastTasks(focusTaskId = null) {
   const store = await ensureStoreLoaded();
+  const tasksSnapshot = {};
+  for (const [k, v] of Object.entries(store.tasksById || {})) {
+    if (!v) continue;
+    tasksSnapshot[k] = {
+      ...v,
+      ...(v.liveActivity ? { liveActivity: { ...v.liveActivity } } : {}),
+    };
+  }
   chrome.runtime.sendMessage({
     type: 'YOGI_TASKS_UPDATED',
-    tasksById: store.tasksById,
+    tasksById: tasksSnapshot,
     focusTaskId,
   }).catch(() => {});
 }
@@ -827,6 +861,80 @@ async function resolveAccountTierCap() {
   return cachedConcurrencyCap;
 }
 
+function buildLiveActivity(state, {
+  kind = 'thinking',
+  label = '',
+  detail = '',
+  filename = null,
+  format = null,
+  stepNumber = null,
+  searchMode = null,
+} = {}) {
+  const act = {
+    kind,
+    label: String(label || state?.liveStatus || '').slice(0, 120),
+    detail: String(detail || '').slice(0, 200),
+    startedAt: Number.isFinite(state?.liveActivity?.startedAt) ? state.liveActivity.startedAt : Date.now(),
+    executionMode: state?.executionMode || 'foreground',
+  };
+  if (filename) act.filename = String(filename).slice(0, 120);
+  if (format) act.format = String(format).slice(0, 16);
+  if (Number.isInteger(stepNumber)) act.stepNumber = stepNumber;
+  if (searchMode) act.searchMode = searchMode;
+  return act;
+}
+
+function formatTurnTextForContext(m, maxChars = 1400) {
+  if (!m || typeof m !== 'object') return '';
+  let base = String(m.text || '').trim();
+  if (!base) return '';
+  const extras = [];
+  if (Array.isArray(m.attachments) && m.attachments.length > 0) {
+    const names = m.attachments.map((a) => a?.name).filter(Boolean).join(', ');
+    if (names) extras.push(`[Attachments: ${names}]`);
+  }
+  if (Array.isArray(m.artifacts) && m.artifacts.length > 0) {
+    const names = m.artifacts.map((a) => a?.filename).filter(Boolean).join(', ');
+    if (names) extras.push(`[Artifacts: ${names}]`);
+  }
+  if (Array.isArray(m.sources) && m.sources.length > 0) {
+    const urls = m.sources.slice(0, 5).map((s) => s?.url).filter(Boolean).join(', ');
+    if (urls) extras.push(`[Sources: ${urls}]`);
+  }
+  if (extras.length > 0) {
+    base = `${base}\n${extras.join(' ')}`;
+  }
+  return base.slice(0, maxChars);
+}
+
+function buildConversationHistoryForModel(messages, limit = 16, maxCharsPerTurn = 1400) {
+  return (Array.isArray(messages) ? messages : [])
+    .slice(-limit)
+    .filter((m) => m && typeof m.text === 'string' && m.text.trim())
+    .map((m) => ({
+      role: m.role === 'user' ? 'user' : 'agent',
+      text: formatTurnTextForContext(m, maxCharsPerTurn),
+    }))
+    .filter((m) => m.text);
+}
+
+function buildAttachmentsContextString(attachments, maxChars = 3000) {
+  if (!Array.isArray(attachments) || attachments.length === 0) return '';
+  const parts = [];
+  for (const att of attachments.slice(0, 3)) {
+    if (!att || typeof att !== 'object') continue;
+    const text = typeof att.text === 'string' && att.text.trim()
+      ? att.text.trim()
+      : (typeof att.summary === 'string' ? att.summary.trim() : '');
+    if (text) {
+      parts.push(`[${String(att.name || 'file').slice(0, 80)}]\n${text.slice(0, 1400)}`);
+    } else {
+      parts.push(`[${String(att.name || 'file').slice(0, 80)} (${att.kind || 'file'})]`);
+    }
+  }
+  return parts.join('\n\n').slice(0, maxChars);
+}
+
 async function persistTaskToHistory(state, { syncRemote = true } = {}) {
   if (!state || !Array.isArray(state.messages) || state.messages.length === 0) return;
   const tab = state.activeTabId ? await chrome.tabs.get(state.activeTabId).catch(() => null) : null;
@@ -842,6 +950,12 @@ async function persistTaskToHistory(state, { syncRemote = true } = {}) {
     summary: lastAgent || firstUser,
     messages: state.messages,
     plan: state.plan || null,
+    ...(typeof state.lastExtractedData === 'string' && state.lastExtractedData
+      ? { lastExtractedData: state.lastExtractedData.slice(0, 4000) }
+      : {}),
+    ...(Array.isArray(state.lastWebSources) && state.lastWebSources.length
+      ? { lastWebSources: state.lastWebSources.slice(0, 8) }
+      : {}),
   }, { syncRemote }).catch(() => {});
 }
 
@@ -1064,32 +1178,9 @@ export async function maybeTriggerTaskConfetti(state) {
       type: 'YOGI_TASK_CONFETTI',
       taskId: state.taskId,
       color: state.teammate?.color || '#885cf5',
+      ...(state.teammate?.palette ? { palette: state.teammate.palette } : {}),
     };
     chrome.runtime?.sendMessage?.(payload).catch?.(() => {});
-
-    if (state.activeTabId) {
-      const tab = await chrome.tabs?.get?.(state.activeTabId).catch(() => null);
-      if (tab && !isRestrictedUrl(tab.url)) {
-        try {
-          await chrome.tabs.sendMessage(state.activeTabId, payload);
-        } catch {
-          const hasOriginPerm = await hasTabOriginPermission(tab.url);
-          if (hasOriginPerm && chrome.scripting?.executeScript) {
-            await chrome.scripting.executeScript({
-              target: { tabId: state.activeTabId },
-              files: ['content/confetti.js'],
-            }).catch(() => {});
-            await chrome.scripting.executeScript({
-              target: { tabId: state.activeTabId },
-              func: (color) => {
-                globalThis.YogiConfetti?.burst?.({ color });
-              },
-              args: [payload.color],
-            }).catch(() => {});
-          }
-        }
-      }
-    }
     return true;
   } catch {
     return false;
@@ -1387,6 +1478,11 @@ async function executeActionOnTab(state, action, signal) {
       goal: state.goal,
       query: args.query,
       locale: state.locale,
+      conversationHistory: buildConversationHistoryForModel(state.messages, 8, 800),
+      attachmentsContext: buildAttachmentsContextString(state.attachments, 3000),
+      attachments: sanitizeAttachmentsForRequest(state.attachments, { includeBinary: true })
+        .filter((a) => a.kind === 'image')
+        .slice(0, 2),
       signal,
     });
     const sourcesText = (res.sources || []).map((s) => `- ${s.title}: ${s.url}`).join('\n');
@@ -1448,6 +1544,7 @@ async function executeActionOnTab(state, action, signal) {
         task: args.task || args.prompt || state.goal,
         outputFormat: args.outputFormat || args.format || 'xlsx',
         dataSummary: args.dataSummary || state.lastExtractedData || '',
+        attachments: sanitizeAttachmentsForRequest(state.attachments, { includeBinary: false }),
         locale: state.locale,
         signal,
       });
@@ -1795,6 +1892,76 @@ async function executeActionOnTab(state, action, signal) {
   return result || { outcome: 'no_change', detail: 'no_response' };
 }
 
+function buildActionLiveActivity(state, action) {
+  const tool = action?.tool || '';
+  const args = action?.args || {};
+  const isEn = state?.locale === 'en';
+  const stepNumber = (Number(state?.stepsUsed) || 0) + 1;
+
+  if (tool === 'web_search') {
+    const label = args.reason || (isEn ? 'Searching the web...' : '웹에서 찾는 중...');
+    return buildLiveActivity(state, {
+      kind: 'searching_bg',
+      label,
+      detail: args.query || state?.goal || '',
+      stepNumber,
+      searchMode: 'tool',
+    });
+  }
+  if (tool === 'create_file') {
+    const { format: fmt } = inferFormatAndMime(args.filename || '', args.format || 'txt');
+    const filename = sanitizeDownloadFilename(args.filename || `yogi-file.${fmt}`, fmt);
+    const label = args.reason || (isEn ? `Creating ${filename}...` : `${filename} 파일 만드는 중...`);
+    return buildLiveActivity(state, {
+      kind: 'creating_file',
+      label,
+      detail: isEn ? 'Formatting file content' : '내용을 정리하고 있어요',
+      filename,
+      format: fmt,
+      stepNumber,
+    });
+  }
+  if (tool === 'generate_rich_file') {
+    const { format: fmt } = inferFormatAndMime(args.filename || '', args.outputFormat || args.format || 'xlsx');
+    const filename = sanitizeDownloadFilename(args.filename || `yogi-report.${fmt}`, fmt);
+    const label = args.reason || (isEn ? `Creating ${filename}...` : `${filename} 파일 만드는 중...`);
+    return buildLiveActivity(state, {
+      kind: 'creating_file',
+      label,
+      detail: args.task || (isEn ? 'Formatting document and layout' : '서식과 내용을 정리하고 있어요'),
+      filename,
+      format: fmt,
+      stepNumber,
+    });
+  }
+  if (tool === 'generate_image') {
+    const label = args.reason || (isEn ? 'Generating image...' : '이미지 만드는 중...');
+    return buildLiveActivity(state, {
+      kind: 'generating_image',
+      label,
+      detail: args.prompt || state?.goal || '',
+      format: 'png',
+      stepNumber,
+    });
+  }
+  if (tool === 'find_in_page') {
+    const label = args.reason || (isEn ? 'Searching on page...' : '페이지에서 찾는 중...');
+    return buildLiveActivity(state, {
+      kind: 'searching_page',
+      label,
+      detail: args.query || '',
+      stepNumber,
+    });
+  }
+  const label = args.reason || args.caption || args.note || (isEn ? 'Working...' : '작업 중...');
+  return buildLiveActivity(state, {
+    kind: state?.executionMode === 'background' ? 'background_running' : 'acting',
+    label,
+    detail: args.reason || tool || '',
+    stepNumber,
+  });
+}
+
 async function runLoop(taskId) {
   if (runningLoops.has(taskId)) {
     pendingLoopRestart.add(taskId);
@@ -1817,6 +1984,7 @@ async function runLoop(taskId) {
           if (!s) return null;
           s.status = 'done';
           s.updatedAt = Date.now();
+          s.liveActivity = null;
           s.liveStatus = s.locale === 'en' ? 'Reached step limit' : '최대 단계 도달';
           s.messages.push({
             role: 'agent',
@@ -1826,6 +1994,7 @@ async function runLoop(taskId) {
           });
           return s;
         });
+        await distillTaskIntoSiteMemory(state).catch(() => null);
         await pushStateToTab(state);
         await cleanupFinishedTaskTabs(state);
         await completeFirstUseGuideIfActive(state);
@@ -1840,6 +2009,7 @@ async function runLoop(taskId) {
           const s = store.tasksById[taskId];
           if (!s) return null;
           s.status = 'paused';
+          s.liveActivity = null;
           s.updatedAt = Date.now();
           s.error = s.locale === 'en' ? 'The tab for this task was closed.' : '작업하던 탭이 닫혔어요.';
           return s;
@@ -1862,6 +2032,7 @@ async function runLoop(taskId) {
           const s = store.tasksById[taskId];
           if (!s) return null;
           s.status = 'awaiting_permission';
+          s.liveActivity = null;
           s.permissionRequest = {
             origin: permOrigin,
             host: permHost,
@@ -1886,6 +2057,12 @@ async function runLoop(taskId) {
         s.liveStatus = restricted
           ? (s.locale === 'en' ? 'Planning next step...' : '어디서 찾을지 계획하는 중...')
           : (s.locale === 'en' ? 'Looking at the page...' : '화면을 살펴보는 중...');
+        s.liveActivity = buildLiveActivity(s, {
+          kind: s.executionMode === 'background' ? 'background_running' : (restricted ? 'thinking' : 'observing'),
+          label: s.liveStatus,
+          detail: s.tabTitle || s.goal,
+          stepNumber: s.stepsUsed + 1,
+        });
         return s;
       });
       await pushStateToTab(state);
@@ -1983,10 +2160,7 @@ async function runLoop(taskId) {
         });
         state.turboMode = effectiveTurboMode;
       }
-      const conversationHistory = (state.messages || [])
-        .slice(-10)
-        .filter((m) => m && typeof m.text === 'string' && m.text.trim())
-        .map((m) => ({ role: m.role === 'user' ? 'user' : 'agent', text: String(m.text).slice(0, 750) }));
+      const conversationHistory = buildConversationHistoryForModel(state.messages, 16, 1400);
 
       const activeTeammate = state.teammate || null;
       const effectiveCharacter = activeTeammate
@@ -2007,6 +2181,13 @@ async function runLoop(taskId) {
 
       const vaultMatches = !restricted && snapshot.url
         ? await getMatchingVaultMetadata(snapshot.url).catch(() => [])
+        : [];
+      const siteMemory = !restricted && snapshot.url
+        ? await getSiteMemoryForUrl(snapshot.url).catch(() => null)
+        : null;
+      const includeBinaryAttachments = state.stepsUsed === 0;
+      const stepAttachments = Array.isArray(state.attachments) && state.attachments.length > 0
+        ? sanitizeAttachmentsForRequest(state.attachments, { includeBinary: includeBinaryAttachments })
         : [];
       const boundedStepHistory = (state.stepHistory || []).slice(-8).map((s) => ({
         step: s.step,
@@ -2043,6 +2224,8 @@ async function runLoop(taskId) {
         pageText: snapshot.pageText,
         elements: snapshot.elements,
         ...(vaultMatches.length ? { vaultMatches } : {}),
+        ...(siteMemory ? { siteMemory } : {}),
+        ...(stepAttachments.length ? { attachments: stepAttachments } : {}),
         openTabs,
         plan: state.plan || null,
         extractedData: state.lastExtractedData || null,
@@ -2151,6 +2334,12 @@ async function runLoop(taskId) {
               pendingAction: null,
             };
             s.liveStatus = s.locale === 'en' ? 'Needs your hint' : '도움이 필요해요';
+            s.liveActivity = buildLiveActivity(s, {
+              kind: 'awaiting_approval',
+              label: s.liveStatus,
+              detail: breaker.pauseQuestion,
+              stepNumber: s.stepsUsed + 1,
+            });
             s.updatedAt = Date.now();
             return s;
           });
@@ -2221,6 +2410,12 @@ async function runLoop(taskId) {
             pendingAction: action,
           };
           s.liveStatus = s.locale === 'en' ? 'Needs your OK' : '확인이 필요해요';
+          s.liveActivity = buildLiveActivity(s, {
+            kind: 'awaiting_approval',
+            label: s.liveStatus,
+            detail: safety.question,
+            stepNumber: s.stepsUsed + 1,
+          });
           s.updatedAt = Date.now();
           return s;
         });
@@ -2274,6 +2469,12 @@ async function runLoop(taskId) {
                 pendingAction: null,
               };
               s.liveStatus = s.locale === 'en' ? 'Needs your hint' : '도움이 필요해요';
+              s.liveActivity = buildLiveActivity(s, {
+                kind: 'awaiting_approval',
+                label: s.liveStatus,
+                detail: handoffQuestion,
+                stepNumber: s.stepsUsed + 1,
+              });
               s.updatedAt = Date.now();
               return s;
             });
@@ -2325,6 +2526,12 @@ async function runLoop(taskId) {
             pendingAction: null,
           };
           s.liveStatus = s.locale === 'en' ? 'Needs your OK' : '확인이 필요해요';
+          s.liveActivity = buildLiveActivity(s, {
+            kind: 'awaiting_approval',
+            label: s.liveStatus,
+            detail: action.args.question,
+            stepNumber: s.stepsUsed + 1,
+          });
           s.updatedAt = Date.now();
           return s;
         });
@@ -2336,7 +2543,8 @@ async function runLoop(taskId) {
 
       if (action.tool === 'finish') {
         const evidence = String(action.args.evidence || '').trim();
-        if (!evidence && state.stepsUsed < 2 && !state.lastExtractedData && !state.hasGeneratedArtifact) {
+        const alreadyRejectedFinish = (state.stepHistory || []).some((h) => h?.detail?.startsWith('Finish rejected:'));
+        if (!evidence && !alreadyRejectedFinish && state.stepsUsed < 2 && !state.lastExtractedData && !state.hasGeneratedArtifact) {
           await mutateStore((store) => {
             const s = store.tasksById[taskId];
             if (!s) return;
@@ -2354,6 +2562,7 @@ async function runLoop(taskId) {
           if (!s) return null;
           s.status = 'done';
           s.updatedAt = Date.now();
+          s.liveActivity = null;
           s.liveStatus = s.locale === 'en' ? 'Done' : '완료';
           if (Array.isArray(s.plan)) {
             s.plan = s.plan.map((st) => ({ ...st, status: 'done' }));
@@ -2366,6 +2575,7 @@ async function runLoop(taskId) {
           });
           return s;
         });
+        await distillTaskIntoSiteMemory(state).catch(() => null);
         await persistTaskToHistory(state, { syncRemote: true });
         updateRemoteProfile({ incrementCompleted: true }).catch(() => {});
         await pushStateToTab(state);
@@ -2380,17 +2590,8 @@ async function runLoop(taskId) {
       state = await mutateStore((store) => {
         const s = store.tasksById[taskId];
         if (!s) return null;
-        if (action.tool === 'web_search') {
-          s.liveStatus = action.args.reason || (s.locale === 'en' ? 'Searching the web...' : '웹에서 찾는 중...');
-        } else if (action.tool === 'create_file') {
-          s.liveStatus = action.args.reason || (s.locale === 'en' ? 'Creating file...' : '파일 만드는 중...');
-        } else if (action.tool === 'generate_rich_file') {
-          s.liveStatus = action.args.reason || (s.locale === 'en' ? 'Building document...' : '문서·차트 생성 중...');
-        } else if (action.tool === 'generate_image') {
-          s.liveStatus = action.args.reason || (s.locale === 'en' ? 'Generating image...' : '이미지 만드는 중...');
-        } else {
-          s.liveStatus = action.args.reason || action.args.caption || action.args.note || (s.locale === 'en' ? 'Working...' : '작업 중...');
-        }
+        s.liveActivity = buildActionLiveActivity(s, action);
+        s.liveStatus = s.liveActivity.label;
         s.updatedAt = Date.now();
         return s;
       });
@@ -2454,6 +2655,12 @@ async function runLoop(taskId) {
             pendingAction: null,
           };
           s.liveStatus = s.locale === 'en' ? 'Needs your hint' : '도움이 필요해요';
+          s.liveActivity = buildLiveActivity(s, {
+            kind: 'awaiting_approval',
+            label: s.liveStatus,
+            detail: breaker.pauseQuestion,
+            stepNumber: s.stepsUsed + 1,
+          });
           s.updatedAt = Date.now();
           return s;
         });
@@ -2468,11 +2675,13 @@ async function runLoop(taskId) {
           const s = store.tasksById[taskId];
           if (!s) return null;
           s.status = 'done';
+          s.liveActivity = null;
           s.liveStatus = s.locale === 'en' ? 'Done' : '안내 완료';
           s.messages.push({ role: 'agent', text: action.args.caption || action.args.note || s.liveStatus });
           s.updatedAt = Date.now();
           return s;
         });
+        await distillTaskIntoSiteMemory(state).catch(() => null);
         await pushStateToTab(state);
         await cleanupFinishedTaskTabs(state);
         await completeFirstUseGuideIfActive(state);
@@ -2502,6 +2711,7 @@ async function runLoop(taskId) {
           const s = store.tasksById[taskId];
           if (!s) return null;
           s.status = 'paused';
+          s.liveActivity = null;
           s.liveStatus = s.locale === 'en' ? 'Upgrade required' : '업그레이드 필요';
           s.error = paywallErr.message;
           s.paywall = {
@@ -2519,6 +2729,7 @@ async function runLoop(taskId) {
           const s = store.tasksById[taskId];
           if (!s) return null;
           s.status = 'error';
+          s.liveActivity = null;
           s.liveStatus = s.locale === 'en' ? 'Paused' : '멈춤';
           s.error = err?.message || (s.locale === 'en' ? 'Something went wrong. Please try again.' : '작업 중 문제가 생겼어요. 다시 시도해 주세요.');
           s.updatedAt = Date.now();
@@ -2546,10 +2757,13 @@ async function runLoop(taskId) {
 export async function startTask({
   tabId,
   goal,
+  conversationId: explicitConversationId = null,
   hideOnPagePanel = true,
   teammateId = null,
   activeTeammateId = null,
   executionMode = null,
+  attachments = null,
+  forceBrowserSearch = false,
 }) {
   const cleanGoal = String(goal || '').trim();
   if (!cleanGoal) throw new Error('요청 내용을 입력해 주세요.');
@@ -2577,8 +2791,18 @@ export async function startTask({
     };
   }
 
+  const incomingAttachments = Array.isArray(attachments) && attachments.length > 0
+    ? sanitizeAttachmentsForRequest(attachments, { includeBinary: true })
+    : [];
+  const hasFileEditIntent = FILE_EDIT_INTENT_RE.test(cleanGoal);
+
   const activeTabInfo = tabId ? await chrome.tabs.get(tabId).catch(() => null) : null;
-  const directSearch = isDirectWebSearchGoal(cleanGoal, activeTabInfo?.url || '') && executionMode !== 'background';
+  const directSearch = isDirectWebSearchGoal(cleanGoal, activeTabInfo?.url || '', {
+    hasAttachments: incomingAttachments.length > 0,
+    hasFileEditIntent,
+    forceBrowserSearch: Boolean(forceBrowserSearch),
+    attachments: incomingAttachments,
+  }) && executionMode !== 'background';
 
   if (directSearch) {
     const searchTabId = tabId || activeTabInfo?.id || null;
@@ -2595,7 +2819,14 @@ export async function startTask({
     const prevForTeammate = Object.values(store.tasksById).find(
       (t) => t && (t.teammateId || t.teammate?.id) === persistentTeammate.id
     ) || null;
-    const continuationSource = prevForTeammate || (prevOnTab && (!prevOnTab.teammateId || prevOnTab.teammateId === persistentTeammate.id) ? prevOnTab : null);
+    let continuationSource = (explicitConversationId
+      ? Object.values(store.tasksById).find((t) => t && t.conversationId === explicitConversationId)
+      : null)
+      || prevForTeammate
+      || (prevOnTab && (!prevOnTab.teammateId || prevOnTab.teammateId === persistentTeammate.id) ? prevOnTab : null);
+    if (!continuationSource && explicitConversationId) {
+      continuationSource = await getConversationThread(explicitConversationId).catch(() => null);
+    }
 
     if (prevOnTab) loopControllers.get(prevOnTab.taskId)?.abort();
     if (prevForTeammate && prevForTeammate.taskId !== prevOnTab?.taskId) {
@@ -2603,9 +2834,23 @@ export async function startTask({
     }
 
     const priorMessages = continuationSource ? (continuationSource.messages || []).slice(-16) : [];
+    const carriedAttachments = incomingAttachments.length > 0
+      ? incomingAttachments
+      : sanitizeAttachmentsForRequest(continuationSource?.attachments, { includeBinary: false });
+    const storedUserAttachments = incomingAttachments.length > 0
+      ? sanitizeAttachmentsForStorage(incomingAttachments)
+      : [];
+    const carriedExtractedData = typeof continuationSource?.lastExtractedData === 'string' && continuationSource.lastExtractedData
+      ? continuationSource.lastExtractedData.slice(0, 4000)
+      : null;
+    const carriedWebSources = Array.isArray(continuationSource?.lastWebSources) && continuationSource.lastWebSources.length
+      ? continuationSource.lastWebSources.slice(0, 8)
+      : null;
+
     const teammate = { ...persistentTeammate };
     const taskId = crypto.randomUUID();
-    const conversationId = continuationSource?.conversationId || taskId;
+    const conversationId = explicitConversationId || continuationSource?.conversationId || continuationSource?.id || taskId;
+    const searchLabel = prefs.locale === 'en' ? 'Quick web search' : '웹에서 빠르게 찾는 중 · 백그라운드 검색';
     const initialState = {
       taskId,
       conversationId,
@@ -2626,14 +2871,24 @@ export async function startTask({
       mode: prefs.mode,
       locale: prefs.locale,
       turboMode: Boolean(prefs.turboMode),
-      liveStatus: prefs.locale === 'en' ? 'Searching the web...' : '웹에서 찾는 중...',
+      liveStatus: searchLabel,
+      liveActivity: {
+        kind: 'searching_bg',
+        label: searchLabel,
+        detail: cleanGoal.slice(0, 120),
+        stepNumber: 1,
+        startedAt: Date.now(),
+        executionMode: 'foreground',
+        searchMode: 'direct',
+      },
       stepsUsed: 0,
       maxSteps: tierCap.plan === 'max' ? 512 : (tierCap.plan === 'pro' ? 256 : 30),
       plan: null,
       lastScreenshotUrl: null,
       lastPerceptionDigest: null,
-      lastExtractedData: null,
-      lastWebSources: null,
+      lastExtractedData: carriedExtractedData,
+      lastWebSources: carriedWebSources,
+      attachments: carriedAttachments,
       hasGeneratedArtifact: false,
       forceHighDetailSom: false,
       pendingLoopWarning: null,
@@ -2648,7 +2903,15 @@ export async function startTask({
       paywall: null,
       error: null,
       updatedAt: Date.now(),
-      messages: [...priorMessages, { role: 'user', text: cleanGoal, ts: Date.now() }],
+      messages: [
+        ...priorMessages,
+        {
+          role: 'user',
+          text: cleanGoal,
+          ...(storedUserAttachments.length ? { attachments: storedUserAttachments } : {}),
+          ts: Date.now(),
+        },
+      ],
     };
 
     await mutateStore((st) => {
@@ -2674,8 +2937,11 @@ export async function startTask({
         goal: cleanGoal,
         query: cleanGoal,
         locale: prefs.locale,
+        conversationHistory: buildConversationHistoryForModel(priorMessages, 8, 800),
+        attachmentsContext: buildAttachmentsContextString(carriedAttachments, 3000),
+        attachments: carriedAttachments.filter((a) => a.kind === 'image').slice(0, 2),
       });
-      const sources = Array.isArray(searchRes?.sources) ? searchRes.sources : [];
+      const sources = Array.isArray(searchRes?.sources) ? searchRes.sources.slice(0, 8) : [];
       let answerText = String(searchRes?.summary || '').trim()
         || (prefs.locale === 'en' ? 'Here is what I found.' : '검색 결과를 정리했어요.');
       if (sources.length > 0 && !sources.some((s) => s?.url && answerText.includes(s.url))) {
@@ -2695,13 +2961,17 @@ export async function startTask({
         if (!s) return null;
         s.status = 'done';
         s.stepsUsed = 1;
+        s.liveActivity = null;
         s.liveStatus = s.locale === 'en' ? 'Done' : '완료';
         s.lastWebSources = sources;
-        s.lastExtractedData = answerText.slice(0, 5800);
+        s.lastExtractedData = answerText.slice(0, 4000);
+        s.attachments = sanitizeAttachmentsForRequest(s.attachments, { includeBinary: false });
         s.updatedAt = Date.now();
         s.messages.push({
           role: 'agent',
           text: answerText,
+          searchMode: 'direct',
+          searchGoal: cleanGoal,
           ts: Date.now(),
           ...(sources.length ? { sources } : {}),
         });
@@ -2731,6 +3001,7 @@ export async function startTask({
           const s = st.tasksById[taskId];
           if (!s) return null;
           s.status = 'paused';
+          s.liveActivity = null;
           s.liveStatus = s.locale === 'en' ? 'Upgrade required' : '업그레이드 필요';
           s.error = paywallErr.message;
           s.paywall = {
@@ -2750,6 +3021,7 @@ export async function startTask({
         const s = st.tasksById[taskId];
         if (!s) return null;
         s.status = 'error';
+        s.liveActivity = null;
         s.liveStatus = s.locale === 'en' ? 'Paused' : '멈춤';
         s.error = err?.message || (s.locale === 'en' ? 'Something went wrong. Please try again.' : '검색 중 문제가 생겼어요. 다시 시도해 주세요.');
         s.updatedAt = Date.now();
@@ -2830,7 +3102,14 @@ export async function startTask({
   const prevForTeammate = Object.values(store.tasksById).find(
     (t) => t && (t.teammateId || t.teammate?.id) === persistentTeammate.id
   ) || null;
-  const continuationSource = prevForTeammate || (prevOnTab && (!prevOnTab.teammateId || prevOnTab.teammateId === persistentTeammate.id) ? prevOnTab : null);
+  let continuationSource = (explicitConversationId
+    ? Object.values(store.tasksById).find((t) => t && t.conversationId === explicitConversationId)
+    : null)
+    || prevForTeammate
+    || (prevOnTab && (!prevOnTab.teammateId || prevOnTab.teammateId === persistentTeammate.id) ? prevOnTab : null);
+  if (!continuationSource && explicitConversationId) {
+    continuationSource = await getConversationThread(explicitConversationId).catch(() => null);
+  }
 
   if (prevOnTab) {
     loopControllers.get(prevOnTab.taskId)?.abort();
@@ -2840,6 +3119,18 @@ export async function startTask({
   }
 
   const priorMessages = continuationSource ? (continuationSource.messages || []).slice(-16) : [];
+  const carriedAttachments = incomingAttachments.length > 0
+    ? incomingAttachments
+    : sanitizeAttachmentsForRequest(continuationSource?.attachments, { includeBinary: false });
+  const storedUserAttachments = incomingAttachments.length > 0
+    ? sanitizeAttachmentsForStorage(incomingAttachments)
+    : [];
+  const carriedExtractedData = typeof continuationSource?.lastExtractedData === 'string' && continuationSource.lastExtractedData
+    ? continuationSource.lastExtractedData.slice(0, 4000)
+    : null;
+  const carriedWebSources = Array.isArray(continuationSource?.lastWebSources) && continuationSource.lastWebSources.length
+    ? continuationSource.lastWebSources.slice(0, 8)
+    : null;
   const tabInfo = await chrome.tabs.get(targetTabId).catch(() => null);
   const targetUrl = tabInfo?.url || '';
   const needsSitePermission = Boolean(
@@ -2859,7 +3150,12 @@ export async function startTask({
   const teammate = { ...persistentTeammate };
 
   const taskId = crypto.randomUUID();
-  const conversationId = continuationSource?.conversationId || taskId;
+  const conversationId = explicitConversationId || continuationSource?.conversationId || continuationSource?.id || taskId;
+  const initialLiveStatus = needsSitePermission
+    ? (prefs.locale === 'en' ? 'Site access needed' : '사이트 권한이 필요해요')
+    : (resolvedExecutionMode === 'background'
+      ? (prefs.locale === 'en' ? 'Working in background...' : '백그라운드에서 작업 중...')
+      : (prefs.locale === 'en' ? 'Looking at the page...' : '화면을 살펴보는 중...'));
   const state = {
     taskId,
     conversationId,
@@ -2880,18 +3176,25 @@ export async function startTask({
     mode: prefs.mode,
     locale: prefs.locale,
     turboMode: Boolean(prefs.turboMode),
-    liveStatus: needsSitePermission
-      ? (prefs.locale === 'en' ? 'Site access needed' : '사이트 권한이 필요해요')
-      : (resolvedExecutionMode === 'background'
-        ? (prefs.locale === 'en' ? 'Working in background...' : '백그라운드에서 작업 중...')
-        : (prefs.locale === 'en' ? 'Looking at the page...' : '화면을 살펴보는 중...')),
+    liveStatus: initialLiveStatus,
+    liveActivity: needsSitePermission
+      ? null
+      : {
+          kind: resolvedExecutionMode === 'background' ? 'background_running' : 'observing',
+          label: initialLiveStatus,
+          detail: cleanGoal.slice(0, 120),
+          stepNumber: 1,
+          startedAt: Date.now(),
+          executionMode: resolvedExecutionMode,
+        },
     stepsUsed: 0,
     maxSteps: tierCap.plan === 'max' ? 512 : (tierCap.plan === 'pro' ? 256 : 30),
     plan: null,
     lastScreenshotUrl: null,
     lastPerceptionDigest: null,
-    lastExtractedData: null,
-    lastWebSources: null,
+    lastExtractedData: carriedExtractedData,
+    lastWebSources: carriedWebSources,
+    attachments: carriedAttachments,
     hasGeneratedArtifact: false,
     forceHighDetailSom: false,
     pendingLoopWarning: null,
@@ -2915,7 +3218,15 @@ export async function startTask({
     paywall: null,
     error: null,
     updatedAt: Date.now(),
-    messages: [...priorMessages, { role: 'user', text: cleanGoal, ts: Date.now() }],
+    messages: [
+      ...priorMessages,
+      {
+        role: 'user',
+        text: cleanGoal,
+        ...(storedUserAttachments.length ? { attachments: storedUserAttachments } : {}),
+        ts: Date.now(),
+      },
+    ],
   };
 
   await mutateStore((st) => {
@@ -2980,6 +3291,11 @@ export async function reopenConversation({ conversationId, tabId } = {}) {
     ? { ...persistentDefault }
     : assignTeammateSlot(store.tasksById, prefs.character, { excludeTaskId: prevOnTab?.taskId });
   const taskId = crypto.randomUUID();
+  const threadMessages = Array.isArray(thread.messages) ? thread.messages : [];
+  const lastAttMsg = [...threadMessages].reverse().find((m) => Array.isArray(m?.attachments) && m.attachments.length > 0);
+  const hydratedAttachments = lastAttMsg
+    ? sanitizeAttachmentsForRequest(lastAttMsg.attachments, { includeBinary: false })
+    : [];
   const state = {
     taskId,
     conversationId: thread.id,
@@ -3001,13 +3317,15 @@ export async function reopenConversation({ conversationId, tabId } = {}) {
     locale: prefs.locale,
     turboMode: Boolean(prefs.turboMode),
     liveStatus: prefs.locale === 'en' ? 'Loaded conversation' : '이전 대화 불러옴',
+    liveActivity: null,
     stepsUsed: 0,
     maxSteps: cachedConcurrencyCap.plan === 'max' ? 512 : (cachedConcurrencyCap.plan === 'pro' ? 256 : 30),
     plan: thread.plan || null,
     lastScreenshotUrl: null,
     lastPerceptionDigest: null,
-    lastExtractedData: null,
-    lastWebSources: null,
+    lastExtractedData: typeof thread.lastExtractedData === 'string' ? thread.lastExtractedData.slice(0, 4000) : null,
+    lastWebSources: Array.isArray(thread.lastWebSources) ? thread.lastWebSources.slice(0, 8) : null,
+    attachments: hydratedAttachments,
     forceHighDetailSom: false,
     pendingLoopWarning: null,
     stepHistory: [],
@@ -3020,7 +3338,7 @@ export async function reopenConversation({ conversationId, tabId } = {}) {
     permissionRequest: null,
     error: null,
     updatedAt: Date.now(),
-    messages: thread.messages || [],
+    messages: threadMessages,
   };
 
   await mutateStore((st) => {
@@ -3058,6 +3376,7 @@ export async function pauseTask({ taskId, tabId, reason = 'user' } = {}) {
     if (!s || !['running', 'awaiting_approval'].includes(s.status)) return s || null;
     s.status = 'paused';
     s.pendingApproval = null;
+    s.liveActivity = null;
     s.liveStatus = s.locale === 'en' ? 'Paused' : '잠시 멈춤';
     s.pauseReason = reason;
     s.updatedAt = Date.now();
@@ -3090,6 +3409,12 @@ export async function resumeTask({ taskId, tabId } = {}) {
     s.error = null;
     s.pendingApproval = null;
     s.liveStatus = s.locale === 'en' ? 'Looking at the page...' : '화면을 살펴보는 중...';
+    s.liveActivity = buildLiveActivity(s, {
+      kind: s.executionMode === 'background' ? 'background_running' : 'observing',
+      label: s.liveStatus,
+      detail: s.goal || '',
+      stepNumber: s.stepsUsed + 1,
+    });
     s.updatedAt = Date.now();
     return s;
   });
@@ -3155,6 +3480,12 @@ export async function resumeTaskAfterPermission({ taskId, tabId } = {}) {
     s.error = null;
     s.pendingApproval = null;
     s.liveStatus = s.locale === 'en' ? 'Looking at the page...' : '화면을 살펴보는 중...';
+    s.liveActivity = buildLiveActivity(s, {
+      kind: s.executionMode === 'background' ? 'background_running' : 'observing',
+      label: s.liveStatus,
+      detail: s.goal || '',
+      stepNumber: s.stepsUsed + 1,
+    });
     s.updatedAt = Date.now();
     return s;
   });
@@ -3189,6 +3520,7 @@ export async function stopTask({ taskId, tabId } = {}) {
     s.approvedStepQuota = 0;
     s.error = null;
     s.liveStatus = '';
+    s.liveActivity = null;
     s.updatedAt = Date.now();
     return s;
   });
@@ -3245,6 +3577,7 @@ export async function resolveApproval({ taskId, tabId, decision, option } = {}) 
       s.status = 'paused';
       s.approvalBypassNextConsequential = false;
       s.approvedStepQuota = 0;
+      s.liveActivity = null;
       s.liveStatus = s.locale === 'en' ? 'Paused' : '잠시 멈춤';
       s.userAnswers.push({ question: pending.question, answer: 'User declined / took over manually' });
     } else {
@@ -3260,6 +3593,13 @@ export async function resolveApproval({ taskId, tabId, decision, option } = {}) 
   }
 
   if (pending.pendingAction && decision === 'approve') {
+    state = await mutateStore((store) => {
+      const s = store.tasksById[id];
+      if (!s) return null;
+      s.liveActivity = buildActionLiveActivity(s, pending.pendingAction);
+      s.liveStatus = s.liveActivity.label;
+      return s;
+    }) || state;
     await pushStateToTab(state);
     let execRes;
     try {
@@ -3278,6 +3618,7 @@ export async function resolveApproval({ taskId, tabId, decision, option } = {}) 
           const s = store.tasksById[id];
           if (!s) return null;
           s.status = 'paused';
+          s.liveActivity = null;
           s.liveStatus = s.locale === 'en' ? 'Upgrade required' : '업그레이드 필요';
           s.error = paywallErr.message;
           s.paywall = {
@@ -3297,6 +3638,7 @@ export async function resolveApproval({ taskId, tabId, decision, option } = {}) 
         const s = store.tasksById[id];
         if (!s) return null;
         s.status = 'error';
+        s.liveActivity = null;
         s.error = errMsg;
         s.liveStatus = s.locale === 'en' ? 'Action failed' : '실행 실패';
         s.stepHistory.push({

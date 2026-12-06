@@ -67,11 +67,13 @@ body {
 }
 
 .welcome-card {
-  background: var(--gb-bg-ivory);
+  background: var(--pk-surface, var(--gb-bg-ivory));
+  backdrop-filter: var(--pk-blur, blur(22px) saturate(165%));
+  -webkit-backdrop-filter: var(--pk-blur, blur(22px) saturate(165%));
   border: 0.5px solid var(--gb-border-default);
   border-radius: var(--gb-radius-stage);
   padding: 36px 40px;
-  box-shadow: var(--gb-shadow-card);
+  box-shadow: var(--pk-shadow-card, var(--gb-shadow-card));
 }
 
 .step1-grid {
@@ -224,7 +226,7 @@ body {
 }
 
 .step1-visual {
-  background: var(--gb-bg-elevated);
+  background: var(--pk-surface-solid, var(--gb-bg-elevated));
   border: 0.5px solid var(--gb-border-hairline);
   border-radius: var(--gb-radius-shell);
   padding: 28px 22px;
@@ -232,7 +234,7 @@ body {
   flex-direction: column;
   align-items: center;
   gap: 20px;
-  box-shadow: var(--gb-shadow-card);
+  box-shadow: var(--pk-shadow-card, var(--gb-shadow-card));
 }
 
 .mascot-orb {
@@ -628,8 +630,9 @@ body {
   gap: 16px;
   padding: 16px 20px;
   border-radius: var(--gb-radius-card);
-  background: var(--gb-bg-elevated);
+  background: var(--pk-surface-solid, var(--gb-bg-elevated));
   border: 0.5px solid var(--gb-border-hairline);
+  box-shadow: var(--pk-shadow-pill, 0 2px 6px rgba(0, 0, 0, 0.04));
 }
 
 .perm-title {

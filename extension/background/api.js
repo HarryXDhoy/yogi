@@ -30,7 +30,33 @@ export function requestAgentStep({ taskId, observationId, observation, screensho
   );
 }
 
-export function requestWebSearch({ taskId, observationId, goal, query, locale, signal }) {
+export function requestWebSearch({
+  taskId,
+  observationId,
+  goal,
+  query,
+  locale,
+  conversationHistory,
+  attachmentsContext,
+  attachments,
+  signal,
+}) {
+  const cleanHistory = Array.isArray(conversationHistory)
+    ? conversationHistory
+      .slice(-8)
+      .filter((m) => m && typeof m.text === 'string' && m.text.trim())
+      .map((m) => ({
+        role: m.role === 'user' ? 'user' : 'agent',
+        text: String(m.text).slice(0, 800),
+      }))
+    : [];
+  const cleanAttachmentsContext = typeof attachmentsContext === 'string' && attachmentsContext.trim()
+    ? attachmentsContext.trim().slice(0, 3000)
+    : '';
+  const cleanAttachments = Array.isArray(attachments) && attachments.length > 0
+    ? attachments.slice(0, 3)
+    : null;
+
   return authenticatedPost(
     API_PATH,
     {
@@ -40,6 +66,9 @@ export function requestWebSearch({ taskId, observationId, goal, query, locale, s
       goal,
       query,
       locale,
+      ...(cleanHistory.length ? { conversationHistory: cleanHistory } : {}),
+      ...(cleanAttachmentsContext ? { attachmentsContext: cleanAttachmentsContext } : {}),
+      ...(cleanAttachments ? { attachments: cleanAttachments } : {}),
     },
     { signal, timeout: 55_000 }
   );
@@ -229,9 +258,37 @@ export function requestCodeInterpreter({
   task,
   outputFormat = 'xlsx',
   dataSummary = '',
+  attachments = null,
   locale = 'ko',
   signal,
 } = {}) {
+  let mergedSummary = typeof dataSummary === 'string' ? dataSummary : '';
+  if (Array.isArray(attachments) && attachments.length > 0) {
+    const attSnippets = attachments
+      .slice(0, 3)
+      .map((a) => {
+        if (!a || typeof a !== 'object') return '';
+        const txt = typeof a.text === 'string' ? a.text : (typeof a.summary === 'string' ? a.summary : '');
+        return txt ? `[Attachment: ${String(a.name || 'file').slice(0, 80)}]\n${txt.slice(0, 3500)}` : '';
+      })
+      .filter(Boolean)
+      .join('\n\n');
+    if (attSnippets) {
+      mergedSummary = [mergedSummary, attSnippets].filter(Boolean).join('\n\n').slice(0, 12_000);
+    }
+  }
+  const cleanAttachments = Array.isArray(attachments) && attachments.length > 0
+    ? attachments.slice(0, 3).map((a) => ({
+        id: a.id,
+        name: a.name,
+        mimeType: a.mimeType,
+        sizeBytes: a.sizeBytes,
+        kind: a.kind,
+        ...(typeof a.text === 'string' && a.text ? { text: a.text.slice(0, 6000) } : {}),
+        ...(typeof a.summary === 'string' && a.summary ? { summary: a.summary.slice(0, 400) } : {}),
+      }))
+    : null;
+
   return authenticatedPost(
     API_PATH,
     {
@@ -240,7 +297,8 @@ export function requestCodeInterpreter({
       observationId,
       task,
       ...(outputFormat ? { outputFormat } : {}),
-      ...(dataSummary ? { dataSummary } : {}),
+      ...(mergedSummary ? { dataSummary: mergedSummary } : {}),
+      ...(cleanAttachments ? { attachments: cleanAttachments } : {}),
       locale,
     },
     { signal, timeout: 120_000 }

@@ -7,63 +7,69 @@
   <link rel="icon" href="assets/logo.png">
   <style>
     :root { color-scheme: light dark; }
-    body { margin: auto; max-width: 72ch; padding: 2rem 1.25rem 4rem; font: 1rem/1.65 system-ui, sans-serif; overflow-wrap: anywhere; }
+    body { margin: auto; max-width: 72ch; padding: 2rem 1.25rem 4rem; font: 1rem/1.65 -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Pretendard Variable', 'Pretendard', system-ui, sans-serif; overflow-wrap: anywhere; }
     .brand { display: inline-flex; align-items: center; gap: 9px; margin-bottom: 1.5rem; color: inherit; text-decoration: none; font-size: 1.0625rem; font-weight: 700; letter-spacing: -0.03em; }
     .brand svg { display: block; flex: none; }
     h1, h2 { line-height: 1.25; }
     h2 { margin-top: 2rem; }
-    table { border-collapse: collapse; }
+    table { border-collapse: collapse; width: 100%; }
     th, td { padding: .5rem; border: 1px solid GrayText; text-align: left; vertical-align: top; }
   </style>
 </head>
 <body>
 <main>
 <a class="brand" href="index.html">
-  <svg width="26" height="26" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+  <svg class="yogi-brand-mark" width="26" height="26" viewBox="0 0 32 32" fill="none" aria-hidden="true">
     <defs>
-      <linearGradient id="yogiPrivacyGrad" x1="4.5" y1="4.5" x2="27.5" y2="27.5" gradientUnits="userSpaceOnUse">
-        <stop offset="0%" stop-color="#9b76f7"/>
-        <stop offset="52%" stop-color="#885cf5"/>
-        <stop offset="100%" stop-color="#754fd3"/>
+      <linearGradient id="yogiPrivacyGrad" x1="5.0" y1="4.5" x2="26.5" y2="27.5" gradientUnits="userSpaceOnUse">
+        <stop offset="0%" stop-color="#C8B6FF"/>
+        <stop offset="45%" stop-color="#885cf5"/>
+        <stop offset="100%" stop-color="#5F34C7"/>
       </linearGradient>
-      <radialGradient id="yogiPrivacySheen" cx="8.5" cy="7.5" r="14" gradientUnits="userSpaceOnUse">
-        <stop offset="0%" stop-color="#ffffff" stop-opacity="0.28"/>
+      <radialGradient id="yogiPrivacySheen" cx="10.0" cy="8.0" r="14" gradientUnits="userSpaceOnUse">
+        <stop offset="0%" stop-color="#ffffff" stop-opacity="0.48"/>
         <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
       </radialGradient>
     </defs>
     <path d="M 6.2 5.0 C 5.2 4.6 4.4 5.4 4.8 6.4 L 11.4 26.2 C 11.9 27.5 13.7 27.6 14.4 26.4 L 17.6 19.8 C 18.0 19.0 18.7 18.4 19.6 18.0 L 26.4 14.9 C 27.7 14.3 27.6 12.4 26.3 11.9 Z" fill="url(#yogiPrivacyGrad)"/>
     <path d="M 6.2 5.0 C 5.2 4.6 4.4 5.4 4.8 6.4 L 11.4 26.2 C 11.9 27.5 13.7 27.6 14.4 26.4 L 17.6 19.8 C 18.0 19.0 18.7 18.4 19.6 18.0 L 26.4 14.9 C 27.7 14.3 27.6 12.4 26.3 11.9 Z" fill="url(#yogiPrivacySheen)"/>
-    <rect x="10.45" y="10.7" width="2.3" height="4.6" rx="1.15" fill="#ffffff"/>
-    <rect x="14.65" y="10.7" width="2.3" height="4.6" rx="1.15" fill="#ffffff"/>
+    <rect x="10.35" y="10.55" width="2.5" height="4.85" rx="1.25" fill="#ffffff"/>
+    <rect x="14.7" y="10.55" width="2.5" height="4.85" rx="1.25" fill="#ffffff"/>
   </svg>
   <span>Yogi</span>
 </a>
 
 <h1 id="yogi-privacy-policy">Yogi privacy policy</h1>
-<p>Updated December 5, 2026. Applies to Yogi 2.0.0 for Chrome, the Yogi service and its public landing website. <a href="https://github.com/HarryXDhoy/yogi/blob/main/PRIVACY.md">한국어</a></p>
+<p>Updated December 6, 2026. Applies to Yogi 2.8.0 for Chrome, the Yogi service and its public landing website. <a href="https://github.com/HarryXDhoy/yogi/blob/main/PRIVACY.md">한국어</a></p>
 <h2 id="public-website-analytics">Public website analytics</h2>
 <p>The public landing website uses Vercel Web Analytics for aggregate visitors, page views, referrers and device/browser statistics. Website visits send analytics requests to Vercel. The analytics loader is not included in the Chrome extension or injected into sites where Yogi performs tasks.</p>
 <p>Yogi does not add account IDs, email addresses, conversations or form contents to analytics events. It removes query strings and URL fragments from the visited page URL before sending it. User/group identification and custom events are not enabled. The loader respects an explicitly enabled Do Not Track or Global Privacy Control preference.</p>
 <p>Vercel processing and retention information: <a href="https://vercel.com/docs/analytics/privacy-policy">https://vercel.com/docs/analytics/privacy-policy</a></p>
 <p>When you enable clicks and drags on drawing surfaces and sliders, Yogi sends drawings and cropped controls from the task tab, along with their positions and states, to the Yogi service and OpenAI during automatic control. This can include personal drawings. The original capture is processed in device memory. Press Esc or Stop to end control.</p>
+
 <h2 id="account-billing-and-usage">Account, billing and usage</h2>
-<p>Google sign-in through Supabase Auth gives Yogi an account ID and account information such as your email address. Yogi’s Supabase project stores your plan, subscription periods and usage. Groble collects payment details at checkout. An account-specific checkout reference connects your payment to Yogi. Yogi stores the order and product identifiers, payment amount, allowance, dates, and reported payments, refunds or cancellations. Groble retains the card details.</p>
-<p>Usage records include task and observation IDs, timestamps, step counts, failed steps, a SHA-256 hash of the goal and the amounts reserved or charged against your plan. These support allowance calculation and prevent duplicate charging. Yogi separately saves the text of questions as part of signed-in conversations.</p>
+<p>Google sign-in uses non-sensitive OpenID Connect scopes (<code>openid email profile</code>) or Supabase Auth PKCE fallback to obtain your Yogi account ID and basic email/profile metadata. Yogi’s Supabase project stores your plan, subscription periods and credit usage. Groble (KRW) and Polar.sh (USD) collect payment details at checkout. An account-specific checkout reference connects your payment to Yogi. Yogi stores order/product identifiers, payment amount, credit allowance, dates and payment/refund/cancellation status while payment providers retain card details.</p>
+<p>Usage records include task and observation IDs, timestamps, step counts, failed steps, a SHA-256 hash of the goal and the credit amounts reserved or settled against your plan. These support allowance calculation and prevent duplicate charging. Yogi separately saves the text of questions as part of signed-in conversations.</p>
+
 <h2 id="what-a-request-shares">What a request shares</h2>
-<p>During automatic and approval-based browser tasks, Yogi briefly attaches the Chrome debugger to the task tab to read the accessibility roles and states of eligible elements. It checks the selected element again before acting. The Yogi service sends the permitted choices and task context to OpenAI Decisions to select the next action.</p>
-<p>Yogi’s server sends your goal, guidance language and information about the task page to OpenAI to determine the next step. Page information can include temporary element IDs, labels, roles, state, nearby headings and visible passages such as prices or table entries, including on signed-in pages. Yogi filters common sensitive patterns and skips existing form values, code editors and message composition regions when gathering page excerpts. If you switch to another tab, the running task can continue observing its own task document. When Yogi asks you to make a choice, your selection or typed reply is included in subsequent model requests. Chrome temporarily retains the question and answer across page changes. In regular windows they are also saved in your account conversation history.</p>
-<p>If a navigation Yogi started reaches another public address, Yogi can inspect that authorized task page and continue the same request. If the page is unsuitable, it can use a previously checked destination address or the search homepage (Google by default, or the homepage selected in Settings) to find the right page. Recovery routes and attempted addresses are held temporarily in device session storage, bound to the task document, account and approval state; the model receives choice labels and one-use IDs. Access to another site still needs Chrome permission. Recovery does not authorize login or verification routes, or the final sending, payment or deletion action.</p>
-<p>A request can include summaries of the last 12 actions and excerpts of up to six earlier turns in the same conversation, including suggested drafts, up to 5,200 characters in total. A new conversation starts with empty context. Visual requests may include a numbered layout or symbol diagram generated on the device. The visual pointer setting described above allows the task drawing and verified control crops. Website cookies, credentials and existing form contents are excluded.</p>
-<p>Files you explicitly attach are sent with their names when you send the request. Text is sent as text. Images are resized and converted into PNGs on the device. The server excludes the attachments themselves from conversation storage. A saved response might quote an attachment. If you ask Yogi to revise its dictation or explain a selected item, the relevant dictated or selected text and surrounding cues can be included.</p>
+<p>During automatic and approval-based browser tasks, Yogi briefly attaches the Chrome debugger only as a trusted input fallback when custom web controls ignore standard DOM events, and detaches immediately once the action completes. The Yogi service sends permitted choices and task context to OpenAI to select the next action.</p>
+<p>Yogi’s server sends your goal, guidance language and information about the task page to OpenAI to determine the next step. Page information can include temporary element IDs, labels, roles, pre-click semantic hints (<code>href</code>, <code>aria-controls</code>, <code>aria-haspopup</code>, landmark context), state, nearby headings and visible passages. Yogi filters common sensitive patterns and skips existing form values, code editors and message composition regions when gathering page excerpts. If you switch to another tab, the running task can continue observing its own task document.</p>
+<p>A request can include up to 16 recent turns in the same conversation (bounded per turn) so follow-up questions stay grounded. A new conversation starts with empty context. Website cookies, passwords and raw Vault credentials are always excluded.</p>
+<p><strong>Direct Chat File Attachments:</strong> Files you explicitly attach in the Side Panel (images, text/code, DOCX, or PDF) are parsed locally on your device. Images are resized locally, text and DOCX files are extracted into plain text in-browser, and scanned/math PDFs (within strict size limits) are passed directly to OpenAI during that turn. Raw attachment files are never stored in Yogi’s database; saved conversation history retains only lightweight file metadata (name, type, size) and any summary text quoted in Yogi’s reply.</p>
+
+<h2 id="local-vault-and-site-memory">Local-only Yogi Vault, Auto-Save Prompt &amp; Site Memory</h2>
+<p><strong>Encrypted Yogi Vault:</strong> Login credentials saved in Yogi Vault are encrypted locally on your device using WebCrypto AES-GCM (<code>yogiVaultEntries</code> in <code>chrome.storage.local</code>). Passwords and usernames are never transmitted to Yogi servers, Supabase, OpenAI, logs, or conversation history.</p>
+<p><strong>Automatic Vault Save Prompt:</strong> When you sign in on an HTTPS (or localhost) login form, Yogi may offer an on-device prompt asking whether to save or update that credential locally. Pending login offers live strictly in ephemeral Service Worker memory for up to 60 seconds and are immediately purged when saved, dismissed, or excluded (<code>yogiVaultExcludedDomains</code>, manageable in Settings → Yogi Vault).</p>
+<p><strong>Local Non-PII Site Memory:</strong> Yogi maintains a small on-device domain layout cache (<code>yogiSiteMemory</code> in <code>chrome.storage.local</code>, capped at 60 hosts) storing only generic navigation landmarks and workflow summaries. Emails, passwords, tokens, query parameters, and personal inputs are strictly scrubbed before saving.</p>
+
 <h2 id="storage-and-controls">Storage and controls</h2>
-<p>Yogi does not run background scheduled routines or unattended tasks. Every action runs interactively at your request and pauses immediately when you press Esc, take over with the mouse, or click Stop.</p>
-<p>You can grant read access separately to Gmail, Google Docs and Google Calendar. Yogi uses Supabase’s Google sign-in flow and keeps the provider access token in Chrome session storage. For a custom MCP server, Yogi stores its name and address locally for your account and keeps its optional bearer token in session storage. Listing and previewing resources contacts the selected provider. When you attach a resource and send the request, its selected text goes to the Yogi service and model provider. Yogi stores whether it has shown a follow-up offer after checkout locally for each account.</p>
-<p>Supabase stores the latest 30 turns per account, up to about 1 MB, including questions, answers, drafts, results, timestamps and identifiers. Signed-in devices can sync that history. Earlier local-only conversations are imported when you choose to do so. Private browsing uses the current panel’s in-memory context. Raw page observations are excluded from saved conversations.</p>
-<p>Chrome’s extension storage holds your sign-in session, plan status, language, action mode, theme, cursor, voice and display preferences, as well as a local copy of history. If a task cannot continue after a link Yogi clicked replaces the page, Yogi briefly keeps a fixed stop reason with that task’s identifier and records it as the conversation’s result. That text contains no page content or goal. Access is restricted to trusted extension contexts. Temporary session storage carries information needed to resume a task, such as its goal, a record of the actions Yogi took in that task (the names of controls it used and short values it entered), processed attachments and tab or document identifiers. Chrome clears session storage when it closes.</p>
-<p>You can delete one conversation or clear your history in Yogi. Deletions sync to other devices. Opaque deletion IDs prevent stale copies from restoring deleted content. Sign-out clears the local login session. Removing the extension clears its local data. Synced account history remains available if you sign in again. Allow pending deletions to sync before removing Yogi. Contact the operator to request deletion of server-side account, billing or usage data.</p>
+<p>Yogi does not run background scheduled routines or unattended tasks (zero <code>chrome.alarms</code>). Every action runs interactively at your request and pauses immediately when you press Esc, take over with the mouse, or click Stop.</p>
+<p>Supabase stores up to 30 recent conversation turns per account, including questions, answers, drafts, results, timestamps and identifiers. Chrome’s extension storage holds your sign-in session (restricted to trusted extension contexts), preferences, local encrypted Vault, local site memory, custom pets, and a local copy of history. You can delete individual conversations, clear Vault entries, clear site memory, or clear all history anytime in Yogi.</p>
+
 <h2 id="voice-and-feedback">Voice and feedback</h2>
-<p>Live voice mode starts only when you click Yogi’s Voice button or use its shortcut. Audio streams directly over WebRTC to OpenAI’s Realtime API using a short-lived server-minted session token so you can speak naturally and interrupt mid-sentence. Leaving or closing Voice mode immediately ends the session and releases the microphone. Yogi does not store audio recordings.</p>
-<p>The feedback form in Settings and the survey Chrome opens after removal are optional Google Forms. The survey URLs are the same for all users. The operator reads submitted feedback to improve the product.</p>
+<p>Live voice mode starts only when you click Yogi’s Voice button or use its shortcut (<code>Alt+Shift+V</code> or wake word when enabled). Audio streams directly over WebRTC to OpenAI’s Realtime API using a short-lived server-minted session token so you can speak naturally and interrupt mid-sentence. Leaving or closing Voice mode immediately ends the session and releases the microphone. Yogi does not store audio recordings.</p>
+<p>The feedback links in Yogi and the survey Chrome opens after removal are optional Google Forms. The survey URLs are the same for all users. The operator reads submitted feedback to improve the product.</p>
+
 <h2 id="chrome-permissions">Chrome permissions</h2>
 <table>
 <thead>
@@ -78,21 +84,28 @@
 <td>Read the requested page, show the panel and cursor and perform permitted actions.</td>
 </tr>
 <tr>
-<td>Storage</td>
-<td>Keep the account session, preferences and conversations on the device.</td>
+<td>Storage (including <code>unlimitedStorage</code>)</td>
+<td>Keep the account session, preferences, local AES-GCM encrypted Vault, local non-PII site memory, custom pets and conversations on the device.</td>
 </tr>
 <tr>
-<td>Alarms and offscreen documents</td>
-<td>End expired access requests and handle voice input while it is enabled.</td>
+<td>Offscreen documents</td>
+<td>Handle live WebRTC voice input only while voice mode is enabled.</td>
 </tr>
 <tr>
-<td>Identity and the Yogi service origin</td>
-<td>Sign in, check or upgrade the plan, sync history and submit model requests.</td>
+<td>Debugger</td>
+<td>Temporarily attach as a trusted input fallback when custom web controls ignore standard DOM events, detaching immediately after the action completes.</td>
 </tr>
 <tr>
-<tr><td>Web navigation</td><td>Attribute a task-initiated navigation, redirect and exact document ID before continuing. Yogi does not retain or send URLs from unrelated tabs to the model.</td></tr>
-<tr><td>Optional tabs and site access</td>
-<td>Continue a task on an authorized destination. When a task first needs access, <strong>Allow and continue</strong> asks Chrome for access to every website once, and <strong>Only this site</strong> asks for that site alone. You can enable or turn off access to every website in Settings.</td>
+<td>Identity and the Yogi service / OpenAI origins</td>
+<td>Sign in with Google (<code>openid email profile</code>), check or upgrade the plan, sync history, submit model requests and exchange WebRTC SDP during voice mode.</td>
+</tr>
+<tr>
+<td>Web navigation</td>
+<td>Attribute a task-initiated navigation, redirect and exact document ID before continuing, and preserve post-login Vault save offers across immediate redirects. Yogi does not retain or send URLs from unrelated tabs to the model.</td>
+</tr>
+<tr>
+<td>Optional tabs and site access</td>
+<td>Continue a task on an authorized destination, show the optional corner launcher and enable on-device Vault save suggestions on permitted sites.</td>
 </tr>
 </tbody>
 </table>

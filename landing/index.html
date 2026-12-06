@@ -3,25 +3,25 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>요기 · 말로 시키면 크롬에서 직접 해결하는 AI</title>
-<meta name="description" content="사이드 패널, 실시간 음성, 캔버스 작도, 커스텀 펫까지. 말로 부탁하면 요기가 크롬에서 직접 찾아보고 정리해요.">
+<title>요기 · 크롬에서 공부·과제·웹 작업을 대신 끝내는 AI 친구</title>
+<meta name="description" content="공부, 과제, 자료 조사, 문서 작성부터 그래프 작도와 파일 첨부까지. 크롬에서 해야 할 모든 것, 요기에게 말만 하세요.">
 <meta property="og:type" content="website">
 <meta property="og:locale" content="ko_KR">
 <meta property="og:site_name" content="요기">
 <meta property="og:url" content="https://yogi-yogi.vercel.app/">
-<meta property="og:title" content="요기 · 말로 시키면 크롬에서 직접 해결하는 AI">
-<meta property="og:description" content="사이드 패널, 실시간 음성, 캔버스 작도, 커스텀 펫까지. 말로 부탁하면 요기가 크롬에서 직접 찾아보고 정리해요.">
-<meta property="og:image" content="https://yogi-yogi.vercel.app/assets/share-yogi-cursor-v1.png">
+<meta property="og:title" content="요기 · 크롬에서 해야 할 모든 것, 요기에게 말만 하세요">
+<meta property="og:description" content="공부·과제·자료 조사·문서 작성까지 크롬 안에서 대신 끝내주는 내 AI 친구. PDF·파일 첨부, 캔버스 작도, 실시간 음성까지 한 번에.">
+<meta property="og:image" content="https://yogi-yogi.vercel.app/assets/share-yogi-v28.png">
 <meta property="og:image:type" content="image/png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="요기 v2.7 크롬 AI 동반자">
+<meta property="og:image:alt" content="요기 v2.8 크롬 AI 친구">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="요기 · 크롬 AI 브라우저 동반자">
-<meta name="twitter:description" content="말로 부탁하면 크롬에서 직접 찾고, 그리고, 정리하는 AI 동반자">
-<meta name="twitter:image" content="https://yogi-yogi.vercel.app/assets/share-yogi-cursor-v1.png">
-<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#131211">
-<meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff">
+<meta name="twitter:title" content="요기 · 크롬에서 공부와 웹 작업을 끝내는 AI 친구">
+<meta name="twitter:description" content="공부, 과제, 조사, 문서 작성까지. 크롬에서 해야 할 모든 것, 요기에게 말만 하세요.">
+<meta name="twitter:image" content="https://yogi-yogi.vercel.app/assets/share-yogi-v28.png">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#161619">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#fbfbf9">
 <link rel="icon" href="assets/logo.png">
 <script>
   (() => {
@@ -45,60 +45,71 @@
   :root,
   [data-theme="dark"] {
     color-scheme: dark;
-    --bg: #131211;
-    --surface: #1b1a18;
-    --ivory: #1b1a18;
-    --stage: #201f1d;
-    --elevated: #262522;
-    --border: #2b2927;
-    --line: #2b2927;
-    --line-strong: rgba(255, 255, 255, 0.14);
-    --ink: #ffffff;
-    --body: #d6d3cd;
-    --muted: #9d9992;
-    --dim: #736f68;
-    --btn-bg: #ffffff;
-    --btn-fg: #131211;
-    --btn-hover: #f3f1ec;
+    --bg: #161619;
+    --surface: rgba(34, 34, 40, 0.78);
+    --surface-solid: #222228;
+    --ivory: #222228;
+    --stage: rgba(46, 46, 54, 0.75);
+    --elevated: #282830;
+    --border: rgba(255, 255, 255, 0.09);
+    --line: rgba(255, 255, 255, 0.09);
+    --line-strong: rgba(255, 255, 255, 0.16);
+    --ink: #f2f2f6;
+    --body: #d6d6e0;
+    --muted: #a0a0ae;
+    --dim: #7a7a88;
+    --btn-bg: linear-gradient(135deg, #9870fa 0%, #7848e6 100%);
+    --btn-fg: #ffffff;
+    --btn-hover: linear-gradient(135deg, #a682ff 0%, #8556f0 100%);
     --yogi: #885cf5;
-    --yogi-soft: rgba(136, 92, 245, 0.18);
-    --done: #00c853;
-    --done-soft: rgba(0, 200, 83, 0.16);
-    --shadow-stage: 0 36px 84px -20px rgba(0, 0, 0, 0.72), 0 0 0 1px #2b2927;
-    --shadow-card: 0 0 0 1px #2b2927, 0 10px 28px rgba(0, 0, 0, 0.34);
+    --yogi-soft: rgba(136, 92, 245, 0.20);
+    --yogi-ink: #cbb8ff;
+    --done: #34c759;
+    --done-soft: rgba(52, 199, 89, 0.16);
+    --shadow-stage: 0 28px 72px -18px rgba(0, 0, 0, 0.62), inset 0 1px 0 rgba(255, 255, 255, 0.09);
+    --shadow-card: 0 14px 36px -10px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    --blur: blur(22px) saturate(160%);
     --ease: cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   [data-theme="light"] {
     color-scheme: light;
-    --bg: #ffffff;
-    --surface: #f7f6f2;
-    --ivory: #f7f6f2;
-    --stage: #f3f1ec;
+    --bg: #fbfbf9;
+    --surface: rgba(255, 255, 255, 0.78);
+    --surface-solid: #ffffff;
+    --ivory: #ffffff;
+    --stage: rgba(242, 241, 237, 0.85);
     --elevated: #ffffff;
-    --border: rgba(0, 0, 0, 0.09);
-    --line: rgba(0, 0, 0, 0.09);
-    --line-strong: rgba(0, 0, 0, 0.16);
-    --ink: #0a0a0a;
-    --body: #2c2c2b;
-    --muted: #6e6a64;
-    --dim: #9d9992;
-    --btn-bg: #0a0a0a;
+    --border: rgba(31, 31, 35, 0.08);
+    --line: rgba(31, 31, 35, 0.08);
+    --line-strong: rgba(31, 31, 35, 0.14);
+    --ink: #1f1f23;
+    --body: #34343c;
+    --muted: #666670;
+    --dim: #8c8c96;
+    --btn-bg: linear-gradient(135deg, #9870fa 0%, #7848e6 100%);
     --btn-fg: #ffffff;
-    --btn-hover: #252525;
+    --btn-hover: linear-gradient(135deg, #a480ff 0%, #8354ee 100%);
     --yogi: #885cf5;
     --yogi-soft: rgba(136, 92, 245, 0.11);
-    --done: #00c853;
-    --done-soft: rgba(0, 200, 83, 0.12);
-    --shadow-stage: 0 24px 64px -22px rgba(10, 10, 10, 0.18), 0 0 0 0.5px rgba(0, 0, 0, 0.09);
-    --shadow-card: 0 0 0 0.5px rgba(10, 10, 10, 0.09), 0 4px 16px rgba(10, 10, 10, 0.04);
+    --yogi-ink: #6a3fe0;
+    --done: #28a745;
+    --done-soft: rgba(52, 199, 89, 0.13);
+    --shadow-stage: 0 24px 60px -18px rgba(45, 36, 92, 0.15), 0 4px 12px rgba(31, 31, 35, 0.04), inset 0 1px 0 rgba(255, 255, 255, 0.92);
+    --shadow-card: 0 10px 30px -8px rgba(31, 31, 35, 0.08), 0 2px 6px rgba(31, 31, 35, 0.04), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+    --blur: blur(22px) saturate(165%);
   }
 
   *, *::before, *::after { box-sizing: border-box; }
   html { scroll-behavior: smooth; background: var(--bg); }
   body {
     margin: 0;
-    background: var(--bg);
+    background:
+      radial-gradient(660px 480px at 14% 8%, rgba(136, 92, 245, 0.12) 0%, transparent 72%),
+      radial-gradient(560px 440px at 88% 12%, rgba(77, 163, 255, 0.10) 0%, transparent 72%),
+      radial-gradient(520px 420px at 82% 52%, rgba(77, 196, 142, 0.08) 0%, transparent 74%),
+      radial-gradient(480px 380px at 16% 84%, rgba(255, 122, 107, 0.07) 0%, transparent 74%),
+      var(--bg);
     color: var(--ink);
     font: 16px/1.6 -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Pretendard Variable', 'Pretendard', 'Noto Sans KR', 'Segoe UI', sans-serif;
     letter-spacing: -0.015em;
@@ -119,13 +130,13 @@
     right: 0;
     height: 2px;
     z-index: 60;
-    background: linear-gradient(90deg, var(--yogi), #c4b5fd 60%, var(--done));
+    background: linear-gradient(90deg, var(--yogi), #4da3ff 55%, var(--done));
     transform-origin: left center;
     transform: scaleX(0);
     pointer-events: none;
   }
 
-  /* Signature Grok-Bot notched divider */
+  /* Soft Pickle Section Divider */
   .gb-divider {
     position: relative;
     height: 1px;
@@ -137,17 +148,17 @@
     position: absolute;
     left: 0;
     top: 0;
-    width: 20px;
+    width: 28px;
     height: 1px;
-    background: var(--ink);
+    background: var(--yogi);
   }
 
   /* Scroll-reveal choreography */
   [data-reveal] {
     opacity: 0;
-    transform: translateY(28px);
+    transform: translateY(24px);
     filter: blur(4px);
-    transition: opacity 640ms var(--ease), transform 640ms var(--ease), filter 640ms var(--ease);
+    transition: opacity 600ms var(--ease), transform 600ms var(--ease), filter 600ms var(--ease);
   }
   [data-reveal="visible"] {
     opacity: 1;
@@ -161,50 +172,68 @@
     align-items: center;
     justify-content: center;
     gap: 8px;
-    height: 44px;
+    height: 46px;
     padding: 0 22px;
     border-radius: 9999px;
     border: 1px solid transparent;
     font: inherit;
     font-size: 14.5px;
-    font-weight: 600;
+    font-weight: 650;
     letter-spacing: -0.015em;
     cursor: pointer;
     white-space: nowrap;
-    transition: transform 180ms var(--ease), background 180ms var(--ease), border-color 180ms var(--ease);
+    transition: transform 180ms var(--ease), box-shadow 180ms var(--ease), background 180ms var(--ease), border-color 180ms var(--ease);
   }
-  .btn:active { transform: scale(0.975); }
-  .btn-primary { background: var(--btn-bg); color: var(--btn-fg); }
-  .btn-primary:hover { background: var(--btn-hover); transform: translateY(-1px); }
-  .btn-secondary { background: var(--elevated); color: var(--ink); border-color: var(--line-strong); }
-  .btn-secondary:hover { background: var(--stage); }
-  .btn-sm { height: 34px; padding: 0 15px; font-size: 13px; }
+  .btn:active { transform: scale(0.97); }
+  .btn-primary {
+    background: var(--btn-bg);
+    color: var(--btn-fg);
+    border-color: rgba(255, 255, 255, 0.22);
+    box-shadow: 0 12px 26px -8px rgba(125, 78, 230, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.30);
+  }
+  .btn-primary:hover {
+    background: var(--btn-hover);
+    transform: translateY(-1.5px);
+    box-shadow: 0 16px 32px -8px rgba(125, 78, 230, 0.52), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  }
+  .btn-secondary {
+    background: var(--surface);
+    backdrop-filter: var(--blur);
+    -webkit-backdrop-filter: var(--blur);
+    color: var(--ink);
+    border-color: var(--line-strong);
+    box-shadow: var(--shadow-card);
+  }
+  .btn-secondary:hover { background: var(--elevated); transform: translateY(-1px); }
+  .btn-sm { height: 35px; padding: 0 15px; font-size: 13px; }
   .icon-btn {
-    width: 34px;
-    height: 34px;
+    width: 35px;
+    height: 35px;
     border-radius: 9999px;
     border: 1px solid var(--line-strong);
-    background: var(--elevated);
+    background: var(--surface);
+    backdrop-filter: var(--blur);
     color: var(--ink);
     display: grid;
     place-items: center;
     cursor: pointer;
-    transition: background 160ms ease;
+    transition: background 160ms ease, transform 160ms var(--ease);
   }
-  .icon-btn:hover { background: var(--stage); }
+  .icon-btn:hover { background: var(--elevated); transform: translateY(-1px); }
+  .icon-btn:active { transform: scale(0.96); }
 
-  /* 1. Sticky Glass Header */
+  /* 1. Sticky Pickle Glass Header */
   .nav {
     position: sticky;
     top: 0;
     z-index: 40;
-    backdrop-filter: blur(22px) saturate(165%);
-    -webkit-backdrop-filter: blur(22px) saturate(165%);
-    background: color-mix(in srgb, var(--bg) 82%, transparent);
+    backdrop-filter: var(--blur);
+    -webkit-backdrop-filter: var(--blur);
+    background: color-mix(in srgb, var(--bg) 80%, transparent);
     border-bottom: 1px solid var(--border);
   }
   .nav-inner {
-    height: 62px;
+    height: 64px;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -215,46 +244,44 @@
     align-items: center;
     gap: 9px;
     font-size: 17px;
-    font-weight: 700;
+    font-weight: 750;
     letter-spacing: -0.03em;
   }
   .nav-links {
     display: flex;
     align-items: center;
-    gap: 24px;
+    gap: 22px;
     font-size: 14px;
     color: var(--muted);
-    font-weight: 500;
+    font-weight: 550;
   }
   .nav-links a:hover { color: var(--ink); }
   .nav-actions { display: flex; align-items: center; gap: 8px; }
   .lang-link {
     font-size: 13px;
-    font-weight: 550;
+    font-weight: 600;
     color: var(--muted);
-    padding: 6px 12px;
+    padding: 6px 13px;
     border-radius: 9999px;
     border: 1px solid var(--line-strong);
+    background: var(--surface);
   }
-  .lang-link:hover { color: var(--ink); background: var(--surface); }
+  .lang-link:hover { color: var(--ink); background: var(--elevated); }
 
   /* Checkout Success Celebration Banner */
-  .checkout-banner-wrap {
-    padding: 18px 0 0;
-  }
-  .checkout-banner-wrap[hidden] {
-    display: none !important;
-  }
+  .checkout-banner-wrap { padding: 18px 0 0; }
+  .checkout-banner-wrap[hidden] { display: none !important; }
   .checkout-banner {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 14px;
     padding: 14px 18px;
-    border-radius: 18px;
-    background: linear-gradient(135deg, color-mix(in srgb, var(--yogi) 14%, var(--elevated)), color-mix(in srgb, var(--done) 10%, var(--elevated)));
-    border: 1px solid color-mix(in srgb, var(--yogi) 42%, var(--border));
-    box-shadow: 0 12px 32px -12px rgba(136, 92, 245, 0.34), 0 0 0 1px color-mix(in srgb, var(--done) 20%, transparent);
+    border-radius: 20px;
+    background: var(--surface);
+    backdrop-filter: var(--blur);
+    border: 1px solid color-mix(in srgb, var(--yogi) 38%, var(--border));
+    box-shadow: var(--shadow-card);
     animation: lp-banner-in 420ms var(--ease) both;
   }
   @keyframes lp-banner-in {
@@ -272,7 +299,7 @@
     flex: none;
     width: 38px;
     height: 38px;
-    border-radius: 12px;
+    border-radius: 13px;
     background: var(--stage);
     border: 1px solid color-mix(in srgb, var(--yogi) 35%, var(--border));
     display: grid;
@@ -286,7 +313,7 @@
     height: 12px;
     border-radius: 50%;
     background: var(--done);
-    border: 2px solid var(--elevated);
+    border: 2px solid var(--surface-solid);
   }
   .checkout-banner-text {
     font-size: 14.5px;
@@ -308,12 +335,8 @@
     display: grid;
     place-items: center;
     cursor: pointer;
-    transition: background 150ms ease, color 150ms ease;
   }
-  .checkout-banner-close:hover {
-    background: var(--elevated);
-    color: var(--ink);
-  }
+  .checkout-banner-close:hover { background: var(--elevated); color: var(--ink); }
 
   [data-yogi-gaze],
   [data-yogi-eyes] {
@@ -322,17 +345,23 @@
   }
 
   /* 2. Asymmetric Split Hero */
-  .hero { padding: 72px 0 44px; }
+  .hero { padding: 68px 0 44px; }
   .hero-split {
     display: grid;
     grid-template-columns: 1.2fr 0.8fr;
-    gap: 48px;
+    gap: 44px;
     align-items: end;
   }
   .kicker {
     display: inline-flex;
     align-items: center;
     gap: 8px;
+    padding: 6px 14px;
+    border-radius: 999px;
+    background: var(--surface);
+    backdrop-filter: var(--blur);
+    border: 1px solid var(--border);
+    box-shadow: var(--shadow-card);
     font-size: 11.5px;
     font-weight: 700;
     letter-spacing: 0.08em;
@@ -342,11 +371,11 @@
   }
   .kicker-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--yogi); box-shadow: 0 0 10px var(--yogi); }
   .hero h1 {
-    font-size: clamp(40px, 5.4vw, 68px);
-    font-weight: 750;
-    line-height: 1.04;
+    font-size: clamp(38px, 5.1vw, 64px);
+    font-weight: 800;
+    line-height: 1.08;
     letter-spacing: -0.045em;
-    max-width: 12ch;
+    max-width: 13ch;
   }
   .hero-cta {
     margin-top: 28px;
@@ -356,24 +385,27 @@
     gap: 10px;
   }
   .hero-editorial {
-    font-size: clamp(17px, 1.65vw, 20px);
-    line-height: 1.55;
+    font-size: clamp(16.5px, 1.55vw, 19.5px);
+    line-height: 1.6;
     letter-spacing: -0.02em;
-    padding-bottom: 10px;
+    padding: 20px 22px;
+    border-radius: 22px;
+    background: var(--surface);
+    backdrop-filter: var(--blur);
+    -webkit-backdrop-filter: var(--blur);
+    border: 1px solid var(--border);
+    box-shadow: var(--shadow-card);
   }
-  .hero-editorial-strong {
-    color: var(--ink);
-    font-weight: 550;
-  }
-  .hero-editorial-muted {
-    color: var(--muted);
-  }
+  .hero-editorial-strong { color: var(--ink); font-weight: 600; }
+  .hero-editorial-muted { color: var(--muted); }
 
-  /* 3. Interactive baby-yogi-bot Live App Stage */
+  /* 3. Interactive Pickle Live App Stage */
   .stage-shell {
-    margin-top: 46px;
+    margin-top: 44px;
     border-radius: 28px;
-    background: var(--stage);
+    background: var(--surface);
+    backdrop-filter: var(--blur);
+    -webkit-backdrop-filter: var(--blur);
     border: 1px solid var(--border);
     box-shadow: var(--shadow-stage);
     overflow: hidden;
@@ -384,7 +416,7 @@
     justify-content: space-between;
     gap: 12px;
     padding: 12px 18px;
-    background: var(--surface);
+    background: var(--stage);
     border-bottom: 1px solid var(--border);
   }
   .chrome-dots { display: flex; gap: 7px; }
@@ -406,7 +438,7 @@
     align-items: center;
     gap: 6px;
     font-size: 11.5px;
-    font-weight: 600;
+    font-weight: 650;
     color: var(--ink);
     padding: 4px 11px;
     border-radius: 9999px;
@@ -421,7 +453,7 @@
     min-height: 460px;
   }
   .stage-sidebar {
-    background: var(--surface);
+    background: var(--stage);
     border-right: 1px solid var(--border);
     padding: 14px;
     display: flex;
@@ -434,7 +466,7 @@
     gap: 11px;
     width: 100%;
     padding: 11px 12px;
-    border-radius: 16px;
+    border-radius: 18px;
     border: 1px solid transparent;
     background: transparent;
     color: var(--muted);
@@ -443,17 +475,15 @@
     font-weight: 600;
     text-align: left;
     cursor: pointer;
-    transition: background 180ms var(--ease), color 180ms var(--ease), border-color 180ms var(--ease);
+    transition: background 180ms var(--ease), color 180ms var(--ease), border-color 180ms var(--ease), transform 180ms var(--ease);
   }
-  .stage-tab:hover {
-    background: var(--elevated);
-    color: var(--ink);
-  }
+  .stage-tab:hover { background: var(--elevated); color: var(--ink); }
+  .stage-tab:active { transform: scale(0.98); }
   .stage-tab[aria-selected="true"] {
     background: var(--elevated);
     border-color: var(--line-strong);
     color: var(--ink);
-    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.16);
+    box-shadow: var(--shadow-card);
   }
   .stage-tab-meta {
     display: flex;
@@ -477,48 +507,37 @@
     gap: 14px;
   }
   .stage-thread-bar {
-    background: var(--surface);
+    background: var(--elevated);
     border: 1px solid var(--border);
     border-radius: 18px;
     padding: 14px 16px;
+    box-shadow: var(--shadow-card);
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 14px;
   }
-  .stage-thread-copy {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    min-width: 0;
-  }
-  .stage-thread-title {
-    font-size: 14px;
-    font-weight: 650;
-    color: var(--ink);
-  }
-  .stage-thread-desc {
-    font-size: 13px;
-    color: var(--muted);
-  }
+  .stage-thread-copy { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  .stage-thread-title { font-size: 14px; font-weight: 650; color: var(--ink); }
+  .stage-thread-desc { font-size: 13px; color: var(--muted); }
   .stage-thread-badge {
     flex: none;
     padding: 4px 11px;
     border-radius: 9999px;
     background: var(--yogi-soft);
-    color: #c4b5fd;
+    color: var(--yogi-ink);
     font-size: 12px;
-    font-weight: 600;
+    font-weight: 650;
     white-space: nowrap;
   }
-  [data-theme="light"] .stage-thread-badge { color: var(--yogi); }
 
   .video-frame {
     position: relative;
-    border-radius: 18px;
+    border-radius: 20px;
     overflow: hidden;
-    background: #0a0a0a;
+    background: var(--surface-solid);
     border: 1px solid var(--border);
+    box-shadow: var(--shadow-card);
     aspect-ratio: 16 / 9;
   }
   .video-frame video {
@@ -534,32 +553,31 @@
   }
 
   /* 4. Living 8-Pet Parade */
-  section.block { padding: 88px 0; }
-  .sec-head { max-width: 640px; margin-bottom: 40px; }
+  section.block { padding: 84px 0; }
+  .sec-head { max-width: 660px; margin-bottom: 38px; }
   .sec-eyebrow {
     font-size: 11.5px;
     font-weight: 700;
     letter-spacing: 0.08em;
     text-transform: uppercase;
-    color: var(--muted);
+    color: var(--yogi-ink);
     margin-bottom: 10px;
   }
   .sec-head h2 {
     font-size: clamp(28px, 4vw, 44px);
-    font-weight: 750;
+    font-weight: 800;
     line-height: 1.12;
     letter-spacing: -0.04em;
   }
-  .sec-head p {
-    margin-top: 12px;
-    font-size: 16px;
-    color: var(--muted);
-  }
+  .sec-head p { margin-top: 12px; font-size: 16px; color: var(--muted); }
   .parade-stage {
     position: relative;
     border-radius: 28px;
     background: var(--surface);
+    backdrop-filter: var(--blur);
+    -webkit-backdrop-filter: var(--blur);
     border: 1px solid var(--border);
+    box-shadow: var(--shadow-card);
     padding: 42px 24px 38px;
     overflow: hidden;
   }
@@ -586,14 +604,12 @@
   .parade-pet:nth-child(even) { transform: translateY(14px); }
   .parade-pet:nth-child(odd) { transform: translateY(-10px); }
   .parade-pet:hover { transform: translateY(-18px) scale(1.09); }
-  .parade-pet[data-bounced="true"] {
-    animation: lp-spring-pop 460ms var(--ease);
-  }
+  .parade-pet[data-bounced="true"] { animation: lp-spring-pop 460ms var(--ease); }
   .parade-shadow {
     width: 48px;
     height: 9px;
     border-radius: 50%;
-    background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.36) 0%, rgba(0, 0, 0, 0) 72%);
+    background: radial-gradient(ellipse at center, rgba(31, 31, 35, 0.25) 0%, rgba(31, 31, 35, 0) 72%);
   }
 
   @keyframes lp-spring-pop {
@@ -611,9 +627,12 @@
   }
   .bento-card {
     background: var(--surface);
+    backdrop-filter: var(--blur);
+    -webkit-backdrop-filter: var(--blur);
     border: 1px solid var(--border);
-    border-radius: 24px;
+    border-radius: 26px;
     padding: 28px;
+    box-shadow: var(--shadow-card);
     display: flex;
     flex-direction: column;
     gap: 14px;
@@ -621,21 +640,13 @@
   .bento-inner {
     background: var(--elevated);
     border: 1px solid var(--border);
-    border-radius: 16px;
+    border-radius: 18px;
     padding: 16px;
     box-shadow: var(--shadow-card);
     margin-top: auto;
   }
-  .bento-card h3 {
-    font-size: 20px;
-    font-weight: 700;
-    letter-spacing: -0.025em;
-  }
-  .bento-card p {
-    font-size: 14.5px;
-    color: var(--muted);
-    line-height: 1.58;
-  }
+  .bento-card h3 { font-size: 20px; font-weight: 750; letter-spacing: -0.025em; }
+  .bento-card p { font-size: 14.5px; color: var(--muted); line-height: 1.58; }
   .mini-mock-url { font-size: 11.5px; color: var(--dim); }
   .mini-pill {
     display: inline-flex;
@@ -644,11 +655,10 @@
     padding: 4px 10px;
     border-radius: 9999px;
     background: var(--yogi-soft);
-    color: #c4b5fd;
+    color: var(--yogi-ink);
     font-size: 12px;
-    font-weight: 600;
+    font-weight: 650;
   }
-  [data-theme="light"] .mini-pill { color: var(--yogi); }
 
   .bento-live-bar {
     display: flex;
@@ -660,7 +670,7 @@
   .bento-visual-track {
     position: relative;
     height: 44px;
-    border-radius: 12px;
+    border-radius: 14px;
     background: var(--stage);
     border: 1px solid var(--border);
     padding: 0 14px;
@@ -677,17 +687,13 @@
     border: 2px solid var(--yogi);
     box-shadow: 0 0 0 5px var(--yogi-soft);
   }
-  .mini-md-rows {
-    display: flex;
-    flex-direction: column;
-    gap: 7px;
-  }
+  .mini-md-rows { display: flex; flex-direction: column; gap: 7px; }
   .mini-md-row {
     display: grid;
     grid-template-columns: 0.9fr 1.1fr 0.6fr;
     gap: 8px;
     padding: 6px 8px;
-    border-radius: 8px;
+    border-radius: 10px;
     background: var(--stage);
     border: 1px solid var(--border);
   }
@@ -697,9 +703,9 @@
     border-radius: 9999px;
     background: var(--line-strong);
   }
-  .mini-md-row.head span { background: var(--yogi); opacity: 0.65; }
+  .mini-md-row.head span { background: var(--yogi); opacity: 0.72; }
   .mini-canvas-box {
-    border-radius: 12px;
+    border-radius: 14px;
     background: var(--stage);
     border: 1px solid var(--border);
     padding: 8px 12px;
@@ -710,27 +716,18 @@
     justify-content: space-between;
     gap: 10px;
     padding: 9px 12px;
-    border-radius: 12px;
+    border-radius: 14px;
     background: var(--stage);
     border: 1px solid var(--border);
   }
-  .mini-tab-swatches {
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
-  }
-  .mini-tab-swatches i {
-    width: 12px;
-    height: 12px;
-    border-radius: 50%;
-    display: block;
-  }
+  .mini-tab-swatches { display: inline-flex; align-items: center; gap: 7px; }
+  .mini-tab-swatches i { width: 12px; height: 12px; border-radius: 50%; display: block; }
   .control-dot-badge {
     display: inline-flex;
     align-items: center;
     gap: 6px;
     font-size: 12px;
-    font-weight: 600;
+    font-weight: 650;
     padding: 4px 10px;
     border-radius: 9999px;
     background: var(--done-soft);
@@ -743,12 +740,7 @@
     border-radius: 50%;
     background: var(--done);
   }
-  .mini-wave {
-    display: inline-flex;
-    align-items: center;
-    gap: 3px;
-    height: 22px;
-  }
+  .mini-wave { display: inline-flex; align-items: center; gap: 3px; height: 22px; }
   .mini-wave i {
     width: 3px;
     height: 16px;
@@ -765,7 +757,7 @@
     50% { transform: scaleY(1); }
   }
 
-  /* 6. High-Contrast Before/After Workflow Cards */
+  /* 6. Before/After Workflow Cards */
   .cases-grid {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -773,33 +765,22 @@
   }
   .case-card {
     background: var(--surface);
+    backdrop-filter: var(--blur);
+    -webkit-backdrop-filter: var(--blur);
     border: 1px solid var(--border);
-    border-radius: 24px;
+    border-radius: 26px;
     padding: 26px;
+    box-shadow: var(--shadow-card);
     display: flex;
     flex-direction: column;
     gap: 16px;
   }
-  .case-top {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-  }
-  .case-card h3 {
-    font-size: 20px;
-    font-weight: 700;
-    line-height: 1.28;
-    letter-spacing: -0.025em;
-  }
-  .ba-stack {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-    margin-top: auto;
-  }
+  .case-top { display: flex; align-items: center; gap: 10px; }
+  .case-card h3 { font-size: 20px; font-weight: 750; line-height: 1.28; letter-spacing: -0.025em; }
+  .ba-stack { display: flex; flex-direction: column; gap: 10px; margin-top: auto; }
   .ba-box {
     padding: 13px 15px;
-    border-radius: 16px;
+    border-radius: 18px;
     background: var(--elevated);
     border: 1px solid var(--border);
   }
@@ -817,9 +798,12 @@
   /* 7. Interactive Dots Character Studio (6 shapes) */
   .studio-shell {
     background: var(--surface);
+    backdrop-filter: var(--blur);
+    -webkit-backdrop-filter: var(--blur);
     border: 1px solid var(--border);
     border-radius: 28px;
     padding: 32px;
+    box-shadow: var(--shadow-card);
     display: grid;
     grid-template-columns: 320px 1fr;
     gap: 32px;
@@ -828,7 +812,7 @@
   .studio-stage {
     background: var(--elevated);
     border: 1px solid var(--border);
-    border-radius: 22px;
+    border-radius: 24px;
     padding: 32px 24px;
     box-shadow: var(--shadow-card);
     display: flex;
@@ -840,13 +824,13 @@
   .studio-orb {
     width: 124px;
     height: 124px;
-    border-radius: 32px;
+    border-radius: 34px;
     background: var(--stage);
     border: 1px solid var(--border);
     display: grid;
     place-items: center;
   }
-  /* Living preview motion (mirrors extension/ui/motion.css): working = motion only, same face */
+  /* Living preview motion (mirrors extension/ui/motion.css) */
   .yogi-pet-living {
     display: inline-flex;
     align-items: center;
@@ -866,12 +850,7 @@
     60% { transform: translateY(0) scale(1.04, 0.97) rotate(3deg); }
   }
   .studio-controls { display: flex; flex-direction: column; gap: 18px; }
-  .ctrl-group-label {
-    font-size: 12.5px;
-    font-weight: 650;
-    color: var(--muted);
-    margin-bottom: 8px;
-  }
+  .ctrl-group-label { font-size: 12.5px; font-weight: 650; color: var(--muted); margin-bottom: 8px; }
   .opt-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
   .opt-btn {
     height: 34px;
@@ -884,16 +863,17 @@
     font-size: 13px;
     font-weight: 550;
     cursor: pointer;
-    transition: background 150ms ease, color 150ms ease;
+    transition: background 150ms ease, color 150ms ease, transform 150ms var(--ease);
   }
+  .opt-btn:active { transform: scale(0.97); }
   .opt-btn[aria-pressed="true"] {
     background: var(--btn-bg);
     color: var(--btn-fg);
-    border-color: var(--btn-bg);
+    border-color: transparent;
   }
   .studio-state-row {
     display: inline-flex;
-    padding: 3px;
+    padding: 4px;
     border-radius: 9999px;
     background: var(--stage);
     border: 1px solid var(--border);
@@ -901,7 +881,7 @@
   }
   .studio-state-btn {
     height: 28px;
-    padding: 0 11px;
+    padding: 0 12px;
     border-radius: 9999px;
     border: 0;
     background: transparent;
@@ -910,12 +890,11 @@
     font-size: 12px;
     font-weight: 600;
     cursor: pointer;
-    transition: background 150ms ease, color 150ms ease;
   }
   .studio-state-btn[aria-pressed="true"] {
     background: var(--elevated);
     color: var(--ink);
-    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.18);
+    box-shadow: 0 2px 6px rgba(31, 31, 35, 0.12);
   }
   .swatch-btn {
     width: 30px;
@@ -925,15 +904,13 @@
     cursor: pointer;
     box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16);
   }
-  .swatch-btn[aria-pressed="true"] {
-    outline: 2px solid var(--ink);
-    outline-offset: 2px;
-  }
+  .swatch-btn[aria-pressed="true"] { outline: 2px solid var(--ink); outline-offset: 2px; }
   .pets-callout {
-    padding: 14px 16px;
-    border-radius: 16px;
+    padding: 15px 18px;
+    border-radius: 18px;
     background: var(--elevated);
     border: 1px solid var(--border);
+    box-shadow: var(--shadow-card);
     font-size: 13.5px;
     color: var(--body);
     display: flex;
@@ -942,7 +919,7 @@
     gap: 12px;
   }
 
-  /* 8. Dual KRW/USD Pricing with 2-Months-Free Visuals */
+  /* 8. Dual KRW/USD Pricing */
   .pricing-bar {
     display: flex;
     flex-wrap: wrap;
@@ -955,7 +932,7 @@
     display: inline-flex;
     padding: 4px;
     border-radius: 9999px;
-    background: var(--surface);
+    background: var(--stage);
     border: 1px solid var(--border);
     gap: 3px;
   }
@@ -977,7 +954,7 @@
   .seg button[aria-pressed="true"] {
     background: var(--elevated);
     color: var(--ink);
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+    box-shadow: 0 2px 8px rgba(31, 31, 35, 0.12);
   }
   .save-glow-pill {
     display: inline-flex;
@@ -988,7 +965,6 @@
     color: var(--done);
     font-size: 11px;
     font-weight: 700;
-    box-shadow: 0 0 12px rgba(0, 200, 83, 0.25);
   }
   .price-grid {
     display: grid;
@@ -997,41 +973,34 @@
   }
   .price-card {
     background: var(--surface);
+    backdrop-filter: var(--blur);
+    -webkit-backdrop-filter: var(--blur);
     border: 1px solid var(--border);
-    border-radius: 24px;
+    border-radius: 26px;
     padding: 28px 24px;
+    box-shadow: var(--shadow-card);
     display: flex;
     flex-direction: column;
     gap: 12px;
   }
   .price-card.featured {
     background: var(--elevated);
-    border: 1px solid var(--yogi);
+    border: 1.5px solid var(--yogi);
     box-shadow: var(--shadow-stage);
   }
   .price-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-  .price-name { font-size: 18px; font-weight: 700; }
+  .price-name { font-size: 18px; font-weight: 750; }
   .price-val {
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
     gap: 8px;
     font-size: 30px;
-    font-weight: 750;
+    font-weight: 800;
     letter-spacing: -0.035em;
   }
-  .price-orig {
-    font-size: 15px;
-    font-weight: 500;
-    color: var(--dim);
-    text-decoration: line-through;
-  }
-  .price-savings {
-    font-size: 12.5px;
-    font-weight: 600;
-    color: var(--done);
-    min-height: 18px;
-  }
+  .price-orig { font-size: 15px; font-weight: 500; color: var(--dim); text-decoration: line-through; }
+  .price-savings { font-size: 12.5px; font-weight: 600; color: var(--done); min-height: 18px; }
   .price-list {
     list-style: none;
     padding: 12px 0 0;
@@ -1045,12 +1014,13 @@
   }
   .price-list li::before { content: '✓ '; color: var(--done); font-weight: 700; }
 
-  /* Footer */
+  /* Footer & Interactive #footerYogiFriends */
   footer {
     border-top: 1px solid var(--border);
-    padding: 36px 0 48px;
+    padding: 36px 0 0;
     font-size: 13.5px;
     color: var(--muted);
+    overflow: hidden;
   }
   .foot-inner {
     display: flex;
@@ -1058,9 +1028,58 @@
     align-items: center;
     justify-content: space-between;
     gap: 16px;
+    padding-bottom: 26px;
   }
   .foot-links { display: flex; flex-wrap: wrap; gap: 20px; }
   .foot-links a:hover { color: var(--ink); }
+
+  .footer-friends-wrap {
+    margin-top: 8px;
+    padding: 18px 24px 0;
+    border-top: 1px solid var(--border);
+    background: linear-gradient(180deg, transparent 0%, color-mix(in srgb, var(--yogi) 6%, transparent) 100%);
+  }
+  #footerYogiFriends {
+    max-width: 780px;
+    margin: 0 auto;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    gap: clamp(14px, 4vw, 44px);
+    padding-top: 8px;
+  }
+  .yogi-friend {
+    position: relative;
+    background: transparent;
+    border: 0;
+    padding: 6px 6px 0;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    transform-origin: center bottom;
+    transition: transform 280ms var(--ease);
+  }
+  .yogi-friend:hover,
+  .yogi-friend:focus-visible {
+    transform: translateY(-10px) scale(1.09) rotate(-2deg);
+    outline: none;
+  }
+  .yogi-friend:nth-child(even):hover {
+    transform: translateY(-10px) scale(1.09) rotate(2deg);
+  }
+  .yogi-friend[data-bounced="true"] {
+    animation: lp-spring-pop 460ms var(--ease);
+  }
+  .yogi-friend svg {
+    display: block;
+    filter: drop-shadow(0 10px 18px rgba(31, 31, 35, 0.16));
+  }
+  [data-friend-pupil],
+  [data-friend-eyes] {
+    transform-box: fill-box;
+    transform-origin: center;
+  }
 
   @media (max-width: 920px) {
     .nav-links { display: none; }
@@ -1082,7 +1101,7 @@
     section.block { padding: 60px 0; }
   }
 
-  /* Korean-safe wrapping for headings and card copy (no mid-syllable splits, no overflow) */
+  /* Korean-safe wrapping */
   .hero h1,
   .sec-head h2,
   .sec-head p,
@@ -1103,23 +1122,16 @@
     section.block { padding: 48px 0; }
     .sec-head { margin-bottom: 28px; }
 
-    /* Nav + CTA tap targets (>= 40px) */
     .nav-inner { gap: 8px; }
     .nav-actions { gap: 6px; }
     .brand { min-height: 40px; }
-    .lang-link {
-      display: inline-flex;
-      align-items: center;
-      height: 40px;
-      padding: 0 12px;
-    }
+    .lang-link { display: inline-flex; align-items: center; height: 40px; padding: 0 12px; }
     .icon-btn { width: 40px; height: 40px; }
     .btn-sm { height: 40px; padding: 0 14px; }
 
-    /* Hero */
     .hero { padding: 36px 0 28px; }
     .hero-split { gap: 22px; }
-    .hero h1 { font-size: clamp(32px, 9.4vw, 40px); line-height: 1.12; max-width: none; }
+    .hero h1 { font-size: clamp(30px, 8.8vw, 38px); line-height: 1.14; max-width: none; }
     .hero-cta { flex-direction: column; align-items: stretch; }
     .hero-cta .btn {
       width: 100%;
@@ -1130,17 +1142,10 @@
       text-align: center;
     }
 
-    /* Demo stage */
     .stage-shell { margin-top: 30px; border-radius: 22px; }
     .stage-topbar { padding: 10px 12px; gap: 8px; }
     .chrome-dots { display: none; }
-    .chrome-url {
-      min-width: 0;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      padding: 5px 12px;
-    }
+    .chrome-url { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 5px 12px; }
     .live-badge { flex: none; white-space: nowrap; }
     .stage-workspace { min-height: 0; }
     .stage-sidebar { padding: 10px; }
@@ -1148,43 +1153,35 @@
     .stage-main { padding: 12px; gap: 12px; }
     .stage-thread-bar { flex-direction: column; align-items: flex-start; gap: 10px; padding: 12px 14px; }
 
-    /* Parade: 4 columns that fit, no parallax drift on phones */
     .parade-stage { padding: 28px 10px 24px; border-radius: 22px; }
-    .parade-track {
-      grid-template-columns: repeat(4, minmax(0, 1fr));
-      gap: 6px;
-      transform: none !important;
-    }
+    .parade-track { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; transform: none !important; }
     .parade-pet { padding: 4px; }
     .parade-pet svg { width: 52px; height: 52px; }
     .parade-shadow { width: 40px; }
 
-    /* Bento + Before/After cards */
     .bento, .cases-grid { gap: 14px; }
-    .bento-card, .case-card { padding: 20px; border-radius: 20px; }
+    .bento-card, .case-card { padding: 20px; border-radius: 22px; }
     .bento-inner { padding: 12px; }
     .bento-visual-track { padding: 0 10px; gap: 6px; }
     .bento-visual-track svg[width="160"] { flex: 1 1 auto; min-width: 0; }
     .mini-pill { white-space: nowrap; }
     .case-card h3, .bento-card h3 { font-size: 18px; }
 
-    /* Character studio */
     .studio-shell { padding: 16px; gap: 20px; border-radius: 22px; }
     .studio-stage { padding: 24px 16px; }
     .studio-state-btn { height: 40px; padding: 0 16px; font-size: 13px; }
     .pets-callout { flex-direction: column; align-items: flex-start; }
 
-    /* Pricing */
     .pricing-bar { flex-direction: column; align-items: stretch; }
     .seg { width: 100%; }
     .seg button { flex: 1 1 auto; justify-content: center; height: 40px; padding: 0 10px; }
-    .price-card { padding: 22px 18px; border-radius: 20px; }
+    .price-card { padding: 22px 18px; border-radius: 22px; }
     .price-val { font-size: 26px; }
 
-    /* Footer */
     .foot-inner { flex-direction: column; align-items: flex-start; gap: 8px; }
     .foot-links { gap: 0 18px; }
     .foot-links a { display: inline-flex; align-items: center; min-height: 40px; }
+    .yogi-friend svg { width: 50px; height: 50px; }
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -1196,10 +1193,12 @@
     }
     .mini-wave i,
     .parade-pet,
+    .yogi-friend,
     .yogi-pet-living[data-pet-state="idle"],
     .yogi-pet-living[data-pet-state="running"] {
       animation: none !important;
       transition: none !important;
+      transform: none !important;
     }
   }
 </style>
@@ -1207,26 +1206,26 @@
 <body>
   <div class="scroll-progress" id="scrollProgress" aria-hidden="true"></div>
 
-  <!-- 1. Sticky Glass Header -->
+  <!-- 1. Sticky Pickle Glass Header -->
   <header class="nav">
     <div class="wrap nav-inner">
       <a class="brand" href="#">
-        <svg width="24" height="24" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+        <svg class="yogi-brand-mark" width="26" height="26" viewBox="0 0 32 32" fill="none" aria-hidden="true">
           <defs>
-            <linearGradient id="yogiBrandGrad" x1="4.5" y1="4.5" x2="27.5" y2="27.5" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stop-color="#9b76f7"/>
-              <stop offset="52%" stop-color="#885cf5"/>
-              <stop offset="100%" stop-color="#754fd3"/>
+            <linearGradient id="yogiBrandGrad" x1="5.0" y1="4.5" x2="26.5" y2="27.5" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#C8B6FF"/>
+              <stop offset="45%" stop-color="#885cf5"/>
+              <stop offset="100%" stop-color="#5F34C7"/>
             </linearGradient>
-            <radialGradient id="yogiBrandSheen" cx="8.5" cy="7.5" r="14" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stop-color="#ffffff" stop-opacity="0.28"/>
+            <radialGradient id="yogiBrandSheen" cx="10.0" cy="8.0" r="14" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#ffffff" stop-opacity="0.48"/>
               <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
             </radialGradient>
           </defs>
           <path d="M 6.2 5.0 C 5.2 4.6 4.4 5.4 4.8 6.4 L 11.4 26.2 C 11.9 27.5 13.7 27.6 14.4 26.4 L 17.6 19.8 C 18.0 19.0 18.7 18.4 19.6 18.0 L 26.4 14.9 C 27.7 14.3 27.6 12.4 26.3 11.9 Z" fill="url(#yogiBrandGrad)"/>
           <path d="M 6.2 5.0 C 5.2 4.6 4.4 5.4 4.8 6.4 L 11.4 26.2 C 11.9 27.5 13.7 27.6 14.4 26.4 L 17.6 19.8 C 18.0 19.0 18.7 18.4 19.6 18.0 L 26.4 14.9 C 27.7 14.3 27.6 12.4 26.3 11.9 Z" fill="url(#yogiBrandSheen)"/>
-          <rect x="10.45" y="10.7" width="2.3" height="4.6" rx="1.15" fill="#ffffff"/>
-          <rect x="14.65" y="10.7" width="2.3" height="4.6" rx="1.15" fill="#ffffff"/>
+          <rect x="10.35" y="10.55" width="2.5" height="4.85" rx="1.25" fill="#ffffff"/>
+          <rect x="14.7" y="10.55" width="2.5" height="4.85" rx="1.25" fill="#ffffff"/>
         </svg>
         <span>요기</span>
       </a>
@@ -1236,6 +1235,8 @@
         <a href="#features">기능</a>
         <a href="#character">캐릭터</a>
         <a href="#pricing">요금</a>
+        <a href="study.html">스터디 플레이그라운드</a>
+        <a href="https://yogi-yogi.vercel.app/feedback" target="_blank" rel="noopener noreferrer">개선 의견</a>
         <a href="privacy.html">개인정보</a>
       </nav>
 
@@ -1258,9 +1259,9 @@
             <svg width="26" height="26" viewBox="0 0 32 32" fill="none">
               <defs>
                 <linearGradient id="checkoutYogiGrad" x1="4.5" y1="4.5" x2="27.5" y2="27.5" gradientUnits="userSpaceOnUse">
-                  <stop offset="0%" stop-color="#9b76f7"/>
+                  <stop offset="0%" stop-color="#C8B6FF"/>
                   <stop offset="52%" stop-color="#885cf5"/>
-                  <stop offset="100%" stop-color="#754fd3"/>
+                  <stop offset="100%" stop-color="#5F34C7"/>
                 </linearGradient>
               </defs>
               <path d="M 6.2 5.0 C 5.2 4.6 4.4 5.4 4.8 6.4 L 11.4 26.2 C 11.9 27.5 13.7 27.6 14.4 26.4 L 17.6 19.8 C 18.0 19.0 18.7 18.4 19.6 18.0 L 26.4 14.9 C 27.7 14.3 27.6 12.4 26.3 11.9 Z" fill="url(#checkoutYogiGrad)"/>
@@ -1275,33 +1276,34 @@
       </div>
     </div>
 
-    <!-- 2. Asymmetric Split Hero + 3. Interactive baby-yogi-bot Live App Stage -->
+    <!-- 2. Asymmetric Split Hero + 3. Interactive Pickle Live App Stage -->
     <section class="hero">
       <div class="wrap">
         <div class="hero-split">
           <div>
             <div class="kicker">
               <span class="kicker-dot"></span>
-              <span>YOGI V2.7 | 크롬 브라우저 AI 동반자</span>
+              <span>YOGI V2.8 · 크롬 브라우저 AI 친구</span>
             </div>
-            <h1>말로 부탁하면, 요기가 직접 해결해요.</h1>
+            <h1>크롬에서 해야 할 모든 것, 요기에게 말만 하세요.</h1>
             <div class="hero-cta">
               <a class="btn btn-primary" href="https://chromewebstore.google.com/detail/klhgppkgfeldolidgodhgfnchoakdbol" target="_blank" rel="noopener noreferrer">Chrome에 무료로 추가 · 7일 Pro 체험</a>
+              <a class="btn btn-secondary" href="study.html">스터디 플레이그라운드 체험</a>
               <a class="btn btn-secondary" href="#pricing">요금제 보기</a>
             </div>
           </div>
 
           <p class="hero-editorial">
-            <span class="hero-editorial-strong">클릭·입력부터 마크다운 요약, 캔버스 작도까지 직접 실행합니다.</span>
-            <span class="hero-editorial-muted">결제·전송·삭제 앞에서는 항상 멈춰 확인을 기다립니다.</span>
+            <span class="hero-editorial-strong">학생들의 공부·과제·자료 조사·문서 작성부터 모든 웹 작업까지 대신 끝내주는 크롬 AI 친구예요.</span>
+            <span class="hero-editorial-muted">PDF·파일을 채팅창에 바로 건네고, 결제·전송·삭제 앞에서는 항상 멈춰 확인을 기다립니다.</span>
           </p>
         </div>
 
-        <!-- 3. Interactive baby-yogi-bot Live App Stage -->
+        <!-- 3. Interactive Pickle Live App Stage -->
         <div class="stage-shell" id="babyYogiStage">
           <div class="stage-topbar">
             <span class="chrome-dots"><i></i><i></i><i></i></span>
-            <span class="chrome-url">encyclopedia.example · Yogi v2.7 멀티 팀메이트 워크스페이스</span>
+            <span class="chrome-url">encyclopedia.example · Yogi v2.8 스터디 &amp; 웹 작업 공간</span>
             <span class="live-badge"><i></i>요기 프로모 필름</span>
           </div>
 
@@ -1314,36 +1316,36 @@
                 </svg>
                 <span class="stage-tab-meta">
                   <span>리서치 요기</span>
-                  <span class="stage-tab-sub">Markdown · History</span>
+                  <span class="stage-tab-sub">PDF 첨부 · 출처 요약</span>
                 </span>
               </button>
 
               <button type="button" class="stage-tab" role="tab" data-stage-tab="canvas" aria-selected="false">
                 <svg class="stage-pet-svg" width="32" height="32" viewBox="0 0 32 32" fill="none" aria-hidden="true">
-                  <path d="M16 4C20 4 22.5 6.8 22.5 9.8C25.5 9.8 28 12.2 28 16C28 19.8 25.5 22.2 22.5 22.2C22.5 25.2 20 28 16 28C12 28 9.5 25.2 9.5 22.2C6.5 22.2 4 19.8 4 16C4 12.2 6.5 9.8 9.5 9.8C9.5 6.8 12 4 16 4Z" fill="#4FBBA8"/>
-                  <g data-track-eyes><rect x="11.5" y="13.5" width="2.4" height="4.8" rx="1.2" fill="#131211"/><rect x="18.1" y="13.5" width="2.4" height="4.8" rx="1.2" fill="#131211"/></g>
+                  <path d="M16 4C20 4 22.5 6.8 22.5 9.8C25.5 9.8 28 12.2 28 16C28 19.8 25.5 22.2 22.5 22.2C22.5 25.2 20 28 16 28C12 28 9.5 25.2 9.5 22.2C6.5 22.2 4 19.8 4 16C4 12.2 6.5 9.8 9.5 9.8C9.5 6.8 12 4 16 4Z" fill="#4DC48E"/>
+                  <g data-track-eyes><rect x="11.5" y="13.5" width="2.4" height="4.8" rx="1.2" fill="#1F1F23"/><rect x="18.1" y="13.5" width="2.4" height="4.8" rx="1.2" fill="#1F1F23"/></g>
                 </svg>
                 <span class="stage-tab-meta">
                   <span>캔버스 요기</span>
-                  <span class="stage-tab-sub">draw_canvas · annotate</span>
+                  <span class="stage-tab-sub">그래프 · 도함수 작도</span>
                 </span>
               </button>
 
               <button type="button" class="stage-tab" role="tab" data-stage-tab="multitab" aria-selected="false">
                 <svg class="stage-pet-svg" width="32" height="32" viewBox="0 0 32 32" fill="none" aria-hidden="true">
-                  <rect x="4.5" y="4.5" width="23" height="23" rx="8.5" fill="#4080FF"/>
-                  <g data-track-eyes><rect x="11.5" y="13.5" width="2.4" height="4.8" rx="1.2" fill="#131211"/><rect x="18.1" y="13.5" width="2.4" height="4.8" rx="1.2" fill="#131211"/></g>
+                  <rect x="4.5" y="4.5" width="23" height="23" rx="8.5" fill="#4DA3FF"/>
+                  <g data-track-eyes><rect x="11.5" y="13.5" width="2.4" height="4.8" rx="1.2" fill="#1F1F23"/><rect x="18.1" y="13.5" width="2.4" height="4.8" rx="1.2" fill="#1F1F23"/></g>
                 </svg>
                 <span class="stage-tab-meta">
                   <span>멀티탭 요기</span>
-                  <span class="stage-tab-sub">2–6 Parallel Tabs</span>
+                  <span class="stage-tab-sub">과제 · 문서 자동 작성</span>
                 </span>
               </button>
 
               <button type="button" class="stage-tab" role="tab" data-stage-tab="voice" aria-selected="false">
                 <svg class="stage-pet-svg" width="32" height="32" viewBox="0 0 32 32" fill="none" aria-hidden="true">
-                  <path d="M5 18C5 10.2 9.8 5 16 5C22.2 5 27 10.2 27 18V23.5C27 25.4 25.4 27 23.5 27H8.5C6.6 27 5 25.4 5 23.5V18Z" fill="#F97316"/>
-                  <g data-track-eyes><rect x="11.5" y="13.5" width="2.4" height="4.8" rx="1.2" fill="#131211"/><rect x="18.1" y="13.5" width="2.4" height="4.8" rx="1.2" fill="#131211"/></g>
+                  <path d="M5 18C5 10.2 9.8 5 16 5C22.2 5 27 10.2 27 18V23.5C27 25.4 25.4 27 23.5 27H8.5C6.6 27 5 25.4 5 23.5V18Z" fill="#FF7A6B"/>
+                  <g data-track-eyes><rect x="11.5" y="13.5" width="2.4" height="4.8" rx="1.2" fill="#1F1F23"/><rect x="18.1" y="13.5" width="2.4" height="4.8" rx="1.2" fill="#1F1F23"/></g>
                 </svg>
                 <span class="stage-tab-meta">
                   <span>음성 요기</span>
@@ -1377,13 +1379,13 @@
 
     <div class="wrap"><div class="gb-divider"></div></div>
 
-    <!-- 4. Living 8-Pet Parade (Scroll Parallax + 16-Eye Tracking + Spring Bounce) -->
+    <!-- 4. Living 8-Pet Parade -->
     <section class="block" id="parade">
       <div class="wrap">
         <div class="sec-head" data-reveal>
           <div class="sec-eyebrow">Work with Yogi like a teammate</div>
-          <h2>여덟 빛깔 팀메이트가 화면 위에서 움직여요.</h2>
-          <p>커서를 따라 눈이 움직이는 살아 있는 동반자와 웹 작업을 끝내세요.</p>
+          <h2>여덟 빛깔 요기 친구들이 화면 위에서 움직여요.</h2>
+          <p>커서를 따라 눈이 움직이는 다정한 크롬 친구와 공부부터 웹 작업까지 한 번에 끝내세요.</p>
         </div>
 
         <div class="parade-stage" data-reveal>
@@ -1391,42 +1393,42 @@
             <!-- 1. Terracotta Cursor + Beret -->
             <button type="button" class="parade-pet" aria-label="Terracotta Cursor Yogi">
               <svg width="64" height="64" viewBox="0 0 32 32" fill="none">
-                <path d="M 6.2 5.0 C 5.2 4.6 4.4 5.4 4.8 6.4 L 11.4 26.2 C 11.9 27.5 13.7 27.6 14.4 26.4 L 17.6 19.8 C 18.0 19.0 18.7 18.4 19.6 18.0 L 26.4 14.9 C 27.7 14.3 27.6 12.4 26.3 11.9 Z" fill="#E06D53"/>
-                <g data-track-eyes><rect x="10.45" y="10.7" width="2.3" height="4.6" rx="1.15" fill="#131211"/><rect x="14.65" y="10.7" width="2.3" height="4.6" rx="1.15" fill="#131211"/></g>
+                <path d="M 6.2 5.0 C 5.2 4.6 4.4 5.4 4.8 6.4 L 11.4 26.2 C 11.9 27.5 13.7 27.6 14.4 26.4 L 17.6 19.8 C 18.0 19.0 18.7 18.4 19.6 18.0 L 26.4 14.9 C 27.7 14.3 27.6 12.4 26.3 11.9 Z" fill="#FF7A6B"/>
+                <g data-track-eyes><rect x="10.45" y="10.7" width="2.3" height="4.6" rx="1.15" fill="#1F1F23"/><rect x="14.65" y="10.7" width="2.3" height="4.6" rx="1.15" fill="#1F1F23"/></g>
                 <path d="M 5.6 7.6 C 4.6 3.2 15.4 1.6 19.0 6.2 C 19.4 7.8 8.0 8.4 5.6 7.6 Z" fill="#e11d48"/>
                 <path d="M 12.6 3.0 L 13.4 1.7" stroke="#9f1239" stroke-width="1.3" stroke-linecap="round"/>
               </svg>
               <span class="parade-shadow"></span>
             </button>
-            <!-- 2. Coral Orb + Bigger Glasses -->
+            <!-- 2. Coral Orb + Glasses -->
             <button type="button" class="parade-pet" aria-label="Coral Orb Yogi">
               <svg width="64" height="64" viewBox="0 0 32 32" fill="none">
-                <circle cx="16" cy="16" r="12" fill="#EF4444"/>
+                <circle cx="16" cy="16" r="12" fill="#EF5B6C"/>
                 <g data-yogi-gaze data-track-eyes>
                   <g data-yogi-eyes>
-                    <rect x="10.8" y="13.7" width="2.3" height="4.6" rx="1.15" fill="#131211"/>
-                    <rect x="18.9" y="13.7" width="2.3" height="4.6" rx="1.15" fill="#131211"/>
+                    <rect x="10.8" y="13.7" width="2.3" height="4.6" rx="1.15" fill="#1F1F23"/>
+                    <rect x="18.9" y="13.7" width="2.3" height="4.6" rx="1.15" fill="#1F1F23"/>
                   </g>
-                  <circle cx="11.95" cy="16" r="3.55" stroke="#131211" stroke-width="1.65" fill="rgba(255,255,255,0.22)"/>
-                  <circle cx="20.05" cy="16" r="3.55" stroke="#131211" stroke-width="1.65" fill="rgba(255,255,255,0.22)"/>
+                  <circle cx="11.95" cy="16" r="3.55" stroke="#1F1F23" stroke-width="1.65" fill="rgba(255,255,255,0.28)"/>
+                  <circle cx="20.05" cy="16" r="3.55" stroke="#1F1F23" stroke-width="1.65" fill="rgba(255,255,255,0.28)"/>
                   <path d="M 10.25 14.6 L 11.45 13.7" stroke="#ffffff" stroke-width="1.05" stroke-linecap="round" opacity="0.88"/>
                   <path d="M 18.35 14.6 L 19.55 13.7" stroke="#ffffff" stroke-width="1.05" stroke-linecap="round" opacity="0.88"/>
-                  <line x1="15.5" y1="16" x2="16.5" y2="16" stroke="#131211" stroke-width="1.65" stroke-linecap="round"/>
+                  <line x1="15.5" y1="16" x2="16.5" y2="16" stroke="#1F1F23" stroke-width="1.65" stroke-linecap="round"/>
                 </g>
               </svg>
               <span class="parade-shadow"></span>
             </button>
-            <!-- 3. Tangerine Bean + Sunglasses -->
-            <button type="button" class="parade-pet" aria-label="Tangerine Bean Yogi">
+            <!-- 3. Honey Bean + Sunglasses -->
+            <button type="button" class="parade-pet" aria-label="Honey Bean Yogi">
               <svg width="64" height="64" viewBox="0 0 32 32" fill="none">
                 <g transform="rotate(-14 16 16)">
-                  <rect x="6" y="4.5" width="20" height="23" rx="10" fill="#F97316"/>
+                  <rect x="6" y="4.5" width="20" height="23" rx="10" fill="#F5A64B"/>
                   <g data-track-eyes>
-                    <rect x="10.85" y="13.3" width="2.3" height="4.6" rx="1.15" fill="#131211"/>
-                    <rect x="18.85" y="13.3" width="2.3" height="4.6" rx="1.15" fill="#131211"/>
-                    <rect x="8.95" y="13.3" width="6.2" height="4.6" rx="1.6" fill="#131211" stroke="#131211" stroke-width="1.2"/>
-                    <rect x="16.85" y="13.3" width="6.2" height="4.6" rx="1.6" fill="#131211" stroke="#131211" stroke-width="1.2"/>
-                    <path d="M 15.15 15.2 L 16.85 15.2" stroke="#131211" stroke-width="1.5" stroke-linecap="round"/>
+                    <rect x="10.85" y="13.3" width="2.3" height="4.6" rx="1.15" fill="#1F1F23"/>
+                    <rect x="18.85" y="13.3" width="2.3" height="4.6" rx="1.15" fill="#1F1F23"/>
+                    <rect x="8.95" y="13.3" width="6.2" height="4.6" rx="1.6" fill="#1F1F23" stroke="#1F1F23" stroke-width="1.2"/>
+                    <rect x="16.85" y="13.3" width="6.2" height="4.6" rx="1.6" fill="#1F1F23" stroke="#1F1F23" stroke-width="1.2"/>
+                    <path d="M 15.15 15.2 L 16.85 15.2" stroke="#1F1F23" stroke-width="1.5" stroke-linecap="round"/>
                     <path d="M 10.25 14.7 L 11.55 13.8" stroke="#ffffff" stroke-width="1.0" stroke-linecap="round" opacity="0.55"/>
                     <path d="M 18.15 14.7 L 19.45 13.8" stroke="#ffffff" stroke-width="1.0" stroke-linecap="round" opacity="0.55"/>
                   </g>
@@ -1434,11 +1436,11 @@
               </svg>
               <span class="parade-shadow"></span>
             </button>
-            <!-- 4. Gold Dome + Crown -->
-            <button type="button" class="parade-pet" aria-label="Gold Dome Yogi">
+            <!-- 4. Butter Dome + Crown -->
+            <button type="button" class="parade-pet" aria-label="Butter Dome Yogi">
               <svg width="64" height="64" viewBox="0 0 32 32" fill="none">
-                <path d="M5 18C5 10.2 9.8 5 16 5C22.2 5 27 10.2 27 18V23.5C27 25.4 25.4 27 23.5 27H8.5C6.6 27 5 25.4 5 23.5V18Z" fill="#F59E0B"/>
-                <g data-track-eyes><rect x="11.5" y="13.6" width="2.4" height="4.8" rx="1.2" fill="#131211"/><rect x="18.1" y="13.6" width="2.4" height="4.8" rx="1.2" fill="#131211"/></g>
+                <path d="M5 18C5 10.2 9.8 5 16 5C22.2 5 27 10.2 27 18V23.5C27 25.4 25.4 27 23.5 27H8.5C6.6 27 5 25.4 5 23.5V18Z" fill="#F5C451"/>
+                <g data-track-eyes><rect x="11.5" y="13.6" width="2.4" height="4.8" rx="1.2" fill="#1F1F23"/><rect x="18.1" y="13.6" width="2.4" height="4.8" rx="1.2" fill="#1F1F23"/></g>
                 <path d="M 10.8 6.0 L 10.0 1.6 L 13.6 4.0 L 16 0.6 L 18.4 4.0 L 22.0 1.6 L 21.2 6.0 Z" fill="#f59e0b" stroke="#b45309" stroke-width="0.7" stroke-linejoin="round"/>
                 <path d="M 16 3.5 L 16.9 4.5 L 16 5.5 L 15.1 4.5 Z" fill="#fef08a"/>
               </svg>
@@ -1448,8 +1450,8 @@
             <button type="button" class="parade-pet" aria-label="Mint Bean Yogi">
               <svg width="64" height="64" viewBox="0 0 32 32" fill="none">
                 <g transform="rotate(12 16 16)">
-                  <rect x="6" y="4.5" width="20" height="23" rx="10" fill="#52C47C"/>
-                  <g data-track-eyes><rect x="11.6" y="13.3" width="2.3" height="4.6" rx="1.15" fill="#131211"/><rect x="18.1" y="13.3" width="2.3" height="4.6" rx="1.15" fill="#131211"/></g>
+                  <rect x="6" y="4.5" width="20" height="23" rx="10" fill="#4DC48E"/>
+                  <g data-track-eyes><rect x="11.6" y="13.3" width="2.3" height="4.6" rx="1.15" fill="#1F1F23"/><rect x="18.1" y="13.3" width="2.3" height="4.6" rx="1.15" fill="#1F1F23"/></g>
                 </g>
                 <path d="M 16 5.4 Q 15.6 2.8 16.4 1.2" stroke="#16a34a" stroke-width="1.6" stroke-linecap="round" fill="none"/>
                 <path d="M 16 2.3 C 12.4 0.2 11.4 3.2 15.8 3.2 Z" fill="#52c47c"/>
@@ -1460,8 +1462,8 @@
             <!-- 6. Seafoam Clover + Flower -->
             <button type="button" class="parade-pet" aria-label="Seafoam Clover Yogi">
               <svg width="64" height="64" viewBox="0 0 32 32" fill="none">
-                <path d="M16 4C20 4 22.5 6.8 22.5 9.8C25.5 9.8 28 12.2 28 16C28 19.8 25.5 22.2 22.5 22.2C22.5 25.2 20 28 16 28C12 28 9.5 25.2 9.5 22.2C6.5 22.2 4 19.8 4 16C4 12.2 6.5 9.8 9.5 9.8C9.5 6.8 12 4 16 4Z" fill="#4FBBA8"/>
-                <g data-track-eyes><rect x="11.5" y="13.6" width="2.4" height="4.8" rx="1.2" fill="#131211"/><rect x="18.1" y="13.6" width="2.4" height="4.8" rx="1.2" fill="#131211"/></g>
+                <path d="M16 4C20 4 22.5 6.8 22.5 9.8C25.5 9.8 28 12.2 28 16C28 19.8 25.5 22.2 22.5 22.2C22.5 25.2 20 28 16 28C12 28 9.5 25.2 9.5 22.2C6.5 22.2 4 19.8 4 16C4 12.2 6.5 9.8 9.5 9.8C9.5 6.8 12 4 16 4Z" fill="#38BFA7"/>
+                <g data-track-eyes><rect x="11.5" y="13.6" width="2.4" height="4.8" rx="1.2" fill="#1F1F23"/><rect x="18.1" y="13.6" width="2.4" height="4.8" rx="1.2" fill="#1F1F23"/></g>
                 <path d="M 23.0 4.0 C 24.4 4.0 24.4 6.2 23.0 6.6 C 21.6 6.2 21.6 4.0 23.0 4.0 Z" fill="#f472b6"/>
                 <path d="M 26.0 6.4 C 26.4 7.8 24.4 8.4 23.6 7.2 C 24.0 5.8 25.6 5.2 26.0 6.4 Z" fill="#f472b6"/>
                 <path d="M 24.8 10.0 C 23.6 10.6 22.6 9.0 23.2 7.8 C 24.4 7.8 25.6 9.0 24.8 10.0 Z" fill="#f472b6"/>
@@ -1471,11 +1473,11 @@
               </svg>
               <span class="parade-shadow"></span>
             </button>
-            <!-- 7. Cobalt Squircle + Headphones -->
-            <button type="button" class="parade-pet" aria-label="Cobalt Squircle Yogi">
+            <!-- 7. Sky Squircle + Headphones -->
+            <button type="button" class="parade-pet" aria-label="Sky Squircle Yogi">
               <svg width="64" height="64" viewBox="0 0 32 32" fill="none">
-                <rect x="4.5" y="4.5" width="23" height="23" rx="8.5" fill="#4080FF"/>
-                <g data-track-eyes><rect x="11.5" y="13.5" width="2.4" height="4.8" rx="1.2" fill="#131211"/><rect x="18.1" y="13.5" width="2.4" height="4.8" rx="1.2" fill="#131211"/></g>
+                <rect x="4.5" y="4.5" width="23" height="23" rx="8.5" fill="#4DA3FF"/>
+                <g data-track-eyes><rect x="11.5" y="13.5" width="2.4" height="4.8" rx="1.2" fill="#1F1F23"/><rect x="18.1" y="13.5" width="2.4" height="4.8" rx="1.2" fill="#1F1F23"/></g>
                 <path d="M 4.6 15.2 C 4.6 3.7 27.4 3.7 27.4 15.2" stroke="#27272a" stroke-width="1.9" stroke-linecap="round" fill="none"/>
                 <rect x="3.0" y="12.6" width="3.2" height="5.6" rx="1.6" fill="#27272a" stroke="#38bdf8" stroke-width="0.8"/>
                 <rect x="25.8" y="12.6" width="3.2" height="5.6" rx="1.6" fill="#27272a" stroke="#38bdf8" stroke-width="0.8"/>
@@ -1505,14 +1507,14 @@
       <div class="wrap">
         <div class="sec-head" data-reveal>
           <div class="sec-eyebrow">What Yogi can do</div>
-          <h2>화면 위에서 바로 움직이는 브라우저 AI.</h2>
-          <p>말로 부탁하면 커서·손그림·자막으로 즉시 실행해요.</p>
+          <h2>채팅하듯 말하면 화면 위에서 바로 끝내요.</h2>
+          <p>공부, 문서 초안, 강의자료 PDF 첨부, 그래프 작도, 실시간 음성까지 한 친구가 도와줘요.</p>
         </div>
 
         <div class="bento">
           <article class="bento-card" data-reveal>
-            <h3>고속 브라우저 실행</h3>
-            <p>직접 클릭·입력하고, Esc로 즉시 제어권을 되찾아요.</p>
+            <h3>고속 브라우저 실행과 안전한 멈춤</h3>
+            <p>페이지 이동·입력·클릭을 빠르게 처리하고, Esc나 중요한 확인 앞에서는 즉시 멈춰요.</p>
             <div class="bento-inner">
               <div class="bento-live-bar">
                 <span class="control-dot-badge">내가 제어 중</span>
@@ -1533,12 +1535,12 @@
           </article>
 
           <article class="bento-card" data-reveal>
-            <h3>마크다운 요약과 기록</h3>
-            <p>긴 페이지를 마크다운 표로 정리하고 이전 대화를 이어가요.</p>
+            <h3>파일 첨부와 자연스러운 이어말하기</h3>
+            <p>강의 PDF·문서·이미지를 채팅에 바로 올리고, 앞선 대화 맥락을 그대로 이어 질문하세요.</p>
             <div class="bento-inner">
               <div class="bento-live-bar">
-                <span class="mini-mock-url">encyclopedia.example</span>
-                <span class="mini-pill">Markdown</span>
+                <span class="mini-mock-url">lecture-week4.pdf</span>
+                <span class="mini-pill">PDF · DOCX · Image</span>
               </div>
               <div class="mini-md-rows" aria-hidden="true">
                 <div class="mini-md-row head"><span></span><span></span><span></span></div>
@@ -1549,41 +1551,41 @@
           </article>
 
           <article class="bento-card" data-reveal>
-            <h3>캔버스 작도와 화면 주석</h3>
-            <p>캔버스에 곡선을 그리고 핵심 위치에 원과 자막을 띄워요.</p>
+            <h3>그래프 작도와 화면 설명</h3>
+            <p>말로 설명하기 어려운 함수나 도함수 곡선도 캔버스 위에 직접 그리고 핵심 포인트를 짚어요.</p>
             <div class="bento-inner">
               <div class="bento-live-bar">
                 <span class="mini-pill">draw_canvas · annotate</span>
-                <span class="mini-mock-url">(-1, 2)</span>
+                <span class="mini-mock-url">f'(x) = 3x² − 3</span>
               </div>
               <div class="mini-canvas-box" aria-hidden="true">
                 <svg width="100%" height="58" viewBox="0 0 260 58" fill="none">
                   <line x1="12" y1="32" x2="248" y2="32" stroke="currentColor" opacity="0.14" stroke-width="1"/>
                   <line x1="130" y1="6" x2="130" y2="52" stroke="currentColor" opacity="0.14" stroke-width="1"/>
                   <path d="M 24 48 C 68 46, 78 12, 108 16 C 142 20, 162 46, 198 38 C 218 34, 230 18, 244 10" stroke="#885cf5" stroke-width="2.5" stroke-linecap="round"/>
-                  <circle cx="104" cy="16" r="8" stroke="#ef4444" stroke-width="2" fill="rgba(239,68,68,0.16)"/>
-                  <circle cx="104" cy="16" r="2.6" fill="#ef4444"/>
+                  <path d="M 48 12 Q 130 56 212 12" stroke="#34c759" stroke-width="2" stroke-dasharray="4 3" stroke-linecap="round"/>
+                  <circle cx="104" cy="16" r="7" stroke="#ff7a6b" stroke-width="2" fill="rgba(255,122,107,0.18)"/>
                 </svg>
               </div>
             </div>
           </article>
 
           <article class="bento-card" data-reveal>
-            <h3>실시간 음성과 멀티탭</h3>
-            <p>"요기야" 또는 Alt+Shift+V로 말하고, 최대 6탭을 동시에 실행해요.</p>
+            <h3>실시간 음성, 멀티탭, 로컬 Vault</h3>
+            <p>목소리 8종으로 대화하고, 최대 6탭 병렬 작업과 기기 내 암호화 로그인 제안까지 챙겨요.</p>
             <div class="bento-inner">
               <div class="bento-live-bar">
                 <span class="mini-wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
-                <span class="mini-pill">Alt+Shift+V</span>
+                <span class="mini-pill">Alt+Shift+V · AES-GCM</span>
               </div>
               <div class="mini-tab-dots">
                 <span class="mini-tab-swatches" aria-hidden="true">
                   <i style="background:#885cf5"></i>
-                  <i style="background:#4fbba8"></i>
-                  <i style="background:#4080ff"></i>
-                  <i style="background:#f97316"></i>
-                  <i style="background:#ef4444"></i>
-                  <i style="background:#f59e0b"></i>
+                  <i style="background:#4dc48e"></i>
+                  <i style="background:#4da3ff"></i>
+                  <i style="background:#f5a64b"></i>
+                  <i style="background:#ff7a6b"></i>
+                  <i style="background:#f5c451"></i>
                 </span>
                 <span class="mini-mock-url">2–6 Parallel Tabs</span>
               </div>
@@ -1595,13 +1597,13 @@
 
     <div class="wrap"><div class="gb-divider"></div></div>
 
-    <!-- 6. High-Contrast Before/After Workflow Cards -->
+    <!-- 6. Before/After Workflow Cards -->
     <section class="block" id="cases">
       <div class="wrap">
         <div class="sec-head" data-reveal>
           <div class="sec-eyebrow">Real Workflows</div>
-          <h2>반복 웹 작업이 이렇게 달라집니다.</h2>
-          <p>비교 조사, 캔버스 작도, 멀티탭 업무까지 차분하게 끝냅니다.</p>
+          <h2>공부부터 웹 업무까지 이렇게 달라집니다.</h2>
+          <p>자료 조사, 과제 문서 작성, 그래프 이해, 반복 입력까지 차분하게 끝냅니다.</p>
         </div>
 
         <div class="cases-grid">
@@ -1611,17 +1613,17 @@
                 <circle cx="16" cy="16" r="12" fill="#885CF5"/>
                 <g data-track-eyes><rect x="11.5" y="13.5" width="2.4" height="4.8" rx="1.2" fill="#FFFFFF"/><rect x="18.1" y="13.5" width="2.4" height="4.8" rx="1.2" fill="#FFFFFF"/></g>
               </svg>
-              <span class="mini-pill">리서치 · 비교 요약</span>
+              <span class="mini-pill">자료 조사 · 파일 첨부</span>
             </div>
-            <h3>여러 탭 비교를 한 표로.</h3>
+            <h3>강의자료와 웹 출처를 한 번에 정리.</h3>
             <div class="ba-stack">
               <div class="ba-box">
                 <div class="ba-label">Before</div>
-                <div class="ba-text">탭을 하나씩 오가며 직접 복사·붙여넣기</div>
+                <div class="ba-text">탭과 PDF를 오가며 직접 복사·붙여넣기</div>
               </div>
               <div class="ba-box after">
                 <div class="ba-label">After</div>
-                <div class="ba-text">요기가 탭을 돌며 비교표와 출처를 정리</div>
+                <div class="ba-text">요기가 첨부 파일과 웹 출처를 모아 표와 초안으로 정리</div>
               </div>
             </div>
           </article>
@@ -1629,8 +1631,8 @@
           <article class="case-card" data-reveal>
             <div class="case-top">
               <svg width="26" height="26" viewBox="0 0 32 32" fill="none" aria-hidden="true">
-                <path d="M16 4C20 4 22.5 6.8 22.5 9.8C25.5 9.8 28 12.2 28 16C28 19.8 25.5 22.2 22.5 22.2C22.5 25.2 20 28 16 28C12 28 9.5 25.2 9.5 22.2C6.5 22.2 4 19.8 4 16C4 12.2 6.5 9.8 9.5 9.8C9.5 6.8 12 4 16 4Z" fill="#4FBBA8"/>
-                <g data-track-eyes><rect x="11.5" y="13.5" width="2.4" height="4.8" rx="1.2" fill="#131211"/><rect x="18.1" y="13.5" width="2.4" height="4.8" rx="1.2" fill="#131211"/></g>
+                <path d="M16 4C20 4 22.5 6.8 22.5 9.8C25.5 9.8 28 12.2 28 16C28 19.8 25.5 22.2 22.5 22.2C22.5 25.2 20 28 16 28C12 28 9.5 25.2 9.5 22.2C6.5 22.2 4 19.8 4 16C4 12.2 6.5 9.8 9.5 9.8C9.5 6.8 12 4 16 4Z" fill="#4DC48E"/>
+                <g data-track-eyes><rect x="11.5" y="13.5" width="2.4" height="4.8" rx="1.2" fill="#1F1F23"/><rect x="18.1" y="13.5" width="2.4" height="4.8" rx="1.2" fill="#1F1F23"/></g>
               </svg>
               <span class="mini-pill">캔버스 · 학습 작도</span>
             </div>
@@ -1642,7 +1644,7 @@
               </div>
               <div class="ba-box after">
                 <div class="ba-label">After</div>
-                <div class="ba-text">곡선 직접 작도 + 극댓값 강조</div>
+                <div class="ba-text">도함수 곡선 직접 작도 + 극댓값 강조</div>
               </div>
             </div>
           </article>
@@ -1650,20 +1652,20 @@
           <article class="case-card" data-reveal>
             <div class="case-top">
               <svg width="26" height="26" viewBox="0 0 32 32" fill="none" aria-hidden="true">
-                <rect x="4.5" y="4.5" width="23" height="23" rx="8.5" fill="#4080FF"/>
-                <g data-track-eyes><rect x="11.5" y="13.5" width="2.4" height="4.8" rx="1.2" fill="#131211"/><rect x="18.1" y="13.5" width="2.4" height="4.8" rx="1.2" fill="#131211"/></g>
+                <rect x="4.5" y="4.5" width="23" height="23" rx="8.5" fill="#4DA3FF"/>
+                <g data-track-eyes><rect x="11.5" y="13.5" width="2.4" height="4.8" rx="1.2" fill="#1F1F23"/><rect x="18.1" y="13.5" width="2.4" height="4.8" rx="1.2" fill="#1F1F23"/></g>
               </svg>
-              <span class="mini-pill">멀티탭 · 안전 확인</span>
+              <span class="mini-pill">문서 작성 · 안전 확인</span>
             </div>
-            <h3>병렬은 빠르게, 민감 작업은 멈춤.</h3>
+            <h3>초안 작성부터 제출 전 확인까지.</h3>
             <div class="ba-stack">
               <div class="ba-box">
                 <div class="ba-label">Before</div>
-                <div class="ba-text">한 창씩 수동 반복 입력</div>
+                <div class="ba-text">빈 문서 앞에서 막막하고 반복 입력에 시간 소모</div>
               </div>
               <div class="ba-box after">
                 <div class="ba-label">After</div>
-                <div class="ba-text">최대 6탭 실행 · 결제 전 자동 대기</div>
+                <div class="ba-text">최대 6탭 동시 진행 · 전송과 결제 전 자동 대기</div>
               </div>
             </div>
           </article>
@@ -1711,13 +1713,13 @@
               <div class="ctrl-group-label">색상 팔레트</div>
               <div class="opt-row" id="lColorRow">
                 <button type="button" class="swatch-btn" data-l-color="#885cf5" style="background:#885cf5" aria-pressed="true" aria-label="Yogi Violet"></button>
-                <button type="button" class="swatch-btn" data-l-color="#52c47c" style="background:#52c47c" aria-pressed="false" aria-label="Mint"></button>
-                <button type="button" class="swatch-btn" data-l-color="#4080ff" style="background:#4080ff" aria-pressed="false" aria-label="Cobalt"></button>
-                <button type="button" class="swatch-btn" data-l-color="#1b1a18" style="background:#1b1a18" aria-pressed="false" aria-label="Obsidian"></button>
-                <button type="button" class="swatch-btn" data-l-color="#f97316" style="background:#f97316" aria-pressed="false" aria-label="Tangerine"></button>
-                <button type="button" class="swatch-btn" data-l-color="#ef4444" style="background:#ef4444" aria-pressed="false" aria-label="Coral"></button>
-                <button type="button" class="swatch-btn" data-l-color="#4fbba8" style="background:#4fbba8" aria-pressed="false" aria-label="Seafoam"></button>
-                <button type="button" class="swatch-btn" data-l-color="#f59e0b" style="background:#f59e0b" aria-pressed="false" aria-label="Gold"></button>
+                <button type="button" class="swatch-btn" data-l-color="#4dc48e" style="background:#4dc48e" aria-pressed="false" aria-label="Mint"></button>
+                <button type="button" class="swatch-btn" data-l-color="#4da3ff" style="background:#4da3ff" aria-pressed="false" aria-label="Sky"></button>
+                <button type="button" class="swatch-btn" data-l-color="#1f1f23" style="background:#1f1f23" aria-pressed="false" aria-label="Charcoal"></button>
+                <button type="button" class="swatch-btn" data-l-color="#f5a64b" style="background:#f5a64b" aria-pressed="false" aria-label="Amber"></button>
+                <button type="button" class="swatch-btn" data-l-color="#ff7a6b" style="background:#ff7a6b" aria-pressed="false" aria-label="Coral"></button>
+                <button type="button" class="swatch-btn" data-l-color="#38bfa7" style="background:#38bfa7" aria-pressed="false" aria-label="Teal"></button>
+                <button type="button" class="swatch-btn" data-l-color="#f5c451" style="background:#f5c451" aria-pressed="false" aria-label="Butter"></button>
                 <button type="button" class="swatch-btn" data-l-color="#d9468f" style="background:#d9468f" aria-pressed="false" aria-label="Rose"></button>
               </div>
             </div>
@@ -1763,7 +1765,7 @@
 
     <div class="wrap"><div class="gb-divider"></div></div>
 
-    <!-- 8. Dual KRW/USD Pricing with 2-Months-Free Annual Discount -->
+    <!-- 8. Dual KRW/USD Pricing -->
     <section class="block" id="pricing">
       <div class="wrap">
         <div class="sec-head" data-reveal>
@@ -1790,7 +1792,7 @@
           <article class="price-card">
             <div class="price-head">
               <span class="price-name">Free</span>
-              <span class="mini-pill" style="background:var(--elevated);color:var(--muted)">무료 시작</span>
+              <span class="mini-pill" style="background:var(--stage);color:var(--muted)">무료 시작</span>
             </div>
             <div class="price-val" id="lpFree">0원</div>
             <div class="price-savings" id="lpFreeSave" style="color:var(--muted);font-weight:500">매달 1일 초기화</div>
@@ -1849,12 +1851,138 @@
 
   <footer>
     <div class="wrap foot-inner">
-      <span>© Yogi · 크롬 AI 브라우저 동반자</span>
+      <span>© Yogi · 크롬 AI 브라우저 친구</span>
       <div class="foot-links">
+        <a href="study.html">스터디 플레이그라운드</a>
         <a href="https://chromewebstore.google.com/detail/klhgppkgfeldolidgodhgfnchoakdbol" target="_blank" rel="noopener noreferrer">Chrome 웹 스토어</a>
         <a href="privacy.html">개인정보처리방침</a>
-        <a href="/feedback" target="_blank" rel="noopener noreferrer">개선 의견</a>
+        <a href="https://yogi-yogi.vercel.app/feedback" target="_blank" rel="noopener noreferrer">개선 의견</a>
         <a href="https://github.com/HarryXDhoy/yogi" target="_blank" rel="noopener noreferrer">GitHub</a>
+      </div>
+    </div>
+
+    <!-- Interactive 5 Soft-3D Yogi Friends with Pointer-Tracking Eyes -->
+    <div class="footer-friends-wrap">
+      <div id="footerYogiFriends" aria-label="Yogi friends watching your pointer">
+        <!-- 1. Lavender Cursor Yogi -->
+        <button type="button" class="yogi-friend" aria-label="Lavender Cursor Yogi">
+          <svg width="68" height="68" viewBox="0 0 36 36" fill="none">
+            <defs>
+              <linearGradient id="fLavG" x1="6" y1="6" x2="30" y2="32" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#C8B6FF"/><stop offset="50%" stop-color="#885CF5"/><stop offset="100%" stop-color="#5F34C7"/>
+              </linearGradient>
+              <radialGradient id="fSheen" cx="12" cy="10" r="14" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#ffffff" stop-opacity="0.45"/><stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+              </radialGradient>
+            </defs>
+            <path d="M 7.8 7.0 C 6.6 6.5 5.6 7.5 6.1 8.7 L 13.5 31.0 C 14.1 32.5 16.1 32.6 16.9 31.2 L 20.5 23.8 C 21.0 22.9 21.8 22.2 22.8 21.8 L 30.4 18.2 C 31.9 17.5 31.8 15.4 30.3 14.8 Z" fill="url(#fLavG)"/>
+            <path d="M 7.8 7.0 C 6.6 6.5 5.6 7.5 6.1 8.7 L 13.5 31.0 C 14.1 32.5 16.1 32.6 16.9 31.2 L 20.5 23.8 C 21.0 22.9 21.8 22.2 22.8 21.8 L 30.4 18.2 C 31.9 17.5 31.8 15.4 30.3 14.8 Z" fill="url(#fSheen)"/>
+            <g data-friend-eyes>
+              <ellipse cx="13.2" cy="16.2" rx="2.3" ry="3.2" fill="#FFFFFF"/>
+              <ellipse cx="18.6" cy="16.2" rx="2.3" ry="3.2" fill="#FFFFFF"/>
+              <g data-friend-pupil>
+                <circle cx="13.2" cy="16.2" r="1.25" fill="#1F1F23"/>
+                <circle cx="18.6" cy="16.2" r="1.25" fill="#1F1F23"/>
+                <circle cx="13.7" cy="15.4" r="0.45" fill="#FFFFFF"/>
+                <circle cx="19.1" cy="15.4" r="0.45" fill="#FFFFFF"/>
+              </g>
+            </g>
+          </svg>
+        </button>
+
+        <!-- 2. Sky-Blue Round Dot -->
+        <button type="button" class="yogi-friend" aria-label="Sky-Blue Round Yogi">
+          <svg width="64" height="64" viewBox="0 0 36 36" fill="none">
+            <defs>
+              <linearGradient id="fSkyG" x1="6" y1="6" x2="30" y2="32" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#B6EBFF"/><stop offset="52%" stop-color="#4DA3FF"/><stop offset="100%" stop-color="#2974D6"/>
+              </linearGradient>
+            </defs>
+            <circle cx="18" cy="20" r="13.5" fill="url(#fSkyG)"/>
+            <circle cx="18" cy="20" r="13.5" fill="url(#fSheen)"/>
+            <ellipse cx="11.5" cy="22.8" rx="1.7" ry="0.9" fill="#FF9EBB" opacity="0.45"/>
+            <ellipse cx="24.5" cy="22.8" rx="1.7" ry="0.9" fill="#FF9EBB" opacity="0.45"/>
+            <g data-friend-eyes>
+              <ellipse cx="13.8" cy="19.4" rx="2.5" ry="3.3" fill="#FFFFFF"/>
+              <ellipse cx="22.2" cy="19.4" rx="2.5" ry="3.3" fill="#FFFFFF"/>
+              <g data-friend-pupil>
+                <circle cx="13.8" cy="19.4" r="1.35" fill="#1F1F23"/>
+                <circle cx="22.2" cy="19.4" r="1.35" fill="#1F1F23"/>
+                <circle cx="14.3" cy="18.6" r="0.45" fill="#FFFFFF"/>
+                <circle cx="22.7" cy="18.6" r="0.45" fill="#FFFFFF"/>
+              </g>
+            </g>
+          </svg>
+        </button>
+
+        <!-- 3. Mint Sage Buddy -->
+        <button type="button" class="yogi-friend" aria-label="Mint Sage Yogi">
+          <svg width="68" height="68" viewBox="0 0 36 36" fill="none">
+            <defs>
+              <linearGradient id="fMintG" x1="6" y1="6" x2="30" y2="32" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#B6F2D6"/><stop offset="52%" stop-color="#4DC48E"/><stop offset="100%" stop-color="#2C9B68"/>
+              </linearGradient>
+            </defs>
+            <path d="M18 6.5C22.4 6.5 25.2 9.6 25.2 12.9C28.5 12.9 31.5 15.6 31.5 19.8C31.5 24.0 28.5 26.8 25.2 26.8C25.2 30.1 22.4 33.2 18 33.2C13.6 33.2 10.8 30.1 10.8 26.8C7.5 26.8 4.5 24.0 4.5 19.8C4.5 15.6 7.5 12.9 10.8 12.9C10.8 9.6 13.6 6.5 18 6.5Z" fill="url(#fMintG)"/>
+            <path d="M18 6.5C22.4 6.5 25.2 9.6 25.2 12.9C28.5 12.9 31.5 15.6 31.5 19.8C31.5 24.0 28.5 26.8 25.2 26.8C25.2 30.1 22.4 33.2 18 33.2C13.6 33.2 10.8 30.1 10.8 26.8C7.5 26.8 4.5 24.0 4.5 19.8C4.5 15.6 7.5 12.9 10.8 12.9C10.8 9.6 13.6 6.5 18 6.5Z" fill="url(#fSheen)"/>
+            <g data-friend-eyes>
+              <ellipse cx="13.8" cy="19.6" rx="2.4" ry="3.2" fill="#FFFFFF"/>
+              <ellipse cx="22.2" cy="19.6" rx="2.4" ry="3.2" fill="#FFFFFF"/>
+              <g data-friend-pupil>
+                <circle cx="13.8" cy="19.6" r="1.3" fill="#1F1F23"/>
+                <circle cx="22.2" cy="19.6" r="1.3" fill="#1F1F23"/>
+                <circle cx="14.3" cy="18.8" r="0.45" fill="#FFFFFF"/>
+                <circle cx="22.7" cy="18.8" r="0.45" fill="#FFFFFF"/>
+              </g>
+            </g>
+          </svg>
+        </button>
+
+        <!-- 4. Coral Peach Star/Squircle -->
+        <button type="button" class="yogi-friend" aria-label="Coral Peach Yogi">
+          <svg width="64" height="64" viewBox="0 0 36 36" fill="none">
+            <defs>
+              <linearGradient id="fCoralG" x1="6" y1="6" x2="30" y2="32" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#FFD0BD"/><stop offset="52%" stop-color="#FF7A6B"/><stop offset="100%" stop-color="#DF5343"/>
+              </linearGradient>
+            </defs>
+            <rect x="5" y="7" width="26" height="26" rx="10" fill="url(#fCoralG)"/>
+            <rect x="5" y="7" width="26" height="26" rx="10" fill="url(#fSheen)"/>
+            <g data-friend-eyes>
+              <ellipse cx="13.8" cy="19.8" rx="2.4" ry="3.2" fill="#FFFFFF"/>
+              <ellipse cx="22.2" cy="19.8" rx="2.4" ry="3.2" fill="#FFFFFF"/>
+              <g data-friend-pupil>
+                <circle cx="13.8" cy="19.8" r="1.3" fill="#1F1F23"/>
+                <circle cx="22.2" cy="19.8" r="1.3" fill="#1F1F23"/>
+                <circle cx="14.3" cy="19.0" r="0.45" fill="#FFFFFF"/>
+                <circle cx="22.7" cy="19.0" r="0.45" fill="#FFFFFF"/>
+              </g>
+            </g>
+          </svg>
+        </button>
+
+        <!-- 5. Butter-Cream Squishy Dome -->
+        <button type="button" class="yogi-friend" aria-label="Butter-Cream Yogi">
+          <svg width="64" height="64" viewBox="0 0 36 36" fill="none">
+            <defs>
+              <linearGradient id="fButterG" x1="6" y1="6" x2="30" y2="32" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#FFF0B5"/><stop offset="52%" stop-color="#F5C451"/><stop offset="100%" stop-color="#D59A24"/>
+              </linearGradient>
+            </defs>
+            <path d="M5.5 21C5.5 11.8 11.1 6.5 18 6.5C24.9 6.5 30.5 11.8 30.5 21V29C30.5 31.2 28.7 33 26.5 33H9.5C7.3 33 5.5 31.2 5.5 29V21Z" fill="url(#fButterG)"/>
+            <path d="M5.5 21C5.5 11.8 11.1 6.5 18 6.5C24.9 6.5 30.5 11.8 30.5 21V29C30.5 31.2 28.7 33 26.5 33H9.5C7.3 33 5.5 31.2 5.5 29V21Z" fill="url(#fSheen)"/>
+            <g data-friend-eyes>
+              <ellipse cx="13.8" cy="20.2" rx="2.4" ry="3.2" fill="#FFFFFF"/>
+              <ellipse cx="22.2" cy="20.2" rx="2.4" ry="3.2" fill="#FFFFFF"/>
+              <g data-friend-pupil>
+                <circle cx="13.8" cy="20.2" r="1.3" fill="#1F1F23"/>
+                <circle cx="22.2" cy="20.2" r="1.3" fill="#1F1F23"/>
+                <circle cx="14.3" cy="19.4" r="0.45" fill="#FFFFFF"/>
+                <circle cx="22.7" cy="19.4" r="0.45" fill="#FFFFFF"/>
+              </g>
+            </g>
+          </svg>
+        </button>
       </div>
     </div>
   </footer>
@@ -1991,53 +2119,53 @@
         revealEls.forEach((el) => { el.dataset.reveal = 'visible'; });
       }
 
-      // Interactive baby-yogi-bot Live App Stage tabs
+      // Interactive Pickle Live App Stage tabs
       const STAGE_THREADS = {
         research: {
           ko: {
-            title: '리서치 요기 · 모두의 백과 비교표 요약',
-            desc: '검색 입력 → 비교표 추출 → 마크다운 표와 복사 버튼까지 정리했어요.',
-            badge: '완료 · 마크다운 표',
+            title: '리서치 요기 · 강의 PDF 첨부 및 출처 정리',
+            desc: '채팅창에 PDF나 문서를 올리면 핵심을 읽고 웹 출처와 함께 정리해 드려요.',
+            badge: '완료 · 출처 요약',
           },
           en: {
-            title: 'Research Yogi · Open Encyclopedia Summary',
-            desc: 'Searched, extracted key traits, and rendered a clean Markdown table with 1-click Copy.',
-            badge: 'Done · Markdown table',
+            title: 'Research Yogi · Lecture PDF & Cited Summary',
+            desc: 'Drop PDFs or docs right into chat—Yogi reads them and pulls cited web context.',
+            badge: 'Done · Cited summary',
           },
         },
         canvas: {
           ko: {
-            title: '캔버스 요기 · 지오지브라 삼차함수 곡선 작도',
-            desc: '캔버스 위에서 부드러운 함수 곡선을 직접 그리고 극댓값 (-1, 2)을 코랄 원으로 짚었어요.',
+            title: '캔버스 요기 · 삼차함수 그래프 설명 & 도함수 작도',
+            desc: 'f(x) = x³ − 3x 그래프 위에 도함수 f\'(x) = 3x² − 3 곡선과 극값 지점을 직접 그려요.',
             badge: 'draw_canvas · annotate',
           },
           en: {
-            title: 'Canvas Yogi · Direct Math Curve Plotting',
-            desc: 'Plotted the smooth cubic curve directly on <canvas> and circled the local max (-1, 2).',
+            title: 'Canvas Yogi · Live Derivative Sketching',
+            desc: 'Sketches f\'(x) = 3x² − 3 directly on the graph canvas with critical point callouts.',
             badge: 'draw_canvas · annotate',
           },
         },
         multitab: {
           ko: {
-            title: '멀티탭 요기 · 최대 6탭 병렬 작업 + 안전 일시정지',
-            desc: '여러 탭에서 동시에 자료를 모으고, 결제·전송·삭제 앞에서는 항상 확인 카드를 띄워요.',
+            title: '멀티탭 요기 · 과제 초안 작성 + 최대 6탭 병렬 처리',
+            desc: '과제 안내를 읽고 문서 초안을 작성하며, 제출·결제 앞에서는 항상 멈춰 확인을 기다려요.',
             badge: '2–6 Tabs · Safety Guard',
           },
           en: {
-            title: 'Multi-Tab Yogi · Up to 6 Parallel Tabs + Safety Guard',
-            desc: 'Runs parallel tabs cleanly while pausing before payments, sends, or deletions.',
+            title: 'Multi-Tab Yogi · Assignment Drafting + Safety Guard',
+            desc: 'Reads assignment briefs, drafts docs, and always pauses before sending or submitting.',
             badge: '2–6 Tabs · Safety Guard',
           },
         },
         voice: {
           ko: {
-            title: '음성 요기 · "요기야" 호출 대기 & Alt+Shift+V 실시간 음성',
-            desc: '"요기야"라고 부르거나 단축키를 눌러 바로 말하고, 말하는 중간에 자연스럽게 끼어들 수 있어요.',
+            title: '음성 요기 · 8가지 목소리 컬러 & 실시간 대화',
+            desc: '"요기야" 또는 Alt+Shift+V로 바로 말하고, 중간에 자연스럽게 말을 끊을 수 있어요.',
             badge: '"요기야" · Alt+Shift+V',
           },
           en: {
-            title: 'Voice Yogi · "Hey Yogi" Wake Word & Alt+Shift+V Live Voice',
-            desc: 'Say "Hey Yogi" hands-free or press Alt+Shift+V to speak naturally and interrupt mid-sentence.',
+            title: 'Voice Yogi · 8 Distinct Voices & Live Voice',
+            desc: 'Say "Hey Yogi" or press Alt+Shift+V to speak naturally and interrupt anytime.',
             badge: '"Hey Yogi" · Alt+Shift+V',
           },
         },
@@ -2060,8 +2188,8 @@
       stageTabs.forEach((btn) => btn.addEventListener('click', () => selectStageTab(btn.dataset.stageTab)));
       selectStageTab('research');
 
-      // 8-Pet Parade hover/click spring bounce
-      document.querySelectorAll('.parade-pet').forEach((pet) => {
+      // Parade & Footer Yogi Friends spring bounce
+      document.querySelectorAll('.parade-pet, .yogi-friend').forEach((pet) => {
         pet.addEventListener('click', () => {
           pet.dataset.bounced = 'false';
           void pet.offsetWidth;
@@ -2069,7 +2197,7 @@
         });
       });
 
-      // Living Eye Tracking + Natural Blinking across ALL [data-track-eyes] groups (16+ eyes!)
+      // Living Eye Tracking (Parade + Footer Yogi Friends) via single rAF-throttled pointermove
       function updateAllEyes(clientX, clientY) {
         if (reduceMotion) return;
         const groups = document.querySelectorAll('[data-track-eyes]');
@@ -2088,26 +2216,45 @@
           const oy = (dy / dist) * 1.8 * scale;
           g.style.transform = `translate(${ox.toFixed(2)}px, ${oy.toFixed(2)}px)`;
         }
+
+        const pupils = document.querySelectorAll('#footerYogiFriends [data-friend-pupil]');
+        for (const p of pupils) {
+          const svg = p.ownerSVGElement;
+          if (!svg) continue;
+          const r = svg.getBoundingClientRect();
+          if (r.width === 0 || r.bottom < -60 || r.top > window.innerHeight + 60) continue;
+          const cx = r.left + r.width * 0.5;
+          const cy = r.top + r.height * 0.52;
+          const dx = clientX - cx;
+          const dy = clientY - cy;
+          const dist = Math.hypot(dx, dy) || 1;
+          const maxOffset = 3.5;
+          const scale = Math.min(1, dist / 160);
+          const ox = (dx / dist) * maxOffset * scale;
+          const oy = (dy / dist) * (maxOffset * 0.8) * scale;
+          p.style.transform = `translate(${ox.toFixed(2)}px, ${oy.toFixed(2)}px)`;
+        }
       }
 
       let eyeRaf = false;
-      let lastMouse = { x: window.innerWidth * 0.5, y: window.innerHeight * 0.4 };
-      window.addEventListener('mousemove', (e) => {
-        lastMouse = { x: e.clientX, y: e.clientY };
+      let lastPointer = { x: window.innerWidth * 0.5, y: window.innerHeight * 0.4 };
+      window.addEventListener('pointermove', (e) => {
+        lastPointer = { x: e.clientX, y: e.clientY };
         if (!eyeRaf) {
           eyeRaf = true;
           requestAnimationFrame(() => {
             eyeRaf = false;
-            updateAllEyes(lastMouse.x, lastMouse.y);
+            updateAllEyes(lastPointer.x, lastPointer.y);
           });
         }
       }, { passive: true });
 
+      // Staggered natural blinking across parade & #footerYogiFriends
       setInterval(() => {
         if (reduceMotion || document.hidden) return;
-        const groups = [...document.querySelectorAll('[data-track-eyes]')];
-        if (!groups.length) return;
-        const pick = groups[Math.floor(Math.random() * groups.length)];
+        const targets = [...document.querySelectorAll('[data-track-eyes], #footerYogiFriends [data-friend-eyes]')];
+        if (!targets.length) return;
+        const pick = targets[Math.floor(Math.random() * targets.length)];
         const innerEyes = pick.querySelector('[data-yogi-eyes]');
         if (innerEyes && innerEyes.dataset.skipBlink === 'true') return;
         const blinkTarget = innerEyes || pick;
@@ -2118,9 +2265,9 @@
         setTimeout(() => {
           blinkTarget.style.transform = prev;
         }, 125);
-      }, 1700);
+      }, 1450);
 
-      // Interactive 6-Shape Dots Character Preview (matches YogiPetRenderer v2.5)
+      // Interactive 6-Shape Dots Character Preview (matches YogiPetRenderer)
       const charState = { shape: 'cursor', color: '#885cf5', eyes: 'classic', acc: 'none', state: 'idle' };
       const previewEl = document.getElementById('landingCharPreview');
       const labelEl = document.getElementById('landingCharLabel');
@@ -2137,9 +2284,9 @@
       function renderLandingChar() {
         const col = charState.color;
         const lum = hexLuminance(col);
-        const eyeFill = lum >= 0.25 ? '#131211' : '#ffffff';
+        const eyeFill = lum >= 0.25 ? '#1f1f23' : '#ffffff';
         const isDarkBody = lum < 0.08;
-        const rim = isDarkBody ? '#e8e6e1' : '#131211';
+        const rim = isDarkBody ? '#e8e6e1' : '#1f1f23';
 
         let body = '';
         if (charState.shape === 'orb' || charState.shape === 'dot') {
@@ -2153,7 +2300,7 @@
         } else if (charState.shape === 'dome') {
           body = `<path d="M5 18C5 10.2 9.8 5 16 5C22.2 5 27 10.2 27 18V23.5C27 25.4 25.4 27 23.5 27H8.5C6.6 27 5 25.4 5 23.5V18Z" fill="${col}"/>`;
         } else {
-          body = `<defs><radialGradient id="studioSheen" cx="8.5" cy="7.5" r="14" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#ffffff" stop-opacity="0.28"/><stop offset="100%" stop-color="#ffffff" stop-opacity="0"/></radialGradient></defs><path d="M 6.2 5.0 C 5.2 4.6 4.4 5.4 4.8 6.4 L 11.4 26.2 C 11.9 27.5 13.7 27.6 14.4 26.4 L 17.6 19.8 C 18.0 19.0 18.7 18.4 19.6 18.0 L 26.4 14.9 C 27.7 14.3 27.6 12.4 26.3 11.9 Z" fill="${col}"/><path d="M 6.2 5.0 C 5.2 4.6 4.4 5.4 4.8 6.4 L 11.4 26.2 C 11.9 27.5 13.7 27.6 14.4 26.4 L 17.6 19.8 C 18.0 19.0 18.7 18.4 19.6 18.0 L 26.4 14.9 C 27.7 14.3 27.6 12.4 26.3 11.9 Z" fill="url(#studioSheen)"/>`;
+          body = `<defs><radialGradient id="studioSheen" cx="8.5" cy="7.5" r="14" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#ffffff" stop-opacity="0.34"/><stop offset="100%" stop-color="#ffffff" stop-opacity="0"/></radialGradient></defs><path d="M 6.2 5.0 C 5.2 4.6 4.4 5.4 4.8 6.4 L 11.4 26.2 C 11.9 27.5 13.7 27.6 14.4 26.4 L 17.6 19.8 C 18.0 19.0 18.7 18.4 19.6 18.0 L 26.4 14.9 C 27.7 14.3 27.6 12.4 26.3 11.9 Z" fill="${col}"/><path d="M 6.2 5.0 C 5.2 4.6 4.4 5.4 4.8 6.4 L 11.4 26.2 C 11.9 27.5 13.7 27.6 14.4 26.4 L 17.6 19.8 C 18.0 19.0 18.7 18.4 19.6 18.0 L 26.4 14.9 C 27.7 14.3 27.6 12.4 26.3 11.9 Z" fill="url(#studioSheen)"/>`;
         }
 
         const cxL = charState.shape === 'cursor' ? 11.6 : (charState.shape === 'dome' ? 12.5 : 12.6);
@@ -2187,7 +2334,7 @@
           const lensW = 6.2;
           const lensH = 4.6;
           const lensTop = cy - lensH / 2;
-          gazeAcc = `<rect x="${gCxL - lensW / 2}" y="${lensTop}" width="${lensW}" height="${lensH}" rx="1.6" fill="#131211" stroke="${rim}" stroke-width="1.2"/><rect x="${gCxR - lensW / 2}" y="${lensTop}" width="${lensW}" height="${lensH}" rx="1.6" fill="#131211" stroke="${rim}" stroke-width="1.2"/><path d="M ${gCxL + lensW / 2} ${cy - 0.4} L ${gCxR - lensW / 2} ${cy - 0.4}" stroke="${rim}" stroke-width="1.5" stroke-linecap="round"/><path d="M ${gCxL - 1.8} ${cy - 0.9} L ${gCxL - 0.5} ${cy - 1.8}" stroke="#ffffff" stroke-width="1.0" stroke-linecap="round" opacity="0.55"/><path d="M ${gCxR - 1.8} ${cy - 0.9} L ${gCxR - 0.5} ${cy - 1.8}" stroke="#ffffff" stroke-width="1.0" stroke-linecap="round" opacity="0.55"/>`;
+          gazeAcc = `<rect x="${gCxL - lensW / 2}" y="${lensTop}" width="${lensW}" height="${lensH}" rx="1.6" fill="#1f1f23" stroke="${rim}" stroke-width="1.2"/><rect x="${gCxR - lensW / 2}" y="${lensTop}" width="${lensW}" height="${lensH}" rx="1.6" fill="#1f1f23" stroke="${rim}" stroke-width="1.2"/><path d="M ${gCxL + lensW / 2} ${cy - 0.4} L ${gCxR - lensW / 2} ${cy - 0.4}" stroke="${rim}" stroke-width="1.5" stroke-linecap="round"/><path d="M ${gCxL - 1.8} ${cy - 0.9} L ${gCxL - 0.5} ${cy - 1.8}" stroke="#ffffff" stroke-width="1.0" stroke-linecap="round" opacity="0.55"/><path d="M ${gCxR - 1.8} ${cy - 0.9} L ${gCxR - 0.5} ${cy - 1.8}" stroke="#ffffff" stroke-width="1.0" stroke-linecap="round" opacity="0.55"/>`;
         } else if (charState.acc === 'sprout') {
           const cx = charState.shape === 'cursor' ? 9.6 : 16;
           const baseY = charState.shape === 'cursor' ? 6.2 : 5.4;
@@ -2201,7 +2348,7 @@
         } else if (charState.acc === 'cap') {
           const x = charState.shape === 'cursor' ? 8 : 8.5;
           const y = charState.shape === 'cursor' ? 6.5 : 5.5;
-          const capFill = isDarkBody ? '#4b5563' : '#1b1a18';
+          const capFill = isDarkBody ? '#4b5563' : '#1f1f23';
           otherAcc = `<path d="M ${x} ${y + 3} C ${x + 1.5} ${y - 2} ${x + 13} ${y - 2} ${x + 14.5} ${y + 3} Z" fill="${capFill}"/><path d="M ${x - 1} ${y + 3} L ${x + 17.5} ${y + 3}" stroke="${capFill}" stroke-width="2" stroke-linecap="round"/>`;
         } else if (charState.acc === 'sparkles') {
           otherAcc = `<path d="M 25.5 4 L 26.3 6.2 L 28.5 7 L 26.3 7.8 L 25.5 10 L 24.7 7.8 L 22.5 7 L 24.7 6.2 Z" fill="#f59e0b"/><path d="M 5.6 21.8 L 6.2 23.4 L 7.8 24.0 L 6.2 24.6 L 5.6 26.2 L 5.0 24.6 L 3.4 24.0 L 5.0 23.4 Z" fill="#38bdf8"/>`;
@@ -2266,7 +2413,7 @@
       }));
       renderLandingChar();
 
-      // Dual KRW/USD Pricing Toggle with 2-Months-Free Strikethrough & Savings Callout
+      // Dual KRW/USD Pricing Toggle
       const t = (ko) => (typeof globalThis.YogiSiteText === 'function' ? globalThis.YogiSiteText(ko) : ko);
       let pCurr = isEn() ? 'USD' : 'KRW';
       let pCurrManual = false;

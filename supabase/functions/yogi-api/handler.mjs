@@ -22,6 +22,7 @@ import {
 } from './billing.mjs';
 import {
   countAndBoundStep,
+  estimateWebSearchInputTokens,
   runAgentStep,
   runCodeInterpreter,
   runImageGeneration,
@@ -32,8 +33,17 @@ import { mintRealtimeSession, runVoicePreview } from './realtime.mjs';
 
 const EXTENSION_ORIGIN = 'chrome-extension://pkdhonmhnimkehmfdklgkgjieaeiiolc';
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const MAX_REQUEST_BYTES = 1_536 * 1024;
+const MAX_REQUEST_BYTES = 8 * 1024 * 1024;
 const MAX_SCREENSHOT_B64 = 1_200_000;
+const MAX_SITE_MEMORY_CHARS = 600;
+const MAX_ATTACHMENTS = 3;
+const MAX_ATTACHMENT_NAME_CHARS = 140;
+const MAX_ATTACHMENT_TEXT_CHARS = 18_000;
+const MAX_ATTACHMENT_IMAGE_B64 = 1_800_000;
+const MAX_ATTACHMENT_PDF_B64 = 4_200_000;
+const MAX_COMBINED_BINARY_B64 = 4_500_000;
+const ATTACHMENT_IMAGE_DATA_URL_RE = /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/]+=*)$/;
+const ATTACHMENT_PDF_DATA_URL_RE = /^data:application\/pdf;base64,([A-Za-z0-9+/]+=*)$/;
 const FEATURE_QUOTA_NAMES = new Set(['background_task', 'light_file', 'rich_file', 'image_generation']);
 const IMAGE_SIZES = new Set(['1024x1024', '1536x1024', '1024x1536']);
 const IMAGE_QUALITIES = new Set(['low', 'medium', 'high', 'auto']);
@@ -183,6 +193,206 @@ function sanitizeVaultMatches(raw) {
   return out;
 }
 
+function scrubSiteMemoryText(raw) {
+  return String(raw || '')
+    .replace(/[\r\n\u0000-\u001F\u007F]+/g, ' ')
+    .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[redacted]')
+    .replace(/\bBearer\s+[A-Za-z0-9._~+/-]+=*/gi, 'Bearer [redacted]')
+    .replace(/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{4,}/g, '[redacted]')
+    .replace(/\bsk-(?:proj-|svcacct-|admin-)?[A-Za-z0-9_-]{12,}/g, '[redacted]')
+    .replace(/\b(?:gh[pousr]_[A-Za-z0-9_]{12,}|github_pat_[A-Za-z0-9_]{16,}|sb_secret_[A-Za-z0-9_-]{10,})/g, '[redacted]')
+    .replace(/(?:["']?\b(?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?token|refresh[_-]?token)\b["']?)\s*[:=]\s*(?:"[^"]*"|'[^']*'|[^\s,;}\]]+)/gi, '[redacted]')
+    .trim();
+}
+
+function sanitizeSiteMemory(raw) {
+  if (raw === undefined || raw === null || raw === '') return null;
+  if (typeof raw === 'string') {
+    const cleaned = scrubSiteMemoryText(raw).slice(0, MAX_SITE_MEMORY_CHARS);
+    return cleaned || null;
+  }
+  if (typeof raw !== 'object' || Array.isArray(raw)) return null;
+
+  const host = typeof raw.host === 'string' ? scrubSiteMemoryText(raw.host).slice(0, 120) : '';
+  const landmarks = Array.isArray(raw.landmarks)
+    ? raw.landmarks
+      .slice(0, 6)
+      .filter((l) => l && typeof l === 'object' && !Array.isArray(l))
+      .map((l) => ({
+        ...(typeof l.label === 'string' && l.label.trim() ? { label: scrubSiteMemoryText(l.label).slice(0, 60) } : {}),
+        ...(typeof l.role === 'string' && l.role.trim() ? { role: scrubSiteMemoryText(l.role).slice(0, 30) } : {}),
+        ...(typeof l.effectHint === 'string' && l.effectHint.trim() ? { effectHint: scrubSiteMemoryText(l.effectHint).slice(0, 30) } : {}),
+        ...(typeof l.pathPattern === 'string' && l.pathPattern.trim() ? { pathPattern: scrubSiteMemoryText(l.pathPattern).slice(0, 80) } : {}),
+      }))
+      .filter((l) => Object.keys(l).length > 0)
+    : [];
+  const workflows = Array.isArray(raw.workflows)
+    ? raw.workflows
+      .slice(0, 4)
+      .filter((w) => w && typeof w === 'object' && !Array.isArray(w))
+      .map((w) => ({
+        ...(typeof w.goalKind === 'string' && w.goalKind.trim() ? { goalKind: scrubSiteMemoryText(w.goalKind).slice(0, 40) } : {}),
+        ...(typeof w.summary === 'string' && w.summary.trim() ? { summary: scrubSiteMemoryText(w.summary).slice(0, 140) } : {}),
+        ...(Number.isFinite(w.hits) && w.hits >= 0 ? { hits: Math.min(9999, Math.floor(w.hits)) } : {}),
+      }))
+      .filter((w) => Object.keys(w).length > 0)
+    : [];
+
+  if (!host && !landmarks.length && !workflows.length) return null;
+  const out = {
+    ...(host ? { host } : {}),
+    ...(landmarks.length ? { landmarks } : {}),
+    ...(workflows.length ? { workflows } : {}),
+  };
+  while (JSON.stringify(out).length > MAX_SITE_MEMORY_CHARS) {
+    if (Array.isArray(out.workflows) && out.workflows.length > 0) {
+      out.workflows.pop();
+      if (out.workflows.length === 0) delete out.workflows;
+    } else if (Array.isArray(out.landmarks) && out.landmarks.length > 0) {
+      out.landmarks.pop();
+      if (out.landmarks.length === 0) delete out.landmarks;
+    } else if (out.host && out.host.length > 64) {
+      out.host = out.host.slice(0, 64);
+    } else {
+      return null;
+    }
+  }
+  return out;
+}
+
+function sanitizeAttachments(raw, { allowPdfBinary = true, maxItems = MAX_ATTACHMENTS } = {}) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  let totalBinaryB64 = 0;
+  let pdfBinaryCount = 0;
+
+  for (const item of raw.slice(0, maxItems)) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    if (!['text', 'image', 'pdf'].includes(item.kind)) continue;
+    const kind = item.kind;
+    const name = typeof item.name === 'string' && item.name.trim()
+      ? item.name.replace(/[\r\n\u0000-\u001F\u007F]+/g, ' ').trim().slice(0, MAX_ATTACHMENT_NAME_CHARS)
+      : (kind === 'pdf' ? 'document.pdf' : (kind === 'image' ? 'image.png' : 'attachment.txt'));
+
+    const entry = { kind, name };
+    if (typeof item.id === 'string' && item.id.trim()) {
+      entry.id = item.id.trim().slice(0, 64);
+    }
+    if (typeof item.mimeType === 'string' && item.mimeType.trim()) {
+      entry.mimeType = item.mimeType.trim().slice(0, 100);
+    }
+    const sizeBytes = sanitizeBoundedNonNegativeInt(item.sizeBytes, 50_000_000);
+    if (sizeBytes !== null) entry.sizeBytes = sizeBytes;
+    if (typeof item.summary === 'string' && item.summary.trim()) {
+      entry.summary = item.summary.replace(/[\r\n\u0000-\u001F\u007F]+/g, ' ').trim().slice(0, 400);
+    }
+
+    if (kind === 'text') {
+      if (typeof item.text === 'string') {
+        entry.text = item.text
+          .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '')
+          .slice(0, MAX_ATTACHMENT_TEXT_CHARS);
+      }
+      if (entry.text !== undefined || entry.summary) {
+        out.push(entry);
+      }
+      continue;
+    }
+
+    if (kind === 'image') {
+      if (item.dataUrl !== undefined && item.dataUrl !== null && item.dataUrl !== '') {
+        if (typeof item.dataUrl !== 'string') {
+          throw problem(400, 'invalid', '첨부 이미지 형식이 올바르지 않아요.');
+        }
+        const trimmedUrl = item.dataUrl.trim();
+        const m = ATTACHMENT_IMAGE_DATA_URL_RE.exec(trimmedUrl);
+        if (!m || m[2].length < 4) {
+          throw problem(400, 'invalid', '첨부 이미지 형식이 올바르지 않아요.');
+        }
+        if (m[2].length > MAX_ATTACHMENT_IMAGE_B64) {
+          throw problem(413, 'invalid', '첨부 이미지 크기가 허용 범위를 초과했어요.');
+        }
+        totalBinaryB64 += m[2].length;
+        if (totalBinaryB64 > MAX_COMBINED_BINARY_B64) {
+          throw problem(413, 'invalid', '첨부 파일 전체 크기가 허용 범위를 초과했어요.');
+        }
+        entry.dataUrl = trimmedUrl;
+      }
+      if (entry.dataUrl || entry.summary || entry.name) {
+        out.push(entry);
+      }
+      continue;
+    }
+
+    if (kind === 'pdf') {
+      if (typeof item.text === 'string' && item.text.trim()) {
+        entry.text = item.text
+          .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '')
+          .slice(0, MAX_ATTACHMENT_TEXT_CHARS);
+      }
+      if (allowPdfBinary && item.dataUrl !== undefined && item.dataUrl !== null && item.dataUrl !== '') {
+        if (typeof item.dataUrl !== 'string') {
+          throw problem(400, 'invalid', '첨부 PDF 형식이 올바르지 않아요.');
+        }
+        const trimmedUrl = item.dataUrl.trim();
+        const m = ATTACHMENT_PDF_DATA_URL_RE.exec(trimmedUrl);
+        if (!m || m[1].length < 4) {
+          throw problem(400, 'invalid', '첨부 PDF 형식이 올바르지 않아요.');
+        }
+        if (m[1].length > MAX_ATTACHMENT_PDF_B64) {
+          throw problem(413, 'invalid', '첨부 PDF 크기가 허용 범위를 초과했어요.');
+        }
+        pdfBinaryCount += 1;
+        if (pdfBinaryCount > 1) {
+          throw problem(413, 'invalid', 'PDF 파일은 한 번에 최대 1개까지 첨부할 수 있어요.');
+        }
+        totalBinaryB64 += m[1].length;
+        if (totalBinaryB64 > MAX_COMBINED_BINARY_B64) {
+          throw problem(413, 'invalid', '첨부 파일 전체 크기가 허용 범위를 초과했어요.');
+        }
+        entry.dataUrl = trimmedUrl;
+      }
+      if (entry.dataUrl || entry.text || entry.summary) {
+        out.push(entry);
+      }
+    }
+  }
+  return out;
+}
+
+function buildAttachmentTextExcerpts(attachments, maxChars = 3000) {
+  if (!Array.isArray(attachments) || attachments.length === 0) return '';
+  const chunks = [];
+  for (const att of attachments) {
+    const body = att.text || att.summary || '';
+    if (!body) continue;
+    chunks.push(`[${att.name}]\n${body}`);
+  }
+  return chunks.join('\n\n').slice(0, maxChars);
+}
+
+function sanitizeWebSearchHistory(raw) {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .slice(-8)
+    .filter((m) => m && typeof m.text === 'string' && m.text.trim())
+    .map((m) => ({
+      role: m.role === 'user' ? 'user' : 'agent',
+      text: String(m.text)
+        .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '')
+        .trim()
+        .slice(0, 800),
+    }));
+}
+
+function sanitizeAttachmentsContext(raw) {
+  if (typeof raw !== 'string') return '';
+  return raw
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '')
+    .trim()
+    .slice(0, 3000);
+}
+
 function validateObservation(obs) {
   if (!obs || typeof obs !== 'object' || Array.isArray(obs)) {
     throw problem(400, 'invalid', '현재 화면 정보가 누락되었어요.');
@@ -199,11 +409,11 @@ function validateObservation(obs) {
   const userAnswers = Array.isArray(obs.userAnswers) ? obs.userAnswers.slice(-8) : [];
   const conversationHistory = Array.isArray(obs.conversationHistory)
     ? obs.conversationHistory
-      .slice(-12)
+      .slice(-16)
       .filter((m) => m && typeof m.text === 'string' && m.text.trim())
       .map((m) => ({
         role: m.role === 'user' ? 'user' : 'agent',
-        text: String(m.text).trim().slice(0, 800),
+        text: String(m.text).trim().slice(0, 1400),
       }))
     : [];
   const plan = Array.isArray(obs.plan) ? obs.plan.slice(0, 10) : null;
@@ -217,6 +427,8 @@ function validateObservation(obs) {
   const viewportElementCount = sanitizeBoundedNonNegativeInt(obs.viewportElementCount, 1000);
   const stepNumber = sanitizeBoundedNonNegativeInt(obs.stepNumber, 2000);
   const vaultMatches = sanitizeVaultMatches(obs.vaultMatches);
+  const siteMemory = sanitizeSiteMemory(obs.siteMemory);
+  const attachments = sanitizeAttachments(obs.attachments, { allowPdfBinary: true, maxItems: MAX_ATTACHMENTS });
   const scrollPercent = (typeof obs.scrollPercent === 'number' && Number.isFinite(obs.scrollPercent))
     ? Math.max(0, Math.min(100, Math.round(obs.scrollPercent)))
     : null;
@@ -246,6 +458,8 @@ function validateObservation(obs) {
     ...(viewportElementCount !== null ? { viewportElementCount } : {}),
     ...(stepNumber !== null ? { stepNumber } : {}),
     ...(vaultMatches.length ? { vaultMatches } : {}),
+    ...(siteMemory ? { siteMemory } : {}),
+    ...(attachments.length ? { attachments } : {}),
     elements,
     openTabs,
     stepHistory,
@@ -713,7 +927,10 @@ export function createHandler(env, send = fetch) {
           if (!RICH_FILE_FORMATS.has(outputFormat)) {
             throw problem(400, 'invalid', '지원하지 않는 파일 형식이에요.');
           }
-          const dataSummary = typeof body.dataSummary === 'string' ? body.dataSummary.trim().slice(0, 12_000) : '';
+          const rawDataSummary = typeof body.dataSummary === 'string' ? body.dataSummary.trim() : '';
+          const ciAttachments = sanitizeAttachments(body.attachments, { allowPdfBinary: false, maxItems: MAX_ATTACHMENTS });
+          const attachmentExcerpts = buildAttachmentTextExcerpts(ciAttachments, 12_000);
+          const dataSummary = [rawDataSummary, attachmentExcerpts].filter(Boolean).join('\n\n').slice(0, 12_000);
           const locale = body.locale === 'en' ? 'en' : 'ko';
 
           const quota = await db.rpc('yogi_consume_feature_quota', {
@@ -1133,15 +1350,33 @@ export function createHandler(env, send = fetch) {
             throw problem(400, 'invalid', '웹 검색 요청 형식이 올바르지 않아요.');
           }
 
+          const conversationHistory = sanitizeWebSearchHistory(body.conversationHistory);
+          const rawSearchAttachments = sanitizeAttachments(body.attachments, { allowPdfBinary: false, maxItems: MAX_ATTACHMENTS });
+          const imageAttachments = rawSearchAttachments.filter((a) => a.kind === 'image' && a.dataUrl).slice(0, 2);
+          let attachmentsContext = sanitizeAttachmentsContext(body.attachmentsContext);
+          if (!attachmentsContext && rawSearchAttachments.length > 0) {
+            attachmentsContext = buildAttachmentTextExcerpts(rawSearchAttachments, 3000);
+          }
+
           const proConfig = resolveOpenAIConfig(env, 'pro');
           const freeConfig = resolveOpenAIConfig(env, 'free');
           if (!freeConfig && !proConfig) {
             throw problem(503, 'setup', '운영자가 OpenAI API 설정을 확인해야 해요.');
           }
 
+          const estInputTokens = estimateWebSearchInputTokens({
+            query,
+            locale,
+            conversationHistory,
+            attachmentsContext,
+            attachments: imageAttachments,
+          });
           const proSearchModel = proConfig ? (proConfig.searchModel || proConfig.model) : null;
-          const proPricingReady = Boolean(proConfig && pricingSchedule(env, proSearchModel));
-          const upperHold = proPricingReady ? reserveCostMicro(env, proSearchModel, 8000, 1600) : 0;
+          const proSchedule = proConfig ? pricingSchedule(env, proSearchModel) : null;
+          const proPricingReady = Boolean(proSchedule);
+          const upperHold = proPricingReady
+            ? reserveCostMicro(env, proSearchModel, Math.min(proSchedule.context, Math.max(1, estInputTokens)), 1600)
+            : 0;
           const minHold = proPricingReady ? reserveCostMicro(env, proSearchModel, 1, PRESERVED_PRICING.MIN_OUTPUT_TOKENS) : 1;
 
           const reservation = await db.rpc('yogi_reserve_step', {
@@ -1163,6 +1398,31 @@ export function createHandler(env, send = fetch) {
             throw problem(503, 'setup', 'AI 모델이 아직 준비되지 않았어요.');
           }
 
+          const isCreditMetered = reservation.unit === 'krw' || reservation.unit === 'credits';
+          const activeSearchModel = activeConfig.searchModel || activeConfig.model;
+          const activeSchedule = pricingSchedule(env, activeSearchModel);
+          let searchMaxOutputTokens = 1600;
+          if (isCreditMetered && activeSchedule && Number.isFinite(reservation.reservedMicroKrw)) {
+            const boundedInputTokens = Math.min(activeSchedule.context, Math.max(1, estInputTokens));
+            const costFor = (outTokens) => reserveCostMicro(env, activeSearchModel, boundedInputTokens, outTokens);
+            if (costFor(searchMaxOutputTokens) > reservation.reservedMicroKrw) {
+              if (costFor(PRESERVED_PRICING.MIN_OUTPUT_TOKENS) > reservation.reservedMicroKrw) {
+                await db.rpc('yogi_rollback_step', { p_user_id: user.userId, p_observation_id: observationId }).catch(() => {});
+                throw problem(429, 'monthly_limit', '남은 크레딧으로 이번 검색을 진행하기 어려워요. 추가 요금 없이 멈췄어요.', {
+                  quotaState: 'insufficient_credits',
+                });
+              }
+              let lo = PRESERVED_PRICING.MIN_OUTPUT_TOKENS;
+              let hi = searchMaxOutputTokens;
+              while (lo < hi) {
+                const mid = Math.ceil((lo + hi) / 2);
+                if (costFor(mid) <= reservation.reservedMicroKrw) lo = mid;
+                else hi = mid - 1;
+              }
+              searchMaxOutputTokens = lo;
+            }
+          }
+
           let settledOrRolledBack = false;
           const rollback = async () => {
             if (settledOrRolledBack) return;
@@ -1172,7 +1432,10 @@ export function createHandler(env, send = fetch) {
           const settle = async (_usage, actualMicro) => {
             if (settledOrRolledBack) return;
             settledOrRolledBack = true;
-            const charge = Number.isSafeInteger(actualMicro) ? actualMicro : 0;
+            const rawCharge = Number.isSafeInteger(actualMicro) && actualMicro >= 0 ? actualMicro : 0;
+            const charge = isCreditMetered && Number.isSafeInteger(reservation.reservedMicroKrw)
+              ? Math.min(rawCharge, reservation.reservedMicroKrw)
+              : rawCharge;
             await db.rpc('yogi_settle_step', {
               p_user_id: user.userId,
               p_observation_id: observationId,
@@ -1188,6 +1451,10 @@ export function createHandler(env, send = fetch) {
               query,
               locale,
               searchContextSize: body.searchContextSize,
+              maxOutputTokens: searchMaxOutputTokens,
+              conversationHistory,
+              attachmentsContext,
+              attachments: imageAttachments,
               billing: { settle, rollback },
               signal: request.signal,
             });

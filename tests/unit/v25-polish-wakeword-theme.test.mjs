@@ -1038,7 +1038,7 @@ test('v2.5 Orchestrator: cleanupFinishedTaskTabs ungroups & restores favicon on 
     assert.ok(mock.tabMessages.some((m) => m.tabId === 10 && m.msg.type === 'YOGI_SET_TAB_FAVICON' && m.msg.active === false));
     assert.ok(mock.ungroupedTabIds.includes(10));
 
-    // 2. maybeTriggerTaskConfetti broadcasts YOGI_TASK_CONFETTI when confettiEnabled !== false
+    // 2. maybeTriggerTaskConfetti broadcasts YOGI_TASK_CONFETTI to Side Panel ONLY (never host tabs) when confettiEnabled !== false
     const sent = await orch.maybeTriggerTaskConfetti({
       taskId: 'done_1',
       status: 'done',
@@ -1047,7 +1047,11 @@ test('v2.5 Orchestrator: cleanupFinishedTaskTabs ungroups & restores favicon on 
     });
     assert.equal(sent, true);
     assert.ok(mock.runtimeMessages.some((m) => m.type === 'YOGI_TASK_CONFETTI' && m.color === '#52c47c'));
-    assert.ok(mock.tabMessages.some((m) => m.tabId === 10 && m.msg.type === 'YOGI_TASK_CONFETTI' && m.msg.color === '#52c47c'));
+    assert.equal(
+      mock.tabMessages.some((m) => m.msg?.type === 'YOGI_TASK_CONFETTI'),
+      false,
+      'Chat-only confetti must NOT send YOGI_TASK_CONFETTI to host tabs',
+    );
 
     // 3. Respects confettiEnabled: false
     await mock.sync.set({ confettiEnabled: false });
@@ -1061,13 +1065,13 @@ test('v2.5 Orchestrator: cleanupFinishedTaskTabs ungroups & restores favicon on 
     assert.equal(skipped, false);
     assert.equal(mock.runtimeMessages.length, prevCount);
 
-    // 4. Verify orchestrator.js invokes cleanupFinishedTaskTabs on done (finish/maxSteps/guide), error, and stopTask
+    // 4. Verify orchestrator.js invokes cleanupFinishedTaskTabs on done (finish/maxSteps/guide), error, and stopTask, and never injects content/confetti.js into host tabs
     const orchSrc = fs.readFileSync(path.join(rootDir, 'extension/background/orchestrator.js'), 'utf8');
     const cleanupCalls = orchSrc.match(/await\s+cleanupFinishedTaskTabs\(/g) || [];
     assert.ok(cleanupCalls.length >= 4, `Expected cleanupFinishedTaskTabs on maxSteps, done, error, stopTask (found ${cleanupCalls.length})`);
     assert.match(orchSrc, /stopTask[\s\S]*?cleanupFinishedTaskTabs/);
     assert.match(orchSrc, /'ui\/theme-sync\.js'/);
-    assert.match(orchSrc, /'content\/confetti\.js'/);
+    assert.doesNotMatch(orchSrc, /'content\/confetti\.js'/, 'orchestrator.js must NOT inject content/confetti.js into host tabs');
   } finally {
     globalThis.chrome = prevChrome;
   }

@@ -459,6 +459,7 @@ globalThis.YogiContent.Overlay = (() => {
     pillEl.dataset.statusPill = 'true';
     pillEl.setAttribute?.('data-status-pill', 'true');
     pillEl.innerHTML = `
+      <span class="pk-live-dot" data-live="true" aria-hidden="true"></span>
       <span class="gb-dots"><i></i><i></i><i></i></span>
       <span class="yogi-takeover-text">요기가 작업 중 · Esc 또는 중지 버튼으로 바로 멈춤</span>
       <button type="button" class="gb-btn gb-btn-sm gb-btn-secondary" data-action="takeover">내가 할게요</button>

@@ -7,19 +7,19 @@ import { fileURLToPath } from 'node:url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, '../..');
 
-test('landing page uses grok.com/product/bot dark-first warm obsidian & light ivory tokens, interactive stage, 8-pet parade, 6-shape studio, and embeds real E2E video', () => {
+test('landing page uses Pickle soft-3D dark & light tokens, /study, #footerYogiFriends, share-yogi-v28.png, and embeds real E2E video < 1.5 MB', () => {
   const assetsDir = path.join(rootDir, 'landing/assets');
   const assets = fs.readdirSync(assetsDir);
   for (const forbidden of ['step-type.png', 'step-results.png', 'step-article.png', 'approval-menu.png']) {
     assert.ok(!assets.includes(forbidden), `Forbidden real-site screenshot still exists: ${forbidden}`);
   }
   assert.ok(assets.includes('logo.png'));
-  assert.ok(assets.includes('share-yogi-cursor-v1.png'));
+  assert.ok(assets.includes('share-yogi-v28.png'));
   assert.ok(assets.includes('yogi-e2e-demo.mp4'));
   assert.ok(assets.includes('yogi-e2e-demo-poster.png'));
 
-  // Required preserved static files
-  for (const keepFile of ['googlebf1fa18a6962d850.html', 'privacy.html', 'vercel.json', 'analytics.js', 'language.js', 'english.js']) {
+  // Required preserved static files + /study playground
+  for (const keepFile of ['googlebf1fa18a6962d850.html', 'privacy.html', 'study.html', 'vercel.json', 'analytics.js', 'language.js', 'english.js']) {
     assert.ok(fs.existsSync(path.join(rootDir, 'landing', keepFile)), `Missing required landing file: ${keepFile}`);
   }
 
@@ -30,17 +30,16 @@ test('landing page uses grok.com/product/bot dark-first warm obsidian & light iv
   assert.doesNotMatch(html, /예약 루틴/);
   assert.doesNotMatch(html, /108,900|218,900|\$79\.99|\$159\.99/, 'Old 1-month-free annual prices must be replaced with 2-months-free');
 
-  // Dark-first warm obsidian palette + light warm-ivory theme toggle
+  // Pickle soft-3D dark & light theme tokens
   assert.match(html, /<html[^>]*data-theme="dark"/);
-  assert.match(html, /--bg:\s*#131211/);
-  assert.match(html, /--surface:\s*#1b1a18/);
-  assert.match(html, /--stage:\s*#201f1d/);
-  assert.match(html, /--border:\s*#2b2927/);
-  assert.match(html, /--yogi:\s*#885cf5/);
+  assert.match(html, /#161619/i);
+  assert.match(html, /#fbfbf9/i);
+  assert.match(html, /--yogi:\s*#885cf5/i);
   assert.match(html, /\[data-theme="light"\]/);
-  assert.match(html, /--ink:\s*#0a0a0a/);
+  assert.match(html, /#1f1f23/i);
+  assert.match(html, /#f2f2f6/i);
 
-  // Scroll choreography, interactive baby-yogi-bot stage tabs, 8-pet parade, 6-shape studio & real video
+  // Scroll choreography, interactive stage tabs, 8-pet parade, 6-shape studio, #footerYogiFriends, /study & real video
   assert.match(html, /id="scrollProgress"/);
   assert.match(html, /data-reveal/);
   assert.match(html, /리서치 요기/);
@@ -50,6 +49,9 @@ test('landing page uses grok.com/product/bot dark-first warm obsidian & light iv
   assert.match(html, /Work with Yogi like a teammate/);
   assert.match(html, /assets\/yogi-e2e-demo\.mp4/);
   assert.match(html, /assets\/yogi-e2e-demo-poster\.png/);
+  assert.match(html, /share-yogi-v28\.png/);
+  assert.match(html, /id="footerYogiFriends"/);
+  assert.match(html, /\/study|study\.html/);
   assert.match(html, /id="landingCharPreview"/);
   assert.match(html, /encyclopedia\.example/);
   for (const shape of ['cursor', 'orb', 'clover', 'bean', 'squircle', 'dome']) {
@@ -79,8 +81,8 @@ test('landing page uses grok.com/product/bot dark-first warm obsidian & light iv
   assert.doesNotMatch(html, /8,900원|18,900원|AI 예산/, 'Landing pricing must not expose raw won AI budget strings');
   assert.match(html, /2개월 무료/);
 
-  // v2.3 unified frameless Grok-Bot cursor brand SVG & trimmed clutter assertions
-  assert.match(html, /M 6\.2 5\.0 C 5\.2 4\.6 4\.4 5\.4 4\.8 6\.4 L 11\.4 26\.2/);
+  // Unified soft-3D Yogi brand SVG & trimmed clutter assertions
+  assert.match(html, /class="yogi-brand-mark"|yogi-brand-mark|<header[\s\S]*?<svg[^>]*viewBox="0 0 32 32"/);
   assert.doesNotMatch(html, /class="hero-note"/);
   assert.doesNotMatch(html, /class="check-list"/);
   assert.doesNotMatch(html, /class="case-pet-bubble"/);
@@ -94,11 +96,11 @@ test('landing page uses grok.com/product/bot dark-first warm obsidian & light iv
   assert.match(html, /요기 프로모 필름/);
 
   const mp4Stat = fs.statSync(path.join(assetsDir, 'yogi-e2e-demo.mp4'));
-  assert.ok(mp4Stat.size > 100_000 && mp4Stat.size < 2_500_000, `Promo MP4 size out of bounds: ${mp4Stat.size}`);
+  assert.ok(mp4Stat.size > 100_000 && mp4Stat.size < 1.5 * 1024 * 1024, `Promo MP4 size out of bounds: ${mp4Stat.size}`);
   const mp4Head = fs.readFileSync(path.join(assetsDir, 'yogi-e2e-demo.mp4')).subarray(0, 16).toString('latin1');
   assert.match(mp4Head, /ftyp/, 'Promo MP4 must start with valid ISO BMFF ftyp atom');
 
-  const ogBuf = fs.readFileSync(path.join(assetsDir, 'share-yogi-cursor-v1.png'));
+  const ogBuf = fs.readFileSync(path.join(assetsDir, 'share-yogi-v28.png'));
   assert.equal(ogBuf.readUInt32BE(16), 1200, 'OG share image width must be 1200px');
   assert.equal(ogBuf.readUInt32BE(20), 630, 'OG share image height must be 630px');
   const posterBuf = fs.readFileSync(path.join(assetsDir, 'yogi-e2e-demo-poster.png'));

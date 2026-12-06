@@ -1,0 +1,916 @@
+<!doctype html>
+<html lang="ko" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>요기 스터디 플레이그라운드 · 공부·과제·그래프 연습</title>
+<meta name="description" content="구글 클래스룸 과제 카드, 편집 가능한 문서 초안, 함수 그래프 캔버스 위에서 요기를 바로 연습해 보세요.">
+<link rel="icon" href="assets/logo.png">
+<script>
+  (() => {
+    const root = document.documentElement;
+    const valid = (v) => v === 'light' || v === 'dark';
+    let requested = null;
+    try { requested = new URLSearchParams(location.search).get('theme'); } catch {}
+    let saved = null;
+    try { saved = localStorage.getItem('yogi.theme'); } catch {}
+    if (valid(requested)) {
+      try { localStorage.setItem('yogi.theme', requested); } catch {}
+    }
+    const osTheme = (typeof window.matchMedia === 'function' && window.matchMedia('(prefers-color-scheme: light)').matches)
+      ? 'light'
+      : 'dark';
+    root.dataset.theme = valid(requested) ? requested : (valid(saved) ? saved : osTheme);
+  })();
+</script>
+<script src="analytics.js" defer></script>
+<style>
+  :root,
+  [data-theme="dark"] {
+    color-scheme: dark;
+    --pk-bg-canvas: #161619;
+    --pk-surface: rgba(34, 34, 40, 0.78);
+    --pk-surface-solid: #222228;
+    --pk-surface-subtle: rgba(46, 46, 54, 0.75);
+    --pk-ink-primary: #f2f2f6;
+    --pk-ink-secondary: #a0a0ae;
+    --pk-border: rgba(255, 255, 255, 0.09);
+    --pk-shadow-card: 0 14px 36px -10px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    --pk-yogi: #885cf5;
+    --pk-yogi-soft: rgba(136, 92, 245, 0.20);
+    --pk-yogi-ink: #cbb8ff;
+    --pk-done: #34c759;
+    --pk-done-soft: rgba(52, 199, 89, 0.16);
+    --pk-blue: #4da3ff;
+    --pk-coral: #ff7a6b;
+    --pk-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  [data-theme="light"] {
+    color-scheme: light;
+    --pk-bg-canvas: #fbfbf9;
+    --pk-surface: rgba(255, 255, 255, 0.78);
+    --pk-surface-solid: #ffffff;
+    --pk-surface-subtle: rgba(242, 241, 237, 0.85);
+    --pk-ink-primary: #1f1f23;
+    --pk-ink-secondary: #666670;
+    --pk-border: rgba(31, 31, 35, 0.08);
+    --pk-shadow-card: 0 10px 30px -8px rgba(31, 31, 35, 0.08), 0 2px 6px rgba(31, 31, 35, 0.04), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+    --pk-yogi: #885cf5;
+    --pk-yogi-soft: rgba(136, 92, 245, 0.11);
+    --pk-yogi-ink: #6a3fe0;
+    --pk-done: #28a745;
+    --pk-done-soft: rgba(52, 199, 89, 0.13);
+    --pk-blue: #2f7df6;
+    --pk-coral: #e85848;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; }
+  html { background: var(--pk-bg-canvas); }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background:
+      radial-gradient(620px 440px at 14% 12%, rgba(136, 92, 245, 0.11) 0%, transparent 70%),
+      radial-gradient(540px 400px at 88% 18%, rgba(77, 163, 255, 0.10) 0%, transparent 72%),
+      radial-gradient(500px 380px at 78% 88%, rgba(77, 196, 142, 0.09) 0%, transparent 72%),
+      var(--pk-bg-canvas);
+    color: var(--pk-ink-primary);
+    font: 15px/1.6 -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Pretendard Variable', 'Pretendard', 'Noto Sans KR', 'Segoe UI', sans-serif;
+    letter-spacing: -0.015em;
+    word-break: keep-all;
+    -webkit-font-smoothing: antialiased;
+    transition: background 240ms var(--pk-ease), color 240ms var(--pk-ease);
+  }
+  a { color: inherit; text-decoration: none; }
+  h1, h2, h3, p { margin: 0; }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 0 24px; }
+
+  /* Sticky Pickle Glass Header */
+  .nav {
+    position: sticky;
+    top: 0;
+    z-index: 40;
+    backdrop-filter: blur(22px) saturate(165%);
+    -webkit-backdrop-filter: blur(22px) saturate(165%);
+    background: color-mix(in srgb, var(--pk-bg-canvas) 82%, transparent);
+    border-bottom: 1px solid var(--pk-border);
+  }
+  .nav-inner {
+    height: 62px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+  }
+  .brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 16.5px;
+    font-weight: 750;
+    letter-spacing: -0.03em;
+  }
+  .brand-tag {
+    padding: 3px 10px;
+    border-radius: 999px;
+    background: var(--pk-yogi-soft);
+    color: var(--pk-yogi-ink);
+    font-size: 11.5px;
+    font-weight: 700;
+  }
+  .nav-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .pill-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: 36px;
+    padding: 0 14px;
+    border-radius: 999px;
+    border: 1px solid var(--pk-border);
+    background: var(--pk-surface);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    color: var(--pk-ink-primary);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    box-shadow: var(--pk-shadow-card);
+    transition: transform 160ms var(--pk-ease), background 160ms var(--pk-ease);
+  }
+  .pill-btn:hover { transform: translateY(-1px); background: var(--pk-surface-solid); }
+  .pill-btn:active { transform: scale(0.97); }
+  .pill-btn.primary {
+    background: linear-gradient(135deg, #9870fa, #7848e6);
+    color: #ffffff;
+    border-color: rgba(255, 255, 255, 0.2);
+  }
+  .icon-btn {
+    width: 36px;
+    height: 36px;
+    padding: 0;
+  }
+
+  /* Hero / Quick Launch Bar */
+  .study-head {
+    padding: 28px 0 20px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 18px;
+  }
+  .study-title-block {
+    max-width: 620px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .study-kicker {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    width: fit-content;
+    padding: 5px 13px;
+    border-radius: 999px;
+    background: var(--pk-surface);
+    border: 1px solid var(--pk-border);
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--pk-ink-secondary);
+  }
+  .study-kicker i {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--pk-done);
+    box-shadow: 0 0 8px var(--pk-done);
+  }
+  .study-title-block h1 {
+    font-size: clamp(26px, 3.2vw, 36px);
+    font-weight: 800;
+    letter-spacing: -0.04em;
+    line-height: 1.15;
+  }
+  .study-title-block p {
+    font-size: 14.5px;
+    color: var(--pk-ink-secondary);
+  }
+
+  .quick-launch {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+  .launch-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    height: 38px;
+    padding: 0 15px;
+    border-radius: 999px;
+    background: var(--pk-surface);
+    backdrop-filter: blur(18px);
+    border: 1px solid var(--pk-border);
+    box-shadow: var(--pk-shadow-card);
+    font-size: 13px;
+    font-weight: 650;
+    color: var(--pk-ink-primary);
+    transition: transform 160ms var(--pk-ease), border-color 160ms var(--pk-ease);
+  }
+  .launch-chip:hover { transform: translateY(-1px); border-color: rgba(136, 92, 245, 0.45); }
+  .launch-chip:active { transform: scale(0.97); }
+  .launch-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+  }
+
+  /* Prompt Suggestion Bar */
+  .prompt-strip {
+    margin-bottom: 20px;
+    padding: 13px 16px;
+    border-radius: 20px;
+    background: var(--pk-surface);
+    backdrop-filter: blur(22px) saturate(160%);
+    -webkit-backdrop-filter: blur(22px) saturate(160%);
+    border: 1px solid var(--pk-border);
+    box-shadow: var(--pk-shadow-card);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .prompt-label {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--pk-yogi-ink);
+  }
+  .prompt-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .prompt-chip {
+    border: 1px solid var(--pk-border);
+    background: var(--pk-surface-subtle);
+    color: var(--pk-ink-primary);
+    border-radius: 999px;
+    padding: 6px 13px;
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: transform 150ms var(--pk-ease), background 150ms var(--pk-ease);
+  }
+  .prompt-chip:hover { background: var(--pk-surface-solid); transform: translateY(-1px); }
+  .prompt-chip:active { transform: scale(0.97); }
+  .copy-toast {
+    font-size: 12px;
+    font-weight: 650;
+    color: var(--pk-done);
+  }
+
+  /* 3-Module Workspace Grid */
+  .study-grid {
+    display: grid;
+    grid-template-columns: 0.92fr 1.08fr;
+    gap: 18px;
+    padding-bottom: 48px;
+  }
+  .col-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+  }
+  .pk-card {
+    background: var(--pk-surface);
+    backdrop-filter: blur(22px) saturate(165%);
+    -webkit-backdrop-filter: blur(22px) saturate(165%);
+    border: 1px solid var(--pk-border);
+    border-radius: 24px;
+    padding: 22px;
+    box-shadow: var(--pk-shadow-card);
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .card-title-wrap {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+  }
+  .card-badge {
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: var(--pk-yogi-soft);
+    color: var(--pk-yogi-ink);
+    font-size: 11.5px;
+    font-weight: 700;
+  }
+  .card-title {
+    font-size: 16.5px;
+    font-weight: 750;
+    letter-spacing: -0.025em;
+  }
+
+  /* Module 1: Classroom Assignment Card */
+  .assign-brief {
+    padding: 14px 16px;
+    border-radius: 16px;
+    background: var(--pk-surface-subtle);
+    border: 1px solid var(--pk-border);
+    font-size: 13.5px;
+    line-height: 1.55;
+    color: var(--pk-ink-primary);
+  }
+  .rubric-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .rubric-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 10px 12px;
+    border-radius: 14px;
+    background: var(--pk-surface-solid);
+    border: 1px solid var(--pk-border);
+    font-size: 13.5px;
+    font-weight: 550;
+    cursor: pointer;
+    transition: border-color 150ms var(--pk-ease);
+  }
+  .rubric-item:hover { border-color: rgba(136, 92, 245, 0.35); }
+  .rubric-item input {
+    margin-top: 3px;
+    accent-color: var(--pk-yogi);
+    width: 16px;
+    height: 16px;
+    cursor: pointer;
+  }
+  .rubric-item input:checked + span {
+    text-decoration: line-through;
+    color: var(--pk-ink-secondary);
+  }
+
+  /* Module 2: Editable Student Doc Draft */
+  .doc-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 10px;
+    border-radius: 14px;
+    background: var(--pk-surface-subtle);
+    border: 1px solid var(--pk-border);
+  }
+  .doc-tool-btns {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .doc-tool-btn {
+    height: 28px;
+    padding: 0 10px;
+    border-radius: 999px;
+    border: 1px solid var(--pk-border);
+    background: var(--pk-surface-solid);
+    color: var(--pk-ink-primary);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 650;
+    cursor: pointer;
+  }
+  .doc-tool-btn:active { transform: scale(0.96); }
+  .doc-title-input {
+    width: 100%;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    color: var(--pk-ink-primary);
+    font: inherit;
+    font-size: 18px;
+    font-weight: 750;
+    letter-spacing: -0.025em;
+    padding: 4px 2px;
+    border-bottom: 1px solid var(--pk-border);
+  }
+  .doc-editor {
+    min-height: 210px;
+    padding: 14px 16px;
+    border-radius: 16px;
+    background: var(--pk-surface-solid);
+    border: 1px solid var(--pk-border);
+    color: var(--pk-ink-primary);
+    font-size: 14px;
+    line-height: 1.65;
+    outline: none;
+  }
+  .doc-editor:focus {
+    border-color: rgba(136, 92, 245, 0.55);
+    box-shadow: 0 0 0 3px var(--pk-yogi-soft);
+  }
+  .doc-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12px;
+    color: var(--pk-ink-secondary);
+  }
+
+  /* Module 3: Interactive Function Graph Canvas */
+  .graph-stage {
+    position: relative;
+    border-radius: 18px;
+    overflow: hidden;
+    background: var(--pk-surface-solid);
+    border: 1px solid var(--pk-border);
+  }
+  #studyGraphCanvas {
+    display: block;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 640 / 380;
+    cursor: crosshair;
+    touch-action: none;
+  }
+  .graph-legend {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    font-size: 12.5px;
+    color: var(--pk-ink-secondary);
+  }
+  .legend-items {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    align-items: center;
+  }
+  .legend-dot {
+    display: inline-block;
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    margin-right: 5px;
+  }
+
+  @media (max-width: 940px) {
+    .study-grid { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 520px) {
+    .wrap { padding: 0 16px; }
+    .brand-tag { display: none; }
+  }
+</style>
+</head>
+<body>
+  <header class="nav">
+    <div class="wrap nav-inner">
+      <a class="brand" href="index.html">
+        <svg class="yogi-brand-mark" width="26" height="26" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+          <defs>
+            <linearGradient id="studyLogoGrad" x1="5" y1="4.5" x2="26.5" y2="27.5" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#C8B6FF"/>
+              <stop offset="45%" stop-color="#885cf5"/>
+              <stop offset="100%" stop-color="#5F34C7"/>
+            </linearGradient>
+            <radialGradient id="studyLogoSheen" cx="10" cy="8" r="14" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#ffffff" stop-opacity="0.46"/>
+              <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+            </radialGradient>
+          </defs>
+          <path d="M 6.2 5.0 C 5.2 4.6 4.4 5.4 4.8 6.4 L 11.4 26.2 C 11.9 27.5 13.7 27.6 14.4 26.4 L 17.6 19.8 C 18.0 19.0 18.7 18.4 19.6 18.0 L 26.4 14.9 C 27.7 14.3 27.6 12.4 26.3 11.9 Z" fill="url(#studyLogoGrad)"/>
+          <path d="M 6.2 5.0 C 5.2 4.6 4.4 5.4 4.8 6.4 L 11.4 26.2 C 11.9 27.5 13.7 27.6 14.4 26.4 L 17.6 19.8 C 18.0 19.0 18.7 18.4 19.6 18.0 L 26.4 14.9 C 27.7 14.3 27.6 12.4 26.3 11.9 Z" fill="url(#studyLogoSheen)"/>
+          <rect x="10.35" y="10.55" width="2.5" height="4.85" rx="1.25" fill="#ffffff"/>
+          <rect x="14.7" y="10.55" width="2.5" height="4.85" rx="1.25" fill="#ffffff"/>
+        </svg>
+        <span>요기</span>
+        <span class="brand-tag">Study Playground</span>
+      </a>
+
+      <div class="nav-actions">
+        <a class="pill-btn" href="index.html">홈</a>
+        <a class="pill-btn" href="/feedback" target="_blank" rel="noopener noreferrer">개선 의견</a>
+        <a class="pill-btn" data-language-link href="?lang=en">English</a>
+        <button type="button" class="pill-btn icon-btn" id="themeToggle" title="테마 전환" aria-label="테마 전환">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="study-head">
+      <div class="study-title-block">
+        <span class="study-kicker"><i></i><span>로그인 없이 바로 연습하는 학생 플레이그라운드</span></span>
+        <h1>과제, 문서 초안, 그래프 작도를 한 화면에서.</h1>
+        <p>오른쪽 상단 크롬 툴바에서 요기 사이드 패널을 열고 아래 과제·문서·그래프를 바로 시켜보세요.</p>
+      </div>
+
+      <div class="quick-launch" aria-label="실제 학습 사이트 바로 열기">
+        <a class="launch-chip" href="https://docs.google.com" target="_blank" rel="noopener noreferrer">
+          <span class="launch-dot" style="background:#4da3ff"></span>
+          <span>Google Docs 열기</span>
+        </a>
+        <a class="launch-chip" href="https://classroom.google.com" target="_blank" rel="noopener noreferrer">
+          <span class="launch-dot" style="background:#34c759"></span>
+          <span>Google Classroom 열기</span>
+        </a>
+        <a class="launch-chip" href="https://www.geogebra.org/calculator" target="_blank" rel="noopener noreferrer">
+          <span class="launch-dot" style="background:#885cf5"></span>
+          <span>GeoGebra 열기</span>
+        </a>
+      </div>
+    </section>
+
+    <section class="prompt-strip" aria-label="요기에게 시켜볼 예시">
+      <span class="prompt-label">클릭해서 복사해 요기에게 시켜보세요:</span>
+      <div class="prompt-chips">
+        <button type="button" class="prompt-chip" data-copy-prompt="이 그래프에서 f(x) = x³ - 3x의 도함수 f'(x) = 3x² - 3 곡선을 직접 그려주고 극값을 설명해줘">"그래프에 도함수 f'(x) 그려주고 설명해줘"</button>
+        <button type="button" class="prompt-chip" data-copy-prompt="왼쪽 과제 조건에 맞춰 문서 초안 칸에 핵심 요약 3단락을 써줘">"과제 조건에 맞춰 문서 초안 써줘"</button>
+        <button type="button" class="prompt-chip" data-copy-prompt="체크리스트 첫 번째와 두 번째 항목을 완료 처리해줘">"체크리스트 완료 처리해줘"</button>
+      </div>
+      <span class="copy-toast" id="studyCopyToast" hidden>복사 완료!</span>
+    </section>
+
+    <section class="study-grid">
+      <div class="col-stack">
+        <!-- Module 1: Classroom Assignment Card -->
+        <article class="pk-card" id="studyAssignmentCard">
+          <div class="card-head">
+            <div class="card-title-wrap">
+              <span class="card-badge">Classroom 과제</span>
+              <h2 class="card-title">미적분 · 경제학 4주차 실습 과제</h2>
+            </div>
+            <span class="card-badge" id="studyRubricProgress" style="background:var(--pk-done-soft);color:var(--pk-done)">0 / 3 완료</span>
+          </div>
+
+          <div class="assign-brief">
+            <strong>과제 안내:</strong>
+            <span>삼차함수 f(x) = x³ − 3x의 도함수를 구해 기울기가 0이 되는 지점(극댓값·극솟값)을 찾고, 그래프와 문서 초안에 핵심 풀이를 정리하세요.</span>
+          </div>
+
+          <div class="rubric-list" id="studyRubricList">
+            <label class="rubric-item">
+              <input type="checkbox" class="study-rubric-check">
+              <span>함수 그래프 캔버스에 도함수 f'(x) = 3x² − 3 곡선 그리기</span>
+            </label>
+            <label class="rubric-item">
+              <input type="checkbox" class="study-rubric-check">
+              <span>극댓값 (-1, 2) · 극솟값 (1, -2) 좌표 확인하기</span>
+            </label>
+            <label class="rubric-item">
+              <input type="checkbox" class="study-rubric-check">
+              <span>학생 문서 초안 칸에 3줄 핵심 결론 작성하기</span>
+            </label>
+          </div>
+        </article>
+
+        <!-- Module 2: Editable Student Doc Draft -->
+        <article class="pk-card">
+          <div class="card-head">
+            <div class="card-title-wrap">
+              <span class="card-badge" style="background:rgba(77,163,255,0.16);color:var(--pk-blue)">Docs 초안</span>
+              <h2 class="card-title">편집 가능한 학생 문서 초안</h2>
+            </div>
+            <button type="button" class="doc-tool-btn" id="studyDocResetBtn">초기화</button>
+          </div>
+
+          <div class="doc-toolbar">
+            <div class="doc-tool-btns">
+              <button type="button" class="doc-tool-btn" data-doc-cmd="bold">굵게</button>
+              <button type="button" class="doc-tool-btn" data-doc-cmd="insertUnorderedList">• 목록</button>
+            </div>
+            <span style="font-size:12px;color:var(--pk-ink-secondary)">요기가 직접 내용을 쓸 수 있어요</span>
+          </div>
+
+          <input type="text" class="doc-title-input" id="studyDocTitle" value="4주차 과제: 삼차함수 극값과 도함수 분석" aria-label="문서 제목">
+
+          <div class="doc-editor" id="studyDocEditor" contenteditable="true" role="textbox" aria-multiline="true" aria-label="학생 문서 본문 초안">
+            <p><strong>1. 대상 함수:</strong> f(x) = x³ − 3x</p>
+            <p><strong>2. 도함수 풀이:</strong> 여기에 도함수 식과 x = -1, +1 에서의 부호 변화를 정리해 보세요.</p>
+          </div>
+
+          <div class="doc-foot">
+            <span>자동 저장 없음 (브라우저 탭 연습용)</span>
+            <span id="studyDocCount">0자</span>
+          </div>
+        </article>
+      </div>
+
+      <!-- Module 3: Interactive Function Graph Canvas -->
+      <article class="pk-card">
+        <div class="card-head">
+          <div class="card-title-wrap">
+            <span class="card-badge" style="background:rgba(255,122,107,0.16);color:var(--pk-coral)">Canvas 그래프</span>
+            <h2 class="card-title">함수 그래프 · f(x) = x³ − 3x</h2>
+          </div>
+          <div style="display:flex;gap:8px">
+            <button type="button" class="doc-tool-btn" id="studyToggleDerivBtn">도함수 예시 보기</button>
+            <button type="button" class="doc-tool-btn" id="studyClearCanvasBtn">그림 지우기</button>
+          </div>
+        </div>
+
+        <div class="graph-stage">
+          <canvas id="studyGraphCanvas" width="640" height="380" aria-label="f(x) = x³ - 3x interactive graph canvas"></canvas>
+        </div>
+
+        <div class="graph-legend">
+          <div class="legend-items">
+            <span><i class="legend-dot" style="background:#885cf5"></i>f(x) = x³ − 3x</span>
+            <span><i class="legend-dot" style="background:#ff7a6b"></i>극값 (-1, 2), (1, -2)</span>
+            <span><i class="legend-dot" style="background:#34c759"></i>직접/요기 작도 f'(x) = 3x² − 3</span>
+          </div>
+          <span>마우스로 직접 그리거나 요기에게 작도를 맡겨보세요</span>
+        </div>
+      </article>
+    </section>
+  </main>
+
+  <script src="english.js"></script>
+  <script src="language.js"></script>
+  <script>
+    (() => {
+      const root = document.documentElement;
+      const validTheme = (v) => v === 'dark' || v === 'light';
+      const darkMedia = typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+      const isEn = () => (globalThis.YogiSiteLang === 'en' || root.lang === 'en');
+
+      const themeBtn = document.getElementById('themeToggle');
+      themeBtn?.addEventListener('click', () => {
+        const next = root.dataset.theme === 'dark' ? 'light' : 'dark';
+        root.dataset.theme = next;
+        try { localStorage.setItem('yogi.theme', next); } catch {}
+        drawGraph();
+      });
+      darkMedia?.addEventListener?.('change', (e) => {
+        try { if (localStorage.getItem('yogi.theme')) return; } catch {}
+        root.dataset.theme = e.matches ? 'dark' : 'light';
+        drawGraph();
+      });
+
+      // Prompt copy chips
+      const toast = document.getElementById('studyCopyToast');
+      let toastTimer = null;
+      document.querySelectorAll('[data-copy-prompt]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const text = isEn() ? btn.textContent.replace(/^["']|["']$/g, '') : btn.dataset.copyPrompt;
+          try { await navigator.clipboard?.writeText(text); } catch {}
+          if (toast) {
+            toast.hidden = false;
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => { toast.hidden = true; }, 2200);
+          }
+        });
+      });
+
+      // Assignment rubric progress
+      const checks = [...document.querySelectorAll('.study-rubric-check')];
+      const progressBadge = document.getElementById('studyRubricProgress');
+      function updateRubric() {
+        const done = checks.filter((c) => c.checked).length;
+        if (progressBadge) {
+          progressBadge.textContent = isEn() ? `${done} / ${checks.length} done` : `${done} / ${checks.length} 완료`;
+        }
+      }
+      checks.forEach((c) => c.addEventListener('change', updateRubric));
+      updateRubric();
+
+      // Editable doc draft
+      const editor = document.getElementById('studyDocEditor');
+      const docCount = document.getElementById('studyDocCount');
+      const docTitle = document.getElementById('studyDocTitle');
+      const initialDocKo = editor?.innerHTML || '';
+      function updateDocCount() {
+        if (!editor || !docCount) return;
+        const len = (editor.innerText || '').trim().length;
+        docCount.textContent = isEn() ? `${len} chars` : `${len}자`;
+      }
+      editor?.addEventListener('input', updateDocCount);
+      document.querySelectorAll('[data-doc-cmd]').forEach((b) => {
+        b.addEventListener('click', () => {
+          editor?.focus();
+          try { document.execCommand(b.dataset.docCmd, false, null); } catch {}
+          updateDocCount();
+        });
+      });
+      document.getElementById('studyDocResetBtn')?.addEventListener('click', () => {
+        if (editor) {
+          editor.innerHTML = isEn()
+            ? '<p><strong>1. Target function:</strong> f(x) = x³ − 3x</p><p><strong>2. Derivative analysis:</strong> Summarize f\'(x) and sign changes around x = -1 and +1 here.</p>'
+            : initialDocKo;
+        }
+        if (docTitle) {
+          docTitle.value = isEn()
+            ? 'Week 4 Assignment: Cubic Extrema & Derivative Analysis'
+            : '4주차 과제: 삼차함수 극값과 도함수 분석';
+        }
+        updateDocCount();
+      });
+      updateDocCount();
+
+      // Interactive Function Graph Canvas (f(x) = x^3 - 3x + freehand drawing)
+      const canvas = document.getElementById('studyGraphCanvas');
+      const ctx = canvas?.getContext('2d');
+      const toggleDerivBtn = document.getElementById('studyToggleDerivBtn');
+      const clearCanvasBtn = document.getElementById('studyClearCanvasBtn');
+      let showDerivativeExample = false;
+      const strokes = [];
+      let activeStroke = null;
+
+      function toPx(x, y, w, h) {
+        const px = ((x + 3.2) / 6.4) * w;
+        const py = h - ((y + 4.5) / 9.0) * h;
+        return [px, py];
+      }
+
+      function drawGraph() {
+        if (!canvas || !ctx) return;
+        const w = canvas.width;
+        const h = canvas.height;
+        const isDark = root.dataset.theme !== 'light';
+
+        ctx.clearRect(0, 0, w, h);
+        ctx.fillStyle = isDark ? '#1d1d23' : '#ffffff';
+        ctx.fillRect(0, 0, w, h);
+
+        // Grid lines
+        ctx.lineWidth = 1;
+        ctx.strokeStyle = isDark ? 'rgba(255,255,255,0.07)' : 'rgba(31,31,35,0.07)';
+        for (let gx = -3; gx <= 3; gx++) {
+          const [px] = toPx(gx, 0, w, h);
+          ctx.beginPath(); ctx.moveTo(px, 0); ctx.lineTo(px, h); ctx.stroke();
+        }
+        for (let gy = -4; gy <= 4; gy++) {
+          const [, py] = toPx(0, gy, w, h);
+          ctx.beginPath(); ctx.moveTo(0, py); ctx.lineTo(w, py); ctx.stroke();
+        }
+
+        // Axes
+        const [ox, oy] = toPx(0, 0, w, h);
+        ctx.lineWidth = 1.6;
+        ctx.strokeStyle = isDark ? 'rgba(255,255,255,0.28)' : 'rgba(31,31,35,0.28)';
+        ctx.beginPath(); ctx.moveTo(0, oy); ctx.lineTo(w, oy); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(ox, 0); ctx.lineTo(ox, h); ctx.stroke();
+
+        // Axis numbers
+        ctx.fillStyle = isDark ? '#a0a0ae' : '#666670';
+        ctx.font = '600 12px -apple-system, BlinkMacSystemFont, sans-serif';
+        for (const gx of [-3, -2, -1, 1, 2, 3]) {
+          const [px] = toPx(gx, 0, w, h);
+          ctx.fillText(String(gx), px - 5, oy + 16);
+        }
+        for (const gy of [-4, -2, 2, 4]) {
+          const [, py] = toPx(0, gy, w, h);
+          ctx.fillText(String(gy), ox + 8, py + 4);
+        }
+
+        // Plot f(x) = x^3 - 3x
+        ctx.save();
+        ctx.lineWidth = 3.2;
+        ctx.strokeStyle = '#885cf5';
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        for (let i = 0; i <= 180; i++) {
+          const x = -3.2 + (6.4 * i) / 180;
+          const y = x * x * x - 3 * x;
+          const [px, py] = toPx(x, y, w, h);
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.stroke();
+        ctx.restore();
+
+        // Extrema markers (-1, 2) and (1, -2)
+        for (const [ex, ey, label] of [[-1, 2, '(-1, 2)'], [1, -2, '(1, -2)']]) {
+          const [px, py] = toPx(ex, ey, w, h);
+          ctx.fillStyle = 'rgba(255, 122, 107, 0.22)';
+          ctx.beginPath(); ctx.arc(px, py, 10, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#ff7a6b';
+          ctx.beginPath(); ctx.arc(px, py, 4.5, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = isDark ? '#f2f2f6' : '#1f1f23';
+          ctx.font = '700 12.5px -apple-system, BlinkMacSystemFont, sans-serif';
+          ctx.fillText(label, px + 11, ey > 0 ? py - 6 : py + 15);
+        }
+
+        // Optional f'(x) = 3x^2 - 3 reference overlay
+        if (showDerivativeExample) {
+          ctx.save();
+          ctx.setLineDash([8, 6]);
+          ctx.lineWidth = 2.8;
+          ctx.strokeStyle = '#34c759';
+          ctx.beginPath();
+          for (let i = 0; i <= 160; i++) {
+            const x = -2.2 + (4.4 * i) / 160;
+            const y = 3 * x * x - 3;
+            const [px, py] = toPx(x, y, w, h);
+            if (i === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          }
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // Freehand user / Yogi strokes
+        ctx.save();
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = '#34c759';
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        for (const stroke of strokes) {
+          if (stroke.length < 2) continue;
+          ctx.beginPath();
+          ctx.moveTo(stroke[0][0], stroke[0][1]);
+          for (let i = 1; i < stroke.length; i++) {
+            ctx.lineTo(stroke[i][0], stroke[i][1]);
+          }
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      function canvasCoords(e) {
+        const rect = canvas.getBoundingClientRect();
+        return [
+          ((e.clientX - rect.left) / rect.width) * canvas.width,
+          ((e.clientY - rect.top) / rect.height) * canvas.height,
+        ];
+      }
+
+      canvas?.addEventListener('pointerdown', (e) => {
+        canvas.setPointerCapture?.(e.pointerId);
+        activeStroke = [canvasCoords(e)];
+        strokes.push(activeStroke);
+        drawGraph();
+      });
+      canvas?.addEventListener('pointermove', (e) => {
+        if (!activeStroke) return;
+        activeStroke.push(canvasCoords(e));
+        drawGraph();
+      });
+      const endStroke = () => { activeStroke = null; };
+      canvas?.addEventListener('pointerup', endStroke);
+      canvas?.addEventListener('pointercancel', endStroke);
+
+      toggleDerivBtn?.addEventListener('click', () => {
+        showDerivativeExample = !showDerivativeExample;
+        toggleDerivBtn.textContent = showDerivativeExample
+          ? (isEn() ? "Hide f'(x)" : '도함수 숨기기')
+          : (isEn() ? "Show f'(x) example" : '도함수 예시 보기');
+        drawGraph();
+      });
+      clearCanvasBtn?.addEventListener('click', () => {
+        strokes.length = 0;
+        showDerivativeExample = false;
+        if (toggleDerivBtn) toggleDerivBtn.textContent = isEn() ? "Show f'(x) example" : '도함수 예시 보기';
+        drawGraph();
+      });
+
+      if (docTitle) {
+        const koTitle = '4주차 과제: 삼차함수 극값과 도함수 분석';
+        const enTitle = 'Week 4 Assignment: Cubic Extrema & Derivative Analysis';
+        if (isEn() && docTitle.value === koTitle) docTitle.value = enTitle;
+      }
+
+      window.addEventListener('yogi:langchange', () => {
+        updateRubric();
+        updateDocCount();
+        if (docTitle) {
+          const koTitle = '4주차 과제: 삼차함수 극값과 도함수 분석';
+          const enTitle = 'Week 4 Assignment: Cubic Extrema & Derivative Analysis';
+          if (isEn() && docTitle.value === koTitle) docTitle.value = enTitle;
+          else if (!isEn() && docTitle.value === enTitle) docTitle.value = koTitle;
+        }
+        if (toggleDerivBtn) {
+          toggleDerivBtn.textContent = showDerivativeExample
+            ? (isEn() ? "Hide f'(x)" : '도함수 숨기기')
+            : (isEn() ? "Show f'(x) example" : '도함수 예시 보기');
+        }
+      });
+
+      drawGraph();
+    })();
+  </script>
+</body>
+</html>

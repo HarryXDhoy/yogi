@@ -27,6 +27,7 @@ import { createHandler } from '../functions/yogi-api/handler.mjs';
 import {
   MAX_CONTAINER_FILE_BYTES,
   estimateInputTokensLocal,
+  estimateWebSearchInputTokens,
   resolveReasoningEffort,
   resolveVisionDetail,
   runCodeInterpreter,
@@ -3694,4 +3695,429 @@ test('v2.7 fill_vault_credential tool schema, instructions, and strict vaultMatc
   assert.equal(forwardedObs.scrollPercent, 43);
   assert.equal(forwardedObs.canScrollDown, true);
   assert.equal(forwardedObs.canScrollUp, false);
+});
+
+test('v2.8 agent_step: structured 16-turn conversationHistory, siteMemory/attachments sanitization, estimateInputTokensLocal & 413 payload caps', async () => {
+  // 1. tools.mjs pre-click semantic intelligence + attachment/context instructions
+  for (const locale of ['ko', 'en']) {
+    const prompt = buildAgentInstructions(locale, 'auto');
+    assert.match(prompt, /effectHint/);
+    assert.match(prompt, /href/);
+    assert.match(prompt, /ariaControls/);
+    assert.match(prompt, /siteMemory/);
+    assert.match(prompt, /input_file|input_image|attach/i);
+  }
+
+  // 2. estimateInputTokensLocal accounts for ALL input turns + input_image + input_file PDF overhead (4000/PDF)
+  const singleTurnEst = estimateInputTokensLocal({
+    instructions: 'inst',
+    tools: [],
+    input: [{ role: 'user', content: [{ type: 'input_text', text: 'hello' }] }],
+  });
+  const multiTurnPdfEst = estimateInputTokensLocal({
+    instructions: 'inst',
+    tools: [],
+    input: [
+      { role: 'user', content: [{ type: 'input_text', text: 'A'.repeat(1800) }] },
+      { role: 'assistant', content: [{ type: 'output_text', text: 'B'.repeat(1800) }] },
+      {
+        role: 'user',
+        content: [
+          { type: 'input_text', text: 'hello' },
+          { type: 'input_image', image_url: 'data:image/png;base64,AAAA', detail: 'auto' },
+          { type: 'input_file', filename: 'lecture.pdf', file_data: 'data:application/pdf;base64,JVBERi0xLjQK' },
+        ],
+      },
+    ],
+  });
+  // Must include > 2000 (history text) + 2200 (auto image) + 4000 (PDF) above singleTurnEst
+  assert.ok(
+    multiTurnPdfEst >= singleTurnEst + 2200 + 4000 + 1000,
+    `estimateInputTokensLocal must sum all turns + image + PDF overhead (single=${singleTurnEst}, multi=${multiTurnPdfEst})`
+  );
+
+  // 3. sanitizeObservation caps siteMemory <= 600 chars, strips secrets/emails/quoted passwords/bare sk-proj keys, and strips unexpected attachment keys
+  const sanitized = sanitizeObservation({
+    goal: 'Check assignment',
+    siteMemory: {
+      host: 'classroom.google.com',
+      landmarks: [{ label: 'Contact user@secret.com Bearer sk-secret12345 password = "MyPassword123" sk-proj-abc1234567890xyz', role: 'link', effectHint: 'navigates' }],
+      workflows: Array.from({ length: 10 }, (_, i) => ({ goalKind: 'study', summary: 'x'.repeat(120) + i })),
+    },
+    attachments: [
+      { id: 'att_1', name: 'notes.txt', mimeType: 'text/plain', sizeBytes: 100, kind: 'text', text: 'Derivative notes', evilKey: 'drop_me' },
+    ],
+  });
+  const smStr = typeof sanitized.siteMemory === 'string' ? sanitized.siteMemory : JSON.stringify(sanitized.siteMemory);
+  assert.ok(smStr.length <= 600, `siteMemory serialized length must be <= 600, got ${smStr.length}`);
+  assert.doesNotMatch(smStr, /user@secret\.com|sk-secret12345|MyPassword123|sk-proj-/);
+  assert.equal(sanitized.attachments?.[0]?.evilKey, undefined);
+
+  // 4. End-to-end handler agent_step: emits up to 16 prior turns, omits redundant conversationHistory in obs JSON, forwards text+image+pdf attachments, settles exact cost
+  const conversationHistory = Array.from({ length: 20 }, (_, i) => ({
+    role: i % 2 === 0 ? 'user' : 'agent',
+    text: `Turn ${i + 1}: ` + 'C'.repeat(1500),
+  }));
+  let capturedPayload = null;
+  const rpcCalls = [];
+  const handler = createHandler(makeEnv(), async (url, init) => {
+    const href = String(url);
+    if (href.endsWith('/auth/v1/user')) {
+      return Response.json({ id: USER_ID, email: 'student@example.com', identities: [{ provider: 'google' }] });
+    }
+    if (href.includes('/rest/v1/rpc/')) {
+      const fn = href.split('/rest/v1/rpc/')[1];
+      const args = JSON.parse(init.body);
+      rpcCalls.push({ fn, args });
+      if (fn === 'yogi_reserve_step') {
+        return Response.json({
+          allowed: true,
+          plan: 'pro',
+          unit: 'credits',
+          windowKey: 'paid/m_1/w/0',
+          reservedMicroKrw: 4_500_000_000,
+          maxSteps: 256,
+          maxModelCalls: 515,
+        });
+      }
+      if (fn === 'yogi_bound_step') return Response.json({ allowed: true, reservedMicroKrw: args.p_bound_micro_krw });
+      return Response.json(true);
+    }
+    if (href === 'https://api.openai.com/v1/responses') {
+      capturedPayload = JSON.parse(init.body);
+      return Response.json({
+        id: 'resp_v28_multi',
+        status: 'completed',
+        usage: { input_tokens: 4200, input_tokens_details: { cached_tokens: 0 }, output_tokens: 80 },
+        output: [
+          {
+            type: 'function_call',
+            call_id: 'call_v28_1',
+            name: 'finish',
+            arguments: JSON.stringify({ summary: '첨부 자료와 이전 대화를 반영해 완료했어요.' }),
+          },
+        ],
+      });
+    }
+    throw new Error('Unexpected fetch: ' + href);
+  });
+
+  const postAgentStep = (observation) => handler(new Request('https://zozcmydtvlqinyvevigs.supabase.co/functions/v1/yogi-api', {
+    method: 'POST',
+    headers: { origin: EXT_ORIGIN, authorization: 'Bearer valid.jwt', 'content-type': 'application/json' },
+    body: JSON.stringify({
+      action: 'agent_step',
+      taskId: TASK_ID,
+      observationId: OBS_ID,
+      observation,
+    }),
+  }));
+
+  const res = await postAgentStep({
+    goal: '방금 첨부한 PDF랑 이미지 참고해서 요약해줘',
+    locale: 'ko',
+    mode: 'auto',
+    url: 'https://classroom.google.com/c/123',
+    conversationHistory,
+    extractedData: 'D'.repeat(5500),
+    siteMemory: { host: 'classroom.google.com', landmarks: [{ label: '과제', role: 'link', effectHint: 'navigates' }], workflows: [] },
+    attachments: [
+      { id: 'a1', name: 'syllabus.txt', mimeType: 'text/plain', sizeBytes: 120, kind: 'text', text: 'Week 4 derivatives' },
+      { id: 'a2', name: 'graph.png', mimeType: 'image/png', sizeBytes: 512, kind: 'image', dataUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=' },
+      { id: 'a3', name: 'lecture.pdf', mimeType: 'application/pdf', sizeBytes: 1024, kind: 'pdf', dataUrl: 'data:application/pdf;base64,JVBERi0xLjQK' },
+    ],
+    elements: [{ ref: 'e1', role: 'link', label: '과제', effectHint: 'navigates', href: '/c/123/a' }],
+  });
+
+  assert.equal(res.status, 200);
+  // 16 prior turns + 1 final observation turn = 17 input items
+  assert.equal(capturedPayload.input.length, 17, 'agent_step must keep last 16 prior turns + 1 current turn');
+  assert.equal(capturedPayload.input[0].role, 'user');
+  assert.equal(capturedPayload.input[0].content[0].type, 'input_text');
+  assert.match(capturedPayload.input[0].content[0].text, /^Turn 5:/);
+  assert.ok(capturedPayload.input[0].content[0].text.length <= 1400, 'Each prior turn capped <= 1400 chars');
+  assert.equal(capturedPayload.input[1].role, 'assistant');
+  assert.equal(capturedPayload.input[1].content[0].type, 'output_text');
+
+  const finalTurn = capturedPayload.input[16];
+  assert.equal(finalTurn.role, 'user');
+  const finalObs = JSON.parse(finalTurn.content[0].text);
+  assert.equal(finalObs.conversationHistory, undefined, 'Redundant conversationHistory must be stripped from observation JSON');
+  assert.ok(finalObs.extractedData && finalObs.extractedData.length <= 6000 && finalObs.extractedData.length > 4000);
+  assert.ok(finalTurn.content.some((p) => p.type === 'input_text' && p.text.includes('Week 4 derivatives')));
+  assert.ok(finalTurn.content.some((p) => p.type === 'input_image' && p.image_url.startsWith('data:image/png;base64,')));
+  assert.ok(finalTurn.content.some((p) => p.type === 'input_file' && p.filename === 'lecture.pdf' && p.file_data.startsWith('data:application/pdf;base64,')));
+  assert.deepEqual(rpcCalls.map((c) => c.fn), ['yogi_reserve_step', 'yogi_bound_step', 'yogi_settle_step']);
+
+  // 5. Reject oversized combined binary attachments (> 4.5 MB base64) or >1 binary PDF cleanly with HTTP 413
+  const bigB64 = 'A'.repeat(4_600_000);
+  const tooBigRes = await postAgentStep({
+    goal: 'Read huge attachments',
+    locale: 'en',
+    mode: 'auto',
+    attachments: [
+      { id: 'big1', name: 'huge.pdf', mimeType: 'application/pdf', sizeBytes: 3_400_000, kind: 'pdf', dataUrl: `data:application/pdf;base64,${bigB64}` },
+    ],
+  });
+  assert.equal(tooBigRes.status, 413);
+  const tooBigErr = await tooBigRes.json();
+  assert.equal(tooBigErr.code, 'invalid');
+
+  // 6. 5xx from OpenAI rolls back reserved credits cleanly
+  const rollbackRpcs = [];
+  const errHandler = createHandler(makeEnv(), async (url, init) => {
+    const href = String(url);
+    if (href.endsWith('/auth/v1/user')) {
+      return Response.json({ id: USER_ID, email: 'student@example.com', identities: [{ provider: 'google' }] });
+    }
+    if (href.includes('/rest/v1/rpc/')) {
+      const fn = href.split('/rest/v1/rpc/')[1];
+      rollbackRpcs.push(fn);
+      if (fn === 'yogi_reserve_step') {
+        return Response.json({ allowed: true, plan: 'pro', unit: 'credits', reservedMicroKrw: 4_500_000_000, maxSteps: 256, maxModelCalls: 515 });
+      }
+      if (fn === 'yogi_bound_step') {
+        const args = JSON.parse(init.body);
+        return Response.json({ allowed: true, reservedMicroKrw: args.p_bound_micro_krw });
+      }
+      return Response.json(true);
+    }
+    if (href === 'https://api.openai.com/v1/responses') {
+      return new Response('Upstream error', { status: 502 });
+    }
+    throw new Error('Unexpected fetch: ' + href);
+  });
+  const failRes = await errHandler(new Request('https://zozcmydtvlqinyvevigs.supabase.co/functions/v1/yogi-api', {
+    method: 'POST',
+    headers: { origin: EXT_ORIGIN, authorization: 'Bearer valid.jwt', 'content-type': 'application/json' },
+    body: JSON.stringify({
+      action: 'agent_step',
+      taskId: TASK_ID,
+      observationId: OBS_ID,
+      observation: { goal: 'Test 5xx rollback', locale: 'en', mode: 'auto', conversationHistory: [{ role: 'user', text: 'hi' }] },
+    }),
+  }));
+  assert.equal(failRes.status, 502);
+  assert.ok(rollbackRpcs.includes('yogi_rollback_step'));
+});
+
+test('v2.8 web_search & code_interpreter: contextual conversationHistory + attachmentsContext, dynamic upperHold & 400 fallback', async () => {
+  const openAiBodies = [];
+  const rpcCalls = [];
+  let wsAttempt = 0;
+  const handler = createHandler(makeEnv({ YOGI_SEARCH_MODEL: 'gpt-5.4-mini' }), async (url, init) => {
+    const href = String(url);
+    if (href.endsWith('/auth/v1/user')) {
+      return Response.json({ id: USER_ID, email: 'ws28@example.com', identities: [{ provider: 'google' }] });
+    }
+    if (href.includes('/rest/v1/rpc/')) {
+      const fn = href.split('/rest/v1/rpc/')[1];
+      const args = JSON.parse(init.body);
+      rpcCalls.push({ fn, args });
+      if (fn === 'yogi_consume_feature_quota') return Response.json({ allowed: true, plan: 'pro' });
+      if (fn === 'yogi_reserve_step') {
+        return Response.json({
+          allowed: true,
+          plan: 'pro',
+          unit: 'credits',
+          windowKey: 'paid/m_1/w/0',
+          reservedMicroKrw: 50_000_000,
+          maxSteps: 256,
+          maxModelCalls: 515,
+        });
+      }
+      return Response.json(true);
+    }
+    if (href === 'https://api.openai.com/v1/responses') {
+      const body = JSON.parse(init.body);
+      openAiBodies.push(body);
+      if (body.tools?.some((t) => t.type === 'web_search')) {
+        wsAttempt += 1;
+        if (wsAttempt === 1) {
+          return new Response(JSON.stringify({ error: { type: 'invalid_request_error', message: 'fallback test' } }), {
+            status: 400,
+            headers: { 'content-type': 'application/json' },
+          });
+        }
+      }
+      if (body.tools?.some((t) => t.type === 'code_interpreter')) {
+        return Response.json({
+          id: 'resp_ci_v28',
+          status: 'completed',
+          usage: { input_tokens: 1500, output_tokens: 120 },
+          output: [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: '정리된 파일이에요.', annotations: [] }] }],
+        });
+      }
+      return Response.json({
+        id: 'resp_ws_v28',
+        status: 'completed',
+        usage: { input_tokens: 1600, input_tokens_details: { cached_tokens: 0 }, output_tokens: 180 },
+        output: [
+          {
+            type: 'message',
+            role: 'assistant',
+            content: [{ type: 'output_text', text: '2024년 발표된 양자점 논문이에요.', annotations: [{ type: 'url_citation', title: 'Nature', url: 'https://www.nature.com/' }] }],
+          },
+        ],
+      });
+    }
+    throw new Error('Unexpected fetch: ' + href);
+  });
+
+  // 1. Contextual web_search with conversationHistory + attachmentsContext + image attachment
+  const wsRes = await handler(new Request('https://zozcmydtvlqinyvevigs.supabase.co/functions/v1/yogi-api', {
+    method: 'POST',
+    headers: { origin: EXT_ORIGIN, authorization: 'Bearer valid.jwt', 'content-type': 'application/json' },
+    body: JSON.stringify({
+      action: 'web_search',
+      taskId: TASK_ID,
+      observationId: OBS_ID,
+      goal: '방금 말한 논문 출판 연도만 알려줘',
+      query: '양자점 합성 논문 출판 연도',
+      locale: 'ko',
+      conversationHistory: [
+        { role: 'user', text: '양자점 디스플레이 핵심 논문 찾아줘' },
+        { role: 'agent', text: 'QLED 고효율 합성 논문이 대표적이에요.' },
+      ],
+      attachmentsContext: '첨부 파일 lecture-week4.pdf: Quantum dot synthesis efficiency study',
+      attachments: [
+        { id: 'img1', name: 'chart.png', mimeType: 'image/png', sizeBytes: 120, kind: 'image', dataUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=' },
+      ],
+    }),
+  }));
+
+  assert.equal(wsRes.status, 200);
+  const wsData = await wsRes.json();
+  assert.match(wsData.summary, /2024년/);
+  assert.equal(openAiBodies.length, 2, 'Should retry 400 with web_search_preview');
+  assert.ok(Array.isArray(openAiBodies[0].input), 'Contextual web_search must send structured input turns');
+  assert.equal(openAiBodies[0].input[0].role, 'user');
+  assert.equal(openAiBodies[0].input[1].role, 'assistant');
+  assert.equal(openAiBodies[0].input[1].content[0].type, 'output_text');
+  const lastWsTurn = openAiBodies[0].input[openAiBodies[0].input.length - 1];
+  assert.ok(lastWsTurn.content.some((p) => p.type === 'input_text' && p.text.includes('lecture-week4.pdf')));
+  assert.ok(lastWsTurn.content.some((p) => p.type === 'input_image'));
+  assert.deepEqual(rpcCalls.map((c) => c.fn), ['yogi_reserve_step', 'yogi_settle_step']);
+  // Dynamic upperHold for history + image must match exact contextual token estimate and strictly exceed plain-query hold
+  const wsEnv = makeEnv({ YOGI_SEARCH_MODEL: 'gpt-5.4-mini' });
+  const wsQuery = '양자점 합성 논문 출판 연도';
+  const plainTokens = estimateWebSearchInputTokens({ query: wsQuery, locale: 'ko' });
+  const ctxTokens = estimateWebSearchInputTokens({
+    query: wsQuery,
+    locale: 'ko',
+    conversationHistory: [
+      { role: 'user', text: '양자점 디스플레이 핵심 논문 찾아줘' },
+      { role: 'agent', text: 'QLED 고효율 합성 논문이 대표적이에요.' },
+    ],
+    attachmentsContext: '첨부 파일 lecture-week4.pdf: Quantum dot synthesis efficiency study',
+    attachments: [
+      { id: 'img1', name: 'chart.png', mimeType: 'image/png', sizeBytes: 120, kind: 'image', dataUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=' },
+    ],
+  });
+  const plainQueryHold = reserveCostMicro(wsEnv, 'gpt-5.4-mini', plainTokens, 1600);
+  const expectedContextualHold = reserveCostMicro(wsEnv, 'gpt-5.4-mini', ctxTokens, 1600);
+  assert.equal(rpcCalls[0].args.p_reserve_micro_krw, expectedContextualHold);
+  assert.ok(rpcCalls[0].args.p_reserve_micro_krw > plainQueryHold, 'Contextual web_search hold must strictly exceed plain-query hold');
+
+  // 1b. Tight-budget web_search: (a) partial remaining budget binary-search bounds max_output_tokens (< 1600) with zero-overage settle;
+  //     (b) critically tight budget (< estInput + MIN_OUTPUT_TOKENS) returns 429 insufficient_credits + rolls back reservation!
+  const partialCapMicro = reserveCostMicro(wsEnv, 'gpt-5.4-mini', plainTokens, 900);
+  const tightRpcs = [];
+  const tightOpenAiBodies = [];
+  let tightReserveMicro = partialCapMicro;
+  const tightHandler = createHandler(wsEnv, async (url, init) => {
+    const href = String(url);
+    if (href.endsWith('/auth/v1/user')) {
+      return Response.json({ id: USER_ID, email: 'tightws@example.com', identities: [{ provider: 'google' }] });
+    }
+    if (href.includes('/rest/v1/rpc/')) {
+      const fn = href.split('/rest/v1/rpc/')[1];
+      const args = JSON.parse(init.body);
+      tightRpcs.push({ fn, args });
+      if (fn === 'yogi_reserve_step') {
+        return Response.json({
+          allowed: true,
+          plan: 'pro',
+          unit: 'credits',
+          windowKey: 'paid/m_1/w/0',
+          reservedMicroKrw: tightReserveMicro,
+          maxSteps: 256,
+          maxModelCalls: 515,
+        });
+      }
+      return Response.json(true);
+    }
+    if (href === 'https://api.openai.com/v1/responses') {
+      const body = JSON.parse(init.body);
+      tightOpenAiBodies.push(body);
+      return Response.json({
+        id: 'resp_ws_tight',
+        status: 'completed',
+        usage: { input_tokens: plainTokens, input_tokens_details: { cached_tokens: 0 }, output_tokens: 900 },
+        output: [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: '요약', annotations: [] }] }],
+      });
+    }
+    throw new Error('Unexpected fetch: ' + href);
+  });
+
+  const partialRes = await tightHandler(new Request('https://zozcmydtvlqinyvevigs.supabase.co/functions/v1/yogi-api', {
+    method: 'POST',
+    headers: { origin: EXT_ORIGIN, authorization: 'Bearer valid.jwt', 'content-type': 'application/json' },
+    body: JSON.stringify({
+      action: 'web_search',
+      taskId: TASK_ID,
+      observationId: '77777777-7777-4777-8777-777777777777',
+      goal: wsQuery,
+      query: wsQuery,
+      locale: 'ko',
+    }),
+  }));
+  assert.equal(partialRes.status, 200);
+  assert.ok(tightOpenAiBodies[0].max_output_tokens >= PRESERVED_PRICING.MIN_OUTPUT_TOKENS);
+  assert.ok(tightOpenAiBodies[0].max_output_tokens < 1600, `Expected bounded max_output_tokens < 1600, got ${tightOpenAiBodies[0].max_output_tokens}`);
+  assert.deepEqual(tightRpcs.map((c) => c.fn), ['yogi_reserve_step', 'yogi_settle_step']);
+  assert.ok(tightRpcs[1].args.p_actual_micro_krw <= partialCapMicro);
+
+  // (b) Critically tight budget (< estInput + 512) -> 429 insufficient_credits + rollback without calling OpenAI
+  tightRpcs.length = 0;
+  tightOpenAiBodies.length = 0;
+  tightReserveMicro = reserveCostMicro(wsEnv, 'gpt-5.4-mini', plainTokens, 512) - 1;
+  const criticalRes = await tightHandler(new Request('https://zozcmydtvlqinyvevigs.supabase.co/functions/v1/yogi-api', {
+    method: 'POST',
+    headers: { origin: EXT_ORIGIN, authorization: 'Bearer valid.jwt', 'content-type': 'application/json' },
+    body: JSON.stringify({
+      action: 'web_search',
+      taskId: TASK_ID,
+      observationId: '88888888-8888-4888-8888-888888888888',
+      goal: wsQuery,
+      query: wsQuery,
+      locale: 'ko',
+    }),
+  }));
+  assert.equal(criticalRes.status, 429);
+  const critData = await criticalRes.json();
+  assert.equal(critData.quotaState, 'insufficient_credits');
+  assert.equal(tightOpenAiBodies.length, 0, 'Must NOT call OpenAI when remaining budget < estInput + MIN_OUTPUT_TOKENS');
+  assert.deepEqual(tightRpcs.map((c) => c.fn), ['yogi_reserve_step', 'yogi_rollback_step']);
+
+  // 2. code_interpreter accepts attachments and folds text excerpts cleanly without exceeding 12,000 chars
+  openAiBodies.length = 0;
+  const ciRes = await handler(new Request('https://zozcmydtvlqinyvevigs.supabase.co/functions/v1/yogi-api', {
+    method: 'POST',
+    headers: { origin: EXT_ORIGIN, authorization: 'Bearer valid.jwt', 'content-type': 'application/json' },
+    body: JSON.stringify({
+      action: 'code_interpreter',
+      taskId: TASK_ID,
+      observationId: '66666666-6666-4666-8666-666666666666',
+      task: '첨부 자료로 발표용 요약 문서 만들어줘',
+      outputFormat: 'docx',
+      dataSummary: '기본 데이터',
+      attachments: [
+        { id: 't1', name: 'notes.md', mimeType: 'text/markdown', sizeBytes: 50, kind: 'text', text: 'ATTACHMENT_EXCERPT_MARKER' },
+      ],
+      locale: 'ko',
+    }),
+  }));
+  assert.equal(ciRes.status, 200);
+  assert.match(JSON.stringify(openAiBodies[0]), /ATTACHMENT_EXCERPT_MARKER/);
 });

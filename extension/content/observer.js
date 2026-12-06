@@ -72,13 +72,14 @@ globalThis.YogiContent.Observer = (() => {
   const MAX_POOL_HARD = 1200;
   const MAX_ELEMENTS = 140;
   const MAX_SOM_ITEMS = 90;
-  const MAX_ARIA_CHARS = 6500;
+  const MAX_ARIA_CHARS = 9000;
   const MAX_WALK_NODES = 6500;
   const MAX_EMIT_DEPTH = 10;
 
   // ref -> { weak: WeakRef<Element>, frameOffset: { left, top }, num: number }
   let refMap = new Map();
   let lastObservedItems = [];
+  let lastObservedElements = [];
 
   function cleanText(raw, maxLen = 100) {
     return String(raw || '').replace(/\s+/g, ' ').trim().slice(0, maxLen);
@@ -239,18 +240,106 @@ globalThis.YogiContent.Observer = (() => {
 
   function normalizeHref(rawHref, baseHref) {
     if (!rawHref) return null;
-    if (/^(?:javascript:|#?$)/i.test(rawHref.trim())) return null;
+    const trimmed = String(rawHref).trim();
+    if (!trimmed || /^(?:javascript:|data:|vbscript:)/i.test(trimmed)) return null;
+    if (trimmed.startsWith('#')) {
+      return cleanText(trimmed, 120);
+    }
     try {
-      const u = new URL(rawHref, baseHref || location.href);
+      const u = new URL(trimmed, baseHref || location.href);
       if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
       const baseOrigin = new URL(baseHref || location.href).origin;
       if (u.origin === baseOrigin) {
-        return cleanText(u.pathname + u.search, 80);
+        return cleanText(u.pathname + u.search + u.hash, 120);
       }
-      return cleanText(`external:${u.hostname.replace(/^www\./, '')}${u.pathname}`, 80);
+      return cleanText(`${u.hostname.replace(/^www\./, '')}${u.pathname}${u.search}${u.hash}`, 120);
     } catch {
       return null;
     }
+  }
+
+  function getLandmarkContext(el) {
+    try {
+      const container = el.closest?.(
+        '[role="dialog"], [role="alertdialog"], dialog, [role="navigation"], nav, [role="main"], main, [role="toolbar"], [role="banner"], header, [role="contentinfo"], footer, [role="complementary"], aside, [role="search"], search, form, section[aria-label], section[aria-labelledby]'
+      );
+      if (!container) return null;
+      const rawRole = (container.getAttribute?.('role') || '').toLowerCase();
+      const cTag = container.tagName?.toLowerCase?.() || '';
+      const landmarkName = rawRole === 'alertdialog' || rawRole === 'dialog' || cTag === 'dialog'
+        ? 'dialog'
+        : (rawRole === 'navigation' || cTag === 'nav')
+          ? 'nav'
+          : (rawRole === 'main' || cTag === 'main')
+            ? 'main'
+            : (rawRole === 'banner' || cTag === 'header')
+              ? 'header'
+              : (rawRole === 'contentinfo' || cTag === 'footer')
+                ? 'footer'
+                : (rawRole === 'complementary' || cTag === 'aside')
+                  ? 'aside'
+                  : (rawRole || cTag || 'section');
+      const heading = container.querySelector?.('h1, h2, h3, h4, [role="heading"], legend');
+      let detail = '';
+      if (heading && heading !== el && !el.contains?.(heading)) {
+        detail = cleanText(heading.innerText || heading.textContent || '', 36);
+      }
+      if (!detail) {
+        const aria = container.getAttribute?.('aria-label');
+        if (aria) detail = cleanText(aria, 36);
+      }
+      if (detail) return cleanText(`${landmarkName} > ${detail}`, 50);
+      return cleanText(landmarkName, 50);
+    } catch {
+      return null;
+    }
+  }
+
+  function resolveEffectHint({ tag, role, inputType, ceFlag, rawHref, href, isSubmit, ariaHaspopup, ariaExpanded }) {
+    const lowRole = String(role || '').toLowerCase();
+    const textInputTypes = new Set(['', 'text', 'email', 'search', 'url', 'tel', 'number', 'password']);
+    if (
+      (tag === 'input' && textInputTypes.has(inputType)) ||
+      tag === 'textarea' ||
+      ceFlag ||
+      lowRole === 'textbox' ||
+      lowRole === 'searchbox'
+    ) {
+      return 'edits_text';
+    }
+    if (
+      ariaHaspopup === 'menu' ||
+      ariaHaspopup === 'listbox' ||
+      tag === 'select' ||
+      lowRole === 'combobox' ||
+      lowRole === 'menuitem'
+    ) {
+      return 'opens_menu';
+    }
+    if (ariaHaspopup === 'dialog') {
+      return 'opens_dialog';
+    }
+    if (isSubmit === true && tag !== 'a') {
+      return 'submits_form';
+    }
+    if (tag === 'a' && rawHref && String(rawHref).trim().startsWith('#')) {
+      return 'jumps_section';
+    }
+    if (tag === 'a' && href) {
+      return 'navigates';
+    }
+    if (
+      inputType === 'checkbox' ||
+      inputType === 'radio' ||
+      lowRole === 'checkbox' ||
+      lowRole === 'radio' ||
+      lowRole === 'switch' ||
+      lowRole === 'tab' ||
+      ariaExpanded !== null
+    ) {
+      return 'toggles';
+    }
+    return null;
   }
 
   function getSectionContext(el) {
@@ -629,12 +718,15 @@ globalThis.YogiContent.Observer = (() => {
     );
     if (isComposer) item.composer = true;
 
-    // Action-preview metadata
-    if (tag === 'a' && el.getAttribute?.('href')) {
-      const href = normalizeHref(el.getAttribute('href'), doc.location?.href);
-      if (href) item.href = href;
-    }
-    const isSubmit = (tag === 'button' && ((el.type || 'submit').toLowerCase() === 'submit') && Boolean(el.form)) ||
+    // Pre-click semantic & action-preview metadata
+    const rawHrefAttr = tag === 'a' ? el.getAttribute?.('href') : null;
+    const href = rawHrefAttr ? normalizeHref(rawHrefAttr, doc.location?.href) : null;
+    item.href = href;
+    const newTab = Boolean(tag === 'a' && el.getAttribute?.('target') === '_blank');
+    if (newTab) item.newTab = true;
+    const btnTypeAttr = tag === 'button' ? String(el.getAttribute?.('type') || el.type || '').toLowerCase() : '';
+    const inForm = Boolean(el.form || el.closest?.('form'));
+    const isSubmit = (tag === 'button' && (btnTypeAttr === 'submit' || (btnTypeAttr === '' && inForm))) ||
       (tag === 'input' && inputType === 'submit');
     if (isSubmit) {
       item.isSubmit = true;
@@ -643,12 +735,52 @@ globalThis.YogiContent.Observer = (() => {
         if (fa) item.formAction = fa;
       }
     }
-    if (el.getAttribute?.('aria-controls')) item.controls = cleanText(el.getAttribute('aria-controls'), 40);
-    if (el.getAttribute?.('aria-haspopup')) item.haspopup = cleanText(el.getAttribute('aria-haspopup'), 20);
-    if (el.getAttribute?.('aria-expanded') != null) item.expanded = el.getAttribute('aria-expanded') === 'true';
-    if (el.getAttribute?.('aria-selected') === 'true') item.selected = true;
-    if (el.checked || el.getAttribute?.('aria-checked') === 'true') item.checked = true;
-    if (el.disabled || el.getAttribute?.('aria-disabled') === 'true') item.disabled = true;
+    const rawControls = el.getAttribute?.('aria-controls');
+    const ariaControls = rawControls ? cleanText(rawControls, 64) : null;
+    if (ariaControls) {
+      item.ariaControls = ariaControls;
+      item.controls = ariaControls.slice(0, 40);
+    }
+    const rawHaspopup = String(el.getAttribute?.('aria-haspopup') || '').trim().toLowerCase();
+    let ariaHaspopup = null;
+    if (rawHaspopup === 'true' || rawHaspopup === 'menu') ariaHaspopup = 'menu';
+    else if (['listbox', 'dialog', 'tree', 'grid'].includes(rawHaspopup)) ariaHaspopup = rawHaspopup;
+    item.ariaHaspopup = ariaHaspopup;
+    if (ariaHaspopup) item.haspopup = ariaHaspopup;
+
+    const rawExpanded = el.getAttribute?.('aria-expanded');
+    const ariaExpanded = rawExpanded === 'true' ? 'true' : (rawExpanded === 'false' ? 'false' : null);
+    item.ariaExpanded = ariaExpanded;
+    if (ariaExpanded !== null) item.expanded = ariaExpanded === 'true';
+
+    const rawSelected = el.getAttribute?.('aria-selected');
+    if (rawSelected != null) {
+      item.ariaSelected = rawSelected === 'true';
+      if (item.ariaSelected) item.selected = true;
+    }
+    const rawChecked = el.getAttribute?.('aria-checked');
+    if (rawChecked != null) {
+      item.ariaChecked = rawChecked === 'true';
+      if (item.ariaChecked) item.checked = true;
+    } else if (tag === 'input' && (inputType === 'checkbox' || inputType === 'radio')) {
+      item.ariaChecked = Boolean(el.checked);
+      if (el.checked) item.checked = true;
+    }
+    item.disabled = Boolean(el.disabled || el.getAttribute?.('aria-disabled') === 'true');
+    const landmark = getLandmarkContext(el);
+    if (landmark) item.landmark = landmark;
+    const effectHint = resolveEffectHint({
+      tag,
+      role,
+      inputType,
+      ceFlag,
+      rawHref: rawHrefAttr,
+      href,
+      isSubmit,
+      ariaHaspopup,
+      ariaExpanded,
+    });
+    if (effectHint) item.effectHint = effectHint;
 
     if (section && section !== item.label) item.section = section;
     const titleAttr = el.getAttribute?.('title') ? cleanText(el.getAttribute('title'), 60) : '';
@@ -706,6 +838,12 @@ globalThis.YogiContent.Observer = (() => {
       parts.push(`"${escapeYamlText(item.label, 80)}"`);
     }
     parts.push(`[ref=${item.ref}]`);
+    if (item.effectHint) parts.push(`[effect=${item.effectHint}]`);
+    if (item.href) parts.push(`[href="${escapeYamlText(item.href, 64)}"]`);
+    if (item.newTab) parts.push('[newTab]');
+    if (item.ariaControls) parts.push(`[controls=${escapeYamlText(item.ariaControls, 40)}]`);
+    if (item.ariaHaspopup) parts.push(`[popup=${item.ariaHaspopup}]`);
+    if (item.landmark) parts.push(`[landmark="${escapeYamlText(item.landmark, 40)}"]`);
     if (item.editable) parts.push('[editable]');
     if (item.composer) parts.push('[composer]');
     if (item.placeholder && item.placeholder !== item.label) {
@@ -1255,6 +1393,7 @@ globalThis.YogiContent.Observer = (() => {
     }
 
     const bodyRoot = document.body || document.documentElement;
+    lastObservedElements = [];
     const rawRoots = bodyRoot
       ? walkChildren(bodyRoot, document, window, { left: 0, top: 0 }, 0, false, false)
       : [];
@@ -1308,6 +1447,7 @@ globalThis.YogiContent.Observer = (() => {
         viewportElementCount += 1;
       }
     }
+    lastObservedElements = elements;
 
     // Build & serialize hierarchical ARIA/Semantic Tree in reading order
     const prunedRoots = [];
@@ -1700,6 +1840,91 @@ globalThis.YogiContent.Observer = (() => {
     return (chunks.length ? chunks.join('\n') : extractVisibleText()).slice(0, 4800);
   }
 
+  function augmentWithAxTree(axNodes, targetElements = null) {
+    const list = Array.isArray(targetElements) ? targetElements : lastObservedElements;
+    if (!Array.isArray(axNodes) || axNodes.length === 0 || !Array.isArray(list) || list.length === 0) {
+      return { enrichedCount: 0, elements: list || [] };
+    }
+    const byBackendId = new Map();
+    const byRoleName = new Map();
+
+    const readAxVal = (v) => (v && typeof v === 'object' && 'value' in v ? v.value : v);
+
+    for (const node of axNodes) {
+      if (!node || typeof node !== 'object' || node.ignored) continue;
+      const axRole = cleanText(readAxVal(node.role) || '', 32).toLowerCase();
+      const axName = cleanText(readAxVal(node.name) || '', 80).toLowerCase();
+      const props = {};
+      if (Array.isArray(node.properties)) {
+        for (const p of node.properties) {
+          if (p && p.name) props[p.name] = readAxVal(p.value);
+        }
+      }
+      const entry = {
+        role: axRole,
+        name: axName,
+        expanded: props.expanded !== undefined ? Boolean(props.expanded) : node.expanded,
+        selected: props.selected !== undefined ? Boolean(props.selected) : node.selected,
+        checked: props.checked !== undefined ? Boolean(props.checked) : node.checked,
+        disabled: props.disabled !== undefined ? Boolean(props.disabled) : node.disabled,
+        haspopup: props.haspopup || node.haspopup || null,
+      };
+      if (Number.isInteger(node.backendDOMNodeId)) {
+        byBackendId.set(node.backendDOMNodeId, entry);
+      } else if (Number.isInteger(node.backendNodeId)) {
+        byBackendId.set(node.backendNodeId, entry);
+      }
+      if (axRole && axName) {
+        byRoleName.set(`${axRole}|${axName}`, entry);
+      }
+    }
+
+    let enrichedCount = 0;
+    for (const item of list) {
+      if (!item || typeof item !== 'object') continue;
+      const itemRole = cleanText(item.role || '', 32).toLowerCase();
+      const itemLabel = cleanText(item.label || '', 80).toLowerCase();
+      const match = (Number.isInteger(item.backendNodeId) && byBackendId.get(item.backendNodeId))
+        || (itemRole && itemLabel && byRoleName.get(`${itemRole}|${itemLabel}`))
+        || null;
+      if (!match) continue;
+      let changed = false;
+      if (match.role && (!item.role || item.role === 'control')) {
+        item.role = match.role;
+        changed = true;
+      }
+      if (match.expanded !== undefined && item.ariaExpanded == null) {
+        item.ariaExpanded = match.expanded ? 'true' : 'false';
+        item.expanded = Boolean(match.expanded);
+        changed = true;
+      }
+      if (match.selected !== undefined && item.ariaSelected === undefined) {
+        item.ariaSelected = Boolean(match.selected);
+        if (item.ariaSelected) item.selected = true;
+        changed = true;
+      }
+      if (match.checked !== undefined && item.ariaChecked === undefined) {
+        item.ariaChecked = Boolean(match.checked);
+        if (item.ariaChecked) item.checked = true;
+        changed = true;
+      }
+      if (match.disabled && !item.disabled) {
+        item.disabled = true;
+        changed = true;
+      }
+      if (match.haspopup && !item.ariaHaspopup) {
+        const hp = String(match.haspopup).toLowerCase();
+        if (['menu', 'listbox', 'dialog', 'tree', 'grid'].includes(hp)) {
+          item.ariaHaspopup = hp;
+          item.haspopup = hp;
+          changed = true;
+        }
+      }
+      if (changed) enrichedCount += 1;
+    }
+    return { enrichedCount, elements: list };
+  }
+
   return Object.freeze({
     observe,
     resolve: getElement,
@@ -1707,6 +1932,7 @@ globalThis.YogiContent.Observer = (() => {
     getElementInfo,
     getSomItems,
     getQuickContext,
+    augmentWithAxTree,
     findTextRect,
     findInPage,
     extractContent,

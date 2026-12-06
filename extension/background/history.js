@@ -6,6 +6,35 @@ const LOCAL_HISTORY_KEY = 'yogiV22History';
 const MAX_LOCAL_THREADS = 100;
 const MAX_MESSAGES_PER_THREAD = 40;
 
+function sanitizeStoredAttachmentMeta(rawList) {
+  if (!Array.isArray(rawList) || rawList.length === 0) return [];
+  return rawList
+    .slice(0, 3)
+    .filter((a) => a && typeof a === 'object' && typeof a.name === 'string')
+    .map((a) => ({
+      id: typeof a.id === 'string' ? a.id.slice(0, 64) : '',
+      name: String(a.name).slice(0, 140),
+      mimeType: typeof a.mimeType === 'string' ? a.mimeType.slice(0, 120) : 'application/octet-stream',
+      sizeBytes: Number.isFinite(a.sizeBytes) ? Math.max(0, Math.floor(a.sizeBytes)) : 0,
+      kind: ['text', 'image', 'pdf'].includes(a.kind) ? a.kind : 'text',
+      ...(typeof a.summary === 'string' && a.summary
+        ? { summary: a.summary.slice(0, 300) }
+        : (typeof a.text === 'string' && a.text ? { summary: a.text.slice(0, 300) } : {})),
+    }));
+}
+
+function normalizeWebSources(rawSources) {
+  if (!Array.isArray(rawSources) || rawSources.length === 0) return null;
+  const out = rawSources
+    .slice(0, 8)
+    .filter((s) => s && typeof s === 'object' && typeof s.url === 'string' && s.url.trim())
+    .map((s) => ({
+      title: String(s.title || s.url).slice(0, 160),
+      url: String(s.url).slice(0, 500),
+    }));
+  return out.length > 0 ? out : null;
+}
+
 function normalizeThread(raw) {
   if (!raw || typeof raw !== 'object') return null;
   const id = typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim() : crypto.randomUUID();
@@ -13,17 +42,27 @@ function normalizeThread(raw) {
     ? raw.messages
       .slice(-MAX_MESSAGES_PER_THREAD)
       .filter((m) => m && typeof m.text === 'string' && m.text.trim())
-      .map((m) => ({
-        role: m.role === 'user' ? 'user' : 'agent',
-        text: String(m.text).slice(0, 4000),
-        ...(Array.isArray(m.sources) && m.sources.length ? { sources: m.sources.slice(0, 6) } : {}),
-        ts: Number.isFinite(m.ts) ? m.ts : Date.now(),
-      }))
+      .map((m) => {
+        const attachments = sanitizeStoredAttachmentMeta(m.attachments);
+        return {
+          role: m.role === 'user' ? 'user' : 'agent',
+          text: String(m.text).slice(0, 4000),
+          ...(Array.isArray(m.sources) && m.sources.length ? { sources: m.sources.slice(0, 8) } : {}),
+          ...(attachments.length ? { attachments } : {}),
+          ...(m.searchMode === 'direct' ? { searchMode: 'direct' } : {}),
+          ...(typeof m.searchGoal === 'string' && m.searchGoal.trim() ? { searchGoal: String(m.searchGoal).slice(0, 500) } : {}),
+          ts: Number.isFinite(m.ts) ? m.ts : Date.now(),
+        };
+      })
     : [];
 
   const firstUser = messages.find((m) => m.role === 'user')?.text || '';
   const lastAgent = [...messages].reverse().find((m) => m.role === 'agent')?.text || '';
   const now = Date.now();
+  const lastExtractedData = typeof raw.lastExtractedData === 'string' && raw.lastExtractedData.trim()
+    ? raw.lastExtractedData.slice(0, 4000)
+    : null;
+  const lastWebSources = normalizeWebSources(raw.lastWebSources);
 
   return {
     id,
@@ -34,6 +73,8 @@ function normalizeThread(raw) {
     summary: String(raw.summary || lastAgent || firstUser || '').slice(0, 400),
     messages,
     plan: Array.isArray(raw.plan) ? raw.plan.slice(0, 8) : null,
+    ...(lastExtractedData ? { lastExtractedData } : {}),
+    ...(lastWebSources ? { lastWebSources } : {}),
     createdAt: Number.isFinite(raw.createdAt) ? raw.createdAt : now,
     updatedAt: Number.isFinite(raw.updatedAt) ? raw.updatedAt : now,
   };

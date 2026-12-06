@@ -60,6 +60,12 @@
   let turboMode = false;
   let firstUseGuide = null;
   let tmRowsBuiltKey = '';
+  let pendingAttachments = [];
+  let attachmentError = '';
+  let attachmentErrorTimer = null;
+  let liveTimerInterval = null;
+  let liveOrbCtrl = null;
+  let dragDepth = 0;
   const mountedLiveTaskIds = new Set();
   const railAvatarCache = new Map(); // teammateId -> { wrapEl, btnEl, avatarEl, dotEl, editEl, avatarKey, ctrl, teammate }
 
@@ -91,8 +97,10 @@
   const tmSubmitBtn = document.getElementById('spTmSubmitBtn');
 
   const avatarBtn = document.getElementById('spAvatarBtn');
+  const presenceDot = document.getElementById('spPresenceDot');
   const signInOrb = document.getElementById('spSignInOrb');
   const brandTitle = document.getElementById('spBrandTitle');
+  const contactSub = document.getElementById('spContactSub');
   const roleChip = document.getElementById('spRoleChip');
   const statusChip = document.getElementById('spStatusChip');
   const statusText = document.getElementById('spStatusText');
@@ -100,7 +108,13 @@
   const planBtn = document.getElementById('spPlanBtn');
   const historyBtn = document.getElementById('spHistoryBtn');
   const newTaskBtn = document.getElementById('spNewTaskBtn');
+  const feedbackBtn = document.getElementById('spFeedbackBtn');
   const settingsBtn = document.getElementById('spSettingsBtn');
+  const dynamicIslandEl = document.getElementById('spDynamicIsland');
+  const islandLabelEl = document.getElementById('spIslandLabel');
+  const islandStepEl = document.getElementById('spIslandStep');
+  const islandViewTabBtn = document.getElementById('spIslandViewTabBtn');
+  const islandStopBtn = document.getElementById('spIslandStopBtn');
   const trialBannerSlot = document.getElementById('spTrialBannerSlot');
   const legacyUpgradeSlot = document.getElementById('spLegacyUpgradeSlot');
   const taskStrip = document.getElementById('spTaskStrip');
@@ -113,7 +127,9 @@
   const signedOutSection = document.getElementById('spSignedOut');
   const signInBtn = document.getElementById('spSignInBtn');
   const signInErr = document.getElementById('spSignInErr');
+  const chatStageEl = document.getElementById('spChatStage');
   const timelineEl = document.getElementById('spTimeline');
+  const dropOverlayEl = document.getElementById('spDropOverlay');
   const voiceBarEl = document.getElementById('spVoiceBar');
   const voiceWaveEl = document.getElementById('spVoiceWave');
   const voiceBarTextEl = document.getElementById('spVoiceBarText');
@@ -130,6 +146,10 @@
   const guideBodyEl = document.getElementById('spGuideBody');
   const guideChipsEl = document.getElementById('spGuideChips');
   const guideSkipBtn = document.getElementById('spGuideSkipBtn');
+  const attachmentBarEl = document.getElementById('spAttachmentBar');
+  const attachmentErrorEl = document.getElementById('spAttachmentError');
+  const attachBtn = document.getElementById('spAttachBtn');
+  const fileInputEl = document.getElementById('spFileInput');
   const inputEl = document.getElementById('spInput');
   const voiceBtn = document.getElementById('spVoiceBtn');
   const sendBtn = document.getElementById('spSendBtn');
@@ -674,7 +694,7 @@
     const selectedTm = getSelectedTeammate();
     document.title = selectedTm?.name || character?.name || t('brand');
     for (const el of document.querySelectorAll('[data-i18n]')) {
-      if (el === brandTitle) continue;
+      if (el === brandTitle || el === contactSub) continue;
       if (el === tmCreatorTitle || el === tmSubmitBtn) continue;
       el.textContent = t(el.dataset.i18n);
     }
@@ -682,6 +702,16 @@
     if (tmCreatorEl) tmCreatorEl.setAttribute('aria-label', t('teammateCreatorTitle'));
     if (historyBtn) historyBtn.title = t('historyBtnTitle');
     if (historySearch) historySearch.placeholder = t('historySearchPh');
+    if (feedbackBtn) {
+      const fbLabel = tSafe('feedbackLabel', locale === 'en' ? 'Feedback' : '개선 의견');
+      feedbackBtn.title = fbLabel;
+      feedbackBtn.setAttribute?.('aria-label', fbLabel);
+    }
+    if (attachBtn) {
+      const attLabel = tSafe('attachBtnLabel', locale === 'en' ? 'Attach file or image' : '파일 또는 이미지 첨부');
+      attachBtn.title = attLabel;
+      attachBtn.setAttribute?.('aria-label', attLabel);
+    }
     if (tmNameInput) tmNameInput.placeholder = t('teammateNamePh');
     if (tmRoleInput) tmRoleInput.placeholder = t('teammateRolePh');
     if (tmInstructionsInput) tmInstructionsInput.placeholder = t('teammateInstructionsPh');
@@ -1878,12 +1908,163 @@
     return wrap.children.length > 0 ? wrap : null;
   }
 
+  function formatElapsedTime(startedAt) {
+    const startMs = Number(startedAt);
+    const diffSec = Number.isFinite(startMs) && startMs > 0
+      ? Math.max(0, Math.floor((Date.now() - startMs) / 1000))
+      : 0;
+    const mins = Math.floor(diffSec / 60);
+    const secs = String(diffSec % 60).padStart(2, '0');
+    return `${mins}:${secs}`;
+  }
+
+  function updatePresenceAndContactHeader(task) {
+    const isWorking = task?.status === 'running' || ['connecting', 'listening', 'speaking'].includes(voiceState.state);
+    if (presenceDot) {
+      if (presenceDot.dataset) presenceDot.dataset.live = String(Boolean(isWorking));
+      presenceDot.setAttribute?.('data-live', String(Boolean(isWorking)));
+    }
+    if (contactSub) {
+      contactSub.textContent = isWorking
+        ? tSafe('spStatusWorking', locale === 'en' ? 'Yogi · Working' : '요기 · 작업 중')
+        : tSafe('spStatusReady', locale === 'en' ? 'Yogi · Ready' : '요기 · 대기 중');
+    }
+  }
+
+  function renderDynamicIsland(task) {
+    if (!dynamicIslandEl) return;
+    const isBgTask = Boolean(
+      task?.status === 'running' && (
+        task.executionMode === 'background'
+        || (Number.isInteger(task.activeTabId) && activeTab?.id && task.activeTabId !== activeTab.id)
+        || task.liveActivity?.executionMode === 'background'
+      )
+    );
+    dynamicIslandEl.hidden = !isBgTask;
+    if (!isBgTask) return;
+
+    const label = task.liveActivity?.label || task.liveStatus || t('statusActing');
+    if (islandLabelEl) {
+      islandLabelEl.textContent = tSafe(
+        'liveActivityBgLabel',
+        locale === 'en' ? `Running in background · ${label}` : `백그라운드 작업 중 · ${label}`,
+        { label }
+      );
+    }
+    const stepsUsed = Number(task.liveActivity?.stepNumber ?? task.stepsUsed ?? 0);
+    if (islandStepEl) {
+      islandStepEl.hidden = !(stepsUsed > 0);
+      if (stepsUsed > 0) {
+        islandStepEl.textContent = locale === 'en' ? `Step ${stepsUsed}` : `${stepsUsed}단계`;
+      }
+    }
+    if (islandViewTabBtn) {
+      islandViewTabBtn.hidden = !Number.isInteger(task.activeTabId);
+      islandViewTabBtn.textContent = tSafe('liveActivityViewTab', locale === 'en' ? 'View tab' : '탭 보기');
+    }
+    if (islandStopBtn) {
+      islandStopBtn.textContent = tSafe('liveActivityStop', locale === 'en' ? 'Stop' : '중지');
+    }
+  }
+
+  function renderAttachmentBar() {
+    if (attachmentErrorEl) {
+      attachmentErrorEl.hidden = !attachmentError;
+      attachmentErrorEl.textContent = attachmentError;
+    }
+    if (!attachmentBarEl) return;
+    attachmentBarEl.innerHTML = '';
+    attachmentBarEl.hidden = pendingAttachments.length === 0;
+    for (const att of pendingAttachments) {
+      const pill = document.createElement('div');
+      pill.className = 'sp-att-pill';
+      if (att.id && pill.dataset) pill.dataset.attId = att.id;
+
+      if (att.kind === 'image' && att.dataUrl) {
+        const img = document.createElement('img');
+        img.className = 'sp-att-thumb';
+        img.src = att.dataUrl;
+        img.alt = att.name || 'image';
+        pill.appendChild(img);
+      } else {
+        const badge = document.createElement('span');
+        badge.className = 'sp-att-badge';
+        const ext = (typeof att.name === 'string' && att.name.includes('.'))
+          ? att.name.split('.').pop().toUpperCase().slice(0, 5)
+          : (att.kind === 'pdf' ? 'PDF' : 'TXT');
+        badge.textContent = ext;
+        pill.appendChild(badge);
+      }
+
+      const nameEl = document.createElement('span');
+      nameEl.className = 'sp-att-name';
+      nameEl.textContent = att.name || 'file';
+      nameEl.title = att.name || '';
+      pill.appendChild(nameEl);
+
+      const sizeText = formatFileSize(att.sizeBytes);
+      if (sizeText) {
+        const sizeEl = document.createElement('span');
+        sizeEl.className = 'sp-att-size';
+        sizeEl.textContent = sizeText;
+        pill.appendChild(sizeEl);
+      }
+
+      const rmBtn = document.createElement('button');
+      rmBtn.type = 'button';
+      rmBtn.className = 'sp-att-remove';
+      rmBtn.textContent = '×';
+      rmBtn.setAttribute('aria-label', locale === 'en' ? 'Remove attachment' : '첨부 삭제');
+      rmBtn.addEventListener('click', () => {
+        pendingAttachments = pendingAttachments.filter((item) => item !== att && item.id !== att.id);
+        renderAttachmentBar();
+      });
+      pill.appendChild(rmBtn);
+      attachmentBarEl.appendChild(pill);
+    }
+  }
+
+  function showAttachmentNotice(msg) {
+    attachmentError = String(msg || '').trim();
+    renderAttachmentBar();
+    if (attachmentErrorTimer) clearTimeout(attachmentErrorTimer);
+    if (attachmentError) {
+      attachmentErrorTimer = setTimeout(() => {
+        attachmentError = '';
+        renderAttachmentBar();
+      }, 4500);
+    }
+  }
+
+  async function handleAttachFiles(fileList) {
+    if (!fileList || !fileList.length) return;
+    const mod = await import('./background/attachments.js').catch(() => null);
+    if (!mod?.parseAttachmentFiles) return;
+    const res = await mod.parseAttachmentFiles(fileList, pendingAttachments, { locale });
+    if (Array.isArray(res?.attachments)) {
+      pendingAttachments = res.attachments;
+    }
+    if (Array.isArray(res?.errors) && res.errors.length > 0) {
+      showAttachmentNotice(res.errors[0]);
+    } else {
+      attachmentError = '';
+      renderAttachmentBar();
+    }
+  }
+
+  function autoGrowComposer() {
+    if (!inputEl || inputEl.tagName !== 'TEXTAREA' || !inputEl.style) return;
+    inputEl.style.height = 'auto';
+    inputEl.style.height = `${Math.min(112, Math.max(28, Number(inputEl.scrollHeight) || 28))}px`;
+  }
+
   function updateVoiceBarOnly() {
     const task = getSelectedTask();
     const voiceActive = ['connecting', 'listening', 'speaking'].includes(voiceState.state);
     const badge = computeBadge(task);
     if (statusChip) statusChip.dataset.state = badge.state;
     if (statusText) statusText.textContent = badge.text;
+    updatePresenceAndContactHeader(task);
 
     if (voiceBtn) voiceBtn.dataset.active = String(voiceActive);
     if (voiceBarEl) voiceBarEl.hidden = !voiceActive;
@@ -1922,6 +2103,8 @@
     renderBgModeControls();
     renderWakeWordBtn();
     renderContextBar(task);
+    renderDynamicIsland(task);
+    renderAttachmentBar();
     renderHistoryDrawer();
     renderRailToggle();
     renderTeammateRail(petState);
@@ -1935,15 +2118,23 @@
     renderGuideBanner();
 
     if (!isSignedIn && !showVoiceWhileLoading) {
+      if (liveTimerInterval) {
+        clearInterval(liveTimerInterval);
+        liveTimerInterval = null;
+      }
+      liveOrbCtrl?.destroy?.();
+      liveOrbCtrl = null;
       emptyAvatarCtrl?.destroy?.();
       emptyAvatarCtrl = null;
       if (timelineEl) {
         delete timelineEl.dataset.emptyShellKey;
         delete timelineEl.dataset.emptySuggKey;
       }
+      if (dynamicIslandEl) dynamicIslandEl.hidden = true;
       if (voiceBarEl) voiceBarEl.hidden = true;
       if (statusChip) statusChip.dataset.state = 'approval';
       if (statusText) statusText.textContent = t('popupSignedOut');
+      updatePresenceAndContactHeader(null);
       return;
     }
 
@@ -1958,6 +2149,13 @@
     }
 
     if (!timelineEl) return;
+
+    if (liveTimerInterval) {
+      clearInterval(liveTimerInterval);
+      liveTimerInterval = null;
+    }
+    liveOrbCtrl?.destroy?.();
+    liveOrbCtrl = null;
 
     const messages = [...(task?.messages || []), ...(selectedTm.isDefault ? voiceTranscripts : [])];
     const restricted = isRestrictedUrl(activeTab?.url);
@@ -2034,18 +2232,63 @@
       const lastUserGoal = [...messages].reverse().find((m) => m.role === 'user')?.text || '';
       messages.forEach((msg, idx) => {
         const hasText = typeof msg.text === 'string' && msg.text.trim().length > 0;
-        if (hasText || msg.role === 'user') {
+        const hasAtts = Array.isArray(msg.attachments) && msg.attachments.length > 0;
+        if (hasText || hasAtts || msg.role === 'user') {
           const b = document.createElement('div');
-          b.className = `yogi-bubble gb-enter ${msg.role === 'user' ? 'yogi-bubble-user' : 'yogi-bubble-agent'}`;
+          b.className = msg.role === 'user'
+            ? 'yogi-bubble sp-msg-user yogi-bubble-user gb-enter'
+            : 'yogi-bubble sp-msg-agent yogi-bubble-agent gb-enter';
 
           if (msg.role === 'agent' && globalThis.YogiMarkdown) {
             b.appendChild(globalThis.YogiMarkdown.render(msg.text || '', {
               copyLabel: t('copyBtn'),
               copiedLabel: t('copiedBtn'),
             }));
-          } else {
+          } else if (hasText) {
             b.textContent = msg.text || '';
           }
+
+          if (msg.role === 'user' && hasAtts) {
+            const attRow = document.createElement('div');
+            attRow.className = 'sp-msg-att-row';
+            for (const att of msg.attachments) {
+              if (!att || typeof att !== 'object') continue;
+              const pill = document.createElement('span');
+              pill.className = 'sp-msg-att-pill';
+              const nameSpan = document.createElement('span');
+              nameSpan.className = 'sp-msg-att-name';
+              nameSpan.textContent = att.name || 'file';
+              pill.appendChild(nameSpan);
+              const sizeStr = formatFileSize(att.sizeBytes);
+              if (sizeStr) {
+                const sizeSpan = document.createElement('span');
+                sizeSpan.className = 'sp-msg-att-size';
+                sizeSpan.textContent = sizeStr;
+                pill.appendChild(sizeSpan);
+              }
+              attRow.appendChild(pill);
+            }
+            b.appendChild(attRow);
+          }
+
+          if (msg.role === 'agent' && msg.searchMode === 'direct') {
+            const escalateGoal = msg.searchGoal || lastUserGoal || task?.goal || '';
+            const escBtn = document.createElement('button');
+            escBtn.type = 'button';
+            escBtn.className = 'sp-search-escalate-btn';
+            if (escBtn.dataset) escBtn.dataset.escalateGoal = escalateGoal;
+            escBtn.setAttribute?.('data-escalate-goal', escalateGoal);
+            escBtn.textContent = tSafe(
+              'searchEscalateToBrowser',
+              locale === 'en' ? 'Search in browser tab' : '브라우저 탭에서 직접 검색하기'
+            );
+            escBtn.addEventListener('click', () => {
+              if (!escalateGoal) return;
+              void submitGoal(escalateGoal, { forceBrowserSearch: true });
+            });
+            b.appendChild(escBtn);
+          }
+
           timelineEl.append(b);
         }
 
@@ -2115,8 +2358,96 @@
       timelineEl.append(planCard);
     }
 
-    // HeyClicky Background Execution Status Chip + 1-Click View Tab
-    if (task?.executionMode === 'background' && (isRunning || (task.status === 'done' && Number.isInteger(task.activeTabId)))) {
+    // Inline Pickle Live Activity Card (when liveActivity is present) or Legacy Background/Step Cards
+    if (isRunning && task?.liveActivity) {
+      const la = task.liveActivity;
+      const liveCard = document.createElement('div');
+      liveCard.id = 'spLiveActivityCard';
+      liveCard.className = alreadyMountedLive ? 'sp-live-activity-card' : 'sp-live-activity-card gb-enter';
+      if (liveTaskId && liveCard.dataset) liveCard.dataset.taskId = liveTaskId;
+      if (la.kind && liveCard.dataset) liveCard.dataset.liveKind = la.kind;
+      markNoReenter(liveCard);
+
+      const startedAt = Number(la.startedAt) || Number(task.createdAt) || Date.now();
+      const head = document.createElement('div');
+      head.className = 'sp-live-head';
+
+      const orbEl = document.createElement('div');
+      orbEl.className = 'sp-live-orb';
+      if (globalThis.YogiPetRenderer) {
+        const { charObj, petObj, isProOrMax } = buildTeammateRenderSpec(selectedTm);
+        liveOrbCtrl = globalThis.YogiPetRenderer.mountAvatar(orbEl, {
+          character: charObj,
+          customPet: petObj,
+          size: 22,
+          state: 'running',
+          isProOrMax,
+          interactive: false,
+        });
+      } else {
+        orbEl.innerHTML = '<span class="pk-live-dot" data-live="true"></span>';
+      }
+
+      const metaEl = document.createElement('div');
+      metaEl.className = 'sp-live-meta';
+
+      const titleRow = document.createElement('div');
+      titleRow.className = 'sp-live-title-row';
+
+      const labelEl = document.createElement('span');
+      labelEl.className = 'sp-live-label';
+      labelEl.textContent = la.label || task.liveStatus || t('statusActing');
+      titleRow.appendChild(labelEl);
+
+      if (la.format) {
+        const fmtBadge = document.createElement('span');
+        fmtBadge.className = 'sp-live-format-badge';
+        const cleanFmt = String(la.format).replace(/^\./, '').toUpperCase().slice(0, 6);
+        fmtBadge.textContent = `.${cleanFmt}`;
+        titleRow.appendChild(fmtBadge);
+      }
+
+      metaEl.appendChild(titleRow);
+
+      if (la.detail) {
+        const detailEl = document.createElement('div');
+        detailEl.className = 'sp-live-detail';
+        detailEl.textContent = la.detail;
+        metaEl.appendChild(detailEl);
+      }
+
+      const rightEl = document.createElement('div');
+      rightEl.className = 'sp-live-right';
+
+      const timerEl = document.createElement('span');
+      timerEl.id = 'spLiveTimer';
+      timerEl.className = 'sp-live-timer';
+      timerEl.textContent = formatElapsedTime(startedAt);
+      rightEl.appendChild(timerEl);
+
+      const stopLiveBtn = document.createElement('button');
+      stopLiveBtn.type = 'button';
+      stopLiveBtn.className = 'sp-live-stop-btn';
+      stopLiveBtn.textContent = tSafe('liveActivityStop', locale === 'en' ? 'Stop' : '중지');
+      stopLiveBtn.addEventListener('click', () => {
+        chrome.runtime.sendMessage({ type: 'YOGI_STOP_TASK', taskId: task.taskId }).catch(() => {});
+      });
+      rightEl.appendChild(stopLiveBtn);
+
+      head.append(orbEl, metaEl, rightEl);
+      const shimmerEl = document.createElement('div');
+      shimmerEl.className = 'pk-shimmer';
+
+      liveCard.append(head, shimmerEl);
+      timelineEl.append(liveCard);
+
+      if (typeof setInterval === 'function') {
+        liveTimerInterval = setInterval(() => {
+          timerEl.textContent = formatElapsedTime(startedAt);
+        }, 1000);
+        liveTimerInterval?.unref?.();
+      }
+    } else if (task?.executionMode === 'background' && (isRunning || (task.status === 'done' && Number.isInteger(task.activeTabId)))) {
       const bgCard = document.createElement('div');
       bgCard.className = alreadyMountedLive ? 'sp-bg-live-card' : 'sp-bg-live-card gb-enter';
       bgCard.dataset.done = String(!isRunning);
@@ -2158,7 +2489,8 @@
       if (liveTaskId && live.dataset) live.dataset.taskId = liveTaskId;
       markNoReenter(live);
       live.innerHTML = `<span class="gb-dots"><i></i><i></i><i></i></span><span class="gb-shimmer-text"></span>`;
-      live.querySelector('.gb-shimmer-text').textContent = task.liveStatus || t('statusThinking');
+      const shimmerTextEl = live.querySelector('.gb-shimmer-text');
+      if (shimmerTextEl) shimmerTextEl.textContent = task.liveStatus || t('statusThinking');
       timelineEl.append(live);
     }
 
@@ -2621,7 +2953,7 @@
     render();
   }
 
-  async function submitGoal(goal) {
+  async function submitGoal(goal, opts = {}) {
     concurrencyNotice = null;
     quotaLimitNotice = null;
     voiceTranscripts = [];
@@ -2650,6 +2982,7 @@
       return;
     }
 
+    const attachmentsToSend = pendingAttachments.length ? pendingAttachments.slice() : null;
     const executionMode = bgModeExplicit ? 'background' : 'auto';
     const resp = await chrome.runtime.sendMessage({
       type: 'YOGI_START_TASK',
@@ -2658,7 +2991,15 @@
       fromSidePanel: true,
       teammateId: selectedTeammateId,
       executionMode,
+      ...(attachmentsToSend ? { attachments: attachmentsToSend } : {}),
+      ...(opts?.forceBrowserSearch ? { forceBrowserSearch: true } : {}),
     }).catch((err) => ({ ok: false, error: err?.message }));
+
+    if (attachmentsToSend) {
+      pendingAttachments = [];
+      attachmentError = '';
+      renderAttachmentBar();
+    }
 
     if (!resp?.ok) {
       if (resp?.code === 'weekly_limit' || resp?.code === 'monthly_limit') {
@@ -3011,6 +3352,9 @@
     concurrencyNotice = null;
     quotaLimitNotice = null;
     voiceTranscripts = [];
+    pendingAttachments = [];
+    attachmentError = '';
+    renderAttachmentBar();
     historyOpen = false;
     closeTeammateCreator();
     const current = getSelectedTask();
@@ -3025,6 +3369,98 @@
     selectedTaskId = null;
     await refreshTasks();
     inputEl?.focus?.();
+  });
+
+  islandViewTabBtn?.addEventListener('click', (e) => {
+    e.stopPropagation?.();
+    const task = getSelectedTask();
+    if (Number.isInteger(task?.activeTabId)) {
+      focusTab(task.activeTabId, task.windowId);
+    }
+  });
+
+  islandStopBtn?.addEventListener('click', (e) => {
+    e.stopPropagation?.();
+    const task = getSelectedTask();
+    if (task?.taskId) {
+      chrome.runtime.sendMessage({ type: 'YOGI_STOP_TASK', taskId: task.taskId }).catch(() => {});
+    }
+  });
+
+  dynamicIslandEl?.addEventListener('click', (e) => {
+    if (e.target?.closest?.('button')) return;
+    const approvalCard = timelineEl?.querySelector?.('.yogi-approval-card, #spLiveActivityCard');
+    if (approvalCard?.scrollIntoView) {
+      approvalCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return;
+    }
+    const task = getSelectedTask();
+    if (Number.isInteger(task?.activeTabId)) {
+      focusTab(task.activeTabId, task.windowId);
+    }
+  });
+
+  attachBtn?.addEventListener('click', () => {
+    fileInputEl?.click?.();
+  });
+
+  fileInputEl?.addEventListener('change', async () => {
+    const files = fileInputEl.files;
+    if (files && files.length > 0) {
+      await handleAttachFiles(files);
+    }
+    fileInputEl.value = '';
+  });
+
+  const dropTarget = chatStageEl || timelineEl;
+  dropTarget?.addEventListener?.('dragenter', (e) => {
+    if (!e?.dataTransfer?.types?.includes?.('Files')) return;
+    e.preventDefault?.();
+    dragDepth += 1;
+    if (dropOverlayEl) dropOverlayEl.hidden = false;
+  });
+
+  dropTarget?.addEventListener?.('dragover', (e) => {
+    if (!e?.dataTransfer?.types?.includes?.('Files')) return;
+    e.preventDefault?.();
+  });
+
+  dropTarget?.addEventListener?.('dragleave', (e) => {
+    if (!e?.dataTransfer?.types?.includes?.('Files')) return;
+    dragDepth = Math.max(0, dragDepth - 1);
+    if (dragDepth === 0 && dropOverlayEl) dropOverlayEl.hidden = true;
+  });
+
+  dropTarget?.addEventListener?.('drop', async (e) => {
+    e.preventDefault?.();
+    dragDepth = 0;
+    if (dropOverlayEl) dropOverlayEl.hidden = true;
+    const files = e?.dataTransfer?.files;
+    if (files && files.length > 0) {
+      await handleAttachFiles(files);
+    }
+  });
+
+  inputEl?.addEventListener?.('paste', async (e) => {
+    const dtFiles = e?.clipboardData?.files;
+    if (dtFiles && dtFiles.length > 0) {
+      e.preventDefault?.();
+      await handleAttachFiles(dtFiles);
+      return;
+    }
+    const items = e?.clipboardData?.items;
+    if (!items || !items.length) return;
+    const imageFiles = [];
+    for (const item of items) {
+      if (item?.kind === 'file' && /^image\//i.test(item.type || '')) {
+        const f = item.getAsFile?.();
+        if (f) imageFiles.push(f);
+      }
+    }
+    if (imageFiles.length > 0) {
+      e.preventDefault?.();
+      await handleAttachFiles(imageFiles);
+    }
   });
 
   signInBtn?.addEventListener('click', async () => {
@@ -3048,16 +3484,20 @@
     }
   });
 
-  formEl?.addEventListener('submit', (e) => {
-    e.preventDefault();
+  function handleFormSubmit(e) {
+    e?.preventDefault?.();
     const task = getSelectedTask();
     if (task?.status === 'running') {
       chrome.runtime.sendMessage({ type: 'YOGI_STOP_TASK', taskId: task.taskId }).catch(() => {});
       return;
     }
-    const goal = inputEl.value.trim();
-    if (!goal) return;
-    inputEl.value = '';
+    const goal = String(inputEl?.value || '').trim();
+    if (!goal && pendingAttachments.length === 0) return;
+    const effectiveGoal = goal || (locale === 'en' ? 'Please read and help with the attached file(s).' : '첨부한 파일을 읽고 도와줘.');
+    if (inputEl) {
+      inputEl.value = '';
+      autoGrowComposer();
+    }
 
     // Route bottom composer reply directly into awaiting ask_user / approval task!
     if (task?.status === 'awaiting_approval' && task.pendingApproval) {
@@ -3065,12 +3505,24 @@
         type: 'YOGI_RESOLVE_APPROVAL',
         taskId: task.taskId,
         decision: 'select',
-        option: goal,
+        option: effectiveGoal,
       }).catch(() => {});
       return;
     }
 
-    submitGoal(goal);
+    submitGoal(effectiveGoal);
+  }
+
+  formEl?.addEventListener('submit', handleFormSubmit);
+
+  inputEl?.addEventListener?.('input', autoGrowComposer);
+
+  inputEl?.addEventListener?.('keydown', (e) => {
+    if (e.isComposing || e.keyCode === 229) return;
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault?.();
+      handleFormSubmit(e);
+    }
   });
 
   voiceBtn?.addEventListener('click', async () => {
@@ -3230,10 +3682,11 @@
       return;
     }
     if (msg.type === 'YOGI_TASK_CONFETTI') {
-      if (confettiEnabled !== false) {
-        globalThis.YogiConfetti?.burst?.({
+      if (confettiEnabled !== false && typeof globalThis.YogiConfetti?.burst === 'function') {
+        globalThis.YogiConfetti.burst({
           color: msg.color || undefined,
           palette: Array.isArray(msg.palette) ? msg.palette : undefined,
+          container: timelineEl || undefined,
         });
       }
       return;

@@ -17,7 +17,14 @@ export function getServiceConfig() {
   try {
     const u = new URL(cfg.supabaseUrl);
     if (u.protocol !== 'https:' || !cfg.publishableKey) return null;
-    return { origin: u.origin, publishableKey: cfg.publishableKey };
+    const googleOAuthClientId = typeof cfg.googleOAuthClientId === 'string'
+      ? cfg.googleOAuthClientId.trim()
+      : '';
+    return {
+      origin: u.origin,
+      publishableKey: cfg.publishableKey,
+      googleOAuthClientId,
+    };
   } catch {
     return null;
   }
@@ -32,6 +39,11 @@ function base64Url(bytes) {
     .replace(/\+/g, '-')
     .replace(/\//g, '_')
     .replace(/=+$/, '');
+}
+
+async function sha256Hex(text) {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(text)));
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
 async function readSession() {
@@ -136,6 +148,53 @@ async function refreshSession(current) {
   }
 }
 
+export async function signInViaSupabasePkce(cfg) {
+  const redirectUri = chrome.identity.getRedirectURL('supabase');
+  const verifier = base64Url(crypto.getRandomValues(new Uint8Array(48)));
+  const challengeHash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
+  const challenge = base64Url(new Uint8Array(challengeHash));
+
+  const authUrl = new URL('/auth/v1/authorize', cfg.origin);
+  authUrl.search = new URLSearchParams({
+    provider: 'google',
+    redirect_to: redirectUri,
+    code_challenge: challenge,
+    code_challenge_method: 's256',
+    prompt: 'select_account',
+  }).toString();
+
+  let finalUrl;
+  try {
+    finalUrl = await chrome.identity.launchWebAuthFlow({
+      url: authUrl.href,
+      interactive: true,
+    });
+  } catch (err) {
+    const cancelled = /cancel|closed|did not approve|access_denied/i.test(err?.message || '');
+    throw makeError(cancelled ? 'cancelled' : 'login', cancelled ? 'Google 로그인을 취소했어요.' : 'Google 로그인을 완료하지 못했어요.');
+  }
+
+  if (!finalUrl) throw makeError('cancelled', 'Google 로그인을 취소했어요.');
+  const parsed = new URL(finalUrl);
+  const errParam = parsed.searchParams.get('error');
+  if (errParam === 'access_denied') {
+    throw makeError('cancelled', 'Google 로그인을 취소했어요.');
+  }
+  const code = parsed.searchParams.get('code');
+  if (!code || errParam) {
+    throw makeError('login', 'Google 로그인 코드를 확인하지 못했어요.');
+  }
+
+  const { response, data } = await postSupabase('/auth/v1/token?grant_type=pkce', {
+    auth_code: code,
+    code_verifier: verifier,
+  });
+  if (!response.ok) {
+    throw makeError(response.status === 429 ? 'auth_busy' : 'login', '로그인 처리를 완료하지 못했어요.');
+  }
+  return writeSession(buildSessionRecord(cfg, data));
+}
+
 export async function signInWithGoogle() {
   const cfg = getServiceConfig();
   if (!cfg) throw makeError('setup', '요기 서비스 연결 설정을 확인해 주세요.');
@@ -145,46 +204,84 @@ export async function signInWithGoogle() {
     const existing = await readSession();
     if (existing) return existing;
 
-    const redirectUri = chrome.identity.getRedirectURL('supabase');
-    const verifier = base64Url(crypto.getRandomValues(new Uint8Array(48)));
-    const challengeHash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
-    const challenge = base64Url(new Uint8Array(challengeHash));
+    const clientId = String(cfg.googleOAuthClientId || '').trim();
+    const useDirectOidc = Boolean(
+      clientId &&
+      clientId.endsWith('.apps.googleusercontent.com') &&
+      !clientId.includes('PLACEHOLDER')
+    );
 
-    const authUrl = new URL('/auth/v1/authorize', cfg.origin);
-    authUrl.search = new URLSearchParams({
-      provider: 'google',
-      redirect_to: redirectUri,
-      code_challenge: challenge,
-      code_challenge_method: 's256',
-      prompt: 'select_account',
-    }).toString();
+    if (useDirectOidc) {
+      try {
+        const rawNonce = base64Url(crypto.getRandomValues(new Uint8Array(32)));
+        const hashedNonce = await sha256Hex(rawNonce);
+        const redirectUri = chrome.identity.getRedirectURL('google');
 
-    let finalUrl;
-    try {
-      finalUrl = await chrome.identity.launchWebAuthFlow({
-        url: authUrl.href,
-        interactive: true,
-      });
-    } catch (err) {
-      const cancelled = /cancel|closed|did not approve/i.test(err?.message || '');
-      throw makeError(cancelled ? 'cancelled' : 'login', cancelled ? 'Google 로그인을 취소했어요.' : 'Google 로그인을 완료하지 못했어요.');
+        const authUrl = new URL('https://accounts.google.com/o/oauth2/v2/auth');
+        authUrl.search = new URLSearchParams({
+          client_id: clientId,
+          redirect_uri: redirectUri,
+          response_type: 'id_token',
+          scope: 'openid email profile',
+          nonce: hashedNonce,
+          prompt: 'select_account',
+        }).toString();
+
+        let finalUrl;
+        try {
+          finalUrl = await chrome.identity.launchWebAuthFlow({
+            url: authUrl.href,
+            interactive: true,
+          });
+        } catch (err) {
+          const cancelled = /cancel|closed|did not approve|user_cancelled|access_denied/i.test(err?.message || '');
+          if (cancelled) {
+            throw makeError('cancelled', 'Google 로그인을 취소했어요.');
+          }
+          throw makeError('oidc_flow_failed', err?.message || 'Direct OIDC launchWebAuthFlow failed');
+        }
+
+        if (!finalUrl) {
+          throw makeError('cancelled', 'Google 로그인을 취소했어요.');
+        }
+
+        const parsed = new URL(finalUrl);
+        const hashParams = new URLSearchParams(parsed.hash && parsed.hash.startsWith('#') ? parsed.hash.slice(1) : '');
+        const oidcError = hashParams.get('error') || parsed.searchParams.get('error');
+        if (oidcError === 'access_denied' || oidcError === 'user_cancelled') {
+          throw makeError('cancelled', 'Google 로그인을 취소했어요.');
+        }
+        if (oidcError) {
+          throw makeError('oidc_provider_error', oidcError);
+        }
+
+        const idToken = hashParams.get('id_token');
+        if (!idToken) {
+          throw makeError('oidc_missing_token', 'Google ID token missing in redirect');
+        }
+
+        const { response, data } = await postSupabase('/auth/v1/token?grant_type=id_token', {
+          provider: 'google',
+          id_token: idToken,
+          nonce: rawNonce,
+        });
+        if (!response.ok) {
+          if (response.status === 429) {
+            throw makeError('auth_busy', '로그인 요청이 많아요. 잠시 후 다시 시도해 주세요.');
+          }
+          throw makeError('oidc_exchange_failed', data?.error_description || data?.msg || `HTTP ${response.status}`);
+        }
+        return await writeSession(buildSessionRecord(cfg, data));
+      } catch (err) {
+        if (err?.code === 'cancelled' || err?.code === 'auth_busy') {
+          throw err;
+        }
+        console.warn('[Yogi auth] Direct OIDC failed, falling back to PKCE:', err?.code || err?.message);
+        return await signInViaSupabasePkce(cfg);
+      }
     }
 
-    if (!finalUrl) throw makeError('cancelled', 'Google 로그인을 취소했어요.');
-    const parsed = new URL(finalUrl);
-    const code = parsed.searchParams.get('code');
-    if (!code || parsed.searchParams.has('error')) {
-      throw makeError('login', 'Google 로그인 코드를 확인하지 못했어요.');
-    }
-
-    const { response, data } = await postSupabase('/auth/v1/token?grant_type=pkce', {
-      auth_code: code,
-      code_verifier: verifier,
-    });
-    if (!response.ok) {
-      throw makeError(response.status === 429 ? 'auth_busy' : 'login', '로그인 처리를 완료하지 못했어요.');
-    }
-    return writeSession(buildSessionRecord(cfg, data));
+    return await signInViaSupabasePkce(cfg);
   })();
 
   try {

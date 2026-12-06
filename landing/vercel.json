@@ -1,5 +1,12 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "cleanUrls": true,
+  "rewrites": [
+    {
+      "source": "/study",
+      "destination": "/study.html"
+    }
+  ],
   "redirects": [
     {
       "source": "/feedback",

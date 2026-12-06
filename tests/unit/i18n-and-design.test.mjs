@@ -24,20 +24,26 @@ test('Korean and English i18n dictionaries have 100% key parity and zero develop
   }
 });
 
-test('Grok Bot design tokens include both light and dark modes and required tokens', () => {
+test('Pickle soft-3D design tokens include both light and dark modes and required tokens', () => {
   const tokens = fs.readFileSync(path.join(rootDir, 'extension/ui/tokens.css'), 'utf8');
-  assert.match(tokens, /--gb-bg-ivory:\s*#f9f8f5/);
-  assert.match(tokens, /--gb-ink-primary:\s*#0a0a0a/);
-  assert.match(tokens, /--gb-accent-yogi:\s*#885cf5/);
+  assert.match(tokens, /--pk-bg-canvas:\s*#fbfbf9/i);
+  assert.match(tokens, /--pk-ink-primary:\s*#1f1f23/i);
+  assert.match(tokens, /--pk-surface:\s*rgba\(255,\s*255,\s*255,\s*0\.78\)/);
+  assert.match(tokens, /--pk-radius-card:\s*22px/);
+  assert.match(tokens, /--pk-radius-pill:\s*999px/);
+  assert.match(tokens, /--gb-accent-yogi:\s*#885cf5/i);
   assert.match(tokens, /\[data-theme="dark"\]/);
-  assert.match(tokens, /--gb-bg-canvas:\s*#0a0a0a/);
+  assert.match(tokens, /--pk-bg-canvas:\s*#161619/i);
+  assert.match(tokens, /--pk-ink-primary:\s*#f2f2f6/i);
+  assert.match(tokens, /--gb-bg-canvas:/);
+  assert.match(tokens, /--gb-ink-primary:/);
   assert.match(tokens, /--gb-ease:\s*cubic-bezier\(0\.22,\s*1,\s*0\.36,\s*1\)/);
 });
 
-test('manifest.json preserves stable public key, enables Side Panel, tabGroups, notifications, downloads & unlimitedStorage, excludes alarms, and points to clean v2.7 modules', () => {
+test('manifest.json preserves stable public key, enables Side Panel, tabGroups, notifications, downloads & unlimitedStorage, excludes alarms, and points to clean v2.8 modules', () => {
   const manifest = JSON.parse(fs.readFileSync(path.join(rootDir, 'extension/manifest.json'), 'utf8'));
   assert.equal(manifest.manifest_version, 3);
-  assert.equal(manifest.version, '2.7.0');
+  assert.equal(manifest.version, '2.8.0');
   assert.ok(manifest.key && manifest.key.length > 200);
   assert.ok(!manifest.permissions.includes('alarms'), 'Scheduled alarms permission must be removed');
   assert.ok(manifest.permissions.includes('unlimitedStorage'), 'unlimitedStorage permission must be present for custom pet packs');

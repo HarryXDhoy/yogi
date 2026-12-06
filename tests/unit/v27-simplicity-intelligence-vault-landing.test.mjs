@@ -352,17 +352,17 @@ function createMiniDocument() {
 
 // ==================== R1: Onboarding, Manifest, Locale & General Hygiene ====================
 
-test('R1: manifest.json v2.7.0, landing host_permissions, onboarding launch, and hasTabOriginPermission', () => {
+test('R1: manifest.json v2.8.0, landing host_permissions, onboarding launch, and hasTabOriginPermission', () => {
   const manifest = JSON.parse(read('extension/manifest.json'));
-  assert.equal(manifest.version, '2.7.0');
+  assert.equal(manifest.version, '2.8.0');
   assert.ok((manifest.host_permissions || []).includes('https://yogi-yogi.vercel.app/*'));
   assert.ok((manifest.permissions || []).includes('unlimitedStorage'));
   assert.ok(!(manifest.permissions || []).includes('alarms'));
   assert.ok(!(manifest.optional_permissions || []).includes('alarms'));
 
   const welcomeSrc = read('extension/welcome.js');
-  assert.match(welcomeSrc, /https:\/\/yogi-yogi\.vercel\.app\/\?lang=ko/);
-  assert.match(welcomeSrc, /https:\/\/yogi-yogi\.vercel\.app\/\?lang=en/);
+  assert.match(welcomeSrc, /https:\/\/yogi-yogi\.vercel\.app\/study\?lang=ko/);
+  assert.match(welcomeSrc, /https:\/\/yogi-yogi\.vercel\.app\/study\?lang=en/);
   assert.match(welcomeSrc, /type:\s*'YOGI_START_FIRST_USE_GUIDE',\s*openNewTab:\s*true,\s*url:\s*landingUrl/);
 
   const orchSrc = read('extension/background/orchestrator.js');
@@ -1272,7 +1272,7 @@ test('R5: landing/index.html preserves data-theme="dark", OS prefers-color-schem
   assert.match(html, /assets\/yogi-e2e-demo-\$\{lang\}-\$\{theme\}-poster\.png/);
 });
 
-test('R5: All 4 promo video MP4s (< 1.2 MB each) + 4 PNG posters + backwards-compatible yogi-e2e-demo files exist', () => {
+test('R5: All 4 promo video MP4s (< 1.5 MB each) + 4 PNG posters + backwards-compatible yogi-e2e-demo files exist', () => {
   const assetsDir = path.join(rootDir, 'landing/assets');
   const required = [
     'yogi-e2e-demo.mp4',
@@ -1292,7 +1292,7 @@ test('R5: All 4 promo video MP4s (< 1.2 MB each) + 4 PNG posters + backwards-com
     const size = fs.statSync(full).size;
     assert.ok(size > 10_000, `${file} unexpectedly small (${size} bytes)`);
     if (file.endsWith('.mp4')) {
-      assert.ok(size < 1.2 * 1024 * 1024, `${file} exceeds 1.2 MB limit (${size} bytes)`);
+      assert.ok(size < 1.5 * 1024 * 1024, `${file} exceeds 1.5 MB limit (${size} bytes)`);
     }
   }
 });

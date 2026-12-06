@@ -46,10 +46,17 @@ def project_origin(value):
 
 
 def read_file(folder, name):
+    resolved_folder = folder.resolve()
     path = folder / name
-    if path.resolve() != path or not path.is_file():
+    if path.is_symlink() or path.resolve() != resolved_folder / name or not path.is_file():
         raise ValueError(f"Missing or linked extension asset: {name}")
     return path.read_bytes()
+
+
+def valid_google_client_id(value):
+    if value == "":
+        return True
+    return bool(re.fullmatch(r"[A-Za-z0-9._-]+\.apps\.googleusercontent\.com", value))
 
 
 def parse_config(source):
@@ -57,13 +64,18 @@ def parse_config(source):
     if not source.startswith(PREFIX + DECLARATION) or not source.endswith(");"):
         raise ValueError("Unrecognized account-config.js format")
     fields = json.loads(source[len(PREFIX + DECLARATION):-2])
-    if (not isinstance(fields, dict) or set(fields) != {"supabaseUrl", "publishableKey"}
+    required = {"supabaseUrl", "publishableKey"}
+    allowed = {"supabaseUrl", "publishableKey", "googleOAuthClientId"}
+    if (not isinstance(fields, dict) or not required.issubset(fields.keys())
+            or not set(fields.keys()).issubset(allowed)
             or not all(isinstance(v, str) for v in fields.values())):
         raise ValueError("Only public Supabase settings are allowed in account-config.js")
+    if not valid_google_client_id(fields.get("googleOAuthClientId", "")):
+        raise ValueError("googleOAuthClientId must be empty or end with .apps.googleusercontent.com")
     return fields
 
 
-def public_files(folder, url, key):
+def public_files(folder, url, key, google_client_id=None):
     old = parse_config(read_file(folder, "account-config.js"))
     if url is None and key is None:
         url, key = old["supabaseUrl"], old["publishableKey"]
@@ -72,6 +84,9 @@ def public_files(folder, url, key):
     origin = project_origin(url)
     if not public_key(key):
         raise ValueError("Provide only the publishable key or legacy anon key")
+    gid = old.get("googleOAuthClientId", "") if google_client_id is None else str(google_client_id).strip()
+    if not valid_google_client_id(gid):
+        raise ValueError("googleOAuthClientId must be empty or end with .apps.googleusercontent.com")
     # Supabase's legacy hosted anon JWT normally carries its issuing project
     # ref. A valid public key from a different project still produces 401s.
     if not key.startswith("sb_publishable_"):
@@ -88,7 +103,11 @@ def public_files(folder, url, key):
     if scope not in scopes:
         scopes.append(scope)
     manifest["host_permissions"] = scopes
-    settings = json.dumps({"supabaseUrl": origin, "publishableKey": key}, indent=2)
+    settings = json.dumps({
+        "supabaseUrl": origin,
+        "publishableKey": key,
+        "googleOAuthClientId": gid,
+    }, indent=2)
     return {
         "manifest.json": (json.dumps(manifest, indent=2, ensure_ascii=False) + "\n").encode(),
         "account-config.js": (PREFIX + DECLARATION + settings + ");\n").encode(),
@@ -307,6 +326,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--url", default=os.environ.get("SUPABASE_URL"))
     parser.add_argument("--key", default=os.environ.get("SUPABASE_PUBLISHABLE_KEY"))
+    parser.add_argument("--google-client-id", default=os.environ.get("GOOGLE_OAUTH_CLIENT_ID"))
     parser.add_argument("--extension-dir", type=Path, default=EXTENSION)
     parser.add_argument("--zip", type=Path, metavar="PATH", help="Build an installable ZIP, keeping unpacked sources unchanged")
     parser.add_argument("--webstore", action="store_true", help="Place manifest.json at the archive root for Chrome Web Store upload")
@@ -322,7 +342,7 @@ if __name__ == "__main__":
             parser.exit(0 if check_local_settings(folder, env_file, args.zip) else 1)
         if args.env_file:
             parser.error("--env-file requires --check")
-        settings = public_files(folder, args.url, args.key)
+        settings = public_files(folder, args.url, args.key, args.google_client_id)
         if args.zip:
             release_zip(folder, args.zip, settings, webstore=args.webstore)
             print("Verified and built the configured extension ZIP.")

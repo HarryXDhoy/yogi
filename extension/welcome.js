@@ -699,9 +699,9 @@
     finishWelcomeBtn.disabled = true;
     try {
       await syncOnboardingPrefs();
-      const landingUrl = locale === 'ko'
-        ? 'https://yogi-yogi.vercel.app/?lang=ko'
-        : 'https://yogi-yogi.vercel.app/?lang=en';
+      const landingUrl = locale === 'en'
+        ? 'https://yogi-yogi.vercel.app/study?lang=en'
+        : 'https://yogi-yogi.vercel.app/study?lang=ko';
       await chrome.runtime.sendMessage({
         type: 'YOGI_START_FIRST_USE_GUIDE',
         openNewTab: true,

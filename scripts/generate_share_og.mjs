@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Studio-grade 1200x630 OG / Share Card generator for Yogi v2.4.
-// Renders crisp Korean typography + frameless Grok-Bot Yogi hero & multi-Yogi teammate squad
+// Studio-grade 1200x630 OG / Share Card generator for Yogi v2.8.0 (Pickle Soft-3D Aesthetic).
+// Renders crisp Korean typography + Apple-Messages chat preview + cute soft-3D Yogi friends
 // in real headless Google Chrome via CDP and supersamples 2x -> 1200x630 PNG.
 
 import { execFileSync, spawn } from 'node:child_process';
@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, '..');
-const outPng = path.join(rootDir, 'landing/assets/share-yogi-cursor-v1.png');
+const outPng = path.join(rootDir, 'landing/assets/share-yogi-v28.png');
 const CHROME_BIN = process.env.CHROME_BIN || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const FFMPEG_BIN = process.env.FFMPEG_BIN || '/opt/homebrew/bin/ffmpeg';
 
@@ -20,7 +20,7 @@ const OG_HTML = `<!doctype html>
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<title>Yogi v2.4 OG Share Card</title>
+<title>Yogi v2.8 OG Share Card</title>
 <style>
   *, *::before, *::after { box-sizing: border-box; }
   html, body {
@@ -29,8 +29,8 @@ const OG_HTML = `<!doctype html>
     width: 1200px;
     height: 630px;
     overflow: hidden;
-    background: #131211;
-    color: #ffffff;
+    background: #fbfbf9;
+    color: #1f1f23;
     font-family: -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Pretendard Variable', 'Pretendard', 'Noto Sans KR', sans-serif;
     -webkit-font-smoothing: antialiased;
     word-break: keep-all;
@@ -41,46 +41,28 @@ const OG_HTML = `<!doctype html>
     width: 1200px;
     height: 630px;
     background:
-      radial-gradient(640px 480px at 78% 48%, rgba(136, 92, 245, 0.24) 0%, rgba(136, 92, 245, 0.06) 44%, rgba(19, 18, 17, 0) 74%),
-      radial-gradient(380px 340px at 66% 18%, rgba(79, 187, 168, 0.12) 0%, rgba(19, 18, 17, 0) 70%),
-      radial-gradient(340px 300px at 90% 82%, rgba(64, 128, 255, 0.12) 0%, rgba(19, 18, 17, 0) 72%),
-      #131211;
+      radial-gradient(620px 520px at 84% 28%, rgba(136, 92, 245, 0.20) 0%, rgba(136, 92, 245, 0.05) 48%, rgba(251, 251, 249, 0) 76%),
+      radial-gradient(460px 400px at 70% 88%, rgba(77, 163, 255, 0.16) 0%, rgba(77, 163, 255, 0) 72%),
+      radial-gradient(420px 360px at 14% 85%, rgba(77, 196, 142, 0.12) 0%, rgba(77, 196, 142, 0) 70%),
+      radial-gradient(360px 320px at 56% 12%, rgba(255, 122, 107, 0.10) 0%, rgba(255, 122, 107, 0) 72%),
+      #fbfbf9;
     display: grid;
-    grid-template-columns: 1.08fr 0.92fr;
+    grid-template-columns: 1.06fr 0.94fr;
     align-items: center;
-    padding: 54px 62px 54px 68px;
-    gap: 36px;
+    padding: 48px 58px 48px 66px;
+    gap: 38px;
   }
 
-  /* Subtle architectural dot grid */
+  /* Subtle soft dot texture */
   .canvas::before {
     content: '';
     position: absolute;
     inset: 0;
-    background-image: radial-gradient(rgba(255, 255, 255, 0.065) 1px, transparent 1px);
+    background-image: radial-gradient(rgba(31, 31, 35, 0.055) 1px, transparent 1px);
     background-size: 26px 26px;
-    mask-image: radial-gradient(ellipse 85% 85% at 62% 50%, #000 18%, transparent 82%);
-    -webkit-mask-image: radial-gradient(ellipse 85% 85% at 62% 50%, #000 18%, transparent 82%);
+    mask-image: radial-gradient(ellipse 90% 88% at 55% 50%, #000 20%, transparent 86%);
+    -webkit-mask-image: radial-gradient(ellipse 90% 88% at 55% 50%, #000 20%, transparent 86%);
     pointer-events: none;
-  }
-
-  /* Signature Grok-Bot notched top & bottom accent lines */
-  .top-rule {
-    position: absolute;
-    top: 28px;
-    left: 68px;
-    right: 62px;
-    height: 1px;
-    background: rgba(255, 255, 255, 0.09);
-  }
-  .top-rule::before {
-    content: '';
-    position: absolute;
-    left: 0;
-    top: 0;
-    width: 28px;
-    height: 1px;
-    background: #ffffff;
   }
 
   .left {
@@ -89,22 +71,22 @@ const OG_HTML = `<!doctype html>
     display: flex;
     flex-direction: column;
     align-items: flex-start;
-    gap: 20px;
-    padding-top: 12px;
+    gap: 18px;
   }
 
   .kicker {
     display: inline-flex;
     align-items: center;
     gap: 9px;
-    padding: 7px 15px;
+    padding: 7px 16px;
     border-radius: 9999px;
-    background: #1b1a18;
-    border: 1px solid #2e2c29;
+    background: rgba(255, 255, 255, 0.84);
+    border: 1px solid rgba(31, 31, 35, 0.08);
+    box-shadow: 0 6px 18px -6px rgba(31, 31, 35, 0.10), inset 0 1px 0 rgba(255, 255, 255, 0.95);
     font-size: 13px;
     font-weight: 700;
-    letter-spacing: 0.09em;
-    color: #c8c3ba;
+    letter-spacing: 0.07em;
+    color: #5b5b66;
     text-transform: uppercase;
   }
   .kicker-dot {
@@ -112,41 +94,40 @@ const OG_HTML = `<!doctype html>
     height: 8px;
     border-radius: 50%;
     background: #885cf5;
-    box-shadow: 0 0 12px #885cf5;
+    box-shadow: 0 0 10px rgba(136, 92, 245, 0.6);
   }
 
   .brand-row {
     display: flex;
     align-items: center;
-    gap: 13px;
+    gap: 12px;
     margin-top: 2px;
   }
   .brand-name {
     font-size: 38px;
     font-weight: 800;
     letter-spacing: -0.04em;
-    color: #ffffff;
+    color: #1f1f23;
     line-height: 1;
   }
   .brand-en {
-    font-size: 20px;
-    font-weight: 600;
-    color: #8f8a82;
+    font-size: 21px;
+    font-weight: 650;
+    color: #7c7c88;
     letter-spacing: -0.02em;
-    margin-left: 2px;
-    padding-top: 6px;
+    padding-top: 5px;
   }
 
   h1 {
     margin: 2px 0 0;
-    font-size: 56px;
-    font-weight: 800;
-    line-height: 1.13;
+    font-size: 52px;
+    font-weight: 820;
+    line-height: 1.15;
     letter-spacing: -0.045em;
-    color: #ffffff;
+    color: #1f1f23;
   }
   .hl {
-    background: linear-gradient(96deg, #ffffff 10%, #c8b6ff 68%, #9b76f7 100%);
+    background: linear-gradient(96deg, #6e41e2 0%, #885cf5 55%, #4da3ff 100%);
     -webkit-background-clip: text;
     -webkit-text-fill-color: transparent;
   }
@@ -155,8 +136,8 @@ const OG_HTML = `<!doctype html>
     margin: 0;
     font-size: 20px;
     line-height: 1.5;
-    color: #aba69e;
-    font-weight: 500;
+    color: #5e5e69;
+    font-weight: 550;
     letter-spacing: -0.02em;
     max-width: 530px;
   }
@@ -165,7 +146,7 @@ const OG_HTML = `<!doctype html>
     display: flex;
     flex-wrap: wrap;
     gap: 10px;
-    margin-top: 8px;
+    margin-top: 6px;
   }
   .pill {
     display: inline-flex;
@@ -173,11 +154,12 @@ const OG_HTML = `<!doctype html>
     gap: 8px;
     padding: 9px 16px;
     border-radius: 9999px;
-    background: #1b1a18;
-    border: 1px solid #2e2c29;
+    background: rgba(255, 255, 255, 0.86);
+    border: 1px solid rgba(31, 31, 35, 0.08);
+    box-shadow: 0 8px 20px -8px rgba(31, 31, 35, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.96);
     font-size: 14.5px;
-    font-weight: 600;
-    color: #ece9e3;
+    font-weight: 650;
+    color: #2c2c34;
     letter-spacing: -0.015em;
   }
   .pill i {
@@ -187,307 +169,347 @@ const OG_HTML = `<!doctype html>
     display: block;
   }
 
-  /* Right Visual Showcase */
+  /* Right Visual Showcase: Pickle Apple-Messages Frosted Card */
   .right {
     position: relative;
     z-index: 2;
-    height: 492px;
+    height: 510px;
     display: flex;
     align-items: center;
     justify-content: center;
   }
 
-  .stage-card {
+  .pickle-card {
     position: relative;
-    width: 476px;
-    height: 454px;
-    border-radius: 34px;
-    background: linear-gradient(155deg, #211f1d 0%, #191816 100%);
-    border: 1px solid rgba(255, 255, 255, 0.09);
+    width: 488px;
+    height: 492px;
+    border-radius: 32px;
+    background: rgba(255, 255, 255, 0.82);
+    border: 1px solid rgba(255, 255, 255, 0.95);
     box-shadow:
-      0 40px 80px -24px rgba(0, 0, 0, 0.8),
-      inset 0 1px 0 rgba(255, 255, 255, 0.08);
+      0 28px 64px -18px rgba(45, 36, 92, 0.18),
+      0 8px 20px -6px rgba(31, 31, 35, 0.06),
+      inset 0 2px 0 rgba(255, 255, 255, 0.98);
+    padding: 22px 24px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
     overflow: hidden;
   }
 
-  .stage-aura {
-    position: absolute;
-    width: 310px;
-    height: 310px;
-    left: 50%;
-    top: 47%;
-    transform: translate(-50%, -50%);
-    border-radius: 50%;
-    background: radial-gradient(circle, rgba(136, 92, 245, 0.34) 0%, rgba(136, 92, 245, 0.08) 52%, transparent 74%);
-    filter: blur(8px);
-  }
-
-  .stage-ring {
-    position: absolute;
-    width: 330px;
-    height: 330px;
-    left: 50%;
-    top: 47%;
-    transform: translate(-50%, -50%);
-    border-radius: 50%;
-    border: 1px dashed rgba(255, 255, 255, 0.09);
-  }
-
-  /* Center Hero Cursor Yogi */
-  .hero-yogi {
-    position: absolute;
-    left: 50%;
-    top: 46%;
-    transform: translate(-50%, -50%);
+  /* Contact header */
+  .chat-head {
     display: flex;
-    flex-direction: column;
     align-items: center;
-    z-index: 4;
+    justify-content: space-between;
+    padding-bottom: 14px;
+    border-bottom: 1px solid rgba(31, 31, 35, 0.07);
   }
-  .hero-yogi svg {
-    filter: drop-shadow(0 24px 30px rgba(0, 0, 0, 0.52)) drop-shadow(0 0 28px rgba(136, 92, 245, 0.34));
-  }
-  .hero-shadow {
-    width: 112px;
-    height: 16px;
-    margin-top: -4px;
-    border-radius: 50%;
-    background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.56) 0%, rgba(0, 0, 0, 0) 72%);
-  }
-
-  /* Orbiting Teammate Badges */
-  .mate {
-    position: absolute;
-    z-index: 5;
+  .chat-contact {
     display: flex;
     align-items: center;
     gap: 11px;
-    padding: 10px 15px 10px 11px;
-    border-radius: 20px;
-    background: rgba(24, 23, 21, 0.92);
-    border: 1px solid rgba(255, 255, 255, 0.11);
-    box-shadow: 0 18px 34px -10px rgba(0, 0, 0, 0.65);
   }
-  .mate-meta {
+  .avatar-wrap {
+    position: relative;
+    width: 44px;
+    height: 44px;
+    border-radius: 15px;
+    background: linear-gradient(145deg, #f3efff, #e8e1ff);
+    display: grid;
+    place-items: center;
+    box-shadow: 0 6px 14px -4px rgba(136, 92, 245, 0.25), inset 0 1px 0 #ffffff;
+  }
+  .live-dot {
+    position: absolute;
+    right: -2px;
+    bottom: -2px;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: #34c759;
+    border: 2.5px solid #ffffff;
+  }
+  .contact-meta {
     display: flex;
     flex-direction: column;
     gap: 2px;
   }
-  .mate-name {
-    font-size: 14px;
-    font-weight: 700;
-    color: #ffffff;
+  .contact-name {
+    font-size: 16px;
+    font-weight: 750;
+    color: #1f1f23;
     letter-spacing: -0.02em;
-    line-height: 1.15;
   }
-  .mate-role {
-    font-size: 11.5px;
-    font-weight: 500;
-    color: #9d9992;
-    line-height: 1.15;
+  .contact-sub {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: #34c759;
+  }
+  .island-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 12px;
+    border-radius: 999px;
+    background: rgba(242, 241, 237, 0.92);
+    border: 1px solid rgba(31, 31, 35, 0.06);
+    font-size: 12px;
+    font-weight: 650;
+    color: #5b5b66;
+  }
+  .island-pill i {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #885cf5;
   }
 
-  .mate-mint {
-    top: 28px;
-    left: 24px;
+  /* Apple Messages bubbles */
+  .chat-body {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 13px;
+    padding: 12px 0;
   }
-  .mate-tangerine {
-    top: 44px;
-    right: 22px;
+  .msg-row {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
   }
-  .mate-cobalt {
-    bottom: 84px;
-    right: 24px;
+  .msg-row.user { align-items: flex-end; }
+  .msg-row.yogi { align-items: flex-start; }
+
+  .att-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 6px 12px;
+    border-radius: 999px;
+    background: rgba(136, 92, 245, 0.12);
+    border: 1px solid rgba(136, 92, 245, 0.22);
+    font-size: 12.5px;
+    font-weight: 650;
+    color: #6236d6;
+  }
+  .att-badge {
+    padding: 2px 6px;
+    border-radius: 6px;
+    background: #885cf5;
+    color: #ffffff;
+    font-size: 10.5px;
+    font-weight: 800;
   }
 
-  /* Bottom Status Bar inside Stage */
-  .stage-footer {
-    position: absolute;
-    left: 24px;
-    right: 24px;
-    bottom: 22px;
-    z-index: 6;
+  .bubble-user {
+    max-width: 84%;
+    padding: 12px 16px;
+    border-radius: 20px 20px 6px 20px;
+    background: linear-gradient(135deg, #9870fa 0%, #7d4ee6 100%);
+    color: #ffffff;
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1.45;
+    box-shadow: 0 10px 22px -8px rgba(125, 78, 230, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.30);
+  }
+
+  .bubble-yogi {
+    max-width: 90%;
+    padding: 13px 16px;
+    border-radius: 20px 20px 20px 6px;
+    background: rgba(242, 241, 246, 0.94);
+    border: 1px solid rgba(31, 31, 35, 0.06);
+    color: #1f1f23;
+    font-size: 14.5px;
+    font-weight: 600;
+    line-height: 1.48;
+    box-shadow: 0 8px 20px -10px rgba(31, 31, 35, 0.10), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .mini-deliverable {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 11px 16px;
-    border-radius: 16px;
-    background: rgba(19, 18, 17, 0.9);
-    border: 1px solid rgba(255, 255, 255, 0.08);
+    gap: 10px;
+    padding: 9px 12px;
+    border-radius: 14px;
+    background: #ffffff;
+    border: 1px solid rgba(31, 31, 35, 0.07);
+    box-shadow: 0 4px 12px -4px rgba(31, 31, 35, 0.08);
   }
-  .status-left {
+  .deliv-left {
     display: flex;
     align-items: center;
     gap: 9px;
-    font-size: 13.5px;
-    font-weight: 600;
-    color: #ece9e3;
+    font-size: 13px;
+    font-weight: 700;
+    color: #1f1f23;
   }
-  .status-dot {
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    background: #00c853;
-    box-shadow: 0 0 10px rgba(0, 200, 83, 0.65);
+  .deliv-tag {
+    padding: 3px 8px;
+    border-radius: 8px;
+    background: rgba(52, 199, 89, 0.15);
+    color: #15803d;
+    font-size: 11.5px;
+    font-weight: 750;
   }
-  .status-url {
+
+  /* Confetti sprinkles inside chat stage */
+  .spark {
+    position: absolute;
+    border-radius: 3px;
+    opacity: 0.9;
+  }
+
+  /* Cute 5 Yogi Friends footer strip inside card */
+  .friends-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 14px 10px;
+    border-radius: 20px;
+    background: rgba(247, 246, 242, 0.88);
+    border: 1px solid rgba(31, 31, 35, 0.06);
+  }
+  .friends-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .friends-url {
     font-size: 12.5px;
-    font-weight: 600;
-    color: #8f8a82;
+    font-weight: 700;
+    color: #6e6e7a;
     letter-spacing: -0.01em;
   }
 </style>
 </head>
 <body>
   <div class="canvas">
-    <div class="top-rule"></div>
-
     <div class="left">
       <div class="kicker">
         <span class="kicker-dot"></span>
-        <span>YOGI V2.4 · CHROME AI COMPANION</span>
+        <span>YOGI V2.8 · CHROME AI FRIEND</span>
       </div>
 
       <div class="brand-row">
-        <svg width="42" height="42" viewBox="0 0 32 32" fill="none">
+        <svg width="46" height="46" viewBox="0 0 32 32" fill="none">
           <defs>
-            <linearGradient id="ogBrandG" x1="4.5" y1="4.5" x2="27.5" y2="27.5" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stop-color="#a582f9"/>
-              <stop offset="52%" stop-color="#885cf5"/>
-              <stop offset="100%" stop-color="#6e46d1"/>
+            <linearGradient id="ogV28Body" x1="5" y1="4.5" x2="26.5" y2="27.5" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#C8B6FF"/>
+              <stop offset="40%" stop-color="#966BF8"/>
+              <stop offset="100%" stop-color="#6439D4"/>
             </linearGradient>
-            <radialGradient id="ogBrandS" cx="8.5" cy="7.5" r="14" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stop-color="#ffffff" stop-opacity="0.30"/>
+            <radialGradient id="ogV28Sheen" cx="10" cy="8" r="14" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#ffffff" stop-opacity="0.52"/>
               <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
             </radialGradient>
           </defs>
-          <path d="M 6.2 5.0 C 5.2 4.6 4.4 5.4 4.8 6.4 L 11.4 26.2 C 11.9 27.5 13.7 27.6 14.4 26.4 L 17.6 19.8 C 18.0 19.0 18.7 18.4 19.6 18.0 L 26.4 14.9 C 27.7 14.3 27.6 12.4 26.3 11.9 Z" fill="url(#ogBrandG)"/>
-          <path d="M 6.2 5.0 C 5.2 4.6 4.4 5.4 4.8 6.4 L 11.4 26.2 C 11.9 27.5 13.7 27.6 14.4 26.4 L 17.6 19.8 C 18.0 19.0 18.7 18.4 19.6 18.0 L 26.4 14.9 C 27.7 14.3 27.6 12.4 26.3 11.9 Z" fill="url(#ogBrandS)"/>
-          <rect x="10.45" y="10.7" width="2.3" height="4.6" rx="1.15" fill="#ffffff"/>
-          <rect x="14.65" y="10.7" width="2.3" height="4.6" rx="1.15" fill="#ffffff"/>
+          <path d="M 6.2 5.0 C 5.2 4.6 4.4 5.4 4.8 6.4 L 11.4 26.2 C 11.9 27.5 13.7 27.6 14.4 26.4 L 17.6 19.8 C 18.0 19.0 18.7 18.4 19.6 18.0 L 26.4 14.9 C 27.7 14.3 27.6 12.4 26.3 11.9 Z" fill="url(#ogV28Body)"/>
+          <path d="M 6.2 5.0 C 5.2 4.6 4.4 5.4 4.8 6.4 L 11.4 26.2 C 11.9 27.5 13.7 27.6 14.4 26.4 L 17.6 19.8 C 18.0 19.0 18.7 18.4 19.6 18.0 L 26.4 14.9 C 27.7 14.3 27.6 12.4 26.3 11.9 Z" fill="url(#ogV28Sheen)"/>
+          <rect x="10.35" y="10.55" width="2.5" height="4.85" rx="1.25" fill="#ffffff"/>
+          <rect x="14.7" y="10.55" width="2.5" height="4.85" rx="1.25" fill="#ffffff"/>
         </svg>
         <span class="brand-name">요기</span>
         <span class="brand-en">Yogi</span>
       </div>
 
-      <h1>말로 부탁하면,<br><span class="hl">요기가 직접 해결해요.</span></h1>
+      <h1>크롬에서 해야 할 모든 것,<br><span class="hl">요기에게 말만 하세요.</span></h1>
 
-      <p class="sub">각자 역할이 다른 AI 팀메이트와 백그라운드 작업, 캔버스 작도·파일·이미지 생성까지 크롬 안에서 바로.</p>
+      <p class="sub">공부·과제·자료 조사·문서 작성까지, 크롬 안에서 요기가 직접 찾아보고 깔끔하게 끝내드려요.</p>
 
       <div class="pill-row">
-        <span class="pill"><i style="background:#885cf5"></i>멀티 팀메이트</span>
-        <span class="pill"><i style="background:#4fbba8"></i>백그라운드 · 알림</span>
-        <span class="pill"><i style="background:#00c853"></i>7일 무료 Pro 체험</span>
+        <span class="pill"><i style="background:#885cf5"></i>공부 · 그래프 작도</span>
+        <span class="pill"><i style="background:#4da3ff"></i>문서 작성 · 파일 첨부</span>
+        <span class="pill"><i style="background:#34c759"></i>7일 무료 Pro 체험</span>
       </div>
     </div>
 
     <div class="right">
-      <div class="stage-card">
-        <div class="stage-aura"></div>
-        <div class="stage-ring"></div>
+      <div class="pickle-card">
+        <div class="chat-head">
+          <div class="chat-contact">
+            <div class="avatar-wrap">
+              <svg width="28" height="28" viewBox="0 0 32 32" fill="none">
+                <path d="M 6.2 5.0 C 5.2 4.6 4.4 5.4 4.8 6.4 L 11.4 26.2 C 11.9 27.5 13.7 27.6 14.4 26.4 L 17.6 19.8 C 18.0 19.0 18.7 18.4 19.6 18.0 L 26.4 14.9 C 27.7 14.3 27.6 12.4 26.3 11.9 Z" fill="url(#ogV28Body)"/>
+                <rect x="10.35" y="10.55" width="2.5" height="4.85" rx="1.25" fill="#ffffff"/>
+                <rect x="14.7" y="10.55" width="2.5" height="4.85" rx="1.25" fill="#ffffff"/>
+              </svg>
+              <span class="live-dot"></span>
+            </div>
+            <div class="contact-meta">
+              <span class="contact-name">요기 · Yogi</span>
+              <span class="contact-sub">방금 완료됨</span>
+            </div>
+          </div>
+          <span class="island-pill"><i></i>Chrome 친구</span>
+        </div>
 
-        <!-- Mint Clover: Research Yogi -->
-        <div class="mate mate-mint">
-          <svg width="42" height="42" viewBox="0 0 32 32" fill="none">
-            <defs>
-              <linearGradient id="ogMintG" x1="15%" y1="10%" x2="85%" y2="92%">
-                <stop offset="0%" stop-color="#6ccbc0"/>
-                <stop offset="55%" stop-color="#4fbba8"/>
-                <stop offset="100%" stop-color="#3c9b8a"/>
-              </linearGradient>
-              <radialGradient id="ogMintS" cx="32%" cy="24%" r="54%">
-                <stop offset="0%" stop-color="#ffffff" stop-opacity="0.30"/>
-                <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
-              </radialGradient>
-            </defs>
-            <path d="M 16 4.2 C 19.8 4.2 21.8 7.6 20.6 10.6 C 23.8 9.6 27.8 11.4 27.8 15.6 C 27.8 19.6 24.6 21.8 21.4 20.8 C 22.6 24.0 20.4 27.8 16 27.8 C 11.6 27.8 9.4 24.0 10.6 20.8 C 7.4 21.8 4.2 19.6 4.2 15.6 C 4.2 11.4 8.2 9.6 11.4 10.6 C 10.2 7.6 12.2 4.2 16 4.2 Z" fill="url(#ogMintG)"/>
-            <path d="M 16 4.2 C 19.8 4.2 21.8 7.6 20.6 10.6 C 23.8 9.6 27.8 11.4 27.8 15.6 C 27.8 19.6 24.6 21.8 21.4 20.8 C 22.6 24.0 20.4 27.8 16 27.8 C 11.6 27.8 9.4 24.0 10.6 20.8 C 7.4 21.8 4.2 19.6 4.2 15.6 C 4.2 11.4 8.2 9.6 11.4 10.6 C 10.2 7.6 12.2 4.2 16 4.2 Z" fill="url(#ogMintS)"/>
-            <path d="M 10.6 16.8 Q 12.6 13.7 14.6 16.8" stroke="#131211" stroke-width="1.95" stroke-linecap="round" fill="none"/>
-            <path d="M 17.4 16.8 Q 19.4 13.7 21.4 16.8" stroke="#131211" stroke-width="1.95" stroke-linecap="round" fill="none"/>
-          </svg>
-          <div class="mate-meta">
-            <span class="mate-name">리서치 요기</span>
-            <span class="mate-role">백그라운드 비교표</span>
+        <div class="chat-body">
+          <!-- Subtle chat-only confetti sparkles -->
+          <span class="spark" style="left:16px;top:6px;width:8px;height:5px;background:#885cf5;transform:rotate(24deg)"></span>
+          <span class="spark" style="right:28px;top:14px;width:7px;height:7px;border-radius:50%;background:#4da3ff"></span>
+          <span class="spark" style="right:14px;bottom:22px;width:9px;height:5px;background:#34c759;transform:rotate(-20deg)"></span>
+          <span class="spark" style="left:46%;top:2px;width:6px;height:6px;background:#ff7a6b;transform:rotate(40deg)"></span>
+
+          <div class="msg-row user">
+            <span class="att-pill"><span class="att-badge">PDF</span>lecture-week4.pdf</span>
+            <div class="bubble-user">강의자료 요약하고 그래프 도함수까지 그려서 과제 초안 완성해줘!</div>
+          </div>
+
+          <div class="msg-row yogi">
+            <div class="bubble-yogi">
+              <span>핵심 개념 요약이랑 도함수 곡선 작도, 그리고 Google Docs 초안까지 끝냈어요!</span>
+              <div class="mini-deliverable">
+                <span class="deliv-left">📄 week4_과제_초안.docx</span>
+                <span class="deliv-tag">완료 ✓</span>
+              </div>
+            </div>
           </div>
         </div>
 
-        <!-- Tangerine Bean: Shop Yogi -->
-        <div class="mate mate-tangerine">
-          <svg width="40" height="40" viewBox="0 0 32 32" fill="none">
-            <defs>
-              <linearGradient id="ogTanG" x1="15%" y1="10%" x2="85%" y2="92%">
-                <stop offset="0%" stop-color="#fb923c"/>
-                <stop offset="55%" stop-color="#f97316"/>
-                <stop offset="100%" stop-color="#d45e0c"/>
-              </linearGradient>
-              <radialGradient id="ogTanS" cx="32%" cy="24%" r="54%">
-                <stop offset="0%" stop-color="#ffffff" stop-opacity="0.30"/>
-                <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
-              </radialGradient>
-            </defs>
-            <path d="M 16.2 5.4 C 22.8 5.2 27.4 9.2 27.4 15.8 C 27.4 22.6 22.8 26.8 16.0 26.8 C 11.6 26.8 9.2 24.8 7.0 22.6 C 4.8 20.4 4.2 17.8 4.8 14.4 C 5.5 10.0 9.6 5.6 16.2 5.4 Z" fill="url(#ogTanG)"/>
-            <path d="M 16.2 5.4 C 22.8 5.2 27.4 9.2 27.4 15.8 C 27.4 22.6 22.8 26.8 16.0 26.8 C 11.6 26.8 9.2 24.8 7.0 22.6 C 4.8 20.4 4.2 17.8 4.8 14.4 C 5.5 10.0 9.6 5.6 16.2 5.4 Z" fill="url(#ogTanS)"/>
-            <rect x="11.5" y="13.6" width="2.2" height="4.4" rx="1.1" fill="#131211"/>
-            <path d="M 17.4 16.1 Q 19.4 14.0 21.4 16.1" stroke="#131211" stroke-width="1.95" stroke-linecap="round" fill="none"/>
-          </svg>
-          <div class="mate-meta">
-            <span class="mate-name">쇼핑 요기</span>
-            <span class="mate-role">최저가 탐색</span>
-          </div>
-        </div>
-
-        <!-- Center Hero Purple Frameless Cursor Yogi -->
-        <div class="hero-yogi">
-          <svg width="186" height="186" viewBox="0 0 32 32" fill="none">
-            <defs>
-              <linearGradient id="ogHeroG" x1="4.5" y1="4.5" x2="27.5" y2="27.5" gradientUnits="userSpaceOnUse">
-                <stop offset="0%" stop-color="#a885fa"/>
-                <stop offset="52%" stop-color="#885cf5"/>
-                <stop offset="100%" stop-color="#6c43cf"/>
-              </linearGradient>
-              <radialGradient id="ogHeroS" cx="9" cy="8" r="15" gradientUnits="userSpaceOnUse">
-                <stop offset="0%" stop-color="#ffffff" stop-opacity="0.34"/>
-                <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
-              </radialGradient>
-            </defs>
-            <path d="M 6.2 5.0 C 5.2 4.6 4.4 5.4 4.8 6.4 L 11.4 26.2 C 11.9 27.5 13.7 27.6 14.4 26.4 L 17.6 19.8 C 18.0 19.0 18.7 18.4 19.6 18.0 L 26.4 14.9 C 27.7 14.3 27.6 12.4 26.3 11.9 Z" fill="url(#ogHeroG)"/>
-            <path d="M 6.2 5.0 C 5.2 4.6 4.4 5.4 4.8 6.4 L 11.4 26.2 C 11.9 27.5 13.7 27.6 14.4 26.4 L 17.6 19.8 C 18.0 19.0 18.7 18.4 19.6 18.0 L 26.4 14.9 C 27.7 14.3 27.6 12.4 26.3 11.9 Z" fill="url(#ogHeroS)"/>
-            <g transform="translate(-0.7, 0.15)">
+        <div class="friends-bar">
+          <div class="friends-row">
+            <!-- 1. Lavender Cursor -->
+            <svg width="34" height="34" viewBox="0 0 32 32" fill="none">
+              <path d="M 6.2 5.0 C 5.2 4.6 4.4 5.4 4.8 6.4 L 11.4 26.2 C 11.9 27.5 13.7 27.6 14.4 26.4 L 17.6 19.8 C 18.0 19.0 18.7 18.4 19.6 18.0 L 26.4 14.9 C 27.7 14.3 27.6 12.4 26.3 11.9 Z" fill="url(#ogV28Body)"/>
               <rect x="10.45" y="10.7" width="2.3" height="4.6" rx="1.15" fill="#ffffff"/>
               <rect x="14.65" y="10.7" width="2.3" height="4.6" rx="1.15" fill="#ffffff"/>
-            </g>
-          </svg>
-          <div class="hero-shadow"></div>
-        </div>
-
-        <!-- Cobalt Squircle: Docs Yogi -->
-        <div class="mate mate-cobalt">
-          <svg width="40" height="40" viewBox="0 0 32 32" fill="none">
-            <defs>
-              <linearGradient id="ogCobG" x1="15%" y1="10%" x2="85%" y2="92%">
-                <stop offset="0%" stop-color="#6096ff"/>
-                <stop offset="55%" stop-color="#4080ff"/>
-                <stop offset="100%" stop-color="#2c66d9"/>
-              </linearGradient>
-              <radialGradient id="ogCobS" cx="32%" cy="24%" r="54%">
-                <stop offset="0%" stop-color="#ffffff" stop-opacity="0.30"/>
-                <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
-              </radialGradient>
-            </defs>
-            <rect x="4.4" y="4.4" width="23.2" height="23.2" rx="8.6" fill="url(#ogCobG)"/>
-            <rect x="4.4" y="4.4" width="23.2" height="23.2" rx="8.6" fill="url(#ogCobS)"/>
-            <rect x="11.0" y="13.7" width="2.3" height="4.6" rx="1.15" fill="#ffffff"/>
-            <rect x="17.8" y="13.7" width="2.3" height="4.6" rx="1.15" fill="#ffffff"/>
-          </svg>
-          <div class="mate-meta">
-            <span class="mate-name">정리 요기</span>
-            <span class="mate-role">보고서 · .xlsx 생성</span>
+            </svg>
+            <!-- 2. Sky-Blue Orb -->
+            <svg width="32" height="32" viewBox="0 0 32 32" fill="none">
+              <defs><linearGradient id="ogSky" x1="4" y1="4" x2="28" y2="28"><stop offset="0%" stop-color="#8CE0FF"/><stop offset="100%" stop-color="#4DA3FF"/></linearGradient></defs>
+              <circle cx="16" cy="16" r="12" fill="url(#ogSky)"/>
+              <rect x="11.4" y="13.4" width="2.4" height="4.8" rx="1.2" fill="#1f1f23"/>
+              <rect x="18.2" y="13.4" width="2.4" height="4.8" rx="1.2" fill="#1f1f23"/>
+            </svg>
+            <!-- 3. Mint Clover -->
+            <svg width="32" height="32" viewBox="0 0 32 32" fill="none">
+              <defs><linearGradient id="ogMint" x1="4" y1="4" x2="28" y2="28"><stop offset="0%" stop-color="#A8E6CF"/><stop offset="100%" stop-color="#4DC48E"/></linearGradient></defs>
+              <path d="M16 4C20 4 22.5 6.8 22.5 9.8C25.5 9.8 28 12.2 28 16C28 19.8 25.5 22.2 22.5 22.2C22.5 25.2 20 28 16 28C12 28 9.5 25.2 9.5 22.2C6.5 22.2 4 19.8 4 16C4 12.2 6.5 9.8 9.5 9.8C9.5 6.8 12 4 16 4Z" fill="url(#ogMint)"/>
+              <path d="M 10.6 16.5 Q 12.6 13.7 14.6 16.5" stroke="#1f1f23" stroke-width="1.9" stroke-linecap="round" fill="none"/>
+              <path d="M 17.4 16.5 Q 19.4 13.7 21.4 16.5" stroke="#1f1f23" stroke-width="1.9" stroke-linecap="round" fill="none"/>
+            </svg>
+            <!-- 4. Coral Squircle -->
+            <svg width="32" height="32" viewBox="0 0 32 32" fill="none">
+              <defs><linearGradient id="ogCoral" x1="4" y1="4" x2="28" y2="28"><stop offset="0%" stop-color="#FFB899"/><stop offset="100%" stop-color="#FF7A6B"/></linearGradient></defs>
+              <rect x="4.5" y="4.5" width="23" height="23" rx="8.5" fill="url(#ogCoral)"/>
+              <rect x="11.4" y="13.5" width="2.3" height="4.6" rx="1.15" fill="#1f1f23"/>
+              <rect x="18.3" y="13.5" width="2.3" height="4.6" rx="1.15" fill="#1f1f23"/>
+            </svg>
+            <!-- 5. Butter Dome -->
+            <svg width="32" height="32" viewBox="0 0 32 32" fill="none">
+              <defs><linearGradient id="ogButter" x1="4" y1="4" x2="28" y2="28"><stop offset="0%" stop-color="#FFE89E"/><stop offset="100%" stop-color="#F5B841"/></linearGradient></defs>
+              <path d="M5 18C5 10.2 9.8 5 16 5C22.2 5 27 10.2 27 18V23.5C27 25.4 25.4 27 23.5 27H8.5C6.6 27 5 25.4 5 23.5V18Z" fill="url(#ogButter)"/>
+              <rect x="11.5" y="13.6" width="2.4" height="4.8" rx="1.2" fill="#1f1f23"/>
+              <rect x="18.1" y="13.6" width="2.4" height="4.8" rx="1.2" fill="#1f1f23"/>
+            </svg>
           </div>
-        </div>
-
-        <div class="stage-footer">
-          <span class="status-left"><i class="status-dot"></i>팀메이트 3명 작업 완료</span>
-          <span class="status-url">yogi-yogi.vercel.app</span>
+          <span class="friends-url">yogi-yogi.vercel.app</span>
         </div>
       </div>
     </div>
@@ -543,7 +565,7 @@ async function waitForDevToolsPort(userDataDir, timeoutMs = 15000) {
 }
 
 async function main() {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yogi-og-'));
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yogi-og-v28-'));
   const userDataDir = path.join(tmpDir, 'chrome-profile');
   fs.mkdirSync(userDataDir, { recursive: true });
 
@@ -588,7 +610,6 @@ async function main() {
     const raw2xPath = path.join(tmpDir, 'og-2x.png');
     fs.writeFileSync(raw2xPath, Buffer.from(shot.data, 'base64'));
 
-    // Supersample 2400x1260 -> exact 1200x630 Lanczos PNG for ultra-crisp edges & typography
     execFileSync(FFMPEG_BIN, [
       '-y',
       '-i', raw2xPath,

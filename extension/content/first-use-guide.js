@@ -103,18 +103,49 @@
     shadow = host.attachShadow({ mode: 'open' });
     const style = document.createElement('style');
     style.textContent = `
+      :host,
+      :host *,
+      .yg-bubble,
+      .yg-bubble *,
+      .yg-card,
+      .yg-card * {
+        font-family: -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Pretendard Variable', 'Pretendard', 'Noto Sans KR', 'Segoe UI', sans-serif !important;
+        box-sizing: border-box;
+      }
       :host {
         --gb-accent-yogi: #885cf5;
         --gb-accent-yogi-soft: rgba(136, 92, 245, 0.14);
-        --gb-accent-yogi-border: rgba(136, 92, 245, 0.36);
-        --gb-accent-yogi-glow: rgba(136, 92, 245, 0.28);
+        --gb-accent-yogi-border: rgba(136, 92, 245, 0.28);
+        --gb-accent-yogi-glow: rgba(136, 92, 245, 0.22);
         --gb-accent-on-yogi: #ffffff;
-        --yg-bg: rgba(19, 18, 17, 0.94);
-        --yg-fg: #f5f4f0;
-        --yg-muted: rgba(245, 244, 240, 0.78);
-        --yg-border: rgba(255, 255, 255, 0.14);
-        font-family: -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Pretendard Variable', 'Pretendard', 'Noto Sans KR', 'Segoe UI', sans-serif;
+        --yg-bg: rgba(255, 255, 255, 0.92);
+        --yg-fg: #1f1f23;
+        --yg-muted: #666670;
+        --yg-border: rgba(31, 31, 35, 0.10);
+        --yg-pill-bg: rgba(136, 92, 245, 0.12);
+        --yg-skip-bg: rgba(31, 31, 35, 0.05);
+        --yg-shadow: 0 16px 40px -10px rgba(31, 31, 35, 0.16), 0 4px 12px rgba(31, 31, 35, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.9);
         -webkit-font-smoothing: antialiased;
+      }
+      :host([data-theme="dark"]) {
+        --yg-bg: rgba(30, 30, 36, 0.90);
+        --yg-fg: #f2f2f6;
+        --yg-muted: #a0a0ae;
+        --yg-border: rgba(255, 255, 255, 0.11);
+        --yg-pill-bg: rgba(169, 139, 255, 0.18);
+        --yg-skip-bg: rgba(255, 255, 255, 0.08);
+        --yg-shadow: 0 18px 44px rgba(0, 0, 0, 0.46), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+      }
+      @media (prefers-color-scheme: dark) {
+        :host([data-theme="system"]) {
+          --yg-bg: rgba(30, 30, 36, 0.90);
+          --yg-fg: #f2f2f6;
+          --yg-muted: #a0a0ae;
+          --yg-border: rgba(255, 255, 255, 0.11);
+          --yg-pill-bg: rgba(169, 139, 255, 0.18);
+          --yg-skip-bg: rgba(255, 255, 255, 0.08);
+          --yg-shadow: 0 18px 44px rgba(0, 0, 0, 0.46), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+        }
       }
       @keyframes yg-fade-in {
         from { opacity: 0; transform: translateY(8px) scale(0.97); }
@@ -141,30 +172,44 @@
         pointer-events: none;
         animation: yg-ring-pulse 1.8s ease-in-out infinite;
       }
-      .yg-card {
+      .yg-card,
+      .yg-bubble {
         position: fixed;
         pointer-events: auto;
         width: min(312px, calc(100vw - 32px));
-        padding: 14px 15px 12px;
-        border-radius: 16px;
+        padding: 15px 16px 13px;
+        border-radius: 22px;
         background: var(--yg-bg);
         color: var(--yg-fg);
-        border: 1px solid var(--gb-accent-yogi-border);
-        box-shadow: 0 18px 42px rgba(0, 0, 0, 0.42), 0 0 24px var(--gb-accent-yogi-glow);
-        backdrop-filter: blur(18px) saturate(160%);
-        -webkit-backdrop-filter: blur(18px) saturate(160%);
+        border: 1px solid var(--yg-border);
+        box-shadow: var(--yg-shadow);
+        backdrop-filter: blur(24px) saturate(165%);
+        -webkit-backdrop-filter: blur(24px) saturate(165%);
         animation: yg-fade-in 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
         word-break: keep-all;
       }
       .yg-card[data-guide-step="1"] {
         right: 20px;
-        bottom: 84px;
+        bottom: 88px;
+      }
+      .yg-card[data-guide-step="1"]::after {
+        content: '';
+        position: absolute;
+        right: 22px;
+        bottom: -7px;
+        width: 14px;
+        height: 14px;
+        background: var(--yg-bg);
+        border-right: 1px solid var(--yg-border);
+        border-bottom: 1px solid var(--yg-border);
+        border-bottom-right-radius: 4px;
+        transform: rotate(45deg);
       }
       .yg-card[data-guide-step="3"] {
         right: 20px;
         bottom: 20px;
-        width: min(286px, calc(100vw - 32px));
-        padding: 11px 13px;
+        width: min(292px, calc(100vw - 32px));
+        padding: 13px 15px;
       }
       .yg-card[data-guide-step="4"] {
         top: 20px;
@@ -173,51 +218,67 @@
       .yg-head {
         display: flex;
         align-items: center;
+        justify-content: space-between;
         gap: 8px;
-        margin-bottom: 6px;
+        margin-bottom: 7px;
+      }
+      .yg-step-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 3px 9px;
+        border-radius: 999px;
+        background: var(--yg-pill-bg);
+        color: var(--gb-accent-yogi);
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 0.01em;
       }
       .yg-dot {
-        width: 8px;
-        height: 8px;
+        width: 7px;
+        height: 7px;
         border-radius: 50%;
         background: var(--gb-accent-yogi);
         flex: none;
       }
       .yg-title {
-        font-size: 13.5px;
+        font-size: 14px;
         font-weight: 650;
-        letter-spacing: -0.01em;
+        letter-spacing: -0.015em;
         line-height: 1.35;
         color: var(--yg-fg);
+        margin-bottom: 4px;
       }
       .yg-body {
         margin: 0;
         font-size: 12.5px;
-        line-height: 1.48;
+        line-height: 1.5;
         color: var(--yg-muted);
       }
       .yg-actions {
         display: flex;
         align-items: center;
         justify-content: flex-end;
-        margin-top: 10px;
+        margin-top: 11px;
       }
       .yg-skip {
         border: 0.5px solid var(--yg-border);
-        background: rgba(255, 255, 255, 0.08);
+        background: var(--yg-skip-bg);
         color: var(--yg-fg);
         border-radius: 9999px;
-        padding: 4px 11px;
-        font-family: inherit;
+        padding: 5px 12px;
         font-size: 11.5px;
-        font-weight: 550;
+        font-weight: 600;
         cursor: pointer;
-        transition: background 150ms ease, border-color 150ms ease;
+        transition: background 150ms ease, border-color 150ms ease, transform 150ms ease;
       }
       .yg-skip:hover {
         background: var(--gb-accent-yogi);
         color: var(--gb-accent-on-yogi);
         border-color: var(--gb-accent-yogi);
+      }
+      .yg-skip:active {
+        transform: scale(0.97);
       }
       .yg-skip:focus-visible {
         outline: 2px solid var(--gb-accent-yogi);
@@ -283,15 +344,16 @@
     const bodyKey = activeStep === 1 ? 'guideStep1Body' : (activeStep === 3 ? 'guideStep3Body' : 'guideStep4Body');
 
     const card = document.createElement('div');
-    card.className = 'yg-card';
+    card.className = 'yg-card yg-bubble';
     card.setAttribute('role', 'status');
     card.setAttribute('aria-live', 'polite');
     card.dataset.guideStep = String(activeStep);
+    const stepBadgeText = activeStep === 4 ? '✓' : `${activeStep} / 3`;
     card.innerHTML = `
       <div class="yg-head">
-        <span class="yg-dot" aria-hidden="true"></span>
-        <div class="yg-title"></div>
+        <span class="yg-step-pill"><span class="yg-dot" aria-hidden="true"></span><span>${stepBadgeText}</span></span>
       </div>
+      <div class="yg-title"></div>
       <p class="yg-body"></p>
       <div class="yg-actions">
         <button type="button" class="yg-skip" data-guide-skip="true"></button>

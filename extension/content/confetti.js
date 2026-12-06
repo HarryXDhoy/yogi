@@ -7,6 +7,51 @@
 
   const HEX_RE = /^#[0-9a-f]{6}$/i;
   const DEFAULT_ACCENTS = ['#fde68a', '#38bdf8', '#52c47c', '#f97316', '#ffffff'];
+  const containerState = typeof WeakMap === 'function' ? new WeakMap() : null;
+
+  function acquireContainerStyle(container) {
+    if (!container?.style) return null;
+    let state = containerState ? containerState.get(container) : null;
+    if (!state) {
+      state = {
+        count: 0,
+        prevPosition: container.style.position ?? '',
+        prevOverflow: container.style.overflow ?? '',
+        changedPosition: false,
+        changedOverflow: false,
+      };
+      try {
+        const computedPos = global.getComputedStyle?.(container)?.position;
+        if (!computedPos || computedPos === 'static') {
+          container.style.position = 'relative';
+          state.changedPosition = true;
+        }
+        if (!container.style.overflow) {
+          container.style.overflow = 'hidden';
+          state.changedOverflow = true;
+        }
+      } catch {}
+      if (containerState) containerState.set(container, state);
+    }
+    state.count += 1;
+    let released = false;
+    return function releaseContainerStyle() {
+      if (released) return;
+      released = true;
+      state.count -= 1;
+      if (state.count <= 0) {
+        if (containerState) containerState.delete(container);
+        try {
+          if (state.changedPosition) {
+            container.style.position = state.prevPosition;
+          }
+          if (state.changedOverflow) {
+            container.style.overflow = state.prevOverflow;
+          }
+        } catch {}
+      }
+    };
+  }
 
   function prefersReducedMotion() {
     try {
@@ -64,24 +109,36 @@
     particleCount = 48,
     durationMs = 1400,
     origin = null,
+    container = null,
   } = {}) {
     if (prefersReducedMotion()) {
       return { ok: false, skipped: 'reduced_motion' };
     }
     const doc = global.document;
-    const mountRoot = doc?.body || doc?.documentElement;
+    const hasContainer = Boolean(container && typeof container.appendChild === 'function');
+    const mountRoot = hasContainer ? container : (doc?.body || doc?.documentElement);
     if (!doc || !mountRoot || typeof doc.createElement !== 'function') {
       return { ok: false, skipped: 'no_dom' };
     }
 
+    const releaseContainerStyle = hasContainer ? acquireContainerStyle(container) : null;
+
     const canvas = doc.createElement('canvas');
     canvas.setAttribute?.('data-yogi-confetti', 'true');
     canvas.setAttribute?.('aria-hidden', 'true');
-    canvas.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-index:2147483647;';
+    if (hasContainer) {
+      canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:30;';
+    } else {
+      canvas.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-index:2147483647;';
+    }
     mountRoot.appendChild(canvas);
 
-    const vw = Math.max(240, Number(global.innerWidth) || 360);
-    const vh = Math.max(240, Number(global.innerHeight) || 640);
+    const vw = hasContainer
+      ? Math.max(220, Number(container.clientWidth || container.offsetWidth) || 340)
+      : Math.max(240, Number(global.innerWidth) || 360);
+    const vh = hasContainer
+      ? Math.max(220, Number(container.clientHeight || container.offsetHeight) || 480)
+      : Math.max(240, Number(global.innerHeight) || 640);
     const dpr = Math.min(2, Math.max(1, Number(global.devicePixelRatio) || 1));
     canvas.width = Math.round(vw * dpr);
     canvas.height = Math.round(vh * dpr);
@@ -91,10 +148,12 @@
       if (typeof setTimeout === 'function') {
         const cleanupTimer = setTimeout(() => {
           try { canvas.remove?.(); } catch {}
+          releaseContainerStyle?.();
         }, Math.min(durationMs, 150));
         cleanupTimer?.unref?.();
       } else {
         try { canvas.remove?.(); } catch {}
+        releaseContainerStyle?.();
       }
       return { ok: true, particles: 0 };
     }
@@ -140,6 +199,7 @@
       try {
         canvas.remove?.();
       } catch {}
+      releaseContainerStyle?.();
     }
 
     if (typeof global.requestAnimationFrame !== 'function') {

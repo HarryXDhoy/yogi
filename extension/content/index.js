@@ -664,6 +664,9 @@
     }
 
     if (msg.type === 'YOGI_FILL_VAULT') {
+      try {
+        window.__yogiVaultAutofilledAt = Date.now();
+      } catch {}
       Promise.resolve(
         Executor.fillVaultCredential
           ? Executor.fillVaultCredential(msg)
@@ -682,21 +685,9 @@
     }
 
     if (msg.type === 'YOGI_TASK_CONFETTI') {
-      Promise.resolve()
-        .then(() => chrome.storage?.sync?.get?.(['confettiEnabled']))
-        .then((sync) => {
-          if (sync?.confettiEnabled === false) {
-            sendResponse({ ok: true, skipped: 'disabled' });
-            return;
-          }
-          const result = globalThis.YogiConfetti?.burst?.({
-            color: msg.color || currentActiveColor || '#885cf5',
-            palette: msg.palette,
-          });
-          sendResponse({ ok: true, result: result || null });
-        })
-        .catch(() => sendResponse({ ok: false }));
-      return true;
+      // Confetti renders exclusively inside Side Panel chat (#spTimeline), never on host webpages.
+      sendResponse({ ok: true, skipped: 'chat_only' });
+      return false;
     }
 
     if (msg.type === 'YOGI_SIDEPANEL_STATE') {

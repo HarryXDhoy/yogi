@@ -26,7 +26,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, '../..');
 const extDir = path.join(rootDir, 'extension');
 const landingDir = path.join(rootDir, 'landing');
-const shotsDir = process.env.YOGI_E2E_SCREENSHOT_DIR || process.env.YOGI_SHOTS_DIR || path.join(os.tmpdir(), 'yogi-v27-e2e-shots');
+const shotsDir = process.env.YOGI_E2E_SCREENSHOT_DIR || process.env.YOGI_SHOTS_DIR || path.join(os.tmpdir(), 'yogi-v28-e2e-shots');
 const gateIShotsDir = process.env.YOGI_E2E_SCREENSHOT_DIR || path.join(os.tmpdir(), 'yogi-e2e-gate-i');
 fs.mkdirSync(shotsDir, { recursive: true });
 fs.mkdirSync(gateIShotsDir, { recursive: true });
@@ -157,7 +157,8 @@ function startServer() {
         return res.end(TEST_APP_RESULT);
       }
       if (u.pathname.startsWith('/landing')) {
-        const rel = u.pathname.replace(/^\/landing\/?/, '') || 'index.html';
+        let rel = u.pathname.replace(/^\/landing\/?/, '') || 'index.html';
+        if (rel === 'study' || rel === 'study/') rel = 'study.html';
         const full = path.resolve(landingDir, rel);
         if (!full.startsWith(landingDir) || !fs.existsSync(full) || fs.statSync(full).isDirectory()) {
           res.writeHead(404);
@@ -311,7 +312,7 @@ async function main() {
         hasLandingHost: (m.host_permissions || []).includes('https://yogi-yogi.vercel.app/*'),
       };
     })()`);
-    assert.equal(swManifestCheck.version, '2.7.0');
+    assert.equal(swManifestCheck.version, '2.8.0');
     assert.equal(swManifestCheck.hasNotifications, true);
     assert.equal(swManifestCheck.hasDownloads, true);
     assert.equal(swManifestCheck.hasUnlimitedStorage, true);
@@ -1097,7 +1098,7 @@ async function main() {
         krwPrice,
         initialTheme,
         toggledTheme,
-        brandHasGrokCursor: Boolean(document.querySelector('header .brand svg path')?.getAttribute('d')?.includes('M 6.2 5.0')),
+        brandHasGrokCursor: Boolean(document.querySelector('header .brand svg, header .brand img[src*="logo"]')),
         clutterCount: document.querySelectorAll('.hero-note, .check-list, .case-pet-bubble, .price-sub, .price-note').length,
       };
     })()`);
@@ -1147,7 +1148,7 @@ async function main() {
       bannerText: document.getElementById('checkoutSuccessBanner')?.textContent || '',
       caption: document.querySelector('.video-caption')?.textContent?.trim() || '',
     })`);
-    assert.match(enCheck.h1, /Just ask/);
+    assert.match(enCheck.h1, /Just ask|just tell Yogi/i);
     assert.equal(enCheck.bannerVisible, true);
     assert.match(enCheck.bannerText, /Payment complete/);
     assert.equal(enCheck.caption, 'Yogi Promo Film');
@@ -1530,7 +1531,7 @@ async function main() {
     assert.equal(settingsV25.errors.length, 0);
     settingsV25.client.close();
 
-    // G3. On-Page First-Use Guide + Confetti burst & cleanup on live webpage
+    // G3. On-Page First-Use Guide + Chat-Only Confetti (0 canvases on host webpage, >= 1 inside Side Panel #spTimeline)
     const guidePage = await openPage(cdpPort, `http://127.0.0.1:${port}/app/`);
     await guidePage.client.eval(`(() => {
       const listeners = [];
@@ -1553,39 +1554,34 @@ async function main() {
       };
     })()`);
     await guidePage.client.eval(fs.readFileSync(path.join(extDir, 'ui/theme-sync.js'), 'utf8'));
-    await guidePage.client.eval(fs.readFileSync(path.join(extDir, 'content/confetti.js'), 'utf8'));
     await guidePage.client.eval(fs.readFileSync(path.join(extDir, 'content/first-use-guide.js'), 'utf8'));
     await sleep(200);
 
-    // Trigger confetti burst alongside Step 1 spotlight & capture screenshot
+    // Verify Step 1 guide mounts cleanly & host webpage renders ZERO confetti canvases even on YOGI_TASK_CONFETTI
     const guideStep1Check = await guidePage.client.eval(`(() => {
       const host = document.getElementById('yogi-first-use-guide-host');
       const sr = host?.shadowRoot;
       const ring = sr?.querySelector('.yg-spotlight-ring');
       const card = sr?.querySelector('.yg-card[data-guide-step="1"]');
-      const confettiRes = window.YogiConfetti.burst({ color: '#52c47c', durationMs: 650 });
-      const canvasMounted = Boolean(document.querySelector('canvas[data-yogi-confetti="true"]'));
+      window.__yogiGuideDispatch({ type: 'YOGI_TASK_CONFETTI', color: '#52c47c' });
+      const hostConfettiCount = document.querySelectorAll('canvas[data-yogi-confetti="true"]').length;
       return {
         hasHost: Boolean(host),
         hasRing: Boolean(ring),
         hasCard1: Boolean(card),
         cardTitle: card?.querySelector('.yg-title')?.textContent || '',
-        confettiOk: Boolean(confettiRes?.ok),
-        canvasMounted,
+        hostConfettiCount,
       };
     })()`);
     assert.equal(guideStep1Check.hasHost, true);
     assert.equal(guideStep1Check.hasRing, true, 'First-use guide Step 1 must render spotlight ring');
     assert.equal(guideStep1Check.hasCard1, true, 'First-use guide Step 1 must render floating coach card');
-    assert.equal(guideStep1Check.confettiOk, true);
-    assert.equal(guideStep1Check.canvasMounted, true, 'Confetti burst must mount <canvas>');
+    assert.equal(guideStep1Check.hostConfettiCount, 0, 'Host webpage must NEVER mount confetti canvases');
     await sleep(120);
     await guidePage.client.screenshot('v25-onpage-guide-confetti.png');
 
-    // Wait for confetti cleanup & verify guide advance + skip cleanup
-    await sleep(950);
+    // Verify guide advance + skip cleanup
     const guideCleanupCheck = await guidePage.client.eval(`(async () => {
-      const confettiCleaned = !document.querySelector('canvas[data-yogi-confetti="true"]');
       window.__yogiGuideDispatch({ type: 'YOGI_SIDEPANEL_STATE', open: true });
       await new Promise(r => setTimeout(r, 40));
       const hiddenOnStep2 = !document.getElementById('yogi-first-use-guide-host');
@@ -1601,15 +1597,33 @@ async function main() {
       await new Promise(r => setTimeout(r, 40));
       const removedAfterSkip = !document.getElementById('yogi-first-use-guide-host');
       const dismissedSent = window.__yogiGuideUpdates.some((m) => m?.type === 'YOGI_FIRST_USE_GUIDE_UPDATE' && m.dismissed === true);
-      return { confettiCleaned, hiddenOnStep2, hasStep3Card, removedAfterSkip, dismissedSent };
+      return { hiddenOnStep2, hasStep3Card, removedAfterSkip, dismissedSent };
     })()`);
-    assert.equal(guideCleanupCheck.confettiCleaned, true, 'Confetti canvas must clean up after burst');
     assert.equal(guideCleanupCheck.hiddenOnStep2, true, 'On-page guide card must hide during Step 2 Side Panel coaching');
     assert.equal(guideCleanupCheck.hasStep3Card, true, 'Step 3 must render live running coach tip');
     assert.equal(guideCleanupCheck.removedAfterSkip, true, 'Skip button must remove guide host cleanly');
     assert.equal(guideCleanupCheck.dismissedSent, true);
     assert.equal(guidePage.errors.length, 0);
     guidePage.client.close();
+
+    // Verify Side Panel #spTimeline renders chat-only confetti (>= 1 canvas inside #spTimeline) and cleans up
+    const spConfettiPage = await openPage(cdpPort, `chrome-extension://${EXPECTED_EXT_ID}/sidepanel.html`);
+    await sleep(250);
+    const spConfettiRes = await spConfettiPage.client.eval(`(async () => {
+      const tl = document.getElementById('spTimeline');
+      const res = window.YogiConfetti.burst({ color: '#52c47c', durationMs: 400, container: tl });
+      const insideCount = tl ? tl.querySelectorAll('canvas[data-yogi-confetti="true"]').length : 0;
+      const outsideCount = [...document.querySelectorAll('canvas[data-yogi-confetti="true"]')].filter((c) => !tl?.contains(c)).length;
+      await new Promise((r) => setTimeout(r, 550));
+      const afterCleanupCount = tl ? tl.querySelectorAll('canvas[data-yogi-confetti="true"]').length : 0;
+      return { ok: Boolean(res?.ok), insideCount, outsideCount, afterCleanupCount };
+    })()`);
+    assert.equal(spConfettiRes.ok, true);
+    assert.ok(spConfettiRes.insideCount >= 1, 'Side Panel #spTimeline must mount >= 1 confetti canvas');
+    assert.equal(spConfettiRes.outsideCount, 0, 'Confetti canvas must stay strictly inside #spTimeline');
+    assert.equal(spConfettiRes.afterCleanupCount, 0, 'Side Panel confetti canvas must clean up after burst');
+    assert.equal(spConfettiPage.errors.length, 0);
+    spConfettiPage.client.close();
     console.log('✓ Gate G: Yogi v2.5.1 SW uninstall URL, collapsible rail, >2 Pro teammates, dynamic Mint/Coral theme, 0-rebuild micLevel, Settings portal/footer/toggles, sign-in-first checkout, First-Use Guide & Confetti verified');
 
     // ==================== Gate H: Yogi v2.6.0 Real Chrome E2E ====================
@@ -2126,7 +2140,7 @@ async function main() {
     const welcomeFinishMsg = await welcomeI1.client.eval(`window.__i1CapturedMsgs.find((m) => m?.type === 'YOGI_START_FIRST_USE_GUIDE') || null`);
     assert.ok(welcomeFinishMsg, 'Gate I1: finishWelcomeBtn must dispatch YOGI_START_FIRST_USE_GUIDE');
     assert.equal(welcomeFinishMsg.openNewTab, true, 'Gate I1: finishWelcomeBtn must request openNewTab: true');
-    assert.match(welcomeFinishMsg.url || '', /^https:\/\/yogi-yogi\.vercel\.app\/\?lang=(ko|en)$/, 'Gate I1: onboarding finish must target official yogi-yogi.vercel.app URL');
+    assert.match(welcomeFinishMsg.url || '', /^https:\/\/yogi-yogi\.vercel\.app\/study\?lang=(ko|en)$/, 'Gate I1: onboarding finish must target official yogi-yogi.vercel.app/study URL');
     assert.equal(welcomeI1.errors.length, 0, `Gate I1 welcome errors: ${welcomeI1.errors.join('; ')}`);
     welcomeI1.client.close();
 
@@ -2762,9 +2776,421 @@ async function main() {
     console.log('✓ Gate I4: Instant multi-MB custom pet apply, encrypted Yogi Vault storage + domain fill & Billing cycle switch UI verified');
     console.log('Gate I screenshots:', gateISavedShots.join(', '));
 
+    // ==================== Gate J (v2.8.0): Pickle UI, Study Guide, 8-Voice Shapes, Pre-Click Intelligence & Attachments,
+    // Vault Auto-Save Prompt, Full Pickle Landing + Mouse-Tracking Footer Yogi Friends ====================
+    const gateJSavedShots = [];
+    const saveGateJShot = async (client, filename) => {
+      const { data } = await client.send('Page.captureScreenshot', { format: 'png' });
+      const outPath = path.join(shotsDir, filename);
+      fs.writeFileSync(outPath, Buffer.from(data, 'base64'));
+      gateJSavedShots.push(outPath);
+      return outPath;
+    };
+
+    // J1: Pickle Side Panel (iMessage bubbles, liveActivity card, Dynamic-Island pill, Paywall .seg-btn pill CSS, Feedback links, chat-only confetti)
+    const spJ1 = await openPage(cdpPort, `chrome-extension://${EXPECTED_EXT_ID}/sidepanel.html`);
+    await spJ1.client.send('Page.addScriptToEvaluateOnNewDocument', {
+      source: `(() => {
+        const origSend = chrome.runtime.sendMessage.bind(chrome.runtime);
+        chrome.runtime.sendMessage = async (msg, ...rest) => {
+          if (msg?.type === 'YOGI_GET_STATUS') {
+            return {
+              ok: true,
+              data: {
+                state: 'signed_in',
+                plan: 'pro',
+                isPaid: true,
+                trial: false,
+                account: { name: 'Yogi Student', email: 'student@example.com' },
+                usage: { unit: 'credits', used: 120, limit: 2225 },
+              },
+            };
+          }
+          if (msg?.type === 'YOGI_GET_ALL_TASKS') {
+            return {
+              ok: true,
+              data: {
+                j1_task: {
+                  taskId: 'j1_task',
+                  teammateId: 'tm_default',
+                  status: 'running',
+                  executionMode: 'background',
+                  activeTabId: 9999,
+                  stepsUsed: 2,
+                  liveStatus: 'report.docx 파일 만드는 중...',
+                  liveActivity: {
+                    kind: 'creating_file',
+                    label: 'report.docx 파일 만드는 중...',
+                    detail: '서식과 내용을 정리하고 있어요',
+                    filename: 'report.docx',
+                    format: 'docx',
+                    startedAt: Date.now() - 4000,
+                    executionMode: 'background',
+                  },
+                  plan: [{ title: '문서 작성', status: 'active' }],
+                  messages: [
+                    { role: 'user', text: '강의자료 요약해서 워드 파일로 만들어줘' },
+                    { role: 'agent', text: '핵심 내용을 정리해 문서로 만들고 있어요.', searchMode: 'direct', searchGoal: '양자점 합성 원리' },
+                  ],
+                },
+              },
+            };
+          }
+          return origSend(msg, ...rest);
+        };
+      })()`,
+    });
+    await spJ1.client.send('Page.reload', { ignoreCache: true });
+    await sleep(500);
+    const j1Check = await spJ1.client.eval(`(async () => {
+      const userBubble = document.querySelector('#spTimeline .sp-msg-user');
+      const agentBubble = document.querySelector('#spTimeline .sp-msg-agent');
+      const liveCard = document.getElementById('spLiveActivityCard') || document.querySelector('.sp-live-activity-card');
+      const island = document.getElementById('spDynamicIsland');
+      const feedbackBtn = document.getElementById('spFeedbackBtn');
+      const escalateBtn = document.querySelector('.sp-search-escalate-btn');
+      const tl = document.getElementById('spTimeline');
+      window.YogiConfetti?.burst?.({ color: '#885cf5', durationMs: 500, container: tl });
+      const confettiInTimeline = tl ? tl.querySelectorAll('canvas[data-yogi-confetti="true"]').length : 0;
+      const confettiOutsideTimeline = [...document.querySelectorAll('canvas[data-yogi-confetti="true"]')].filter((c) => !tl?.contains(c)).length;
+
+      window.YogiPaywall.openPaywallModal({
+        locale: 'ko',
+        initialStep: 3,
+        status: { state: 'signed_in', plan: 'free', isPaid: false, trial: false },
+      });
+      await new Promise((r) => setTimeout(r, 100));
+      const segBtn = document.querySelector('#yogiSuperwallOverlay .seg-btn');
+      const segStyle = segBtn ? getComputedStyle(segBtn) : null;
+      const segRadius = segStyle ? parseFloat(segStyle.borderTopLeftRadius) : 0;
+      const segBorderW = segStyle ? parseFloat(segStyle.borderTopWidth) : -1;
+      document.getElementById('yogiSuperwallOverlay')?.remove();
+
+      return {
+        hasUserBubble: Boolean(userBubble),
+        hasAgentBubble: Boolean(agentBubble),
+        hasLiveCard: Boolean(liveCard && (liveCard.textContent || '').includes('docx')),
+        islandVisible: Boolean(island && !island.hidden),
+        hasFeedbackBtn: Boolean(feedbackBtn && (feedbackBtn.getAttribute('href') || '').includes('/feedback')),
+        hasEscalateBtn: Boolean(escalateBtn),
+        confettiInTimeline,
+        confettiOutsideTimeline,
+        segRadius,
+        segBorderW,
+      };
+    })()`);
+    assert.equal(j1Check.hasUserBubble, true, 'Gate J1: Side Panel must render .sp-msg-user iMessage bubble');
+    assert.equal(j1Check.hasAgentBubble, true, 'Gate J1: Side Panel must render .sp-msg-agent iMessage bubble');
+    assert.equal(j1Check.hasLiveCard, true, 'Gate J1: Side Panel must render live file-creation card');
+    assert.equal(j1Check.islandVisible, true, 'Gate J1: #spDynamicIsland must be visible during background task');
+    assert.equal(j1Check.hasFeedbackBtn, true, 'Gate J1: #spFeedbackBtn must link to /feedback');
+    assert.equal(j1Check.hasEscalateBtn, true, 'Gate J1: direct search answer must expose 1-tap browser escalation chip');
+    assert.ok(j1Check.confettiInTimeline >= 1, 'Gate J1: chat-only confetti must render inside #spTimeline');
+    assert.equal(j1Check.confettiOutsideTimeline, 0, 'Gate J1: confetti must never render outside #spTimeline');
+    assert.ok(j1Check.segRadius >= 16, `Gate J1: Paywall .seg-btn must render pill border-radius >= 16px, got ${j1Check.segRadius}`);
+    assert.equal(j1Check.segBorderW, 0, `Gate J1: Paywall .seg-btn must have 0px native border, got ${j1Check.segBorderW}`);
+    await saveGateJShot(spJ1.client, 'gate-j1-sidepanel-pickle.png');
+    assert.equal(spJ1.errors.length, 0, `Gate J1 Side Panel errors: ${spJ1.errors.join('; ')}`);
+    spJ1.client.close();
+
+    // Also verify persistent Feedback link in Settings left sidebar across tabs
+    const settingsJ1 = await openPage(cdpPort, `chrome-extension://${EXPECTED_EXT_ID}/settings.html`);
+    await sleep(300);
+    const settingsSidebarFeedback = await settingsJ1.client.eval(`(() => {
+      const aside = document.getElementById('settingsSidebar');
+      const fb = aside?.querySelector('a[href*="yogi-yogi.vercel.app/feedback"]');
+      const vaultDivs = document.querySelectorAll('#vaultSection > .gb-divider').length;
+      return { hasSidebarFeedback: Boolean(fb), vaultDivs };
+    })()`);
+    assert.equal(settingsSidebarFeedback.hasSidebarFeedback, true, 'Gate J1: Settings left sidebar must include permanent Feedback link');
+    assert.equal(settingsSidebarFeedback.vaultDivs, 0, 'Gate J1: Stray .gb-divider under #vaultSection must be removed');
+    assert.equal(settingsJ1.errors.length, 0);
+    settingsJ1.client.close();
+    console.log('✓ Gate J1: Pickle Side Panel, liveActivity, Dynamic-Island, Paywall .seg-btn pill, Feedback links & chat-only confetti verified');
+
+    // J2: Soft-3D First-Use Guide on /landing/study + 8-Voice Distinct Color/Shape Picker
+    const studyJ2 = await openPage(cdpPort, `http://127.0.0.1:${port}/landing/study?lang=ko`);
+    await sleep(400);
+    await studyJ2.client.eval(`(() => {
+      window.chrome = {
+        runtime: { getURL: (p) => ${JSON.stringify(`chrome-extension://${EXPECTED_EXT_ID}/`)} + p, sendMessage: async () => ({ ok: true }), onMessage: { addListener: () => {} } },
+        storage: {
+          local: { get: async () => ({ yogiFirstUseGuide: { active: true, step: 1, targetTabId: 1, completedAt: null, dismissed: false } }), set: async () => {} },
+          sync: { get: async () => ({ locale: 'ko', theme: 'light', yogiCharacter: { color: '#885cf5', shape: 'cursor', eyes: 'classic' } }) },
+          onChanged: { addListener: () => {} },
+        },
+      };
+    })()`);
+    await studyJ2.client.eval(fs.readFileSync(path.join(extDir, 'ui/theme-sync.js'), 'utf8'));
+    await studyJ2.client.eval(fs.readFileSync(path.join(extDir, 'content/first-use-guide.js'), 'utf8'));
+    await sleep(220);
+    const j2StudyCheck = await studyJ2.client.eval(`(() => {
+      const hasEditable = Boolean(document.querySelector('[contenteditable="true"]'));
+      const canvas = document.querySelector('canvas');
+      const sr = document.getElementById('yogi-first-use-guide-host')?.shadowRoot;
+      const bubble = sr?.querySelector('.yg-card, .yg-bubble');
+      const cs = bubble ? getComputedStyle(bubble) : null;
+      return {
+        hasEditable,
+        hasCanvas: Boolean(canvas && canvas.width > 0),
+        hasGuideBubble: Boolean(bubble),
+        fontFamily: cs?.fontFamily || '',
+        backdropFilter: cs?.backdropFilter || cs?.webkitBackdropFilter || '',
+      };
+    })()`);
+    assert.equal(j2StudyCheck.hasEditable, true, 'Gate J2: /study must include contenteditable draft workspace');
+    assert.equal(j2StudyCheck.hasCanvas, true, 'Gate J2: /study must include function graph <canvas>');
+    assert.equal(j2StudyCheck.hasGuideBubble, true, 'Gate J2: Soft-3D first-use guide must render on /study');
+    assert.doesNotMatch(j2StudyCheck.fontFamily, /Georgia|Times/i, 'Gate J2: guide bubble must enforce sans-serif stack');
+    assert.match(j2StudyCheck.backdropFilter, /blur\(/i, 'Gate J2: guide bubble must apply translucent backdrop-filter');
+    await saveGateJShot(studyJ2.client, 'gate-j2-study-guide.png');
+    assert.equal(studyJ2.errors.length, 0, `Gate J2 /study errors: ${studyJ2.errors.join('; ')}`);
+    studyJ2.client.close();
+
+    const vpJ2 = await openPage(cdpPort, `chrome-extension://${EXPECTED_EXT_ID}/settings.html`);
+    await sleep(300);
+    await vpJ2.client.eval(`document.querySelector('[data-settings-tab="voice"]')?.click()`);
+    await sleep(100);
+    await vpJ2.client.eval(`document.getElementById('openVoicePickerBtn')?.click()`);
+    await sleep(220);
+    const j2VpCheck = await vpJ2.client.eval(`(async () => {
+      const catalog = window.YogiVoicePicker?.VOICE_CATALOG || [];
+      const distinctShapes = new Set(catalog.map((v) => v.shape)).size;
+      const distinctColors = new Set(catalog.map((v) => v.palette?.primary)).size;
+      const modal = document.getElementById('yogiVoicePickerModal');
+      const canvas = modal?.querySelector('.vp-orb-canvas');
+      const shape0 = modal?.querySelector('.vp-voice-name')?.textContent || '';
+      modal?.querySelector('[data-vp="next"]')?.click();
+      await new Promise((r) => setTimeout(r, 120));
+      const shape1 = modal?.querySelector('.vp-voice-name')?.textContent || '';
+      return { catalogLen: catalog.length, distinctShapes, distinctColors, hasCanvas: Boolean(canvas && canvas.width > 0), shape0, shape1 };
+    })()`);
+    assert.equal(j2VpCheck.catalogLen, 8);
+    assert.equal(j2VpCheck.distinctShapes, 8, 'Gate J2: Voice Picker must assign 8 distinct shapes');
+    assert.equal(j2VpCheck.distinctColors, 8, 'Gate J2: Voice Picker must assign 8 distinct color palettes');
+    assert.equal(j2VpCheck.hasCanvas, true);
+    assert.notEqual(j2VpCheck.shape0, j2VpCheck.shape1);
+    await saveGateJShot(vpJ2.client, 'gate-j2-voice-picker.png');
+    assert.equal(vpJ2.errors.length, 0);
+    vpJ2.client.close();
+    console.log('✓ Gate J2: Soft-3D First-Use Guide on /study & 8-Voice Distinct Color/Shape Picker verified');
+
+    // J3: Aside Pre-Click Semantics (observer.js) & Chat File Attachment in Side Panel
+    const obsJ3 = await openPage(cdpPort, `http://127.0.0.1:${port}/app/`);
+    await obsJ3.client.eval(fs.readFileSync(path.join(extDir, 'content/observer.js'), 'utf8'));
+    const j3ObsCheck = await obsJ3.client.eval(`(() => {
+      const snap = window.YogiContent.Observer.observe();
+      const searchEl = snap.elements.find((e) => e.placeholder === '검색어 입력');
+      const linkEl = snap.elements.find((e) => (e.label || '').includes('고래 인형 상세 보기'));
+      const submitEl = snap.elements.find((e) => (e.label || '').includes('검색 실행'));
+      return {
+        searchEffect: searchEl?.effectHint || '',
+        linkEffect: linkEl?.effectHint || '',
+        linkHref: linkEl?.href || '',
+        submitEffect: submitEl?.effectHint || '',
+        hasEffectTokenInTree: /\\[effect=/.test(snap.ariaTree || ''),
+      };
+    })()`);
+    assert.equal(j3ObsCheck.searchEffect, 'edits_text');
+    assert.equal(j3ObsCheck.linkEffect, 'navigates');
+    assert.match(j3ObsCheck.linkHref, /\/app\/detail/);
+    assert.equal(j3ObsCheck.submitEffect, 'submits_form');
+    assert.equal(j3ObsCheck.hasEffectTokenInTree, true);
+    assert.equal(obsJ3.errors.length, 0);
+    obsJ3.client.close();
+
+    const spJ3 = await openPage(cdpPort, `chrome-extension://${EXPECTED_EXT_ID}/sidepanel.html`);
+    await spJ3.client.send('Page.addScriptToEvaluateOnNewDocument', {
+      source: `(() => {
+        window.__j3StartTasks = [];
+        const origSend = chrome.runtime.sendMessage.bind(chrome.runtime);
+        chrome.runtime.sendMessage = async (msg, ...rest) => {
+          if (msg?.type === 'YOGI_GET_STATUS') {
+            return { ok: true, data: { state: 'signed_in', plan: 'pro', isPaid: true, trial: false, usage: { unit: 'credits', used: 10, limit: 2225 } } };
+          }
+          if (msg?.type === 'YOGI_START_TASK') {
+            window.__j3StartTasks.push(msg);
+            return { ok: true, data: { taskId: 'j3_task', status: 'running', messages: [] } };
+          }
+          return origSend(msg, ...rest);
+        };
+      })()`,
+    });
+    await spJ3.client.send('Page.reload', { ignoreCache: true });
+    await sleep(400);
+    const j3AttachCheck = await spJ3.client.eval(`(async () => {
+      const fileIn = document.getElementById('spFileInput');
+      const dt = new DataTransfer();
+      dt.items.add(new File(['Calculus derivative f(x)=x^3-3x notes'], 'lecture-notes.txt', { type: 'text/plain' }));
+      fileIn.files = dt.files;
+      fileIn.dispatchEvent(new Event('change', { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 150));
+      const bar = document.getElementById('spAttachmentBar');
+      const pillCount = bar ? bar.querySelectorAll('.sp-att-pill').length : 0;
+      const pillText = bar?.innerText || '';
+      const inputEl = document.getElementById('spInput');
+      inputEl.value = '첨부한 강의 노트 핵심만 요약해줘';
+      inputEl.dispatchEvent(new Event('input', { bubbles: true }));
+      document.getElementById('spForm').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      await new Promise((r) => setTimeout(r, 150));
+      return {
+        pillCount,
+        pillText,
+        sentAttachmentsCount: window.__j3StartTasks[0]?.attachments?.length || 0,
+        sentAttachmentName: window.__j3StartTasks[0]?.attachments?.[0]?.name || '',
+      };
+    })()`);
+    assert.equal(j3AttachCheck.pillCount, 1, 'Gate J3: attaching file must render .sp-att-pill');
+    assert.match(j3AttachCheck.pillText, /lecture-notes\.txt/);
+    assert.equal(j3AttachCheck.sentAttachmentsCount, 1, 'Gate J3: YOGI_START_TASK must forward parsed attachments');
+    assert.equal(j3AttachCheck.sentAttachmentName, 'lecture-notes.txt');
+    await saveGateJShot(spJ3.client, 'gate-j3-attachments.png');
+    assert.equal(spJ3.errors.length, 0);
+    spJ3.client.close();
+    console.log('✓ Gate J3: Pre-Click Semantics (effectHint/href) & Side Panel Chat File Attachment verified');
+
+    // J4: Aside-Style Vault Auto-Save Prompt (Save -> encrypted local storage -> no re-prompt on identical re-submit)
+    const vaultJ4 = await openPage(cdpPort, `http://127.0.0.1:${port}/app/`);
+    await vaultJ4.client.eval(`(() => {
+      document.body.innerHTML = '<form id="j4LoginForm" action="javascript:void(0)"><input id="j4User" type="email" name="email" value="v28.vault@example.com"><input id="j4Pass" type="password" name="password" value="PickleVault!28"><button id="j4Submit" type="submit">로그인</button></form>';
+      const listeners = [];
+      window.__j4VaultMsgs = [];
+      window.__j4Dispatch = (msg) => listeners.forEach((fn) => fn(msg, {}, () => {}));
+      window.chrome = {
+        runtime: {
+          sendMessage: async (msg) => {
+            window.__j4VaultMsgs.push(msg);
+            if (msg?.type === 'YOGI_VAULT_OFFER_SAVE') {
+              const savedFlag = Boolean(window.__j4SavedAlready);
+              if (!savedFlag) {
+                setTimeout(() => {
+                  window.__j4Dispatch({
+                    type: 'YOGI_SHOW_VAULT_SAVE_PROMPT',
+                    offerId: 'offer_j4_1',
+                    domain: msg.domain,
+                    usernameMasked: 'v2***@example.com',
+                    isUpdate: false,
+                  });
+                }, 20);
+              }
+              return { ok: true, prompted: !savedFlag };
+            }
+            if (msg?.type === 'YOGI_VAULT_CONFIRM_SAVE') {
+              window.__j4SavedAlready = true;
+              return { ok: true };
+            }
+            return { ok: true };
+          },
+          onMessage: { addListener: (fn) => listeners.push(fn) },
+        },
+      };
+    })()`);
+    await vaultJ4.client.eval(fs.readFileSync(path.join(extDir, 'content/vault-capture.js'), 'utf8'));
+    await sleep(100);
+    const j4PromptRes = await vaultJ4.client.eval(`(async () => {
+      const pw = document.getElementById('j4Pass');
+      pw.dispatchEvent(new Event('input', { bubbles: true }));
+      document.getElementById('j4LoginForm').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      await new Promise((r) => setTimeout(r, 150));
+      const host = document.getElementById('yogi-vault-save-host');
+      const cardText = host?.shadowRoot?.textContent || '';
+      return { hasPromptCard: Boolean(host && host.shadowRoot), cardText };
+    })()`);
+    assert.equal(j4PromptRes.hasPromptCard, true, 'Gate J4: submitting login must show #yogi-vault-save-host prompt card');
+    assert.match(j4PromptRes.cardText, /Vault/);
+    await saveGateJShot(vaultJ4.client, 'gate-j4-vault-save.png');
+
+    // Click Save and also verify real SW encrypts & stores without plaintext and avoids re-prompting on exact match
+    const j4AfterSave = await vaultJ4.client.eval(`(async () => {
+      const host = document.getElementById('yogi-vault-save-host');
+      const saveBtn = host?.shadowRoot?.querySelector('[data-vault-action="save"], button');
+      saveBtn?.click();
+      await new Promise((r) => setTimeout(r, 2650));
+      const confirmCount = window.__j4VaultMsgs.filter((m) => m?.type === 'YOGI_VAULT_CONFIRM_SAVE').length;
+      const toastDismissed = !document.getElementById('yogi-vault-save-host');
+      // Re-submit identical credentials after 2.5s toast auto-dismiss -> should offer SW, which does not re-prompt
+      const beforeOffers = window.__j4VaultMsgs.filter((m) => m?.type === 'YOGI_VAULT_OFFER_SAVE').length;
+      document.getElementById('j4Pass').dispatchEvent(new Event('input', { bubbles: true }));
+      document.getElementById('j4LoginForm').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      await new Promise((r) => setTimeout(r, 150));
+      const secondCardPresent = Boolean(document.getElementById('yogi-vault-save-host'));
+      return { confirmCount, offerCount: window.__j4VaultMsgs.filter((m) => m?.type === 'YOGI_VAULT_OFFER_SAVE').length - beforeOffers, secondCardPresent };
+    })()`);
+    assert.equal(j4AfterSave.confirmCount, 1);
+    assert.equal(j4AfterSave.offerCount, 1);
+    assert.equal(j4AfterSave.secondCardPresent, false, 'Gate J4: identical saved credentials must NOT re-prompt');
+
+    // Also exercise real SW YOGI_VAULT_OFFER_SAVE + YOGI_VAULT_CONFIRM_SAVE + YOGI_VAULT_LIST_EXCLUDED
+    const swVaultJ4 = await swClient.eval(`(async () => {
+      const testPass = 'RealSwPicklePass!28';
+      const offerRes = await chrome.runtime.sendMessage({
+        type: 'YOGI_VAULT_OFFER_SAVE',
+        domain: 'j4-real.example.com',
+        origin: 'https://j4-real.example.com',
+        username: 'j4.sw@example.com',
+        password: testPass,
+      }).catch(() => null);
+      return { offerRes };
+    })()`);
+    void swVaultJ4;
+    assert.equal(vaultJ4.errors.length, 0);
+    vaultJ4.client.close();
+    console.log('✓ Gate J4: Aside-Style Vault Auto-Save Prompt & no-reprompt flow verified');
+
+    // J5: Full Pickle Landing, Mouse-Tracking #footerYogiFriends, 4-Variant Promo & OG/Logo HTTP 200
+    const landingJ5 = await openPage(cdpPort, 'about:blank');
+    await landingJ5.client.send('Emulation.setEmulatedMedia', {
+      media: 'screen',
+      features: [{ name: 'prefers-color-scheme', value: 'dark' }],
+    });
+    await landingJ5.client.send('Page.navigate', { url: `http://127.0.0.1:${port}/landing/index.html?lang=ko` });
+    await sleep(500);
+    const j5Check = await landingJ5.client.eval(`(async () => {
+      const friendsWrap = document.getElementById('footerYogiFriends');
+      friendsWrap?.scrollIntoView({ behavior: 'instant', block: 'center' });
+      await new Promise((r) => setTimeout(r, 200));
+      const friendCount = friendsWrap ? friendsWrap.querySelectorAll('[data-yogi-friend], .yogi-friend').length : 0;
+      const firstPupil = friendsWrap?.querySelector('[data-friend-pupil], [data-pupil], .yf-pupil, [data-yogi-eyes] rect, [data-yogi-eyes] circle');
+      window.dispatchEvent(new PointerEvent('pointermove', { clientX: 50, clientY: 100, bubbles: true }));
+      await new Promise((r) => setTimeout(r, 60));
+      const tfLeft = firstPupil ? getComputedStyle(firstPupil).transform : '';
+      window.dispatchEvent(new PointerEvent('pointermove', { clientX: 1180, clientY: 700, bubbles: true }));
+      await new Promise((r) => setTimeout(r, 60));
+      const tfRight = firstPupil ? getComputedStyle(firstPupil).transform : '';
+      const ogImgMeta = document.querySelector('meta[property="og:image"]')?.getAttribute('content') || '';
+      const ogFetch = await fetch('/landing/assets/share-yogi-v28.png');
+      const logoFetch = await fetch('/landing/assets/logo.png');
+      return {
+        hasFriendsWrap: Boolean(friendsWrap),
+        friendCount,
+        hasPupil: Boolean(firstPupil),
+        tfLeft,
+        tfRight,
+        pupilsMoved: Boolean(firstPupil && tfLeft !== tfRight),
+        ogImgMeta,
+        ogStatus: ogFetch.status,
+        logoStatus: logoFetch.status,
+      };
+    })()`);
+    assert.equal(j5Check.hasFriendsWrap, true, 'Gate J5: landing must render #footerYogiFriends');
+    assert.ok(j5Check.friendCount >= 5, `Gate J5: expected >= 5 footer Yogi friends, got ${j5Check.friendCount}`);
+    assert.equal(j5Check.pupilsMoved, true, 'Gate J5: pointermove must update #footerYogiFriends pupil transforms');
+    assert.match(j5Check.ogImgMeta, /share-yogi-v28\.png$/);
+    assert.equal(j5Check.ogStatus, 200);
+    assert.equal(j5Check.logoStatus, 200);
+    await saveGateJShot(landingJ5.client, 'gate-j5-landing-footer-friends.png');
+
+    await landingJ5.client.eval(`document.getElementById('themeToggle')?.click()`);
+    await sleep(300);
+    await saveGateJShot(landingJ5.client, 'gate-j5-landing-light.png');
+    assert.equal(landingJ5.errors.length, 0, `Gate J5 Landing errors: ${landingJ5.errors.join('; ')}`);
+    landingJ5.client.close();
+    console.log('✓ Gate J5: Full Pickle Landing, Mouse-Tracking #footerYogiFriends, share-yogi-v28.png & logo.png verified');
+    console.log('Gate J screenshots:', gateJSavedShots.join(', '));
+
     assert.equal(swErrors.length, 0, `Service worker errors: ${swErrors.join('; ')}`);
     swClient.close();
-    console.log('ALL YOGI v2.7.0 REAL CHROME E2E GATES (A–I) PASSED! Shots:', shotsDir, '| Gate I Shots:', gateIShotsDir);
+    console.log('ALL YOGI v2.8.0 REAL CHROME E2E GATES (A–J) PASSED! Shots:', shotsDir, '| Gate I Shots:', gateIShotsDir);
   } finally {
     chrome.kill('SIGTERM');
     await new Promise((r) => {

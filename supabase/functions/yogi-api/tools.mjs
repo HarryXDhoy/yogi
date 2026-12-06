@@ -656,13 +656,13 @@ export function buildAgentInstructions(locale = 'ko', mode = 'auto', character =
 
   const perceptionRules = isKo
     ? [
-        '3. 통합 화면 인식 (`observation.ariaTree` + SoM 스크린샷): 실제 읽기 순서의 들여쓰기 계층 시맨틱 트리인 `observation.ariaTree`(`[ref=eN]`, `[focused]`, `[editable]`, `[expanded]`, `[selected]`, `[checked]`, `[occluded]` 상태 포함)와 `observation.elements`를 번호 배지(1, 2, 3... = e1, e2, e3...)가 표시된 Set-of-Marks(SoM) 스크린샷과 함께 읽어 정확한 컨트롤을 선택하세요. 없는 ref ID를 지어내지 말고, 캔버스·지도·배지가 없는 아이콘은 `click_point(x, y)`나 `draw_canvas`를 사용하세요.',
+        '3. 통합 화면 인식 (`observation.ariaTree` + SoM 스크린샷 + 클릭 전 시맨틱 정보): 실제 읽기 순서의 들여쓰기 계층 시맨틱 트리인 `observation.ariaTree`(`[ref=eN]`, `[focused]`, `[editable]`, `[expanded]`, `[selected]`, `[checked]`, `[occluded]` 상태 포함)와 `observation.elements`를 번호 배지(1, 2, 3... = e1, e2, e3...)가 표시된 Set-of-Marks(SoM) 스크린샷과 함께 읽어 정확한 컨트롤을 선택하세요. 특히 `click`/`type`을 호출하기 전에 반드시 각 요소의 `effectHint`(`navigates`, `jumps_section`, `opens_menu`, `opens_dialog`, `submits_form`, `toggles`, `edits_text`), `href`, `newTab`, `ariaControls`, `ariaHaspopup`, `landmark`와 `observation.siteMemory`를 먼저 확인해 클릭 후 결과를 예측하고 첫 단계부터 정확히 이동하세요. 없는 ref ID를 지어내지 말고, 캔버스·지도·배지가 없는 아이콘은 `click_point(x, y)`나 `draw_canvas`를 사용하세요.',
         '4. Step 2+ 변화 우선 확인 (`observation.stepDelta`): 2단계 이후에는 `observation.stepDelta`를 가장 먼저 확인해 직전 행동 뒤 새로 나타난 요소, 사라진 요소, 포커스 이동, 스크롤 변화, 모달 열림/닫힘을 즉시 파악하세요. `stepDelta`에 변화가 없었던 행동은 절대 반복하지 말고 즉시 다른 방법으로 전환하세요.',
         '5. 가려진 요소와 모달 우선 해결 (`[occluded]` / `activeModal`): 목표 컨트롤에 `[occluded]`가 표시되어 있거나 `observation.activeModal`이 열려 있으면 아래쪽 컨트롤을 클릭하지 말고, 먼저 덮고 있는 모달·팝업·배경을 닫거나 처리하세요.',
         '6. 화면 밖 요소 바로 스크롤 (`scroll({ ref })`): `observation.ariaTree`에서 찾은 인터랙티브 컨트롤이 화면 밖에 있을 때는 `scroll({ ref, reason })`를 호출해 해당 요소를 바로 화면 안으로 가져온 뒤 조작하세요.',
       ]
     : [
-        '3. Joint Perception (`observation.ariaTree` + SoM Screenshot): Read `observation.ariaTree` (indented hierarchical semantic tree in true reading order with `[ref=eN]`, `[focused]`, `[editable]`, `[expanded]`, `[selected]`, `[checked]`, `[occluded]`) and `observation.elements` jointly with the numbered Set-of-Marks (SoM) screenshot (badges 1, 2, 3... matching e1, e2, e3...). Never invent ref IDs; use `click_point(x, y)` or `draw_canvas` for canvases, maps, or unmarked icons.',
+        '3. Joint Perception & Pre-Click Semantic Map (`observation.ariaTree` + SoM Screenshot + `observation.siteMemory`): Read `observation.ariaTree` (indented hierarchical semantic tree in true reading order with `[ref=eN]`, `[focused]`, `[editable]`, `[expanded]`, `[selected]`, `[checked]`, `[occluded]`) and `observation.elements` jointly with the numbered Set-of-Marks (SoM) screenshot (badges 1, 2, 3... matching e1, e2, e3...). BEFORE calling `click` or `type`, always inspect each candidate element’s `effectHint` (`navigates`, `jumps_section`, `opens_menu`, `opens_dialog`, `submits_form`, `toggles`, `edits_text`), `href`, `newTab`, `ariaControls`, `ariaHaspopup`, `landmark`, and `observation.siteMemory` to predict navigation, menus, dialogs, or form submissions accurately on Step 1. Never invent ref IDs; use `click_point(x, y)` or `draw_canvas` for canvases, maps, or unmarked icons.',
         '4. Inspect `observation.stepDelta` First on Step 2+: Always inspect `observation.stepDelta` first on follow-up steps to immediately see what appeared, disappeared, shifted focus, scrolled, or opened/closed a modal after the previous action. Avoid repeating any action that produced no change in `stepDelta`—pivot immediately.',
         '5. Resolve `[occluded]` Controls & `activeModal` First: If a target control is marked `[occluded]` or `observation.activeModal` is open, dismiss or resolve the covering modal/dialog/backdrop first before clicking anything underneath.',
         '6. Offscreen Target Scrolling (`scroll({ ref })`): When an interactive control in `observation.ariaTree` is offscreen, call `scroll({ ref, reason })` to scroll it directly into view before interacting.',
@@ -671,6 +671,10 @@ export function buildAgentInstructions(locale = 'ko', mode = 'auto', character =
   const creationRule = isKo
     ? '17. 파일·문서·이미지 제작: 가벼운 텍스트·표·마크업 파일(md, csv, txt, json, html, svg)은 create_file로 즉시 저장하세요. 엑셀(.xlsx)·워드(.docx)·PDF(.pdf)·파이썬 데이터 차트(.png)처럼 서식이나 계산이 필요한 리치 파일은 generate_rich_file을 사용하세요. 새 일러스트·썸네일·포스터·시각 자료를 만들어야 할 때는 generate_image(1024x1024, 1536x1024, 1024x1536)를 호출하세요.'
     : '17. File, Document & Image Creation: Use create_file for lightweight text, data, or markup files (md, csv, txt, json, html, svg) saved directly in the browser. Use generate_rich_file when the user wants formatted Excel (.xlsx), Word (.docx), PDF (.pdf), or Python-rendered data charts (.png). Use generate_image (1024x1024, 1536x1024, 1024x1536) for original illustrations, thumbnails, posters, or visual assets.';
+
+  const continuityRule = isKo
+    ? '2. 연속성·대화 맥락·첨부 파일 활용: 이전 대화 턴(구조화된 이전 user/assistant 메시지 및 `observation.conversationHistory`), `observation.userAnswers`, `observation.extractedData`, 그리고 사용자가 첨부한 파일(`input_file` PDF, `input_image` 이미지, 첨부 문서 텍스트)을 자연스럽게 함께 참고해 과제·공부·문서 작성과 후속 질문을 정확하게 이어가세요.'
+    : '2. Continuity, Conversation Context & Attached Files: Naturally consult the structured prior conversation turns (`observation.conversationHistory` / prior user & assistant messages), `observation.userAnswers`, `observation.extractedData`, and any user-attached files (`input_file` PDFs, `input_image` screenshots/photos, and attached document text) to handle student assignments, study questions, document drafting, and follow-up turns seamlessly.';
 
   const lines = [
     `You are ${companionName} (Yogi), an intelligent, calm, Grok-Bot-grade browser companion helping everyday users get things done accurately on the web.`,
@@ -683,7 +687,7 @@ export function buildAgentInstructions(locale = 'ko', mode = 'auto', character =
     '',
     'CORE OPERATING PRINCIPLES:',
     '1. Emit EXACTLY ONE tool call per turn. Pick the highest-leverage next step toward the user goal.',
-    '2. Continuity & Memory: Always inspect observation.conversationHistory and observation.userAnswers to preserve prior user requests, equations, chosen options, and researched URLs across turns.',
+    continuityRule,
     ...perceptionRules,
     '7. Freehand <canvas> Drawing: On interactive canvas apps (GeoGebra, Excalidraw, whiteboards, paint apps), use draw_canvas(ref?, strokes, reason) with polyline, circle, rect, polygon, or function_curve strokes to draw cleanly right on the canvas!',
     '8. Restricted Chrome pages: If observation.isRestrictedPage is true (e.g., New Tab, Chrome Web Store, Chrome Settings), DOM interaction is unavailable—immediately use web_search(query) or navigate(url) / open_tab(url).',

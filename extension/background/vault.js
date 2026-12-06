@@ -4,6 +4,8 @@
 // Plaintext passwords and full usernames NEVER leave the device or enter LLM payloads/logs.
 
 export const VAULT_STORAGE_KEY = 'yogiVaultEntries';
+export const VAULT_EXCLUDED_KEY = 'yogiVaultExcludedDomains';
+const MAX_EXCLUDED_DOMAINS = 200;
 const VAULT_DB_NAME = 'yogi-v2-vault-db';
 const VAULT_DB_VERSION = 1;
 const VAULT_KEY_STORE = 'keys';
@@ -423,4 +425,99 @@ export async function getVaultEntryForEdit(id) {
     username: secret.username,
     password: secret.password,
   };
+}
+
+function normalizeExcludedVaultDomain(raw) {
+  return normalizeVaultDomain(raw).replace(/^www\./, '');
+}
+
+async function readExcludedDomainsRaw() {
+  try {
+    const res = await globalThis.chrome?.storage?.local?.get?.(VAULT_EXCLUDED_KEY);
+    const list = res?.[VAULT_EXCLUDED_KEY];
+    if (!Array.isArray(list)) return [];
+    const out = [];
+    const seen = new Set();
+    for (const item of list) {
+      const norm = normalizeExcludedVaultDomain(item);
+      if (norm && !seen.has(norm)) {
+        seen.add(norm);
+        out.push(norm);
+      }
+    }
+    return out.slice(0, MAX_EXCLUDED_DOMAINS);
+  } catch {
+    return [];
+  }
+}
+
+async function writeExcludedDomainsRaw(domains) {
+  const bounded = domains.slice(0, MAX_EXCLUDED_DOMAINS);
+  await globalThis.chrome?.storage?.local?.set?.({ [VAULT_EXCLUDED_KEY]: bounded });
+  return bounded;
+}
+
+export async function listExcludedVaultDomains() {
+  return readExcludedDomainsRaw();
+}
+
+export async function isDomainExcludedFromVault(domain) {
+  const norm = normalizeExcludedVaultDomain(domain);
+  if (!norm) return false;
+  const list = await readExcludedDomainsRaw();
+  return list.some((excluded) => norm === excluded || norm.endsWith(`.${excluded}`));
+}
+
+export async function excludeVaultDomain(domain) {
+  const norm = normalizeExcludedVaultDomain(domain);
+  if (!norm) return readExcludedDomainsRaw();
+  return serializeWrite(async () => {
+    const list = await readExcludedDomainsRaw();
+    const next = [norm, ...list.filter((d) => d !== norm)].slice(0, MAX_EXCLUDED_DOMAINS);
+    return writeExcludedDomainsRaw(next);
+  });
+}
+
+export async function removeExcludedVaultDomain(domain) {
+  const norm = normalizeExcludedVaultDomain(domain);
+  return serializeWrite(async () => {
+    const list = await readExcludedDomainsRaw();
+    if (!norm) return list;
+    const next = list.filter((d) => d !== norm);
+    if (next.length === list.length) return list;
+    return writeExcludedDomainsRaw(next);
+  });
+}
+
+export async function findMatchingVaultCredentialState(domain, username, password) {
+  const normDomain = normalizeVaultDomain(domain);
+  if (!normDomain) return { status: 'none' };
+
+  const probeUrl = `${isLoopbackHost(normDomain) ? 'http' : 'https'}://${normDomain}/`;
+  const cleanUser = String(username || '').trim().toLowerCase();
+  const rawPass = String(password || '');
+  const entries = await readRawEntries();
+  const candidates = entries.filter((entry) => entry.domain === normDomain || domainsMatch(entry.domain, probeUrl));
+
+  let updateId = null;
+  for (const entry of candidates) {
+    try {
+      const secret = await decryptSecretPayload(entry);
+      const entryUser = String(secret.username || '').trim().toLowerCase();
+      const entryPass = String(secret.password || '');
+      const userMatches = cleanUser
+        ? entryUser === cleanUser
+        : (entryPass === rawPass || candidates.length === 1);
+      if (userMatches && entryPass === rawPass) {
+        return { status: 'exact_match', matchingId: entry.id };
+      }
+      if (userMatches && !updateId) {
+        updateId = entry.id;
+      }
+    } catch {
+      // Ignore corrupt entry
+    }
+  }
+
+  return updateId ? { status: 'update', matchingId: updateId } : { status: 'none' };
 }

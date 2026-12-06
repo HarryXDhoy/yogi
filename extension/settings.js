@@ -25,6 +25,7 @@
   let studioCtrl = null;
   let legacyBannerDismissed = false;
   let vaultEntries = [];
+  let vaultExcludedDomains = [];
 
   const settingsShell = document.getElementById('settingsShell');
   const settingsSearchInput = document.getElementById('settingsSearchInput');
@@ -104,6 +105,8 @@
   const vaultStatusToast = document.getElementById('vaultStatusToast');
   const vaultList = document.getElementById('vaultList');
   const vaultEmptyState = document.getElementById('vaultEmptyState');
+  const vaultExcludedList = document.getElementById('vaultExcludedList');
+  const vaultExcludedEmpty = document.getElementById('vaultExcludedEmpty');
 
   const currBtns = [...(document.querySelectorAll?.('[data-curr-val]') || [])];
   const intBtns = [...(document.querySelectorAll?.('[data-int-val]') || [])];
@@ -197,6 +200,7 @@
     }
     if (nextTab === 'vault') {
       void loadVaultEntries();
+      void loadVaultExcludedDomains();
     }
   }
 
@@ -553,6 +557,7 @@
     renderConfettiStatus();
     renderTurboModeStatus();
     renderVaultList();
+    renderVaultExcludedList();
     if (currentStatus) renderAccount(currentStatus);
     studioCtrl?.update({ locale });
   }
@@ -1002,6 +1007,60 @@
     } catch {}
   }
 
+  function renderVaultExcludedList() {
+    if (!vaultExcludedList) return;
+    vaultExcludedList.innerHTML = '';
+    if (vaultExcludedEmpty) {
+      vaultExcludedEmpty.hidden = vaultExcludedDomains.length > 0;
+    }
+    for (const domain of vaultExcludedDomains) {
+      const pill = document.createElement('div');
+      pill.className = 'vault-excluded-pill';
+      pill.dataset.excludedDomain = domain;
+
+      const label = document.createElement('span');
+      label.textContent = domain;
+
+      const rmBtn = document.createElement('button');
+      rmBtn.type = 'button';
+      rmBtn.className = 'vault-excluded-remove';
+      rmBtn.textContent = t('vaultExcludedRemoveBtn', locale === 'en' ? 'Re-enable' : '다시 허용');
+      rmBtn.setAttribute('aria-label', `${domain} ${rmBtn.textContent}`);
+      rmBtn.addEventListener('click', async () => {
+        rmBtn.disabled = true;
+        try {
+          const resp = await chrome.runtime.sendMessage({
+            type: 'YOGI_VAULT_REMOVE_EXCLUDED',
+            domain,
+          });
+          if (resp?.ok && Array.isArray(resp.domains)) {
+            vaultExcludedDomains = resp.domains;
+          } else {
+            vaultExcludedDomains = vaultExcludedDomains.filter((d) => d !== domain);
+          }
+          renderVaultExcludedList();
+          flashSaved();
+        } catch {
+          rmBtn.disabled = false;
+        }
+      });
+
+      pill.append(label, rmBtn);
+      vaultExcludedList.appendChild(pill);
+    }
+  }
+
+  async function loadVaultExcludedDomains() {
+    if (!vaultExcludedList && !vaultSection) return;
+    try {
+      const resp = await chrome.runtime.sendMessage({ type: 'YOGI_VAULT_LIST_EXCLUDED' });
+      if (resp?.ok && Array.isArray(resp.domains)) {
+        vaultExcludedDomains = resp.domains;
+        renderVaultExcludedList();
+      }
+    } catch {}
+  }
+
   // ==================== Event Bindings ====================
   tabBtns.forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -1320,6 +1379,10 @@
       void loadVaultEntries();
       return;
     }
+    if (area === 'local' && changes.yogiVaultExcludedDomains) {
+      void loadVaultExcludedDomains();
+      return;
+    }
     if (area !== 'sync') return;
     if (changes.yogiCharacter?.newValue?.color) {
       syncAccentTheme(changes.yogiCharacter.newValue.color, activeTheme);
@@ -1478,6 +1541,7 @@
     globalThis.YogiInfoPopover?.mountInfoPopovers?.(document);
     await loadAccount();
     await loadVaultEntries();
+    await loadVaultExcludedDomains();
     focusWakeWordSectionIfRequested();
   })();
 })();

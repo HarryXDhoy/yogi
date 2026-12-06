@@ -1,12 +1,15 @@
 body {
   margin: 0;
   width: 320px;
-  background: var(--gb-bg-editor);
-  color: var(--gb-ink-primary);
+  background: var(--pk-bg-canvas, var(--gb-bg-editor));
+  color: var(--pk-ink-primary, var(--gb-ink-primary));
 }
 
 .popup-shell {
   padding: 16px;
+  background: var(--pk-surface, var(--gb-bg-editor));
+  backdrop-filter: var(--pk-blur, blur(22px));
+  -webkit-backdrop-filter: var(--pk-blur, blur(22px));
 }
 
 .popup-head {

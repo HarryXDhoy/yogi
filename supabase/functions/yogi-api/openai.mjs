@@ -12,6 +12,15 @@ import { AGENT_TOOLS, TOOL_NAMES, buildAgentInstructions } from './tools.mjs';
 
 const MAX_RESPONSE_BYTES = 256 * 1024;
 const MAX_IMAGE_RESPONSE_BYTES = 12 * 1024 * 1024;
+const MAX_SITE_MEMORY_CHARS = 600;
+const MAX_ATTACHMENTS = 3;
+const MAX_ATTACHMENT_NAME_CHARS = 140;
+const MAX_ATTACHMENT_TEXT_CHARS = 18_000;
+const MAX_ATTACHMENT_IMAGE_B64 = 1_800_000;
+const MAX_ATTACHMENT_PDF_B64 = 4_200_000;
+const MAX_COMBINED_BINARY_B64 = 4_500_000;
+const IMAGE_DATA_URL_RE = /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/]+=*)$/;
+const PDF_DATA_URL_RE = /^data:application\/pdf;base64,([A-Za-z0-9+/]+=*)$/;
 export const MAX_CONTAINER_FILE_BYTES = 8 * 1024 * 1024;
 export const MAX_WAKE_AUDIO_BYTES = 256 * 1024;
 export const WAKE_TRANSCRIBE_MODEL = 'gpt-4o-mini-transcribe';
@@ -141,50 +150,242 @@ export function resolveReasoningEffort(observation) {
 }
 
 export function estimateInputTokensLocal(basePayload) {
-  const contentParts = basePayload?.input?.[0]?.content || [];
+  const inputItems = Array.isArray(basePayload?.input)
+    ? basePayload.input
+    : (typeof basePayload?.input === 'string'
+        ? [{ role: 'user', content: [{ type: 'input_text', text: basePayload.input }] }]
+        : []);
+  const textInput = [];
+  let imageTokens = 0;
+  let fileTokens = 0;
+
+  for (const msg of inputItems) {
+    if (typeof msg?.content === 'string') {
+      textInput.push({ role: msg.role || 'user', text: msg.content });
+      continue;
+    }
+    const contentParts = Array.isArray(msg?.content) ? msg.content : [];
+    for (const p of contentParts) {
+      if (!p || typeof p !== 'object') continue;
+      if (p.type === 'input_image') {
+        // 480 only when detail === 'low', and 2200 when detail is 'auto' or 'high'.
+        imageTokens += (p.detail === 'low' ? 480 : 2200);
+      } else if (p.type === 'input_file') {
+        fileTokens += 4000;
+        if (p.filename) textInput.push({ type: 'input_file_ref', filename: p.filename });
+      } else {
+        textInput.push(p);
+      }
+    }
+  }
+
   const payloadText = JSON.stringify({
     instructions: basePayload?.instructions || '',
-    input: contentParts.filter((p) => p?.type !== 'input_image'),
+    input: textInput,
     tools: basePayload?.tools || [],
   });
   const textBytes = new TextEncoder().encode(payloadText).byteLength;
-  // Inspect actual input_image part(s) in basePayload: 0 if absent (e.g. config.vision === false),
-  // 480 only when detail === 'low', and 2200 when detail is 'auto' or 'high'.
-  const imageTokens = contentParts
-    .filter((p) => p?.type === 'input_image')
-    .reduce((sum, part) => sum + (part.detail === 'low' ? 480 : 2200), 0);
-  return Math.max(1, Math.ceil(textBytes / 1.8) + imageTokens + 512);
+  return Math.max(1, Math.ceil(textBytes / 1.8) + imageTokens + fileTokens + 512);
+}
+
+function scrubSensitivePatterns(raw) {
+  return String(raw || '')
+    .replace(/[\r\n\u0000-\u001F\u007F]+/g, ' ')
+    .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[redacted]')
+    .replace(/\bBearer\s+[A-Za-z0-9._~+/-]+=*/gi, 'Bearer [redacted]')
+    .replace(/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{4,}/g, '[redacted]')
+    .replace(/\bsk-(?:proj-|svcacct-|admin-)?[A-Za-z0-9_-]{12,}/g, '[redacted]')
+    .replace(/\b(?:gh[pousr]_[A-Za-z0-9_]{12,}|github_pat_[A-Za-z0-9_]{16,}|sb_secret_[A-Za-z0-9_-]{10,})/g, '[redacted]')
+    .replace(/(?:["']?\b(?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?token|refresh[_-]?token)\b["']?)\s*[:=]\s*(?:"[^"]*"|'[^']*'|[^\s,;}\]]+)/gi, '[redacted]')
+    .trim();
+}
+
+function sanitizeSiteMemoryField(raw) {
+  if (raw === undefined || raw === null || raw === '') return null;
+  if (typeof raw === 'string') {
+    const cleaned = scrubSensitivePatterns(raw).slice(0, MAX_SITE_MEMORY_CHARS);
+    return cleaned || null;
+  }
+  if (typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const host = typeof raw.host === 'string' ? scrubSensitivePatterns(raw.host).slice(0, 120) : '';
+  const landmarks = Array.isArray(raw.landmarks)
+    ? raw.landmarks
+      .slice(0, 6)
+      .filter((l) => l && typeof l === 'object' && !Array.isArray(l))
+      .map((l) => ({
+        ...(typeof l.label === 'string' && l.label.trim() ? { label: scrubSensitivePatterns(l.label).slice(0, 60) } : {}),
+        ...(typeof l.role === 'string' && l.role.trim() ? { role: scrubSensitivePatterns(l.role).slice(0, 30) } : {}),
+        ...(typeof l.effectHint === 'string' && l.effectHint.trim() ? { effectHint: scrubSensitivePatterns(l.effectHint).slice(0, 30) } : {}),
+        ...(typeof l.pathPattern === 'string' && l.pathPattern.trim() ? { pathPattern: scrubSensitivePatterns(l.pathPattern).slice(0, 80) } : {}),
+      }))
+      .filter((l) => Object.keys(l).length > 0)
+    : [];
+  const workflows = Array.isArray(raw.workflows)
+    ? raw.workflows
+      .slice(0, 4)
+      .filter((w) => w && typeof w === 'object' && !Array.isArray(w))
+      .map((w) => ({
+        ...(typeof w.goalKind === 'string' && w.goalKind.trim() ? { goalKind: scrubSensitivePatterns(w.goalKind).slice(0, 40) } : {}),
+        ...(typeof w.summary === 'string' && w.summary.trim() ? { summary: scrubSensitivePatterns(w.summary).slice(0, 140) } : {}),
+        ...(Number.isFinite(w.hits) && w.hits >= 0 ? { hits: Math.min(9999, Math.floor(w.hits)) } : {}),
+      }))
+      .filter((w) => Object.keys(w).length > 0)
+    : [];
+
+  if (!host && !landmarks.length && !workflows.length) return null;
+  const out = {
+    ...(host ? { host } : {}),
+    ...(landmarks.length ? { landmarks } : {}),
+    ...(workflows.length ? { workflows } : {}),
+  };
+  while (JSON.stringify(out).length > MAX_SITE_MEMORY_CHARS) {
+    if (Array.isArray(out.workflows) && out.workflows.length > 0) {
+      out.workflows.pop();
+      if (out.workflows.length === 0) delete out.workflows;
+    } else if (Array.isArray(out.landmarks) && out.landmarks.length > 0) {
+      out.landmarks.pop();
+      if (out.landmarks.length === 0) delete out.landmarks;
+    } else if (out.host && out.host.length > 64) {
+      out.host = out.host.slice(0, 64);
+    } else {
+      return null;
+    }
+  }
+  return out;
+}
+
+function sanitizeAttachmentList(raw) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  let totalBinaryB64 = 0;
+  let pdfBinaryCount = 0;
+
+  for (const item of raw.slice(0, MAX_ATTACHMENTS)) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    if (!['text', 'image', 'pdf'].includes(item.kind)) continue;
+    const kind = item.kind;
+    const name = typeof item.name === 'string' && item.name.trim()
+      ? item.name.replace(/[\r\n\u0000-\u001F\u007F]+/g, ' ').trim().slice(0, MAX_ATTACHMENT_NAME_CHARS)
+      : (kind === 'pdf' ? 'document.pdf' : (kind === 'image' ? 'image.png' : 'attachment.txt'));
+    const entry = { kind, name };
+    if (typeof item.id === 'string' && item.id.trim()) {
+      entry.id = item.id.trim().slice(0, 64);
+    }
+    if (typeof item.mimeType === 'string' && item.mimeType.trim()) {
+      entry.mimeType = item.mimeType.trim().slice(0, 100);
+    }
+    if (typeof item.sizeBytes === 'number' && Number.isFinite(item.sizeBytes) && item.sizeBytes >= 0) {
+      entry.sizeBytes = Math.min(50_000_000, Math.floor(item.sizeBytes));
+    }
+    if (typeof item.summary === 'string' && item.summary.trim()) {
+      entry.summary = item.summary.replace(/[\r\n\u0000-\u001F\u007F]+/g, ' ').trim().slice(0, 400);
+    }
+
+    if (kind === 'text') {
+      if (typeof item.text === 'string') {
+        entry.text = item.text
+          .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '')
+          .slice(0, MAX_ATTACHMENT_TEXT_CHARS);
+      }
+      if (entry.text !== undefined || entry.summary) {
+        out.push(entry);
+      }
+      continue;
+    }
+
+    if (kind === 'image') {
+      if (typeof item.dataUrl === 'string' && item.dataUrl.trim()) {
+        const trimmedUrl = item.dataUrl.trim();
+        const m = IMAGE_DATA_URL_RE.exec(trimmedUrl);
+        if (m && m[2].length >= 4 && m[2].length <= MAX_ATTACHMENT_IMAGE_B64 &&
+            totalBinaryB64 + m[2].length <= MAX_COMBINED_BINARY_B64) {
+          totalBinaryB64 += m[2].length;
+          entry.dataUrl = trimmedUrl;
+        }
+      }
+      if (entry.dataUrl || entry.summary || entry.name) {
+        out.push(entry);
+      }
+      continue;
+    }
+
+    if (kind === 'pdf') {
+      if (typeof item.text === 'string' && item.text.trim()) {
+        entry.text = item.text
+          .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '')
+          .slice(0, MAX_ATTACHMENT_TEXT_CHARS);
+      }
+      if (typeof item.dataUrl === 'string' && item.dataUrl.trim()) {
+        const trimmedUrl = item.dataUrl.trim();
+        const m = PDF_DATA_URL_RE.exec(trimmedUrl);
+        if (m && m[1].length >= 4 && m[1].length <= MAX_ATTACHMENT_PDF_B64 &&
+            pdfBinaryCount < 1 && totalBinaryB64 + m[1].length <= MAX_COMBINED_BINARY_B64) {
+          pdfBinaryCount += 1;
+          totalBinaryB64 += m[1].length;
+          entry.dataUrl = trimmedUrl;
+        }
+      }
+      if (entry.dataUrl || entry.text || entry.summary) {
+        out.push(entry);
+      }
+    }
+  }
+  return out;
 }
 
 export function sanitizeObservation(observation) {
   if (!observation || typeof observation !== 'object' || Array.isArray(observation)) {
     return observation;
   }
-  if (!Array.isArray(observation.vaultMatches)) {
+  const hasVault = Array.isArray(observation.vaultMatches);
+  const hasSiteMemory = 'siteMemory' in observation;
+  const hasAttachments = 'attachments' in observation;
+  if (!hasVault && !hasSiteMemory && !hasAttachments) {
     return observation;
   }
-  const vaultMatches = observation.vaultMatches
-    .slice(0, 8)
-    .filter((m) => (
-      m &&
-      typeof m === 'object' &&
-      !Array.isArray(m) &&
-      typeof m.id === 'string' &&
-      m.id.trim() &&
-      typeof m.domain === 'string' &&
-      m.domain.trim()
-    ))
-    .map((m) => ({
-      id: m.id.trim().slice(0, 128),
-      label: typeof m.label === 'string' ? m.label.trim().slice(0, 120) : '',
-      domain: m.domain.trim().slice(0, 255),
-      usernameHint: typeof m.usernameHint === 'string' ? m.usernameHint.trim().slice(0, 120) : '',
-    }));
+
   const out = { ...observation };
-  if (vaultMatches.length > 0) {
-    out.vaultMatches = vaultMatches;
-  } else {
-    delete out.vaultMatches;
+  if (hasVault) {
+    const vaultMatches = observation.vaultMatches
+      .slice(0, 8)
+      .filter((m) => (
+        m &&
+        typeof m === 'object' &&
+        !Array.isArray(m) &&
+        typeof m.id === 'string' &&
+        m.id.trim() &&
+        typeof m.domain === 'string' &&
+        m.domain.trim()
+      ))
+      .map((m) => ({
+        id: m.id.trim().slice(0, 128),
+        label: typeof m.label === 'string' ? m.label.trim().slice(0, 120) : '',
+        domain: m.domain.trim().slice(0, 255),
+        usernameHint: typeof m.usernameHint === 'string' ? m.usernameHint.trim().slice(0, 120) : '',
+      }));
+    if (vaultMatches.length > 0) {
+      out.vaultMatches = vaultMatches;
+    } else {
+      delete out.vaultMatches;
+    }
+  }
+
+  if (hasSiteMemory) {
+    const cleanMemory = sanitizeSiteMemoryField(observation.siteMemory);
+    if (cleanMemory) {
+      out.siteMemory = cleanMemory;
+    } else {
+      delete out.siteMemory;
+    }
+  }
+
+  if (hasAttachments) {
+    const cleanAttachments = sanitizeAttachmentList(observation.attachments);
+    if (cleanAttachments.length > 0) {
+      out.attachments = cleanAttachments;
+    } else {
+      delete out.attachments;
+    }
   }
   return out;
 }
@@ -192,7 +393,78 @@ export function sanitizeObservation(observation) {
 function buildResponsesInput(observation, screenshot, config, { turboMode = false } = {}) {
   const safeObs = sanitizeObservation(observation);
   const effectiveTurbo = Boolean(turboMode || safeObs?.turboMode);
-  const content = [{ type: 'input_text', text: JSON.stringify(safeObs) }];
+
+  const priorTurns = [];
+  if (Array.isArray(safeObs?.conversationHistory) && safeObs.conversationHistory.length > 0) {
+    for (const m of safeObs.conversationHistory.slice(-16)) {
+      const text = typeof m?.text === 'string' ? m.text.trim().slice(0, 1400) : '';
+      if (!text) continue;
+      if (m.role === 'user') {
+        priorTurns.push({ role: 'user', content: [{ type: 'input_text', text }] });
+      } else {
+        priorTurns.push({ role: 'assistant', content: [{ type: 'output_text', text }] });
+      }
+    }
+  }
+
+  const obsForPayload = (safeObs && typeof safeObs === 'object' && !Array.isArray(safeObs))
+    ? { ...safeObs }
+    : safeObs;
+  const sanitizedAttachments = Array.isArray(safeObs?.attachments) ? safeObs.attachments : [];
+  if (obsForPayload && typeof obsForPayload === 'object' && !Array.isArray(obsForPayload)) {
+    delete obsForPayload.conversationHistory;
+    if (sanitizedAttachments.length > 0) {
+      obsForPayload.attachments = sanitizedAttachments.map((a) => ({
+        ...(a.id ? { id: a.id } : {}),
+        name: a.name,
+        kind: a.kind,
+        ...(a.mimeType ? { mimeType: a.mimeType } : {}),
+        ...(Number.isFinite(a.sizeBytes) ? { sizeBytes: a.sizeBytes } : {}),
+      }));
+    }
+  }
+
+  const content = [{ type: 'input_text', text: JSON.stringify(obsForPayload) }];
+
+  for (const att of sanitizedAttachments) {
+    if (att.kind === 'text') {
+      const body = att.text || att.summary || '';
+      if (body) {
+        content.push({ type: 'input_text', text: `[Attached file: ${att.name}]\n${body}` });
+      }
+    } else if (att.kind === 'image') {
+      if (att.dataUrl) {
+        content.push({ type: 'input_text', text: `[Attached image: ${att.name}]` });
+        content.push({
+          type: 'input_image',
+          image_url: att.dataUrl,
+          detail: 'auto',
+        });
+      } else if (att.summary || att.name) {
+        content.push({
+          type: 'input_text',
+          text: `[Previously attached image: ${att.name}${att.summary ? ` — ${att.summary}` : ''}]`,
+        });
+      }
+    } else if (att.kind === 'pdf') {
+      if (att.dataUrl) {
+        content.push({
+          type: 'input_file',
+          filename: att.name || 'document.pdf',
+          file_data: att.dataUrl,
+        });
+      }
+      if (att.text) {
+        content.push({ type: 'input_text', text: `[Attached PDF: ${att.name}]\n${att.text}` });
+      } else if (!att.dataUrl && att.summary) {
+        content.push({
+          type: 'input_text',
+          text: `[Previously attached PDF: ${att.name} — ${att.summary}]`,
+        });
+      }
+    }
+  }
+
   if (screenshot && config.vision) {
     content.push({
       type: 'input_image',
@@ -200,10 +472,11 @@ function buildResponsesInput(observation, screenshot, config, { turboMode = fals
       detail: resolveVisionDetail(safeObs),
     });
   }
+
   return {
     model: config.model,
     instructions: buildAgentInstructions(safeObs.locale, safeObs.mode, safeObs.character || null, { turboMode: effectiveTurbo }),
-    input: [{ role: 'user', content }],
+    input: [...priorTurns, { role: 'user', content }],
     tools: AGENT_TOOLS,
     tool_choice: 'required',
     parallel_tool_calls: false,
@@ -510,6 +783,72 @@ function normalizeSearchContextSize(raw) {
   return raw === 'medium' || raw === 'high' ? raw : 'low';
 }
 
+function webSearchInstructions(locale = 'ko') {
+  return locale !== 'en'
+    ? '최신 웹 검색 결과와 대화 맥락·첨부 자료를 바탕으로 핵심 사실과 정확한 공식 URL을 간결한 한국어로 정리해 주세요.'
+    : 'Using live web search results along with prior conversation context and attached materials, concisely summarize the key facts and exact official URLs in English.';
+}
+
+export function buildWebSearchInput({
+  query,
+  conversationHistory = [],
+  attachmentsContext = '',
+  attachments = [],
+}) {
+  const cleanHistory = Array.isArray(conversationHistory)
+    ? conversationHistory
+      .slice(-8)
+      .filter((m) => m && typeof m.text === 'string' && m.text.trim())
+      .map((m) => ({
+        role: m.role === 'user' ? 'user' : 'assistant',
+        text: m.text.trim().slice(0, 800),
+      }))
+    : [];
+  const cleanContext = typeof attachmentsContext === 'string'
+    ? attachmentsContext.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '').trim().slice(0, 3000)
+    : '';
+  const imageAttachments = sanitizeAttachmentList(attachments)
+    .filter((a) => a.kind === 'image' && a.dataUrl)
+    .slice(0, 2);
+
+  if (cleanHistory.length === 0 && !cleanContext && imageAttachments.length === 0) {
+    return query;
+  }
+
+  const turns = cleanHistory.map((m) => ({
+    role: m.role,
+    content: [{ type: m.role === 'user' ? 'input_text' : 'output_text', text: m.text }],
+  }));
+
+  const finalContent = [];
+  if (cleanContext) {
+    finalContent.push({ type: 'input_text', text: `[Attached context]\n${cleanContext}` });
+  }
+  finalContent.push({ type: 'input_text', text: query });
+  for (const img of imageAttachments) {
+    finalContent.push({ type: 'input_text', text: `[Attached image: ${img.name}]` });
+    finalContent.push({ type: 'input_image', image_url: img.dataUrl, detail: 'auto' });
+  }
+
+  turns.push({ role: 'user', content: finalContent });
+  return turns;
+}
+
+export function estimateWebSearchInputTokens({
+  query,
+  locale = 'ko',
+  conversationHistory = [],
+  attachmentsContext = '',
+  attachments = [],
+}) {
+  const input = buildWebSearchInput({ query, conversationHistory, attachmentsContext, attachments });
+  return estimateInputTokensLocal({
+    instructions: webSearchInstructions(locale),
+    input,
+    tools: [{ type: 'web_search' }],
+  });
+}
+
 export async function runWebSearch({
   env,
   send,
@@ -518,16 +857,22 @@ export async function runWebSearch({
   locale = 'ko',
   searchContextSize = 'low',
   maxOutputTokens = 1600,
+  conversationHistory = [],
+  attachmentsContext = '',
+  attachments = [],
   billing,
   signal,
 }) {
   const effectiveModel = config.searchModel || trimEnv(env, 'YOGI_SEARCH_MODEL') || config.model;
   const searchConfig = { ...config, model: effectiveModel };
   const normalizedContextSize = normalizeSearchContextSize(searchContextSize);
-  const isKo = locale !== 'en';
-  const instructions = isKo
-    ? '최신 웹 검색 결과를 바탕으로 핵심 사실과 정확한 공식 URL을 간결한 한국어로 정리해 주세요.'
-    : 'Using live web search results, concisely summarize the key facts and exact official URLs in English.';
+  const instructions = webSearchInstructions(locale);
+  const searchInput = buildWebSearchInput({
+    query,
+    conversationHistory,
+    attachmentsContext,
+    attachments,
+  });
 
   const makePayload = (toolType, includeContextSize = true, includeReasoning = true) => {
     const tool = includeContextSize
@@ -536,9 +881,9 @@ export async function runWebSearch({
     const payload = {
       model: searchConfig.model,
       instructions,
-      input: query,
+      input: searchInput,
       tools: [tool],
-      max_output_tokens: Math.min(maxOutputTokens, PRESERVED_PRICING.MAX_OUTPUT_TOKENS),
+      max_output_tokens: Math.min(Math.max(1, Math.floor(maxOutputTokens)), PRESERVED_PRICING.MAX_OUTPUT_TOKENS),
       service_tier: 'default',
       store: false,
       stream: false,

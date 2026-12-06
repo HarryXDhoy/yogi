@@ -703,6 +703,9 @@ globalThis.YogiContent.Executor = (() => {
     password = '',
     submit = false,
   } = {}) {
+    try {
+      window.__yogiVaultAutofilledAt = Date.now();
+    } catch {}
     const Observer = globalThis.YogiContent.Observer;
     const Overlay = globalThis.YogiContent.Overlay;
     const beforeUrl = location.href;

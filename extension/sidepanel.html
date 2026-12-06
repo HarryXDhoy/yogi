@@ -99,8 +99,10 @@
             <span class="sp-rail-toggle-count" id="spRailCountBadge" hidden></span>
           </button>
           <button type="button" class="sp-avatar-btn" id="spAvatarBtn" title="Character Studio" aria-label="Character Studio"></button>
+          <span class="pk-live-dot sp-presence-dot" id="spPresenceDot" data-live="false" aria-hidden="true"></span>
           <span class="sp-title-wrap">
             <span class="sp-title" id="spBrandTitle" data-i18n="brand">요기</span>
+            <span class="sp-contact-sub" id="spContactSub" data-i18n="spStatusReady">요기 · 대기 중</span>
             <span class="sp-role-chip" id="spRoleChip" hidden></span>
           </span>
           <span class="gb-chip" id="spStatusChip" data-state="idle">
@@ -117,11 +119,27 @@
           <button type="button" class="gb-icon-btn" id="spNewTaskBtn" title="New task" aria-label="New task">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
           </button>
+          <a href="https://yogi-yogi.vercel.app/feedback" target="_blank" rel="noopener noreferrer" class="gb-icon-btn sp-feedback-btn" id="spFeedbackBtn" title="개선 의견" aria-label="개선 의견">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5Z"/></svg>
+          </a>
           <button type="button" class="gb-icon-btn" id="spSettingsBtn" title="Settings" aria-label="Settings">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>
           </button>
         </div>
       </header>
+
+      <!-- Pickle Dynamic-Island Background Task Pill -->
+      <div class="sp-dynamic-island" id="spDynamicIsland" role="status" aria-live="polite" hidden>
+        <div class="sp-island-left">
+          <span class="pk-live-dot sp-island-orb" data-live="true" aria-hidden="true"></span>
+          <span class="sp-island-label" id="spIslandLabel"></span>
+          <span class="sp-island-step" id="spIslandStep" hidden></span>
+        </div>
+        <div class="sp-island-actions">
+          <button type="button" class="sp-island-btn" id="spIslandViewTabBtn" data-i18n="liveActivityViewTab">탭 보기</button>
+          <button type="button" class="sp-island-btn sp-island-stop" id="spIslandStopBtn" data-i18n="liveActivityStop">중지</button>
+        </div>
+      </div>
 
       <!-- Superwall Stage 1: Real 48h Trial Pre-Expiry Banner -->
       <div id="spTrialBannerSlot" hidden></div>
@@ -161,8 +179,16 @@
         </div>
       </section>
 
-      <!-- Main Timeline -->
-      <main class="sp-timeline" id="spTimeline"></main>
+      <!-- Main Timeline & Drag-Drop Stage -->
+      <div class="sp-chat-stage" id="spChatStage">
+        <main class="sp-timeline" id="spTimeline"></main>
+        <div class="sp-drop-overlay" id="spDropOverlay" hidden>
+          <div class="sp-drop-card">
+            <span class="sp-drop-icon" aria-hidden="true">+</span>
+            <span id="spDropHintText" data-i18n="attachDropHint">여기에 파일이나 이미지를 놓아 첨부하세요</span>
+          </div>
+        </div>
+      </div>
 
       <!-- Live Voice Bar with Mic Energy Meter & Mute Toggle -->
       <div class="yogi-voice-bar" id="spVoiceBar" hidden>
@@ -202,8 +228,14 @@
           </div>
           <span class="sp-bg-quota-hint" id="spBgQuotaHint" hidden></span>
         </div>
-        <div class="yogi-composer">
-          <input type="text" id="spInput" autocomplete="off">
+        <div class="sp-att-bar" id="spAttachmentBar" hidden></div>
+        <div class="sp-att-error" id="spAttachmentError" hidden></div>
+        <div class="yogi-composer sp-composer">
+          <button type="button" class="sp-attach-btn" id="spAttachBtn" aria-label="Attach file or image" title="Attach file or image">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+          </button>
+          <input type="file" id="spFileInput" multiple accept="image/*,.pdf,.docx,.txt,.md,.csv,.json,.html,.js,.ts,.py,.css,.xml" hidden>
+          <textarea id="spInput" rows="1" autocomplete="off"></textarea>
           <button type="button" class="yogi-pill-mic" id="spVoiceBtn" aria-label="Voice">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>
           </button>
