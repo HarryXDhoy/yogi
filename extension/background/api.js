@@ -84,6 +84,20 @@ export function requestCheckout({
   );
 }
 
+export function createTopupCheckout({ packSize = 'small', currency = 'KRW' } = {}) {
+  return authenticatedPost(
+    API_PATH,
+    {
+      action: 'topup_checkout',
+      packSize: packSize === 'large' ? 'large' : 'small',
+      currency: currency === 'USD' ? 'USD' : 'KRW',
+    },
+    { timeout: 20_000 }
+  );
+}
+
+export const requestTopupCheckout = createTopupCheckout;
+
 export function requestStartTrial({ tier = 'pro', days = 7, tasks = 30 } = {}) {
   return authenticatedPost(
     API_PATH,

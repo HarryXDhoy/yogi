@@ -50,6 +50,10 @@ globalThis.YogiI18n = (() => {
     return Number(amount || 0).toLocaleString('ko-KR');
   }
 
+  function formatCredits(amount) {
+    return Number(amount || 0).toLocaleString('en-US');
+  }
+
   function formatResetDate(iso, locale = 'ko') {
     if (!iso) return '';
     try {
@@ -72,6 +76,7 @@ globalThis.YogiI18n = (() => {
     setLocale,
     t,
     formatKrw,
+    formatCredits,
     formatResetDate,
   });
 })();

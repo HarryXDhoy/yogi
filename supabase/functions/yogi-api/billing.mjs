@@ -79,6 +79,158 @@ export const V24_MEDIA_PRICING = Object.freeze({
   CODE_INTERPRETER_SESSION_MICRO_KRW: 45_000_000,
 });
 
+// v2.6 Tiered 1-time extra credit packs (1 credit = 1 KRW internal cost = 1,000,000 micro-credits; unused balance rolls over)
+export const V26_TOPUP_PACKS = Object.freeze({
+  paid: Object.freeze({
+    small: Object.freeze({
+      packId: 'pro_s',
+      size: 'small',
+      tierGroup: 'paid',
+      credits: 4500,
+      creditGrantMicro: 4_500_000_000,
+      priceKrw: 5000,
+      priceUsdCents: 399,
+    }),
+    large: Object.freeze({
+      packId: 'pro_l',
+      size: 'large',
+      tierGroup: 'paid',
+      credits: 9500,
+      creditGrantMicro: 9_500_000_000,
+      priceKrw: 10000,
+      priceUsdCents: 799,
+    }),
+  }),
+  free: Object.freeze({
+    small: Object.freeze({
+      packId: 'free_s',
+      size: 'small',
+      tierGroup: 'free',
+      credits: 1500,
+      creditGrantMicro: 1_500_000_000,
+      priceKrw: 5000,
+      priceUsdCents: 399,
+    }),
+    large: Object.freeze({
+      packId: 'free_l',
+      size: 'large',
+      tierGroup: 'free',
+      credits: 3500,
+      creditGrantMicro: 3_500_000_000,
+      priceKrw: 10000,
+      priceUsdCents: 799,
+    }),
+  }),
+});
+
+export function isPaidTopupPlan(planOrStatus) {
+  if (planOrStatus && typeof planOrStatus === 'object') {
+    if (planOrStatus.trial === true) return false;
+    if (planOrStatus.isPaid === true) return planOrStatus.plan === 'pro' || planOrStatus.plan === 'max';
+    if (planOrStatus.isPaid === false) return false;
+    return planOrStatus.plan === 'pro' || planOrStatus.plan === 'max';
+  }
+  return planOrStatus === 'pro' || planOrStatus === 'max';
+}
+
+export function resolveTopupOffer(planOrStatus, packSize, currency, env) {
+  const size = packSize === 'large' ? 'large' : (packSize === 'small' ? 'small' : null);
+  if (!size) return null;
+  const effCurrency = currency === 'USD' ? 'USD' : 'KRW';
+  const tierGroup = isPaidTopupPlan(planOrStatus) ? 'paid' : 'free';
+  const spec = V26_TOPUP_PACKS[tierGroup][size];
+  const isLarge = size === 'large';
+
+  if (effCurrency === 'USD') {
+    const polarReady = Boolean(env('POLAR_ACCESS_TOKEN')?.trim() && env('POLAR_WEBHOOK_SECRET')?.trim());
+    if (!polarReady) return null;
+    const productId = tierGroup === 'free'
+      ? (env(isLarge ? 'POLAR_TOPUP_FREE_LARGE_PRODUCT_ID' : 'POLAR_TOPUP_FREE_SMALL_PRODUCT_ID')?.trim()
+        || env(isLarge ? 'POLAR_TOPUP_LARGE_PRODUCT_ID' : 'POLAR_TOPUP_SMALL_PRODUCT_ID')?.trim()
+        || '')
+      : (env(isLarge ? 'POLAR_TOPUP_LARGE_PRODUCT_ID' : 'POLAR_TOPUP_SMALL_PRODUCT_ID')?.trim() || '');
+    if (!productId || productId.length > 200) return null;
+    return {
+      provider: 'polar',
+      currency: 'USD',
+      orderKind: 'topup',
+      packId: spec.packId,
+      size: spec.size,
+      tierGroup,
+      credits: spec.credits,
+      creditGrantMicro: spec.creditGrantMicro,
+      amount: spec.priceUsdCents,
+      priceMinor: spec.priceUsdCents,
+      priceKrw: spec.priceKrw,
+      productId,
+      url: null,
+    };
+  }
+
+  const grobleReady = Boolean(env('GROBLE_WEBHOOK_SECRET')?.trim());
+  if (!grobleReady) return null;
+  const productId = tierGroup === 'free'
+    ? (env(isLarge ? 'GROBLE_TOPUP_FREE_LARGE_PRODUCT_ID' : 'GROBLE_TOPUP_FREE_SMALL_PRODUCT_ID')?.trim()
+      || env(isLarge ? 'GROBLE_TOPUP_LARGE_PRODUCT_ID' : 'GROBLE_TOPUP_SMALL_PRODUCT_ID')?.trim()
+      || '')
+    : (env(isLarge ? 'GROBLE_TOPUP_LARGE_PRODUCT_ID' : 'GROBLE_TOPUP_SMALL_PRODUCT_ID')?.trim() || '');
+  const rawUrl = tierGroup === 'free'
+    ? (env(isLarge ? 'GROBLE_TOPUP_FREE_LARGE_URL' : 'GROBLE_TOPUP_FREE_SMALL_URL')?.trim()
+      || env(isLarge ? 'GROBLE_TOPUP_LARGE_URL' : 'GROBLE_TOPUP_SMALL_URL')?.trim()
+      || '')
+    : (env(isLarge ? 'GROBLE_TOPUP_LARGE_URL' : 'GROBLE_TOPUP_SMALL_URL')?.trim() || '');
+  const url = validGrobleUrl(rawUrl);
+  if (!productId || productId.length > 200 || !url) return null;
+
+  return {
+    provider: 'groble',
+    currency: 'KRW',
+    orderKind: 'topup',
+    packId: spec.packId,
+    size: spec.size,
+    tierGroup,
+    credits: spec.credits,
+    creditGrantMicro: spec.creditGrantMicro,
+    amount: spec.priceKrw,
+    priceMinor: spec.priceKrw,
+    priceKrw: spec.priceKrw,
+    productId,
+    url,
+  };
+}
+
+export function getTopupPacksCatalog(planOrStatus, env, currency = null) {
+  const tierGroup = isPaidTopupPlan(planOrStatus) ? 'paid' : 'free';
+  const group = V26_TOPUP_PACKS[tierGroup];
+  const effCurr = currency === 'USD' ? 'USD' : (currency === 'KRW' ? 'KRW' : null);
+
+  return ['small', 'large'].map((size) => {
+    const spec = group[size];
+    const krwOffer = typeof env === 'function' ? resolveTopupOffer(planOrStatus, size, 'KRW', env) : null;
+    const usdOffer = typeof env === 'function' ? resolveTopupOffer(planOrStatus, size, 'USD', env) : null;
+    return {
+      packId: spec.packId,
+      size: spec.size,
+      tierGroup,
+      credits: spec.credits,
+      creditGrantMicro: spec.creditGrantMicro,
+      priceKrw: spec.priceKrw,
+      priceUsdCents: spec.priceUsdCents,
+      currencies: {
+        KRW: { available: Boolean(krwOffer), priceMinor: spec.priceKrw },
+        USD: { available: Boolean(usdOffer), priceMinor: spec.priceUsdCents },
+      },
+      ...(effCurr
+        ? {
+            currency: effCurr,
+            priceMinor: effCurr === 'USD' ? spec.priceUsdCents : spec.priceKrw,
+            available: Boolean(effCurr === 'USD' ? usdOffer : krwOffer),
+          }
+        : {}),
+    };
+  });
+}
+
 function parseRateMicro(raw, allowZero = false) {
   const m = /^(\d{1,9})(?:\.(\d{1,6}))?$/.exec((raw ?? '').trim());
   if (!m) return null;
@@ -170,7 +322,7 @@ export function pricingSchedule(env, modelName) {
 
 export function reserveCostMicro(env, modelName, inputTokens, outputTokens = PRESERVED_PRICING.MAX_OUTPUT_TOKENS) {
   const schedule = pricingSchedule(env, modelName);
-  if (!schedule) throw problem(503, 'setup', 'AI 모델의 원화 단가 설정을 확인해 주세요.');
+  if (!schedule) throw problem(503, 'setup', 'AI 모델의 크레딧 단가 설정을 확인해 주세요.');
   if (inputTokens === undefined) return schedule.upperMicro;
   if (!Number.isSafeInteger(inputTokens) || inputTokens < 1 || inputTokens > schedule.context ||
       !Number.isSafeInteger(outputTokens) || outputTokens < 1 || outputTokens > PRESERVED_PRICING.MAX_OUTPUT_TOKENS) {
@@ -356,7 +508,7 @@ export function buildOfferCatalog(env) {
     }
   }
 
-  // 2. Global Polar.sh USD offers (Pro $7.99/$79.90 -> ₩8,900 budget, Max $15.99/$159.90 -> ₩18,900 budget, 2 months free annual)
+  // 2. Global Polar.sh USD offers (Pro $7.99/$79.90 -> 8,900 monthly credits, Max $15.99/$159.90 -> 18,900 monthly credits, 2 months free annual)
   if (polarReady) {
     const polarExitDiscountId = env('POLAR_EXIT_DISCOUNT_ID')?.trim() || null;
     addSale({
@@ -443,16 +595,27 @@ export async function createPolarCheckoutSession({ env, send = fetch, sale, orde
     throw problem(503, 'setup', 'Polar 결제 API 주소를 확인해 주세요.');
   }
 
+  const isTopup = sale.orderKind === 'topup';
   const payload = {
     products: [sale.productId],
-    allow_discount_codes: true,
-    success_url: 'https://yogi-yogi.vercel.app/?checkout=success&checkout_id={CHECKOUT_ID}',
-    metadata: {
-      yogi_order_ref: orderRef,
-      yogi_user_id: user.userId,
-      yogi_tier: sale.tier,
-      yogi_months: sale.months,
-    },
+    allow_discount_codes: !isTopup,
+    success_url: isTopup
+      ? 'https://yogi-yogi.vercel.app/?checkout=success&kind=topup&checkout_id={CHECKOUT_ID}'
+      : 'https://yogi-yogi.vercel.app/?checkout=success&checkout_id={CHECKOUT_ID}',
+    metadata: isTopup
+      ? {
+          yogi_order_ref: orderRef,
+          yogi_user_id: user.userId,
+          yogi_order_kind: 'topup',
+          yogi_pack_id: sale.packId,
+          yogi_credit_grant_micro: sale.creditGrantMicro,
+        }
+      : {
+          yogi_order_ref: orderRef,
+          yogi_user_id: user.userId,
+          yogi_tier: sale.tier,
+          yogi_months: sale.months,
+        },
   };
   if (user.email) payload.customer_email = user.email;
   if (user.userId) payload.external_customer_id = user.userId;

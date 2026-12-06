@@ -10,6 +10,7 @@ import {
   buildOfferCatalog,
   createPolarCheckoutSession,
   createPolarCustomerPortalSession,
+  getTopupPacksCatalog,
   pricingSchedule,
   publicOffer,
   reserveCostMicro,
@@ -17,6 +18,7 @@ import {
   resolveGroblePortalUrl,
   resolveImageGenCostMicro,
   resolveOpenAIConfig,
+  resolveTopupOffer,
 } from './billing.mjs';
 import {
   countAndBoundStep,
@@ -228,17 +230,36 @@ function validateObservation(obs) {
   };
 }
 
-function quotaErrorMessage(plan, usage, usagePeriod) {
+function quotaErrorMessage(plan, usage, usagePeriod, reason = 'monthly_limit') {
   if (plan === 'free') {
     if (usagePeriod === 'day') return { quotaState: 'free_daily', message: '오늘의 무료 사용량을 모두 사용했어요.' };
-    return { quotaState: 'free_exhausted', message: '이번 달 무료 작업 10건을 모두 사용했어요.' };
+    return {
+      quotaState: 'free_exhausted',
+      message: '이번 달 무료 작업 10건을 모두 사용했어요. Pro로 업그레이드하거나 추가 크레딧 팩으로 바로 이어갈 수 있어요.',
+    };
   }
   const tierLabel = plan === 'max' ? 'Max' : 'Pro';
-  const limitText = Number.isFinite(usage?.limit) ? `${Number(usage.limit).toLocaleString('ko-KR')}원` : '월간';
-  if (usage?.unit === 'krw' && usage.used >= usage.limit) {
-    return { quotaState: 'pro_budget_exhausted', message: `이번 달 ${tierLabel} AI 예산 ${limitText}을 모두 사용했어요. 추가 요금 없이 멈췄어요.` };
+  if (reason === 'weekly_limit') {
+    const weekLimit = usage?.weekly?.limit ?? usage?.limit;
+    const limitText = Number.isFinite(weekLimit) ? `${Number(weekLimit).toLocaleString('ko-KR')} 크레딧` : '주간 크레딧';
+    return {
+      quotaState: 'weekly_limit_exhausted',
+      message: `이번 주 ${tierLabel} 크레딧(${limitText})을 모두 사용했어요. 자동 초과 과금 없이 멈췄으며, 추가 크레딧 팩으로 바로 이어갈 수 있어요.`,
+    };
   }
-  return { quotaState: 'insufficient_budget', message: '남은 AI 예산으로 이번 단계를 진행하기 어려워요. 추가 요금 없이 멈췄어요.' };
+  const monthLimit = usage?.monthly?.limit ?? usage?.limit;
+  const monthUsed = usage?.monthly?.used ?? usage?.used ?? 0;
+  const limitText = Number.isFinite(monthLimit) ? `${Number(monthLimit).toLocaleString('ko-KR')} 크레딧` : '월간 크레딧';
+  if ((usage?.unit === 'credits' || usage?.unit === 'krw') && Number.isFinite(monthLimit) && monthUsed >= monthLimit) {
+    return {
+      quotaState: 'pro_credits_exhausted',
+      message: `이번 달 ${tierLabel} 크레딧(${limitText})을 모두 사용했어요. 자동 초과 과금 없이 멈췄으며, 추가 크레딧 팩으로 바로 이어갈 수 있어요.`,
+    };
+  }
+  return {
+    quotaState: 'insufficient_credits',
+    message: '남은 크레딧으로 이번 단계를 진행하기 어려워요. 추가 요금 없이 멈췄어요.',
+  };
 }
 
 function concurrencyErrorMessage(plan, maxConcurrentTasks = 1) {
@@ -292,16 +313,37 @@ function paywallRequiredResponse(json, feature, quotaRes, locale = 'ko') {
   }, 402);
 }
 
-function throwReservationError(reservation, duplicateMessage = '이미 처리한 요청이에요.') {
+function throwReservationError(reservation, duplicateMessage = '이미 처리한 요청이에요.', env = null) {
   if (reservation?.reason === 'duplicate') throw problem(409, 'duplicate', duplicateMessage);
   if (reservation?.reason === 'task_mismatch') throw problem(409, 'task_mismatch', '새 요청은 새 작업으로 시작해 주세요.');
   if (reservation?.reason === 'task_limit') throw problem(429, 'task_limit', '한 작업의 최대 단계 수에 도달했어요.');
   if (reservation?.reason === 'concurrency_limit') {
     throw problem(429, 'concurrency_limit', concurrencyErrorMessage(reservation.plan, reservation.maxConcurrentTasks));
   }
-  if (reservation?.reason === 'monthly_limit') {
-    const info = quotaErrorMessage(reservation.plan, reservation.usage, reservation.usagePeriod);
-    throw problem(429, 'monthly_limit', info.message, { quotaState: info.quotaState });
+  if (reservation?.reason === 'weekly_limit' || reservation?.reason === 'monthly_limit') {
+    const reason = reservation.reason;
+    const info = quotaErrorMessage(reservation.plan, reservation.usage, reservation.usagePeriod, reason);
+    const resetsAt = reservation.resetsAt
+      || (reason === 'monthly_limit' ? reservation.monthlyResetsAt : reservation.weeklyResetsAt)
+      || reservation.usage?.resetsAt
+      || null;
+    const extraCredits = Number.isFinite(reservation.extraCredits)
+      ? reservation.extraCredits
+      : (Number.isFinite(reservation.usage?.extraCredits) ? reservation.usage.extraCredits : 0);
+    const topupPacks = typeof env === 'function'
+      ? getTopupPacksCatalog(reservation.plan || 'free', env)
+      : [];
+    throw problem(429, reason, info.message, {
+      quotaState: info.quotaState,
+      reason,
+      plan: reservation.plan || 'free',
+      resetsAt,
+      weekly: reservation.usage?.weekly || null,
+      monthly: reservation.usage?.monthly || null,
+      extraCredits,
+      topupPacks,
+      ...(reservation.plan === 'free' ? { requiresUpgrade: true, feature: 'free_limit' } : {}),
+    });
   }
   throw problem(503, 'network', '이용 권한을 확인하지 못했어요.');
 }
@@ -371,8 +413,8 @@ export function createHandler(env, send = fetch) {
           const isProOrMaxOrTrial = Boolean(status.plan === 'pro' || status.plan === 'max' || status.trial);
           const monthlyBudgetKrw = Number.isInteger(status.monthlyBudgetKrw)
             ? status.monthlyBudgetKrw
-            : (isPaidActive && status.usage?.unit === 'krw' && Number.isFinite(status.usage?.limit)
-                ? Number(status.usage.limit)
+            : (isPaidActive && (status.usage?.unit === 'krw' || status.usage?.unit === 'credits') && Number.isFinite(status.usage?.monthly?.limit ?? status.usage?.limit)
+                ? Number(status.usage?.monthly?.limit ?? status.usage?.limit)
                 : 0);
           const legacyProUpgradeAvailable = typeof status.legacyProUpgradeAvailable === 'boolean'
             ? status.legacyProUpgradeAvailable
@@ -382,6 +424,16 @@ export function createHandler(env, send = fetch) {
                 monthlyBudgetKrw > 0 &&
                 monthlyBudgetKrw < V22_PRICING.PRO.monthlyBudgetKrw
               );
+          const extraCredits = Number.isFinite(status.usage?.extraCredits)
+            ? status.usage.extraCredits
+            : (Number.isFinite(status.extraCredits) ? status.extraCredits : 0);
+          const extraCreditMicro = Number.isFinite(status.usage?.extraCreditMicro)
+            ? status.usage.extraCreditMicro
+            : (Number.isFinite(status.extraCreditMicro) ? status.extraCreditMicro : extraCredits * 1_000_000);
+          const topupPacks = getTopupPacksCatalog(
+            { plan: status.plan, isPaid: isPaidActive, trial: Boolean(status.trial) },
+            env
+          );
           const rawQuotas = status.quotas && typeof status.quotas === 'object' ? status.quotas : null;
           const quotas = {
             backgroundUsedToday: Number.isInteger(rawQuotas?.backgroundUsedToday) ? rawQuotas.backgroundUsedToday : 0,
@@ -440,7 +492,17 @@ export function createHandler(env, send = fetch) {
               used: status.usage.used,
               limit: status.usage.limit,
               resetsAt: status.usage.resetsAt,
+              ...(status.usage.period ? { period: status.usage.period } : {}),
+              ...(status.usage.weekly ? { weekly: status.usage.weekly } : {}),
+              ...(status.usage.monthly ? { monthly: status.usage.monthly } : {}),
+              extraCredits,
+              extraCreditMicro,
+              ...(status.usage.usedMicroKrw !== undefined ? { usedMicroKrw: status.usage.usedMicroKrw } : {}),
+              ...(status.usage.limitMicroKrw !== undefined ? { limitMicroKrw: status.usage.limitMicroKrw } : {}),
             },
+            extraCredits,
+            extraCreditMicro,
+            topupPacks,
             offers: catalog.sales.map(publicOffer),
             trials: status.trialEligible ? catalog.trials : [],
             pricing: {
@@ -448,11 +510,15 @@ export function createHandler(env, send = fetch) {
               proMonthlyPriceKrw: V22_PRICING.PRO.monthlyPriceKrw,
               proAnnualPriceKrw: V22_PRICING.PRO.annualPriceKrw,
               proMonthlyBudgetKrw: V22_PRICING.PRO.monthlyBudgetKrw,
+              proMonthlyCredits: V22_PRICING.PRO.monthlyBudgetKrw,
+              proWeeklyCredits: Math.floor(V22_PRICING.PRO.monthlyBudgetKrw / 4),
               proMonthlyPriceUsdCents: V22_PRICING.PRO.monthlyPriceUsdCents,
               proAnnualPriceUsdCents: V22_PRICING.PRO.annualPriceUsdCents,
               maxMonthlyPriceKrw: V22_PRICING.MAX.monthlyPriceKrw,
               maxAnnualPriceKrw: V22_PRICING.MAX.annualPriceKrw,
               maxMonthlyBudgetKrw: V22_PRICING.MAX.monthlyBudgetKrw,
+              maxMonthlyCredits: V22_PRICING.MAX.monthlyBudgetKrw,
+              maxWeeklyCredits: Math.floor(V22_PRICING.MAX.monthlyBudgetKrw / 4),
               maxMonthlyPriceUsdCents: V22_PRICING.MAX.monthlyPriceUsdCents,
               maxAnnualPriceUsdCents: V22_PRICING.MAX.annualPriceUsdCents,
             },
@@ -533,7 +599,7 @@ export function createHandler(env, send = fetch) {
             p_min_micro_krw: imageCostMicro,
           });
           if (reservation?.allowed !== true) {
-            throwReservationError(reservation, '이미 처리한 이미지 생성 요청이에요.');
+            throwReservationError(reservation, '이미 처리한 이미지 생성 요청이에요.', env);
           }
 
           let settledOrRolledBack = false;
@@ -546,7 +612,8 @@ export function createHandler(env, send = fetch) {
             if (settledOrRolledBack) return;
             settledOrRolledBack = true;
             const rawCharge = Number.isSafeInteger(actualMicro) && actualMicro >= 0 ? actualMicro : imageCostMicro;
-            const capped = reservation.unit === 'krw'
+            const isCreditMetered = reservation.unit === 'krw' || reservation.unit === 'credits';
+            const capped = isCreditMetered
               ? Math.min(rawCharge, Number.isSafeInteger(reservation.reservedMicroKrw) ? reservation.reservedMicroKrw : rawCharge)
               : 0;
             await db.rpc('yogi_settle_step', {
@@ -637,7 +704,7 @@ export function createHandler(env, send = fetch) {
             p_min_micro_krw: minHold,
           });
           if (reservation?.allowed !== true) {
-            throwReservationError(reservation, '이미 처리한 파일 생성 요청이에요.');
+            throwReservationError(reservation, '이미 처리한 파일 생성 요청이에요.', env);
           }
 
           let settledOrRolledBack = false;
@@ -651,7 +718,8 @@ export function createHandler(env, send = fetch) {
             settledOrRolledBack = true;
             const tokenMicro = usage ? (actualCostMicro(env, activeConfig.model, usage) ?? 0) : 0;
             const rawCharge = tokenMicro + sessionFeeMicro;
-            const capped = reservation.unit === 'krw'
+            const isCreditMetered = reservation.unit === 'krw' || reservation.unit === 'credits';
+            const capped = isCreditMetered
               ? Math.min(rawCharge, Number.isSafeInteger(reservation.reservedMicroKrw) ? reservation.reservedMicroKrw : rawCharge)
               : 0;
             await db.rpc('yogi_settle_step', {
@@ -708,7 +776,7 @@ export function createHandler(env, send = fetch) {
             throw problem(409, 'price_changed', '구독 요금이 변경되었어요. 화면을 새로고침한 뒤 다시 시도해 주세요.');
           }
           if (body.expectedBudgetKrw !== undefined && body.expectedBudgetKrw !== sale.monthlyBudget) {
-            throw problem(409, 'price_changed', '월간 AI 예산 조건이 변경되었어요. 다시 확인해 주세요.');
+            throw problem(409, 'price_changed', '월간 크레딧 한도 조건이 변경되었어요. 다시 확인해 주세요.');
           }
 
           const quote = await db.rpc('yogi_create_checkout', {
@@ -752,6 +820,71 @@ export function createHandler(env, send = fetch) {
             url: checkoutUrl.href,
             offer: publicOffer(sale),
           });
+        }
+
+        case 'topup_checkout': {
+          const packSize = body.packSize === 'large' ? 'large' : (body.packSize === 'small' ? 'small' : '');
+          if (!packSize) {
+            throw problem(400, 'invalid', '추가 크레딧 팩 크기를 확인해 주세요.');
+          }
+          const currency = body.currency === 'USD' ? 'USD' : 'KRW';
+          // Always resolve user's authoritative plan on the server (never trust client-supplied plan/packId)
+          const status = await db.rpc('yogi_status', { p_user_id: user.userId });
+          const isPaidActive = Boolean(status?.isPaid && !status?.trial && (status.plan === 'pro' || status.plan === 'max'));
+          const offer = resolveTopupOffer(
+            { plan: status?.plan || 'free', isPaid: isPaidActive, trial: Boolean(status?.trial) },
+            packSize,
+            currency,
+            env
+          );
+          if (!offer) {
+            throw problem(503, 'store_unavailable', currency === 'USD'
+              ? 'Global USD credit pack checkout is being prepared. Please try again shortly.'
+              : '지금은 추가 크레딧 팩 결제를 준비 중이에요.');
+          }
+
+          const quote = await db.rpc('yogi_create_topup_checkout', {
+            p_user_id: user.userId,
+            p_pack_id: offer.packId,
+            p_product_id: offer.productId,
+            p_price_krw: offer.priceKrw,
+            p_credit_grant_micro: offer.creditGrantMicro,
+            p_provider: offer.provider,
+            p_currency: offer.currency,
+            p_price_minor: offer.priceMinor,
+          });
+          if (!UUID_RE.test(quote?.ref || '')) {
+            throw problem(503, 'setup', '추가 크레딧 결제 링크를 생성하지 못했어요.');
+          }
+
+          const packSummary = {
+            packId: offer.packId,
+            size: offer.size,
+            tierGroup: offer.tierGroup,
+            credits: offer.credits,
+            creditGrantMicro: offer.creditGrantMicro,
+            currency: offer.currency,
+            provider: offer.provider,
+            priceMinor: offer.priceMinor,
+            priceKrw: offer.priceKrw,
+          };
+
+          if (offer.provider === 'polar') {
+            const checkoutUrl = await createPolarCheckoutSession({
+              env,
+              send,
+              sale: offer,
+              orderRef: quote.ref,
+              user,
+              applyExitOffer: false,
+              signal: request.signal,
+            });
+            return json({ url: checkoutUrl, pack: packSummary });
+          }
+
+          const checkoutUrl = new URL(offer.url.href);
+          checkoutUrl.searchParams.set('ref', quote.ref);
+          return json({ url: checkoutUrl.href, pack: packSummary });
         }
 
         case 'start_trial': {
@@ -935,17 +1068,7 @@ export function createHandler(env, send = fetch) {
           });
 
           if (reservation?.allowed !== true) {
-            if (reservation?.reason === 'duplicate') throw problem(409, 'duplicate', '이미 처리한 검색이에요.');
-            if (reservation?.reason === 'task_mismatch') throw problem(409, 'task_mismatch', '새 요청은 새 작업으로 시작해 주세요.');
-            if (reservation?.reason === 'task_limit') throw problem(429, 'task_limit', '한 작업의 최대 단계 수에 도달했어요.');
-            if (reservation?.reason === 'concurrency_limit') {
-              throw problem(429, 'concurrency_limit', concurrencyErrorMessage(reservation.plan, reservation.maxConcurrentTasks));
-            }
-            if (reservation?.reason === 'monthly_limit') {
-              const info = quotaErrorMessage(reservation.plan, reservation.usage, reservation.usagePeriod);
-              throw problem(429, 'monthly_limit', info.message, { quotaState: info.quotaState });
-            }
-            throw problem(503, 'network', '이용 권한을 확인하지 못했어요.');
+            throwReservationError(reservation, '이미 처리한 검색이에요.', env);
           }
 
           const activeConfig = reservation.plan === 'free' ? freeConfig : proConfig;
@@ -1022,20 +1145,13 @@ export function createHandler(env, send = fetch) {
           });
 
           if (reservation?.allowed !== true) {
-            if (reservation?.reason === 'duplicate') throw problem(409, 'duplicate', '이미 처리한 단계예요.');
-            if (reservation?.reason === 'task_mismatch') throw problem(409, 'task_mismatch', '새 요청은 새 작업으로 시작해 주세요.');
-            if (reservation?.reason === 'task_limit') throw problem(429, 'task_limit', '한 작업의 최대 단계 수에 도달했어요. 이어서 새 요청으로 맡겨 주세요.');
-            if (reservation?.reason === 'concurrency_limit') {
-              throw problem(429, 'concurrency_limit', concurrencyErrorMessage(reservation.plan, reservation.maxConcurrentTasks));
+            if (reservation?.reason === 'task_limit') {
+              throw problem(429, 'task_limit', '한 작업의 최대 단계 수에 도달했어요. 이어서 새 요청으로 맡겨 주세요.');
             }
-            if (reservation?.reason === 'monthly_limit') {
-              const info = quotaErrorMessage(reservation.plan, reservation.usage, reservation.usagePeriod);
-              throw problem(429, 'monthly_limit', info.message, { quotaState: info.quotaState });
-            }
-            throw problem(503, 'network', '이용 권한을 확인하지 못했어요.');
+            throwReservationError(reservation, '이미 처리한 단계예요.', env);
           }
 
-          const isKrwMetered = reservation.unit === 'krw';
+          const isKrwMetered = reservation.unit === 'krw' || reservation.unit === 'credits';
           const activeConfig = reservation.plan === 'free' ? freeConfig : proConfig;
           if (!activeConfig) {
             await db.rpc('yogi_rollback_step', { p_user_id: user.userId, p_observation_id: observationId }).catch(() => {});
@@ -1077,8 +1193,8 @@ export function createHandler(env, send = fetch) {
                 p_bound_micro_krw: counted.boundMicroKrw,
               });
               if (bounded?.allowed !== true) {
-                throw problem(429, 'monthly_limit', '남은 AI 예산으로 이번 단계를 진행하기 어려워요. 추가 요금 없이 멈췄어요.', {
-                  quotaState: 'insufficient_budget',
+                throw problem(429, 'monthly_limit', '남은 크레딧으로 이번 단계를 진행하기 어려워요. 추가 요금 없이 멈췄어요.', {
+                  quotaState: 'insufficient_credits',
                 });
               }
             } catch (err) {
@@ -1124,6 +1240,15 @@ export function createHandler(env, send = fetch) {
       if (Number.isInteger(err?.status) && err?.code) {
         const out = { code: err.code, message: err.message };
         if (err.quotaState) out.quotaState = err.quotaState;
+        if (err.reason) out.reason = err.reason;
+        if (err.plan) out.plan = err.plan;
+        if (err.resetsAt !== undefined) out.resetsAt = err.resetsAt;
+        if (err.weekly !== undefined) out.weekly = err.weekly;
+        if (err.monthly !== undefined) out.monthly = err.monthly;
+        if (err.extraCredits !== undefined) out.extraCredits = err.extraCredits;
+        if (Array.isArray(err.topupPacks)) out.topupPacks = err.topupPacks;
+        if (err.requiresUpgrade !== undefined) out.requiresUpgrade = Boolean(err.requiresUpgrade);
+        if (err.feature) out.feature = err.feature;
         return json(out, err.status);
       }
       return json({ code: 'network', message: '요기 서버와 연결하지 못했어요. 잠시 후 다시 시도해 주세요.' }, 503);

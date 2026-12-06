@@ -29,6 +29,17 @@
   const allowanceNumbers = document.getElementById('allowanceNumbers');
   const allowanceFill = document.getElementById('allowanceFill');
   const allowanceReset = document.getElementById('allowanceReset');
+  const monthlyAllowanceBlock = document.getElementById('monthlyAllowanceBlock');
+  const monthlyAllowanceNumbers = document.getElementById('monthlyAllowanceNumbers');
+  const monthlyAllowanceFill = document.getElementById('monthlyAllowanceFill');
+  const monthlyAllowanceReset = document.getElementById('monthlyAllowanceReset');
+  const extraCreditsRow = document.getElementById('extraCreditsRow');
+  const extraCreditsBalance = document.getElementById('extraCreditsBalance');
+  const topupSection = document.getElementById('topupSection');
+  const topupFreeHint = document.getElementById('topupFreeHint');
+  const topupSub = document.getElementById('topupSub');
+  const topupSmallBtn = document.getElementById('topupSmallBtn');
+  const topupLargeBtn = document.getElementById('topupLargeBtn');
   const plansSection = document.getElementById('plansSection');
   const priceFree = document.getElementById('priceFree');
   const pricePro = document.getElementById('pricePro');
@@ -69,6 +80,17 @@
     signInRequired: ['Google로 로그인하면 바로 시작할 수 있어요.', 'Sign in with Google to get started right away.'],
     signInCancelledErr: ['로그인이 취소되었어요. 다시 눌러 진행할 수 있어요.', 'Sign-in cancelled. Click again whenever ready.'],
     alreadySubscribedNotice: ['이미 해당 이용권 이상을 사용 중이에요!', 'You already have this plan or higher!'],
+    creditsUnit: ['크레딧', 'credits'],
+    weeklyCreditsLabel: ['주간 크레딧', 'Weekly credits'],
+    monthlyCreditsLabel: ['월간 총 사용량', 'Monthly total'],
+    weeklyResetLabel: ['다음 주간 초기화: {date}', 'Next weekly reset: {date}'],
+    monthlyResetLabel: ['다음 결제일 초기화: {date}', 'Next billing reset: {date}'],
+    extraCreditsLabel: ['추가 크레딧 잔액', 'Extra credits'],
+    extraCreditsRollover: ['이월 유지', 'Rolls over'],
+    topupSectionTitle: ['1회성 추가 크레딧 충전', 'One-Time Extra Credit Packs'],
+    topupSectionSub: ['필요할 때만 1회성으로 충전해요. 미소진 크레딧은 초기화 후에도 계속 이월됩니다.', 'Top up only when you need more. Unused extra credits roll over across resets.'],
+    topupCheckoutErr: ['추가 크레딧 결제 페이지를 열지 못했어요.', 'Could not open credit pack checkout.'],
+    freeTopupValueBadge: ['Pro 구독이 크레딧당 최대 3배+ 더 알뜰해요', 'Pro gives 3×+ more credits per dollar + all features'],
   };
 
   function t(key, fallback = null, vars = null) {
@@ -190,6 +212,63 @@
     upgradeMaxBtn.textContent = locale === 'en'
       ? (isAnnual ? 'Start Max Annual' : 'Start Max Monthly')
       : (isAnnual ? 'Max 연간 시작' : 'Max 월간 시작');
+
+    renderTopupPacks();
+  }
+
+  function formatCreditsNum(amount) {
+    if (i18n?.formatCredits) return i18n.formatCredits(amount);
+    if (i18n?.formatKrw) return i18n.formatKrw(amount);
+    return Number(amount || 0).toLocaleString('en-US');
+  }
+
+  function getEffectiveTopupPacks(status = currentStatus) {
+    if (Array.isArray(status?.topupPacks) && status.topupPacks.length >= 2) {
+      return status.topupPacks;
+    }
+    const isPaid = Boolean(status?.isPaid && !status?.trial && (status.plan === 'pro' || status.plan === 'max'));
+    return isPaid
+      ? [
+          { packId: 'pro_s', size: 'small', tierGroup: 'paid', credits: 4500, priceKrw: 5000, priceUsdCents: 399 },
+          { packId: 'pro_l', size: 'large', tierGroup: 'paid', credits: 9500, priceKrw: 10000, priceUsdCents: 799 },
+        ]
+      : [
+          { packId: 'free_s', size: 'small', tierGroup: 'free', credits: 1500, priceKrw: 5000, priceUsdCents: 399 },
+          { packId: 'free_l', size: 'large', tierGroup: 'free', credits: 3500, priceKrw: 10000, priceUsdCents: 799 },
+        ];
+  }
+
+  function formatPackPrice(pack, currency) {
+    if (currency === 'USD') {
+      return `$${((Number(pack.priceUsdCents) || 399) / 100).toFixed(2)}`;
+    }
+    return locale === 'en'
+      ? `₩${formatCreditsNum(pack.priceKrw)}`
+      : `${formatCreditsNum(pack.priceKrw)}원`;
+  }
+
+  function renderTopupPacks() {
+    if (!topupSection || !topupSmallBtn || !topupLargeBtn) return;
+    const isPaid = Boolean(currentStatus?.isPaid && !currentStatus?.trial && (currentStatus.plan === 'pro' || currentStatus.plan === 'max'));
+    const packs = getEffectiveTopupPacks(currentStatus);
+    const small = packs.find((p) => p.size === 'small') || packs[0];
+    const large = packs.find((p) => p.size === 'large') || packs[1];
+    if (topupFreeHint) topupFreeHint.hidden = isPaid;
+    if (topupSub) {
+      topupSub.textContent = isPaid ? t('topupSectionSub') : t('freeTopupSub', t('topupSectionSub'));
+    }
+    if (small) {
+      topupSmallBtn.textContent = t('topupPackBtn', null, {
+        price: formatPackPrice(small, selectedCurrency),
+        credits: formatCreditsNum(small.credits),
+      });
+    }
+    if (large) {
+      topupLargeBtn.textContent = t('topupPackBtn', null, {
+        price: formatPackPrice(large, selectedCurrency),
+        credits: formatCreditsNum(large.credits),
+      });
+    }
   }
 
   function applyStrings() {
@@ -282,36 +361,82 @@
 
     const used = data.usage?.used ?? 0;
     const limit = Math.max(1, data.usage?.limit ?? 10);
-    const pct = Math.min(100, Math.round((used / limit) * 100));
-    allowanceFill.style.width = `${pct}%`;
+    const extraCredits = Math.max(0, Number(data.usage?.extraCredits ?? data.extraCredits ?? 0));
+    const unitCredits = t('creditsUnit');
 
     if (data.trial) {
+      const pct = Math.min(100, Math.round((used / limit) * 100));
+      allowanceFill.style.width = `${pct}%`;
       activePlanLabel.textContent = locale === 'en' ? 'Yogi Pro (7-Day Trial)' : '요기 Pro (7일 무료 체험)';
       allowanceNumbers.textContent = locale === 'en' ? `${used} / ${limit} tasks` : `${used} / ${limit}건`;
+      allowanceReset.textContent = data.usage?.resetsAt
+        ? t('resetsAtLabel', null, { date: i18n.formatResetDate(data.usage.resetsAt, locale) })
+        : '';
+      if (monthlyAllowanceBlock) monthlyAllowanceBlock.hidden = true;
       plansSection.hidden = false;
-    } else if (data.plan === 'max') {
-      activePlanLabel.textContent = data.billingMonths === 12
-        ? t('planMaxAnnualName')
-        : t('planMaxMonthlyName');
-      allowanceNumbers.textContent = `₩${i18n.formatKrw(used)} / ₩${i18n.formatKrw(limit)}`;
-      plansSection.hidden = data.isPaid === true;
-    } else if (data.plan === 'pro') {
-      activePlanLabel.textContent = data.billingMonths === 12
-        ? t('planProAnnualName')
-        : t('planProMonthlyName');
-      allowanceNumbers.textContent = `₩${i18n.formatKrw(used)} / ₩${i18n.formatKrw(limit)}`;
-      plansSection.hidden = false; // Allow Pro users to upgrade to Max!
+    } else if (data.plan === 'max' || data.plan === 'pro') {
+      const isMax = data.plan === 'max';
+      const defaultMonthly = Number(data.monthlyBudgetKrw) > 0 ? Number(data.monthlyBudgetKrw) : (isMax ? 18900 : 8900);
+      const defaultWeekly = Math.floor(defaultMonthly / 4);
+      const weekly = data.usage?.weekly || {
+        used: data.usage?.unit === 'credits' ? used : used,
+        limit: data.usage?.unit === 'credits' ? limit : defaultWeekly,
+        resetsAt: data.usage?.resetsAt || null,
+      };
+      const monthly = data.usage?.monthly || {
+        used: data.usage?.used ?? 0,
+        limit: defaultMonthly,
+        resetsAt: data.proUntil || data.usage?.resetsAt || null,
+      };
+      const weekPct = Math.min(100, Math.round((Number(weekly.used || 0) / Math.max(1, Number(weekly.limit || 1))) * 100));
+      const monthPct = Math.min(100, Math.round((Number(monthly.used || 0) / Math.max(1, Number(monthly.limit || 1))) * 100));
+      allowanceFill.style.width = `${weekPct}%`;
+
+      const planTitle = isMax
+        ? (data.billingMonths === 12 ? t('planMaxAnnualName') : t('planMaxMonthlyName'))
+        : (data.billingMonths === 12 ? t('planProAnnualName') : t('planProMonthlyName'));
+      activePlanLabel.textContent = `${planTitle} · ${t('weeklyCreditsLabel')}`;
+      allowanceNumbers.textContent = `${formatCreditsNum(weekly.used)} / ${formatCreditsNum(weekly.limit)} ${unitCredits}`;
+      allowanceReset.textContent = weekly.resetsAt
+        ? t('weeklyResetLabel', null, { date: i18n.formatResetDate(weekly.resetsAt, locale) })
+        : '';
+
+      if (monthlyAllowanceBlock) {
+        monthlyAllowanceBlock.hidden = false;
+        if (monthlyAllowanceNumbers) {
+          monthlyAllowanceNumbers.textContent = `${formatCreditsNum(monthly.used)} / ${formatCreditsNum(monthly.limit)} ${unitCredits}`;
+        }
+        if (monthlyAllowanceFill) {
+          monthlyAllowanceFill.style.width = `${monthPct}%`;
+        }
+        if (monthlyAllowanceReset) {
+          monthlyAllowanceReset.textContent = monthly.resetsAt
+            ? t('monthlyResetLabel', null, { date: i18n.formatResetDate(monthly.resetsAt, locale) })
+            : '';
+        }
+      }
+      plansSection.hidden = isMax && data.isPaid === true;
     } else {
+      const pct = Math.min(100, Math.round((used / limit) * 100));
+      allowanceFill.style.width = `${pct}%`;
       activePlanLabel.textContent = t('planFreeName');
       allowanceNumbers.textContent = locale === 'en' ? `${used} / ${limit} tasks` : `${used} / ${limit}건`;
+      allowanceReset.textContent = data.usage?.resetsAt
+        ? t('resetsAtLabel', null, { date: i18n.formatResetDate(data.usage.resetsAt, locale) })
+        : '';
+      if (monthlyAllowanceBlock) monthlyAllowanceBlock.hidden = true;
       plansSection.hidden = false;
     }
 
-    openPaywallBtn.hidden = data.trialEligible === false || data.isPaid === true || data.trial === true;
+    if (extraCreditsRow) {
+      extraCreditsRow.hidden = extraCredits <= 0;
+      if (extraCreditsBalance) {
+        extraCreditsBalance.textContent = `${formatCreditsNum(extraCredits)} ${unitCredits}`;
+      }
+    }
 
-    allowanceReset.textContent = data.usage?.resetsAt
-      ? t('resetsAtLabel', null, { date: i18n.formatResetDate(data.usage.resetsAt, locale) })
-      : '';
+    openPaywallBtn.hidden = data.trialEligible === false || data.isPaid === true || data.trial === true;
+    renderTopupPacks();
   }
 
   async function loadAccount() {
@@ -402,6 +527,38 @@
     }
   }
 
+  async function startTopupCheckout(packSize, triggerBtn = null) {
+    clearBillingFeedback();
+    try {
+      let activeStatus = currentStatus;
+      if (!activeStatus || activeStatus.state !== 'signed_in') {
+        activeStatus = await ensureSignedInForBilling(triggerBtn);
+      }
+      if (triggerBtn) triggerBtn.disabled = true;
+      let resp = await chrome.runtime.sendMessage({
+        type: 'YOGI_START_TOPUP_CHECKOUT',
+        packSize,
+        currency: selectedCurrency,
+      });
+      if (!resp?.ok && resp?.code === 'login') {
+        await ensureSignedInForBilling(triggerBtn);
+        resp = await chrome.runtime.sendMessage({
+          type: 'YOGI_START_TOPUP_CHECKOUT',
+          packSize,
+          currency: selectedCurrency,
+        });
+      }
+      if (!resp?.ok || !resp.data?.url) {
+        throw new Error(resp?.error || t('topupCheckoutErr'));
+      }
+      chrome.tabs.create({ url: resp.data.url });
+    } catch (err) {
+      showBillingFeedback(err?.message || t('topupCheckoutErr'));
+    } finally {
+      if (triggerBtn) triggerBtn.disabled = false;
+    }
+  }
+
   async function openBillingPortal(triggerBtn = openBillingPortalBtn) {
     clearBillingFeedback();
     const prevLabel = triggerBtn?.textContent || t('billingPortalBtn');
@@ -463,6 +620,8 @@
   openPaywallBtn.addEventListener('click', () => openPaywall(1));
   upgradeProBtn.addEventListener('click', () => startCheckout('pro', upgradeProBtn));
   upgradeMaxBtn.addEventListener('click', () => startCheckout('max', upgradeMaxBtn));
+  topupSmallBtn?.addEventListener('click', () => startTopupCheckout('small', topupSmallBtn));
+  topupLargeBtn?.addEventListener('click', () => startTopupCheckout('large', topupLargeBtn));
 
   currBtns.forEach((b) => b.addEventListener('click', () => {
     selectedCurrency = b.dataset.currVal;

@@ -7,6 +7,7 @@
 // - Chrome Tab Groups, Favicon Character Badges, Context Suggestions, Dual KRW/USD checkout, 7-day Pro trial, Synced History, OpenAI Realtime Voice.
 import { isRestrictedUrl } from './anti-loop.js';
 import {
+  createTopupCheckout,
   fetchAccountStatus,
   requestBillingPortal,
   requestCheckout,
@@ -927,6 +928,15 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
             expectedPriceMinor: msg.expectedPriceMinor,
             expectedBudgetKrw: msg.expectedBudgetKrw,
             applyExitOffer: Boolean(msg.applyExitOffer),
+          }),
+        };
+
+      case 'YOGI_START_TOPUP_CHECKOUT':
+        return {
+          ok: true,
+          data: await createTopupCheckout({
+            packSize: msg.packSize === 'large' ? 'large' : 'small',
+            currency: msg.currency === 'USD' ? 'USD' : 'KRW',
           }),
         };
 

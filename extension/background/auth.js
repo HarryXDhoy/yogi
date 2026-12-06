@@ -231,7 +231,29 @@ export async function authenticatedPost(path, body, { signal, timeout = 30_000 }
     if (result.data?.reason) err.reason = result.data.reason;
     if (result.data?.used !== undefined) err.used = result.data.used;
     if (result.data?.limit !== undefined) err.limit = result.data.limit;
+    if (result.data?.resetsAt !== undefined) err.resetsAt = result.data.resetsAt;
+    if (result.data?.weekly !== undefined) err.weekly = result.data.weekly;
+    if (result.data?.monthly !== undefined) err.monthly = result.data.monthly;
+    if (result.data?.extraCredits !== undefined) err.extraCredits = result.data.extraCredits;
+    if (Array.isArray(result.data?.topupPacks)) err.topupPacks = result.data.topupPacks;
     err.status = result.response.status;
+    if (result.response.status === 429 && (code === 'weekly_limit' || code === 'monthly_limit')) {
+      try {
+        chrome.runtime?.sendMessage?.({
+          type: 'YOGI_QUOTA_LIMIT',
+          code,
+          reason: result.data?.reason || code,
+          plan: result.data?.plan || null,
+          quotaState: result.data?.quotaState || null,
+          message,
+          resetsAt: result.data?.resetsAt || null,
+          weekly: result.data?.weekly || null,
+          monthly: result.data?.monthly || null,
+          extraCredits: result.data?.extraCredits ?? 0,
+          topupPacks: Array.isArray(result.data?.topupPacks) ? result.data.topupPacks : [],
+        })?.catch?.(() => {});
+      } catch {}
+    }
     throw err;
   }
   return result.data;

@@ -70,6 +70,35 @@
             </div>
             <div class="allowance-bar"><div class="allowance-fill" id="allowanceFill" style="width: 0%"></div></div>
             <p class="allowance-reset" id="allowanceReset"></p>
+
+            <div class="allowance-sub-block" id="monthlyAllowanceBlock" hidden>
+              <div class="allowance-top allowance-top-sub">
+                <span class="allowance-sub-label" data-i18n="monthlyCreditsLabel">월간 총 사용량</span>
+                <span class="allowance-numbers" id="monthlyAllowanceNumbers"></span>
+              </div>
+              <div class="allowance-bar allowance-bar-sub"><div class="allowance-fill allowance-fill-sub" id="monthlyAllowanceFill" style="width: 0%"></div></div>
+              <p class="allowance-reset" id="monthlyAllowanceReset"></p>
+            </div>
+
+            <div class="extra-credits-row" id="extraCreditsRow" hidden>
+              <span class="extra-credits-label" data-i18n="extraCreditsLabel">추가 크레딧 잔액</span>
+              <span class="extra-credits-meta">
+                <strong id="extraCreditsBalance">0</strong>
+                <span class="sw-discount-pill" data-i18n="extraCreditsRollover">이월 유지</span>
+              </span>
+            </div>
+          </div>
+
+          <div class="topup-box" id="topupSection">
+            <div class="topup-head">
+              <strong data-i18n="topupSectionTitle">1회성 추가 크레딧 충전</strong>
+              <span class="sw-discount-pill" id="topupFreeHint" data-i18n="freeTopupValueBadge" hidden>Pro 구독이 크레딧당 최대 3배+ 더 알뜰해요</span>
+            </div>
+            <p class="topup-sub" id="topupSub" data-i18n="topupSectionSub">필요할 때만 1회성으로 충전해요. 미소진 크레딧은 초기화 후에도 계속 이월됩니다.</p>
+            <div class="topup-actions" id="topupPacksRow">
+              <button type="button" id="topupSmallBtn" class="gb-btn gb-btn-sm gb-btn-secondary" data-topup-size="small">5,000원 · 4,500 크레딧</button>
+              <button type="button" id="topupLargeBtn" class="gb-btn gb-btn-sm gb-btn-secondary" data-topup-size="large">10,000원 · 9,500 크레딧</button>
+            </div>
           </div>
 
           <div id="plansSection">
@@ -94,13 +123,13 @@
               <div class="plan-box plan-box-pro">
                 <div class="plan-title" data-i18n="planProName">요기 Pro</div>
                 <div class="plan-price" id="pricePro"><s class="sw-price-orig">₩118,800</s> <span class="sw-price-now">₩99,000/년</span> <span class="sw-discount-pill">2개월 무료 · 17% 할인</span></div>
-                <p class="plan-desc" data-i18n="planProDesc">월 AI 예산 8,900원 · 동시 2탭 · 커스텀 캐릭터 파일 업로드 · 추가 요금 없음</p>
+                <p class="plan-desc" data-i18n="planProDesc">월 8,900 크레딧 (주간 2,225 크레딧) · 동시 2탭 · 커스텀 캐릭터 파일 업로드 · 자동 초과 과금 없음</p>
                 <button type="button" id="upgradeProBtn" class="gb-btn gb-btn-sm gb-btn-primary">Pro 시작하기</button>
               </div>
               <div class="plan-box plan-box-pro">
                 <div class="plan-title" data-i18n="planMaxName">요기 Max</div>
                 <div class="plan-price" id="priceMax"><s class="sw-price-orig">₩238,800</s> <span class="sw-price-now">₩199,000/년</span> <span class="sw-discount-pill">2개월 무료 · 17% 할인</span></div>
-                <p class="plan-desc" data-i18n="planMaxDesc">월 AI 예산 18,900원 · 동시 6탭 · 긴 작업·음성 한도 대폭 확대 · 커스텀 캐릭터 업로드</p>
+                <p class="plan-desc" data-i18n="planMaxDesc">월 18,900 크레딧 (주간 4,725 크레딧) · 동시 6탭 · 긴 작업·음성 한도 대폭 확대 · 커스텀 캐릭터 업로드</p>
                 <button type="button" id="upgradeMaxBtn" class="gb-btn gb-btn-sm gb-btn-secondary">Max 시작하기</button>
               </div>
             </div>

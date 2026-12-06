@@ -230,14 +230,14 @@ export async function countAndBoundStep({ env, send, config, observation, screen
   const basePayload = buildResponsesInput(observation, screenshot, config);
   const minCost = reserveCostMicro(env, config.model, 1, PRESERVED_PRICING.MIN_OUTPUT_TOKENS);
   if (minCost > availableMicroKrw) {
-    throw problem(429, 'monthly_limit', '남은 AI 예산으로 이번 단계를 진행하기 어려워요. 추가 요금 없이 멈췄어요.', {
-      quotaState: 'insufficient_budget',
+    throw problem(429, 'monthly_limit', '남은 크레딧으로 이번 단계를 진행하기 어려워요. 추가 요금 없이 멈췄어요.', {
+      quotaState: 'insufficient_credits',
     });
   }
 
   const schedule = pricingSchedule(env, config.model);
   if (!schedule) {
-    throw problem(503, 'setup', 'AI 모델의 원화 단가 설정을 확인해 주세요.');
+    throw problem(503, 'setup', 'AI 모델의 크레딧 단가 설정을 확인해 주세요.');
   }
 
   const estimatedInputTokens = estimateInputTokensLocal(basePayload);
@@ -286,8 +286,8 @@ export async function countAndBoundStep({ env, send, config, observation, screen
 
   const costFor = (outTokens) => reserveCostMicro(env, config.model, inputTokens, outTokens);
   if (costFor(PRESERVED_PRICING.MIN_OUTPUT_TOKENS) > availableMicroKrw) {
-    throw problem(429, 'monthly_limit', '남은 AI 예산으로 이번 단계를 진행하기 어려워요. 추가 요금 없이 멈췄어요.', {
-      quotaState: 'insufficient_budget',
+    throw problem(429, 'monthly_limit', '남은 크레딧으로 이번 단계를 진행하기 어려워요. 추가 요금 없이 멈췄어요.', {
+      quotaState: 'insufficient_credits',
     });
   }
 

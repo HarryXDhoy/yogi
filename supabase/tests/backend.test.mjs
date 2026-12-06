@@ -11,14 +11,17 @@ import {
   PRESERVED_PRICING,
   V22_PRICING,
   V24_MEDIA_PRICING,
+  V26_TOPUP_PACKS,
   actualCostMicro,
   buildOfferCatalog,
+  getTopupPacksCatalog,
   pricingSchedule,
   reserveCostMicro,
   resolveCodeInterpreterSessionMicro,
   resolveGroblePortalUrl,
   resolveImageGenCostMicro,
   resolveOpenAIConfig,
+  resolveTopupOffer,
 } from '../functions/yogi-api/billing.mjs';
 import { createHandler } from '../functions/yogi-api/handler.mjs';
 import {
@@ -2674,4 +2677,531 @@ test('v2.5 dual exit-intent discounts: Polar POLAR_EXIT_DISCOUNT_ID & Groble GRO
     { provider: 'groble', currency: 'KRW' },
     { provider: 'groble', currency: 'KRW' },
   ]);
+});
+
+test('v2.6 migration 0005 defines weekly 1/4 cap inside monthly cap, UiUmxn normalization, dual-bucket ledger, and idempotent top-ups', () => {
+  const sql5 = fs.readFileSync(
+    path.join(__dirname, '../migrations/202612060005_yogi_v2_6_weekly_credits_topups.sql'),
+    'utf8'
+  );
+
+  // Schema additions
+  assert.match(sql5, /alter table yogi\.accounts/i);
+  assert.match(sql5, /extra_credit_micro bigint not null default 0/i);
+  assert.match(sql5, /reserved_extra_micro bigint not null default 0/i);
+  assert.match(sql5, /alter table yogi\.billing_orders/i);
+  assert.match(sql5, /order_kind text not null default 'subscription'/i);
+  assert.match(sql5, /pack_id text/i);
+  assert.match(sql5, /credit_grant_micro bigint/i);
+  assert.match(sql5, /alter table yogi\.step_reservations/i);
+  assert.match(sql5, /weekly_window_key text/i);
+  assert.match(sql5, /plan_hold_micro bigint not null default 0/i);
+  assert.match(sql5, /extra_hold_micro bigint not null default 0/i);
+
+  // Idempotent UiUmxn (9,900 KRW -> 8,900 credits) normalization including harryjaewon@gmail.com
+  assert.match(sql5, /product_id = 'UiUmxn'/);
+  assert.match(sql5, /price_krw = 9900/);
+  assert.match(sql5, /harryjaewon@gmail\.com/i);
+  assert.match(sql5, /set monthly_budget_krw = 8900/i);
+  assert.match(sql5, /set limit_amount = 8900000000/i);
+
+  // Weekly 1/4 window inside monthly window math
+  assert.match(sql5, /floor\(w_limit::numeric \/ 4\)::bigint/);
+  assert.match(sql5, /\/ 604800\)::integer/);
+  assert.match(sql5, /w_key \|\| '\/w\/' \|\| week_idx/);
+  assert.match(sql5, /least\(m_start \+ \(\(week_idx \+ 1\) \* interval '7 days'\), m_end\)/);
+  assert.match(sql5, /'unit', 'credits'/);
+  assert.match(sql5, /'weekly', jsonb_build_object/);
+  assert.match(sql5, /'monthly', jsonb_build_object/);
+  assert.match(sql5, /'extraCredits', extra_credits/);
+
+  // Dual-bucket reserve/bound/settle/rollback + weekly_limit vs monthly_limit
+  assert.match(sql5, /plan_avail := least\(week_avail, month_avail\)/);
+  assert.match(sql5, /'weekly_limit'/);
+  assert.match(sql5, /'monthly_limit'/);
+  assert.match(sql5, /plan_hold := least\(hold, plan_avail\)/);
+  assert.match(sql5, /extra_hold := hold - plan_hold/);
+  assert.match(sql5, /public\.yogi_bound_step/);
+  assert.match(sql5, /public\.yogi_settle_step/);
+  assert.match(sql5, /public\.yogi_rollback_step/);
+
+  // Top-up checkout & idempotent fulfillment without touching yogi.entitlements
+  assert.match(sql5, /public\.yogi_create_topup_checkout/);
+  assert.match(sql5, /'pro_s', 'pro_l', 'free_s', 'free_l'/);
+  assert.match(sql5, /extra_credit_micro = extra_credit_micro \+ grant_micro/);
+  assert.match(sql5, /extra_credit_micro = greatest\(0, extra_credit_micro - deduct_micro\)/);
+  assert.match(sql5, /to service_role/i);
+  assert.doesNotMatch(sql5, /create table[^;]*(routine|schedule)/i);
+  assert.doesNotMatch(sql5, /\b(cron|alarms)\b/i);
+});
+
+test('v2.6 weekly cap (1/4) inside monthly cap, 7-day weekly reset, rollover extra credit spillover & 5xx rollback', async () => {
+  // Stateful dual-bucket simulator mirroring 202612060005_yogi_v2_6_weekly_credits_topups.sql semantics
+  const MONTH_LIMIT = 8_900_000_000;
+  const WEEK_LIMIT = Math.floor(MONTH_LIMIT / 4); // 2,225,000,000
+  const mStartMs = Date.parse('2026-12-01T00:00:00Z');
+  const mEndMs = Date.parse('2027-01-01T00:00:00Z');
+  let nowMs = Date.parse('2026-12-01T01:00:00Z');
+
+  const ledger = {
+    plan: 'pro',
+    isPaid: true,
+    extraCreditMicro: 0,
+    reservedExtraMicro: 0,
+    periods: new Map(), // windowKey -> { used, reserved, limit }
+    reservations: new Map(),
+  };
+
+  const getWindowKeys = () => {
+    const weekIdx = Math.max(0, Math.floor((nowMs - mStartMs) / 604_800_000));
+    const weekKey = `paid/m_v26/w/${weekIdx}`;
+    const weekResets = new Date(Math.min(mStartMs + (weekIdx + 1) * 604_800_000, mEndMs)).toISOString();
+    return { monthKey: 'paid/m_v26', weekKey, weekResets, monthResets: new Date(mEndMs).toISOString() };
+  };
+
+  const ensurePeriod = (key, limit) => {
+    if (!ledger.periods.has(key)) ledger.periods.set(key, { used: 0, reserved: 0, limit });
+    return ledger.periods.get(key);
+  };
+
+  const getStatusObj = () => {
+    const { monthKey, weekKey, weekResets, monthResets } = getWindowKeys();
+    const mp = ensurePeriod(monthKey, MONTH_LIMIT);
+    const wp = ensurePeriod(weekKey, WEEK_LIMIT);
+    const extraAvail = Math.max(0, ledger.extraCreditMicro - ledger.reservedExtraMicro);
+    return {
+      plan: ledger.plan,
+      isPaid: ledger.isPaid,
+      trial: false,
+      trialEligible: false,
+      billingMonths: 1,
+      monthlyBudgetKrw: 8900,
+      legacyProUpgradeAvailable: false,
+      proUntil: monthResets,
+      cancelAtPeriodEnd: false,
+      usagePeriod: 'week',
+      maxSteps: 256,
+      maxModelCalls: 515,
+      maxConcurrentTasks: 2,
+      usage: {
+        unit: 'credits',
+        used: Math.ceil((wp.used + wp.reserved) / 1_000_000),
+        limit: WEEK_LIMIT / 1_000_000,
+        resetsAt: weekResets,
+        period: 'week',
+        weekly: {
+          used: Math.ceil((wp.used + wp.reserved) / 1_000_000),
+          limit: WEEK_LIMIT / 1_000_000,
+          resetsAt: weekResets,
+          usedMicroKrw: wp.used,
+          limitMicroKrw: WEEK_LIMIT,
+        },
+        monthly: {
+          used: Math.ceil((mp.used + mp.reserved) / 1_000_000),
+          limit: MONTH_LIMIT / 1_000_000,
+          resetsAt: monthResets,
+          usedMicroKrw: mp.used,
+          limitMicroKrw: MONTH_LIMIT,
+        },
+        extraCredits: Math.floor(extraAvail / 1_000_000),
+        extraCreditMicro: extraAvail,
+        usedMicroKrw: wp.used,
+        limitMicroKrw: WEEK_LIMIT,
+      },
+    };
+  };
+
+  let failOpenAi5xx = false;
+  const topupEnv = makeEnv({
+    GROBLE_TOPUP_SMALL_PRODUCT_ID: 'topup_s_krw',
+    GROBLE_TOPUP_SMALL_URL: 'https://www.groble.im/products/topup_s_krw',
+    GROBLE_TOPUP_LARGE_PRODUCT_ID: 'topup_l_krw',
+    GROBLE_TOPUP_LARGE_URL: 'https://www.groble.im/products/topup_l_krw',
+  });
+
+  const fakeFetch = async (url, init) => {
+    const href = String(url);
+    if (href.endsWith('/auth/v1/user')) {
+      return Response.json({ id: USER_ID, email: 'pro-v26@example.com', identities: [{ provider: 'google' }] });
+    }
+    if (href.includes('/rest/v1/rpc/')) {
+      const fn = href.split('/rest/v1/rpc/')[1];
+      const args = JSON.parse(init.body);
+      if (fn === 'yogi_status') return Response.json(getStatusObj());
+      if (fn === 'yogi_reserve_step') {
+        const { monthKey, weekKey, weekResets, monthResets } = getWindowKeys();
+        const mp = ensurePeriod(monthKey, MONTH_LIMIT);
+        const wp = ensurePeriod(weekKey, WEEK_LIMIT);
+        const monthAvail = Math.max(0, mp.limit - mp.used - mp.reserved);
+        const weekAvail = Math.max(0, wp.limit - wp.used - wp.reserved);
+        const planAvail = Math.min(weekAvail, monthAvail);
+        const extraAvail = Math.max(0, ledger.extraCreditMicro - ledger.reservedExtraMicro);
+        const avail = planAvail + extraAvail;
+        const minReq = Math.max(1, args.p_min_micro_krw || 1);
+        if (avail < minReq) {
+          const reason = monthAvail < minReq ? 'monthly_limit' : 'weekly_limit';
+          return Response.json({
+            allowed: false,
+            reason,
+            plan: ledger.plan,
+            resetsAt: reason === 'monthly_limit' ? monthResets : weekResets,
+            weeklyResetsAt: weekResets,
+            monthlyResetsAt: monthResets,
+            topupEligible: true,
+            extraCredits: Math.floor(extraAvail / 1_000_000),
+            usage: getStatusObj().usage,
+            usagePeriod: reason === 'monthly_limit' ? 'month' : 'week',
+          });
+        }
+        const hold = Math.min(Math.max(args.p_reserve_micro_krw || minReq, minReq), avail);
+        const planHold = Math.min(hold, planAvail);
+        const extraHold = hold - planHold;
+        mp.reserved += planHold;
+        wp.reserved += planHold;
+        ledger.reservedExtraMicro += extraHold;
+        ledger.reservations.set(args.p_observation_id, { monthKey, weekKey, hold, planHold, extraHold });
+        return Response.json({
+          allowed: true,
+          plan: ledger.plan,
+          unit: 'credits',
+          windowKey: monthKey,
+          weeklyWindowKey: weekKey,
+          reservedMicroKrw: hold,
+          planHoldMicro: planHold,
+          extraHoldMicro: extraHold,
+          maxSteps: 256,
+          maxModelCalls: 515,
+          maxConcurrentTasks: 2,
+        });
+      }
+      if (fn === 'yogi_bound_step') {
+        const r = ledger.reservations.get(args.p_observation_id);
+        const newPlanHold = Math.min(r.planHold, args.p_bound_micro_krw);
+        const newExtraHold = args.p_bound_micro_krw - newPlanHold;
+        const mp = ensurePeriod(r.monthKey, MONTH_LIMIT);
+        const wp = ensurePeriod(r.weekKey, WEEK_LIMIT);
+        mp.reserved -= (r.planHold - newPlanHold);
+        wp.reserved -= (r.planHold - newPlanHold);
+        ledger.reservedExtraMicro -= (r.extraHold - newExtraHold);
+        r.hold = args.p_bound_micro_krw;
+        r.planHold = newPlanHold;
+        r.extraHold = newExtraHold;
+        return Response.json({ allowed: true, reservedMicroKrw: r.hold });
+      }
+      if (fn === 'yogi_settle_step') {
+        const r = ledger.reservations.get(args.p_observation_id);
+        const actual = Math.min(Math.max(0, args.p_actual_micro_krw || 0), r.hold);
+        const planActual = Math.min(actual, r.planHold);
+        const extraActual = Math.max(0, actual - planActual);
+        const mp = ensurePeriod(r.monthKey, MONTH_LIMIT);
+        const wp = ensurePeriod(r.weekKey, WEEK_LIMIT);
+        mp.reserved -= r.planHold;
+        wp.reserved -= r.planHold;
+        mp.used += planActual;
+        wp.used += planActual;
+        ledger.reservedExtraMicro -= r.extraHold;
+        ledger.extraCreditMicro -= extraActual;
+        return Response.json(true);
+      }
+      if (fn === 'yogi_rollback_step') {
+        const r = ledger.reservations.get(args.p_observation_id);
+        const mp = ensurePeriod(r.monthKey, MONTH_LIMIT);
+        const wp = ensurePeriod(r.weekKey, WEEK_LIMIT);
+        mp.reserved -= r.planHold;
+        wp.reserved -= r.planHold;
+        ledger.reservedExtraMicro -= r.extraHold;
+        return Response.json(true);
+      }
+    }
+    if (href === 'https://api.openai.com/v1/responses') {
+      if (failOpenAi5xx) {
+        return new Response(JSON.stringify({ error: { type: 'server_error' } }), { status: 502 });
+      }
+      return Response.json({
+        id: 'resp_v26_step',
+        status: 'completed',
+        model: 'gpt-6.2-sol',
+        usage: { input_tokens: 1000, input_tokens_details: { cached_tokens: 0 }, output_tokens: 500 },
+        output: [{ type: 'function_call', call_id: 'c1', name: 'click', arguments: JSON.stringify({ ref: 'e1', reason: '클릭' }) }],
+      });
+    }
+    throw new Error('Unexpected fetch: ' + href);
+  };
+
+  const handler = createHandler(topupEnv, fakeFetch);
+  const callApi = (body) => handler(new Request('https://zozcmydtvlqinyvevigs.supabase.co/functions/v1/yogi-api', {
+    method: 'POST',
+    headers: { origin: EXT_ORIGIN, authorization: 'Bearer valid.jwt', 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  }));
+
+  // 1. Status exposes credits unit, weekly (2,225) inside monthly (8,900), extraCredits, and topupPacks
+  const stRes = await callApi({ action: 'status' });
+  assert.equal(stRes.status, 200);
+  const stData = await stRes.json();
+  assert.equal(stData.usage.unit, 'credits');
+  assert.equal(stData.usage.limit, 2225);
+  assert.equal(stData.usage.weekly.limit, 2225);
+  assert.equal(stData.usage.monthly.limit, 8900);
+  assert.equal(stData.usage.extraCredits, 0);
+  assert.equal(stData.topupPacks.length, 2);
+  assert.equal(stData.topupPacks[0].credits, 4500);
+  assert.equal(stData.topupPacks[1].credits, 9500);
+
+  // 2. Exhaust week 0 (2,225 credits) -> returns 429 weekly_limit with zero won budget copy
+  ensurePeriod('paid/m_v26/w/0', WEEK_LIMIT).used = WEEK_LIMIT;
+  ensurePeriod('paid/m_v26', MONTH_LIMIT).used = WEEK_LIMIT;
+  const wkDeny = await callApi({
+    action: 'agent_step',
+    taskId: TASK_ID,
+    observationId: crypto.randomUUID(),
+    observation: { goal: '주간 한도 테스트', locale: 'ko', mode: 'auto', elements: [] },
+  });
+  assert.equal(wkDeny.status, 429);
+  const wkErr = await wkDeny.json();
+  assert.equal(wkErr.code, 'weekly_limit');
+  assert.equal(wkErr.reason, 'weekly_limit');
+  assert.ok(wkErr.resetsAt);
+  assert.equal(wkErr.topupPacks[0].credits, 4500);
+  assert.match(wkErr.message, /크레딧/);
+  assert.doesNotMatch(wkErr.message, /AI 예산|원/);
+
+  // 3. Purchase 4,500 extra credits -> spills over seamlessly after weekly cap!
+  ledger.extraCreditMicro += 4_500_000_000;
+  const spillOk = await callApi({
+    action: 'agent_step',
+    taskId: TASK_ID,
+    observationId: crypto.randomUUID(),
+    observation: { goal: '추가 크레딧 스필오버', locale: 'ko', mode: 'auto', elements: [] },
+  });
+  assert.equal(spillOk.status, 200);
+  // 1000*2800 + 500*14000 = 9,800,000 micro-credits deducted strictly from extraCreditMicro
+  assert.equal(ledger.extraCreditMicro, 4_500_000_000 - 9_800_000);
+  assert.equal(ledger.reservedExtraMicro, 0);
+
+  // 4. Verified OpenAI 5xx rollback releases BOTH plan and extra reservations with zero deduction
+  const beforeExtra = ledger.extraCreditMicro;
+  failOpenAi5xx = true;
+  const failRes = await callApi({
+    action: 'agent_step',
+    taskId: TASK_ID,
+    observationId: crypto.randomUUID(),
+    observation: { goal: '5xx 롤백 테스트', locale: 'ko', mode: 'auto', elements: [] },
+  });
+  assert.equal(failRes.status, 502);
+  assert.equal(ledger.extraCreditMicro, beforeExtra);
+  assert.equal(ledger.reservedExtraMicro, 0);
+  failOpenAi5xx = false;
+
+  // 5. Advance 7 days -> Week 1 unlocks fresh 2,225 weekly cap while unused extra credits ROLL OVER untouched!
+  nowMs += 7 * 86_400_000;
+  const wk1Status = await (await callApi({ action: 'status' })).json();
+  assert.equal(wk1Status.usage.weekly.used, 0);
+  assert.equal(wk1Status.usage.monthly.used, 2225);
+  assert.equal(wk1Status.usage.extraCredits, Math.floor(beforeExtra / 1_000_000));
+
+  // 6. Exhaust full monthly cap (8,900) and zero extra credits -> returns 429 monthly_limit (never breaches monthly ceiling!)
+  ensurePeriod('paid/m_v26', MONTH_LIMIT).used = MONTH_LIMIT;
+  ledger.extraCreditMicro = 0;
+  const moDeny = await callApi({
+    action: 'agent_step',
+    taskId: TASK_ID,
+    observationId: crypto.randomUUID(),
+    observation: { goal: '월간 한도 테스트', locale: 'ko', mode: 'auto', elements: [] },
+  });
+  assert.equal(moDeny.status, 429);
+  const moErr = await moDeny.json();
+  assert.equal(moErr.code, 'monthly_limit');
+  assert.equal(moErr.reason, 'monthly_limit');
+  assert.match(moErr.message, /크레딧/);
+  assert.doesNotMatch(moErr.message, /AI 예산|원/);
+});
+
+test('v2.6 topup_checkout enforces server-side plan tier (Pro 4500/9500 vs Free 1500/3500) and Groble + Polar webhooks fulfill top-ups idempotently', async () => {
+  const topupEnv = makeEnv({
+    GROBLE_TOPUP_SMALL_PRODUCT_ID: 'gr_topup_s',
+    GROBLE_TOPUP_SMALL_URL: 'https://www.groble.im/products/gr_topup_s',
+    GROBLE_TOPUP_LARGE_PRODUCT_ID: 'gr_topup_l',
+    GROBLE_TOPUP_LARGE_URL: 'https://www.groble.im/products/gr_topup_l',
+    POLAR_ACCESS_TOKEN: 'polar_oat_topup',
+    POLAR_WEBHOOK_SECRET: 'polar_whs_topup_secret',
+    POLAR_TOPUP_SMALL_PRODUCT_ID: 'pl_topup_s',
+    POLAR_TOPUP_LARGE_PRODUCT_ID: 'pl_topup_l',
+  });
+
+  // Catalog helpers
+  assert.equal(V26_TOPUP_PACKS.paid.small.credits, 4500);
+  assert.equal(V26_TOPUP_PACKS.paid.large.credits, 9500);
+  assert.equal(V26_TOPUP_PACKS.free.small.credits, 1500);
+  assert.equal(V26_TOPUP_PACKS.free.large.credits, 3500);
+  assert.equal(resolveTopupOffer('pro', 'small', 'KRW', topupEnv)?.packId, 'pro_s');
+  assert.equal(resolveTopupOffer('free', 'large', 'USD', topupEnv)?.packId, 'free_l');
+  assert.equal(getTopupPacksCatalog('free', topupEnv, 'KRW')[0].credits, 1500);
+
+  // Server-side plan check: Free user trying to spoof packId:'pro_l' STILL gets Free 1,500 / 3,500 credits!
+  let serverPlan = 'free';
+  let serverIsPaid = false;
+  const topupRpcs = [];
+  const polarBodies = [];
+  const handler = createHandler(topupEnv, async (url, init) => {
+    const href = String(url);
+    if (href.endsWith('/auth/v1/user')) {
+      return Response.json({ id: USER_ID, email: 'topup@example.com', identities: [{ provider: 'google' }] });
+    }
+    if (href.endsWith('/rest/v1/rpc/yogi_status')) {
+      return Response.json({ plan: serverPlan, isPaid: serverIsPaid, trial: false });
+    }
+    if (href.endsWith('/rest/v1/rpc/yogi_create_topup_checkout')) {
+      const args = JSON.parse(init.body);
+      topupRpcs.push(args);
+      return Response.json({ ref: ORDER_REF });
+    }
+    if (href === 'https://api.polar.sh/v1/checkouts/') {
+      polarBodies.push(JSON.parse(init.body));
+      return Response.json({ id: 'chk_topup_1', url: 'https://buy.polar.sh/topup_usd_1' });
+    }
+    throw new Error('Unexpected fetch: ' + href);
+  });
+
+  const postTopup = (body) => handler(new Request('https://zozcmydtvlqinyvevigs.supabase.co/functions/v1/yogi-api', {
+    method: 'POST',
+    headers: { origin: EXT_ORIGIN, authorization: 'Bearer valid.jwt', 'content-type': 'application/json' },
+    body: JSON.stringify({ action: 'topup_checkout', ...body }),
+  }));
+
+  // 1. Free user requesting small KRW (even with spoofed plan/packId) -> free_s (1,500 credits)
+  const freeKrwRes = await postTopup({ packSize: 'small', currency: 'KRW', plan: 'pro', packId: 'pro_s' });
+  assert.equal(freeKrwRes.status, 200);
+  const freeKrw = await freeKrwRes.json();
+  assert.equal(freeKrw.url, `https://www.groble.im/products/gr_topup_s?ref=${ORDER_REF}`);
+  assert.equal(freeKrw.pack.packId, 'free_s');
+  assert.equal(freeKrw.pack.credits, 1500);
+  assert.equal(topupRpcs[0].p_pack_id, 'free_s');
+  assert.equal(topupRpcs[0].p_credit_grant_micro, 1_500_000_000);
+
+  // 2. Paid Pro user requesting large USD -> pro_l (9,500 credits) via Polar with topup metadata
+  serverPlan = 'pro';
+  serverIsPaid = true;
+  const proUsdRes = await postTopup({ packSize: 'large', currency: 'USD' });
+  assert.equal(proUsdRes.status, 200);
+  const proUsd = await proUsdRes.json();
+  assert.equal(proUsd.url, 'https://buy.polar.sh/topup_usd_1');
+  assert.equal(proUsd.pack.packId, 'pro_l');
+  assert.equal(proUsd.pack.credits, 9500);
+  assert.equal(topupRpcs[1].p_pack_id, 'pro_l');
+  assert.equal(topupRpcs[1].p_credit_grant_micro, 9_500_000_000);
+  assert.equal(polarBodies[0].metadata.yogi_order_kind, 'topup');
+  assert.equal(polarBodies[0].metadata.yogi_pack_id, 'pro_l');
+  assert.equal(polarBodies[0].metadata.yogi_credit_grant_micro, 9_500_000_000);
+
+  // 3. Groble webhook accepts one-time top-up product & payment.completed idempotently
+  const nowSec = Math.floor(Date.now() / 1000);
+  const grobleSecret = 'whsec_test_groble_secret';
+  const grobleApplied = [];
+  const grobleSeen = new Set();
+  const grobleWebhook = createWebhook({
+    env: topupEnv,
+    knowsProduct: async () => false,
+    apply: async (args) => {
+      if (grobleSeen.has(args.p_event_id)) return 'duplicate';
+      grobleSeen.add(args.p_event_id);
+      grobleApplied.push(args);
+      return 'applied';
+    },
+    now: () => nowSec * 1000,
+  });
+
+  const groblePayload = JSON.stringify({
+    id: 'evt_topup_krw_1',
+    type: 'payment.completed',
+    occurredAt: '2026-12-06T03:00:00Z',
+    data: {
+      object: {
+        sellerReference: ORDER_REF,
+        merchantUid: 'm_topup_001',
+        content: { id: 'gr_topup_s', paymentType: 'ONE_TIME' },
+        pricing: { currency: 'KRW', finalAmount: 5000 },
+        paidAt: '2026-12-06T03:00:00Z',
+      },
+    },
+  });
+  const gSig = crypto.createHmac('sha256', grobleSecret).update(`${nowSec}.${groblePayload}`).digest('hex');
+  const gRes1 = await grobleWebhook(new Request('https://example.com/groble-webhook', {
+    method: 'POST',
+    headers: { 'x-groble-timestamp': String(nowSec), 'x-groble-signature': gSig, 'x-groble-idempotency-key': 'idem_tp_1' },
+    body: groblePayload,
+  }));
+  const gRes2 = await grobleWebhook(new Request('https://example.com/groble-webhook', {
+    method: 'POST',
+    headers: { 'x-groble-timestamp': String(nowSec), 'x-groble-signature': gSig, 'x-groble-idempotency-key': 'idem_tp_1' },
+    body: groblePayload,
+  }));
+  assert.equal(gRes1.status, 204);
+  assert.equal(gRes2.status, 204);
+  assert.equal(grobleApplied.length, 1);
+  assert.equal(grobleApplied[0].p_product_id, 'gr_topup_s');
+  assert.equal(grobleApplied[0].p_order_kind, 'topup');
+  assert.equal(grobleApplied[0].p_amount, 5000);
+
+  // 4. Polar webhook accepts one-time top-up product & order.paid idempotently (no subscription ID)
+  const polarSecret = 'polar_whs_topup_secret';
+  const polarApplied = [];
+  const polarSeen = new Set();
+  const polarWebhook = createPolarWebhook({
+    env: topupEnv,
+    apply: async (args) => {
+      if (polarSeen.has(args.p_event_id)) return 'duplicate';
+      polarSeen.add(args.p_event_id);
+      polarApplied.push(args);
+      return 'applied';
+    },
+    now: () => nowSec * 1000,
+  });
+
+  const pPayload = JSON.stringify({
+    type: 'order.paid',
+    timestamp: '2026-12-06T03:10:00Z',
+    data: {
+      id: 'ord_polar_topup_1',
+      product_id: 'pl_topup_l',
+      total_amount: 799,
+      customer: { email: 'topup@example.com', external_id: USER_ID },
+      metadata: {
+        yogi_order_ref: ORDER_REF,
+        yogi_user_id: USER_ID,
+        yogi_order_kind: 'topup',
+        yogi_pack_id: 'pro_l',
+        yogi_credit_grant_micro: 9_500_000_000,
+      },
+    },
+  });
+  const pSig = 'v1,' + crypto.createHmac('sha256', polarSecret).update(`msg_tp_1.${nowSec}.${pPayload}`).digest('base64');
+  const pRes1 = await polarWebhook(new Request('https://example.com/polar-webhook', {
+    method: 'POST',
+    headers: { 'webhook-id': 'msg_tp_1', 'webhook-timestamp': String(nowSec), 'webhook-signature': pSig },
+    body: pPayload,
+  }));
+  const pRes2 = await polarWebhook(new Request('https://example.com/polar-webhook', {
+    method: 'POST',
+    headers: { 'webhook-id': 'msg_tp_1', 'webhook-timestamp': String(nowSec), 'webhook-signature': pSig },
+    body: pPayload,
+  }));
+  assert.equal(pRes1.status, 204);
+  assert.equal(pRes2.status, 204);
+  assert.equal(polarApplied.length, 1);
+  assert.equal(polarApplied[0].p_order_kind, 'topup');
+  assert.equal(polarApplied[0].p_pack_id, 'pro_l');
+  assert.equal(polarApplied[0].p_credit_grant_micro, 9_500_000_000);
+  assert.equal(polarApplied[0].p_external_subscription_id, null);
+});
+
+test('v2.6 backend user-facing error copy exposes zero raw won AI budget strings', () => {
+  for (const rel of [
+    '../functions/yogi-api/handler.mjs',
+    '../functions/yogi-api/openai.mjs',
+    '../functions/yogi-api/billing.mjs',
+  ]) {
+    const src = fs.readFileSync(path.join(__dirname, rel), 'utf8');
+    assert.doesNotMatch(src, /AI 예산|원어치|원화 단가|남은 AI 예산|₩8,900|₩18,900/, `Raw won budget leak in ${rel}`);
+  }
 });

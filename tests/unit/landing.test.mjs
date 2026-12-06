@@ -71,8 +71,12 @@ test('landing page uses grok.com/product/bot dark-first warm obsidian & light iv
   assert.match(html, /\$15\.99/);
   assert.match(html, /\$159\.90/);
   assert.match(html, /\$191\.88/);
-  assert.match(html, /8,900원/);
-  assert.match(html, /18,900원/);
+  assert.match(html, /8,900 크레딧/);
+  assert.match(html, /주간 2,225 크레딧/);
+  assert.match(html, /18,900 크레딧/);
+  assert.match(html, /주간 4,725 크레딧/);
+  assert.match(html, /추가 크레딧 팩/);
+  assert.doesNotMatch(html, /8,900원|18,900원|AI 예산/, 'Landing pricing must not expose raw won AI budget strings');
   assert.match(html, /2개월 무료/);
 
   // v2.3 unified frameless Grok-Bot cursor brand SVG & trimmed clutter assertions
@@ -112,8 +116,10 @@ test('landing/english.js has zero Wikipedia or routine strings and translates v2
   assert.match(enJs, /\$15\.99/);
   assert.match(enJs, /\$159\.90/);
   assert.match(enJs, /199,000/);
-  assert.match(enJs, /8,900/);
-  assert.match(enJs, /18,900/);
+  assert.match(enJs, /8,900 monthly credits \(2,225\/week\)/);
+  assert.match(enJs, /18,900 monthly credits \(4,725\/week\)/);
+  assert.match(enJs, /Extra Credit Packs:/);
+  assert.doesNotMatch(enJs, /8,900원|18,900원|AI 예산|monthly AI budget|AI budgets/i);
   assert.match(enJs, /2 months free/i);
 });
 

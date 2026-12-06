@@ -135,6 +135,80 @@ body {
   color: var(--gb-ink-secondary);
 }
 
+/* v2.6 Weekly + Monthly Credit Gauges & Extra Credit Top-Up Box */
+.allowance-sub-block {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 0.5px solid var(--gb-border-hairline);
+}
+
+.allowance-top-sub {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--gb-ink-secondary);
+  margin-bottom: 6px;
+}
+
+.allowance-bar-sub {
+  height: 5px;
+}
+
+.allowance-fill-sub {
+  background: var(--gb-ink-secondary);
+}
+
+.extra-credits-row {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 0.5px solid var(--gb-border-hairline);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 13px;
+}
+
+.extra-credits-label {
+  color: var(--gb-ink-secondary);
+  font-weight: 500;
+}
+
+.extra-credits-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.topup-box {
+  background: var(--gb-bg-elevated);
+  border: 0.5px solid var(--gb-border-hairline);
+  border-radius: var(--gb-radius-card);
+  padding: 14px 16px;
+  margin-bottom: 16px;
+}
+
+.topup-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13.5px;
+}
+
+.topup-sub {
+  margin: 6px 0 10px;
+  font-size: 12px;
+  line-height: 1.48;
+  color: var(--gb-ink-secondary);
+}
+
+.topup-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .plans-compare {
   display: grid;
   grid-template-columns: repeat(3, 1fr);

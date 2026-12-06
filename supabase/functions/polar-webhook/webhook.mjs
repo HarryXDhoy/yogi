@@ -1,5 +1,5 @@
-// Polar.sh Standard Webhooks receiver: HMAC-SHA256 verification & idempotent USD subscription lifecycle.
-// Maps USD Pro ($7.99 / $79.90) and Max ($15.99 / $159.90) subscriptions into Yogi's unified micro-won AI budget ledger.
+// Polar.sh Standard Webhooks receiver: HMAC-SHA256 verification & idempotent USD subscription + one-time top-up lifecycle.
+// Maps USD Pro ($7.99 / $79.90), Max ($15.99 / $159.90), and extra credit packs ($3.99 / $7.99) into Yogi's unified credit ledger.
 const encoder = new TextEncoder();
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_BYTES = 256 * 1024;
@@ -103,12 +103,31 @@ function resolvePolarProductCatalog(env) {
   const add = (id, tier, months, priceMinor, budgetKrw) => {
     const clean = id?.trim();
     if (!clean) return;
-    map.set(clean, { tier, months, priceMinor, monthlyBudgetKrw: budgetKrw });
+    map.set(clean, { orderKind: 'subscription', tier, months, priceMinor, monthlyBudgetKrw: budgetKrw });
+  };
+  const addTopup = (id, packId, priceMinor, credits) => {
+    const clean = id?.trim();
+    if (!clean) return;
+    if (!map.has(clean)) {
+      map.set(clean, {
+        orderKind: 'topup',
+        packId,
+        tier: packId.startsWith('free_') ? 'free' : 'pro',
+        months: 1,
+        priceMinor,
+        monthlyBudgetKrw: credits,
+        creditGrantMicro: credits * 1_000_000,
+      });
+    }
   };
   add(env('POLAR_PRO_MONTHLY_PRODUCT_ID'), 'pro', 1, 799, 8900);
   add(env('POLAR_PRO_ANNUAL_PRODUCT_ID'), 'pro', 12, 7990, 8900);
   add(env('POLAR_MAX_MONTHLY_PRODUCT_ID'), 'max', 1, 1599, 18900);
   add(env('POLAR_MAX_ANNUAL_PRODUCT_ID'), 'max', 12, 15990, 18900);
+  addTopup(env('POLAR_TOPUP_SMALL_PRODUCT_ID'), 'pro_s', 399, 4500);
+  addTopup(env('POLAR_TOPUP_LARGE_PRODUCT_ID'), 'pro_l', 799, 9500);
+  addTopup(env('POLAR_TOPUP_FREE_SMALL_PRODUCT_ID'), 'free_s', 399, 1500);
+  addTopup(env('POLAR_TOPUP_FREE_LARGE_PRODUCT_ID'), 'free_l', 799, 3500);
   return map;
 }
 
@@ -137,10 +156,25 @@ function parsePolarEvent(event, kind, webhookId, env) {
   if (catalog.size > 0 && !spec) {
     return null;
   }
+  const isTopup = spec?.orderKind === 'topup'
+    || String(meta.yogi_order_kind || meta.order_kind || '').toLowerCase() === 'topup';
   const interval = String(data.recurring_interval || sub.recurring_interval || '').toLowerCase();
-  const tier = spec?.tier || (String(meta.yogi_tier || '').toLowerCase() === 'max' ? 'max' : 'pro');
-  const months = spec?.months || (interval === 'year' ? 12 : 1);
-  const monthlyBudgetKrw = spec?.monthlyBudgetKrw || (tier === 'max' ? 18900 : 8900);
+  const packId = isTopup
+    ? (String(meta.yogi_pack_id || meta.pack_id || spec?.packId || 'pro_s').trim() || 'pro_s')
+    : null;
+  const rawGrantMicro = Number(meta.yogi_credit_grant_micro ?? meta.credit_grant_micro);
+  const creditGrantMicro = isTopup
+    ? (Number.isSafeInteger(rawGrantMicro) && rawGrantMicro > 0
+        ? rawGrantMicro
+        : (spec?.creditGrantMicro || 1_500_000_000))
+    : null;
+  const tier = isTopup
+    ? (packId?.startsWith('free_') ? 'free' : 'pro')
+    : (spec?.tier || (String(meta.yogi_tier || '').toLowerCase() === 'max' ? 'max' : 'pro'));
+  const months = isTopup ? 1 : (spec?.months || (interval === 'year' ? 12 : 1));
+  const monthlyBudgetKrw = isTopup
+    ? Math.max(1, Math.floor(creditGrantMicro / 1_000_000))
+    : (spec?.monthlyBudgetKrw || (tier === 'max' ? 18900 : 8900));
 
   const rawRef = typeof meta.yogi_order_ref === 'string' && UUID_RE.test(meta.yogi_order_ref) ? meta.yogi_order_ref : null;
   const candidateUserId = meta.yogi_user_id
@@ -160,18 +194,24 @@ function parsePolarEvent(event, kind, webhookId, env) {
   const activatedAt = safeIso(sub.current_period_start || sub.started_at || data.created_at, occurredAt);
 
   const fallbackEnd = new Date(Date.parse(activatedAt) + months * 31 * 86400_000).toISOString();
-  const endsAt = safeIso(sub.current_period_end || sub.ends_at || sub.ended_at, fallbackEnd);
+  const endsAt = isTopup ? null : safeIso(sub.current_period_end || sub.ends_at || sub.ended_at, fallbackEnd);
 
-  const fallbackPriceMinor = spec?.priceMinor ?? (months === 12 ? (tier === 'max' ? 15990 : 7990) : (tier === 'max' ? 1599 : 799));
+  const fallbackPriceMinor = spec?.priceMinor ?? (
+    isTopup
+      ? (packId?.endsWith('_l') ? 799 : 399)
+      : (months === 12 ? (tier === 'max' ? 15990 : 7990) : (tier === 'max' ? 1599 : 799))
+  );
   const rawAmountMinor = kind === 'refund'
     ? Number(data.refunded_amount ?? data.total_amount ?? data.net_amount ?? data.amount ?? fallbackPriceMinor)
     : Number(data.total_amount ?? data.net_amount ?? data.amount ?? fallbackPriceMinor);
   const priceMinor = Number.isFinite(rawAmountMinor) && rawAmountMinor > 0 ? Math.round(rawAmountMinor) : fallbackPriceMinor;
   const priceKrw = Math.max(Math.round((priceMinor / 100) * KRW_PER_USD), kind === 'refund' ? 1 : monthlyBudgetKrw);
 
-  const externalSubId = String(data.subscription_id || (event.type.startsWith('subscription.') ? data.id : '') || sub.id || '').trim() || null;
+  const externalSubId = isTopup
+    ? null
+    : (String(data.subscription_id || (event.type.startsWith('subscription.') ? data.id : '') || sub.id || '').trim() || null);
   const periodMarker = activatedAt.slice(0, 10);
-  const merchantUid = externalSubId
+  const merchantUid = !isTopup && externalSubId
     ? `polar_sub_${externalSubId}_${periodMarker}`
     : `polar_ord_${String(data.id || webhookId)}`;
 
@@ -192,8 +232,11 @@ function parsePolarEvent(event, kind, webhookId, env) {
     p_activated_at: activatedAt,
     p_occurred_at: occurredAt,
     p_ends_at: endsAt,
-    p_cancel_at_period_end: Boolean(sub.cancel_at_period_end || kind === 'cancel'),
+    p_cancel_at_period_end: isTopup ? false : Boolean(sub.cancel_at_period_end || kind === 'cancel'),
     p_buyer_email: buyerEmail,
+    p_order_kind: isTopup ? 'topup' : 'subscription',
+    p_pack_id: packId,
+    p_credit_grant_micro: creditGrantMicro,
   };
 }
 

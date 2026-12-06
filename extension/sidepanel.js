@@ -23,6 +23,7 @@
   let voiceState = { state: 'idle', transcript: '', userTranscript: '', error: '', muted: false, micLevel: 0 };
   let voiceTranscripts = [];
   let concurrencyNotice = null;
+  let quotaLimitNotice = null;
   let historyOpen = false;
   let historyItems = [];
   let historyQuery = '';
@@ -711,39 +712,91 @@
     return t('statusIdle');
   }
 
+  function formatCreditsNum(amount) {
+    if (i18n?.formatCredits) return i18n.formatCredits(amount);
+    if (i18n?.formatKrw) return i18n.formatKrw(amount);
+    return Number(amount || 0).toLocaleString('en-US');
+  }
+
   function renderPlanPill() {
     if (!planBtn) return;
     if (!accountStatus || accountStatus.state !== 'signed_in') {
       planBtn.dataset.tier = 'free';
       planBtn.textContent = t('popupSignedOut');
+      planBtn.title = '';
       return;
     }
+    const extraCredits = Math.max(0, Number(accountStatus.usage?.extraCredits ?? accountStatus.extraCredits ?? 0));
+    const extraSuffix = extraCredits > 0 ? ` +${formatCreditsNum(extraCredits)}` : '';
     if (accountStatus.trial) {
       planBtn.dataset.tier = 'pro';
       planBtn.textContent = t('popupPlanTrial', {
         used: accountStatus.usage?.used ?? 0,
         limit: accountStatus.usage?.limit ?? 30,
-      });
+      }) + extraSuffix;
+      planBtn.title = planBtn.textContent;
       return;
     }
-    if (accountStatus.plan === 'max') {
-      planBtn.dataset.tier = 'max';
-      planBtn.textContent = t('popupPlanMax', {
-        used: i18n.formatKrw(accountStatus.usage?.used ?? 0),
-        limit: i18n.formatKrw(accountStatus.usage?.limit ?? 18900),
+    if (accountStatus.plan === 'max' || accountStatus.plan === 'pro') {
+      const isMax = accountStatus.plan === 'max';
+      planBtn.dataset.tier = isMax ? 'max' : 'pro';
+      const weekly = accountStatus.usage?.weekly || null;
+      const monthly = accountStatus.usage?.monthly || null;
+      const defaultWeekly = isMax ? 4725 : 2225;
+      const used = weekly?.used ?? accountStatus.usage?.used ?? 0;
+      const limit = weekly?.limit ?? accountStatus.usage?.limit ?? defaultWeekly;
+      const baseLabel = t(isMax ? 'popupPlanMax' : 'popupPlanPro', {
+        used: formatCreditsNum(used),
+        limit: formatCreditsNum(limit),
       });
-    } else if (accountStatus.plan === 'pro') {
-      planBtn.dataset.tier = 'pro';
-      planBtn.textContent = t('popupPlanPro', {
-        used: i18n.formatKrw(accountStatus.usage?.used ?? 0),
-        limit: i18n.formatKrw(accountStatus.usage?.limit ?? 8900),
-      });
+      planBtn.textContent = baseLabel + extraSuffix;
+      const unitLabel = tSafe('creditsUnit', locale === 'en' ? 'credits' : '크레딧');
+      const parts = [`${tSafe('weeklyCreditsLabel', locale === 'en' ? 'Weekly' : '주간')}: ${formatCreditsNum(used)}/${formatCreditsNum(limit)} ${unitLabel}`];
+      if (monthly) {
+        parts.push(`${tSafe('monthlyCreditsLabel', locale === 'en' ? 'Monthly' : '월간')}: ${formatCreditsNum(monthly.used)}/${formatCreditsNum(monthly.limit)} ${unitLabel}`);
+      }
+      if (extraCredits > 0) {
+        parts.push(`${tSafe('extraCreditsLabel', locale === 'en' ? 'Extra' : '추가')}: ${formatCreditsNum(extraCredits)} ${unitLabel}`);
+      }
+      planBtn.title = parts.join(' · ');
     } else {
       planBtn.dataset.tier = 'free';
-      planBtn.textContent = t('popupPlanFree', {
+      const baseFree = t('popupPlanFree', {
         used: accountStatus.usage?.used ?? 0,
         limit: accountStatus.usage?.limit ?? 10,
       });
+      planBtn.textContent = extraCredits > 0
+        ? `${baseFree} · +${formatCreditsNum(extraCredits)}`
+        : baseFree;
+      planBtn.title = planBtn.textContent;
+    }
+  }
+
+  async function triggerInlineTopupCheckout(packSize, btnEl) {
+    const currency = accountStatus?.currency === 'USD'
+      ? 'USD'
+      : (accountStatus?.currency === 'KRW' ? 'KRW' : (locale === 'en' ? 'USD' : 'KRW'));
+    if (btnEl) btnEl.disabled = true;
+    try {
+      const resp = await chrome.runtime.sendMessage({
+        type: 'YOGI_START_TOPUP_CHECKOUT',
+        packSize,
+        currency,
+      });
+      if (!resp?.ok || !resp.data?.url) {
+        throw new Error(resp?.error || tSafe('topupCheckoutErr', locale === 'en' ? 'Could not open credit pack checkout.' : '추가 크레딧 결제 페이지를 열지 못했어요.'));
+      }
+      chrome.tabs.create({ url: resp.data.url });
+    } catch (err) {
+      if (quotaLimitNotice) {
+        quotaLimitNotice = {
+          ...quotaLimitNotice,
+          checkoutError: err?.message || tSafe('topupCheckoutErr', locale === 'en' ? 'Could not open credit pack checkout.' : '추가 크레딧 결제 페이지를 열지 못했어요.'),
+        };
+        render();
+      }
+    } finally {
+      if (btnEl) btnEl.disabled = false;
     }
   }
 
@@ -1840,7 +1893,7 @@
     const messages = [...(task?.messages || []), ...(selectedTm.isDefault ? voiceTranscripts : [])];
     const restricted = isRestrictedUrl(activeTab?.url);
     const { charObj: emptyCharObj, petObj: emptyPetObj, isProOrMax: emptyIsPaid } = buildTeammateRenderSpec(selectedTm);
-    const isEmpty = !messages.length && !task?.error && !concurrencyNotice && !voiceState.error;
+    const isEmpty = !messages.length && !task?.error && !concurrencyNotice && !quotaLimitNotice && !voiceState.error;
 
     if (isEmpty) {
       const suggs = buildContextSuggestions(pageContext, activeTab, locale);
@@ -2190,9 +2243,94 @@
       timelineEl.append(up);
     }
 
+    // Pro / Max Inline Credit Top-Up Card on weekly_limit or monthly_limit 429
+    if (quotaLimitNotice && (quotaLimitNotice.plan === 'pro' || quotaLimitNotice.plan === 'max' || isPaidMultiTabPlan())) {
+      const card = document.createElement('div');
+      card.className = 'sp-topup-card gb-enter';
+      card.dataset.limitReason = quotaLimitNotice.reason || 'weekly_limit';
+      card.setAttribute?.('data-limit-reason', quotaLimitNotice.reason || 'weekly_limit');
+
+      const isMonthly = quotaLimitNotice.reason === 'monthly_limit';
+      const titleText = isMonthly
+        ? tSafe('monthlyLimitTitle', locale === 'en' ? 'You’ve used this month’s credits' : '이번 달 크레딧을 모두 사용했어요')
+        : tSafe('weeklyLimitTitle', locale === 'en' ? 'You’ve used this week’s credits' : '이번 주 크레딧을 모두 사용했어요');
+      const resetFormatted = quotaLimitNotice.resetsAt
+        ? (i18n?.formatResetDate?.(quotaLimitNotice.resetsAt, locale) || '')
+        : '';
+      const resetText = resetFormatted
+        ? tSafe('limitResetHint', locale === 'en' ? 'Next reset: {date} · No automatic overage' : '다음 초기화: {date} · 자동 초과 과금 없음', { date: resetFormatted })
+        : '';
+      const hintText = tSafe('topupContinueHint', locale === 'en' ? 'Top up extra credits to continue right away.' : '기다리지 않고 추가 크레딧 팩으로 바로 이어갈 수 있어요.');
+
+      const useUsd = accountStatus?.currency === 'USD'
+        || (accountStatus?.currency !== 'KRW' && locale === 'en');
+      const packs = Array.isArray(quotaLimitNotice.topupPacks) && quotaLimitNotice.topupPacks.length >= 2
+        ? quotaLimitNotice.topupPacks
+        : [
+            { size: 'small', credits: 4500, priceKrw: 5000, priceUsdCents: 399 },
+            { size: 'large', credits: 9500, priceKrw: 10000, priceUsdCents: 799 },
+          ];
+
+      const head = document.createElement('div');
+      head.className = 'sp-topup-title';
+      head.textContent = titleText;
+      card.append(head);
+
+      if (resetText) {
+        const resetEl = document.createElement('div');
+        resetEl.className = 'sp-topup-reset';
+        resetEl.textContent = resetText;
+        card.append(resetEl);
+      }
+
+      const subEl = document.createElement('div');
+      subEl.className = 'sp-topup-sub';
+      subEl.textContent = hintText;
+      card.append(subEl);
+
+      const actBox = document.createElement('div');
+      actBox.className = 'sp-topup-actions';
+      for (const pack of packs) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `gb-btn gb-btn-sm ${pack.size === 'small' ? 'gb-btn-primary' : 'gb-btn-secondary'}`;
+        btn.dataset.spTopup = pack.size;
+        btn.setAttribute?.('data-sp-topup', pack.size);
+        const priceStr = useUsd
+          ? `$${((Number(pack.priceUsdCents) || (pack.size === 'large' ? 799 : 399)) / 100).toFixed(2)}`
+          : (locale === 'en' ? `₩${formatCreditsNum(pack.priceKrw)}` : `${formatCreditsNum(pack.priceKrw)}원`);
+        btn.textContent = tSafe('topupPackBtn', '{price} · {credits} 크레딧', {
+          price: priceStr,
+          credits: formatCreditsNum(pack.credits),
+        });
+        btn.addEventListener('click', () => triggerInlineTopupCheckout(pack.size, btn));
+        actBox.append(btn);
+      }
+      const activeTier = quotaLimitNotice.plan || accountStatus?.plan;
+      if (activeTier === 'pro') {
+        const maxBtn = document.createElement('button');
+        maxBtn.type = 'button';
+        maxBtn.className = 'gb-btn gb-btn-sm gb-btn-ghost';
+        maxBtn.dataset.spUpgradeMax = 'true';
+        maxBtn.setAttribute?.('data-sp-upgrade-max', 'true');
+        maxBtn.textContent = tSafe('upgradeToMaxBtn', locale === 'en' ? 'Upgrade to Max (18,900 cr/mo)' : 'Max로 업그레이드 (월 18,900 크레딧)');
+        maxBtn.addEventListener('click', () => openUpgradePaywall({ initialStep: 3 }));
+        actBox.append(maxBtn);
+      }
+      card.append(actBox);
+
+      if (quotaLimitNotice.checkoutError) {
+        const ce = document.createElement('div');
+        ce.className = 'sp-topup-err';
+        ce.textContent = quotaLimitNotice.checkoutError;
+        card.append(ce);
+      }
+      timelineEl.append(card);
+    }
+
     // Errors
     const errText = task?.error || (voiceState.state === 'error' ? voiceState.error : '');
-    if (errText) {
+    if (errText && !(quotaLimitNotice && errText === quotaLimitNotice.message)) {
       const errBox = document.createElement('div');
       errBox.className = 'yogi-bubble-error gb-enter';
       errBox.textContent = errText;
@@ -2318,6 +2456,7 @@
 
   async function submitGoal(goal) {
     concurrencyNotice = null;
+    quotaLimitNotice = null;
     voiceTranscripts = [];
     tmCreatorOpen = false;
     if (!activeTab?.id) await refreshActiveTab();
@@ -2355,6 +2494,26 @@
     }).catch((err) => ({ ok: false, error: err?.message }));
 
     if (!resp?.ok) {
+      if (resp?.code === 'weekly_limit' || resp?.code === 'monthly_limit') {
+        const limitPlan = resp.plan || accountStatus?.plan || 'free';
+        if (limitPlan === 'free' || !isPaidMultiTabPlan()) {
+          openUpgradePaywall({ initialStep: 3, triggerFeature: 'free_limit' });
+          return;
+        }
+        quotaLimitNotice = {
+          code: resp.code,
+          reason: resp.reason || resp.code,
+          plan: limitPlan,
+          message: resp.error || '',
+          resetsAt: resp.resetsAt || accountStatus?.usage?.resetsAt || null,
+          weekly: resp.weekly || accountStatus?.usage?.weekly || null,
+          monthly: resp.monthly || accountStatus?.usage?.monthly || null,
+          extraCredits: resp.extraCredits ?? accountStatus?.extraCredits ?? 0,
+          topupPacks: Array.isArray(resp.topupPacks) ? resp.topupPacks : accountStatus?.topupPacks,
+        };
+        render();
+        return;
+      }
       if (resp?.code === 'paywall_required' || resp?.code === 'background_daily_limit' || resp?.requiresUpgrade) {
         const feature = resp.feature || (resp.code === 'background_daily_limit' ? 'background_task' : 'teammates');
         openUpgradePaywall({ initialStep: 3, triggerFeature: feature });
@@ -2672,6 +2831,7 @@
 
   newTaskBtn?.addEventListener('click', async () => {
     concurrencyNotice = null;
+    quotaLimitNotice = null;
     voiceTranscripts = [];
     historyOpen = false;
     closeTeammateCreator();
@@ -2775,6 +2935,26 @@
   // Live broadcasts from background orchestrator, teammates, paywall & voice
   chrome?.runtime?.onMessage?.addListener((msg) => {
     if (!msg || typeof msg.type !== 'string') return;
+    if (msg.type === 'YOGI_QUOTA_LIMIT') {
+      const limitPlan = msg.plan || accountStatus?.plan || 'free';
+      if (limitPlan === 'free' || (!accountStatus?.isPaid && limitPlan !== 'pro' && limitPlan !== 'max')) {
+        openUpgradePaywall({ initialStep: 3, triggerFeature: 'free_limit' });
+        return;
+      }
+      quotaLimitNotice = {
+        code: msg.code || msg.reason || 'weekly_limit',
+        reason: msg.reason || msg.code || 'weekly_limit',
+        plan: limitPlan,
+        message: msg.message || '',
+        resetsAt: msg.resetsAt || accountStatus?.usage?.resetsAt || null,
+        weekly: msg.weekly || accountStatus?.usage?.weekly || null,
+        monthly: msg.monthly || accountStatus?.usage?.monthly || null,
+        extraCredits: msg.extraCredits ?? accountStatus?.extraCredits ?? 0,
+        topupPacks: Array.isArray(msg.topupPacks) ? msg.topupPacks : accountStatus?.topupPacks,
+      };
+      render();
+      return;
+    }
     if (msg.type === 'YOGI_PAYWALL_REQUIRED') {
       openUpgradePaywall({
         initialStep: 3,

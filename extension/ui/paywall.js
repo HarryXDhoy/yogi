@@ -14,12 +14,12 @@
       automation: [
         'Pro는 최대 2개 탭, Max는 최대 6개 탭을 동시에 자동 실행해요.',
         '검색·필터링·입력·연속 동작까지 한 번에 처리하고 결제·전송만 확인받아요.',
-        '월 8,900원 / 18,900원 AI 예산으로 반나절 만에 멈출 걱정 없이 여유롭게 써요.',
+        '월 8,900 / 18,900 크레딧(주간 2,225 / 4,725)으로 반나절 만에 멈출 걱정 없이 여유롭게 써요.',
       ],
       research: [
         '실시간 웹 검색 + 페이지 핵심 표/요약을 깔끔한 마크다운과 출처 링크로 정리해요.',
         '대화 기록이 자동 저장되어 이전 리서치 결과를 검색하고 바로 이어갈 수 있어요.',
-        'Pro/Max의 넉넉한 예산으로 긴 비교·조사 작업을 끝까지 마무리해요.',
+        'Pro/Max의 넉넉한 크레딧 한도로 긴 비교·조사 작업을 끝까지 마무리해요.',
       ],
       study: [
         '지오지브라·화이트보드 `<canvas>` 위 직접 손그림·함수 곡선 그리기를 지원해요.',
@@ -36,7 +36,7 @@
       automation: [
         'Run up to 2 parallel tabs on Pro or 6 parallel tabs on Max simultaneously.',
         'Batch clicks, typing, and navigation cleanly while payments & sends always wait for your OK.',
-        'Generous ₩8,900 / ₩18,900 monthly AI budgets with zero surprise overage charges.',
+        'Generous 8,900 / 18,900 monthly credits (2,225 / 4,725 weekly) with zero surprise overage charges.',
       ],
       research: [
         'Live web search and clean Markdown summaries with tables, code copy, and clickable citations.',
@@ -136,6 +136,11 @@
       ko: 'AI 이미지 생성은 Pro·Max에서 바로 사용할 수 있어요.',
       en: 'AI image generation is included with Pro and Max.',
     },
+    free_limit: {
+      key: 'freeLimitPaywallBanner',
+      ko: '이번 달 무료 작업 10건을 모두 사용했어요. Pro로 업그레이드하거나 1회성 추가 크레딧 팩으로 바로 이어갈 수 있어요.',
+      en: 'You’ve used all 10 free tasks this month. Upgrade to Pro or grab a one-time credit pack to continue.',
+    },
   });
 
   function resolveTriggerBannerText(triggerFeature, locale, i18n) {
@@ -152,6 +157,10 @@
     if (!status || status.state !== 'signed_in') return false;
     if (status.plan !== 'pro' || status.trial) return false;
     if (status.legacyProUpgradeAvailable === true) return true;
+    const monthlyLimit = Number(status.usage?.monthly?.limit);
+    if (Number.isFinite(monthlyLimit) && monthlyLimit > 0 && monthlyLimit < 8900) {
+      return true;
+    }
     const limit = Number(status.usage?.limit);
     if (status.usage?.unit === 'krw' && Number.isFinite(limit) && limit > 0 && limit < 8900) {
       return true;
@@ -171,8 +180,8 @@
       return false;
     }
     const noticeFallback = locale === 'en'
-      ? 'You’re on legacy Pro (₩4,500 AI budget). Upgrade next cycle to the new Pro (₩8,900 budget, 2 teammates, image & file creation).'
-      : '현재 구 Pro(월 4,500원 예산)를 이용 중이에요. 다음 결제 주기부터 더 넉넉한 새 Pro(월 8,900원 AI 예산 · 멀티 요기 2팀메이트 · 이미지/파일 생성)로 업그레이드할 수 있어요.';
+      ? 'You’re on legacy Pro (4,500 monthly credits). Upgrade next cycle to the new Pro (8,900 monthly / 2,225 weekly credits, 2 teammates, image & file creation).'
+      : '현재 구 Pro(월 4,500 크레딧)를 이용 중이에요. 다음 결제 주기부터 더 넉넉한 새 Pro(월 8,900 크레딧 · 주간 2,225 크레딧 · 멀티 요기 2팀메이트 · 이미지/파일 생성)로 업그레이드할 수 있어요.';
     const ctaFallback = locale === 'en' ? 'See new Pro' : '새 Pro 보기';
     const trText = (key, fallback) => {
       if (i18n?.t) {
@@ -392,6 +401,48 @@
         overlay.remove();
       } catch (err) {
         modalError = err?.message || (locale === 'en' ? 'Checkout unavailable right now.' : '결제 페이지를 열지 못했어요.');
+        render();
+      } finally {
+        busyAction = false;
+      }
+    }
+
+    async function runTopupCheckout(packSize) {
+      if (signingIn || busyAction) return;
+      modalError = '';
+      modalNotice = '';
+      if (!status || status.state !== 'signed_in') {
+        const signedInOk = await ensureSignedIn();
+        if (!signedInOk) return;
+      }
+      busyAction = true;
+      render();
+      try {
+        let resp = await global.chrome.runtime.sendMessage({
+          type: 'YOGI_START_TOPUP_CHECKOUT',
+          packSize,
+          currency,
+        });
+        if (!resp?.ok && resp?.code === 'login') {
+          status = null;
+          busyAction = false;
+          const signedInOk = await ensureSignedIn();
+          if (!signedInOk) return;
+          busyAction = true;
+          render();
+          resp = await global.chrome.runtime.sendMessage({
+            type: 'YOGI_START_TOPUP_CHECKOUT',
+            packSize,
+            currency,
+          });
+        }
+        if (!resp?.ok || !resp.data?.url) {
+          throw new Error(resp?.error || tr('topupCheckoutErr', locale === 'en' ? 'Could not open credit pack checkout.' : '추가 크레딧 결제 페이지를 열지 못했어요.'));
+        }
+        global.chrome.tabs.create({ url: resp.data.url });
+        overlay.remove();
+      } catch (err) {
+        modalError = err?.message || tr('topupCheckoutErr', locale === 'en' ? 'Could not open credit pack checkout.' : '추가 크레딧 결제 페이지를 열지 못했어요.');
         render();
       } finally {
         busyAction = false;
@@ -726,6 +777,54 @@
       }
       body.appendChild(grid);
 
+      // Secondary Free 1-Time Extra Credit Packs (anchored below Pro/Max with explicit 3x Pro value comparison)
+      if (!status?.isPaid) {
+        const topupBox = document.createElement('div');
+        topupBox.className = 'sw-free-topup-box';
+        const isUsd = currency === 'USD';
+        const freeSmallLabel = isUsd
+          ? (locale === 'en' ? '$3.99 · 1,500 credits' : '$3.99 · 1,500 크레딧')
+          : (locale === 'en' ? '₩5,000 · 1,500 credits' : '5,000원 · 1,500 크레딧');
+        const freeLargeLabel = isUsd
+          ? (locale === 'en' ? '$7.99 · 3,500 credits' : '$7.99 · 3,500 크레딧')
+          : (locale === 'en' ? '₩10,000 · 3,500 credits' : '10,000원 · 3,500 크레딧');
+
+        topupBox.innerHTML = `
+          <div class="sw-free-topup-head">
+            <span class="sw-free-topup-title"></span>
+            <span class="sw-value-compare-badge"></span>
+          </div>
+          <p class="sw-free-topup-sub"></p>
+          <div class="sw-free-topup-actions">
+            <button type="button" class="gb-btn gb-btn-sm gb-btn-ghost sw-topup-cta" data-sw-topup="small"></button>
+            <button type="button" class="gb-btn gb-btn-sm gb-btn-ghost sw-topup-cta" data-sw-topup="large"></button>
+          </div>
+        `;
+        topupBox.querySelector('.sw-free-topup-title').textContent = tr(
+          'freeTopupTitle',
+          locale === 'en' ? 'Or buy a one-time Free credit pack' : '구독 없이 1회성 추가 크레딧 충전하기'
+        );
+        topupBox.querySelector('.sw-value-compare-badge').textContent = tr(
+          'freeTopupValueBadge',
+          locale === 'en' ? 'Pro gives 3×+ more credits per dollar + all features' : 'Pro 구독이 크레딧당 최대 3배+ 더 알뜰해요'
+        );
+        topupBox.querySelector('.sw-free-topup-sub').textContent = tr(
+          'freeTopupSub',
+          locale === 'en'
+            ? 'Free packs include 1,500 credits ($3.99) or 3,500 credits ($7.99), while Pro & Max get 4,500 or 9,500 credits at the same price.'
+            : '무료 계정은 5,000원(1,500 크레딧) · 10,000원(3,500 크레딧)이 충전되며, Pro·Max 구독자는 같은 가격에 4,500 · 9,500 크레딧을 받아요.'
+        );
+        const sBtn = topupBox.querySelector('[data-sw-topup="small"]');
+        const lBtn = topupBox.querySelector('[data-sw-topup="large"]');
+        sBtn.disabled = signingIn || busyAction;
+        lBtn.disabled = signingIn || busyAction;
+        sBtn.textContent = freeSmallLabel;
+        lBtn.textContent = freeLargeLabel;
+        sBtn.addEventListener('click', () => runTopupCheckout('small'));
+        lBtn.addEventListener('click', () => runTopupCheckout('large'));
+        body.appendChild(topupBox);
+      }
+
       if (modalNotice) {
         const noticeEl = document.createElement('div');
         noticeEl.className = 'sw-feature-banner';
@@ -777,7 +876,8 @@
       return fallback;
     };
 
-    const budget = i18n.formatKrw(status?.usage?.limit || 8900);
+    const monthlyCredits = status?.monthlyBudgetKrw || status?.usage?.monthly?.limit || status?.usage?.limit || 8900;
+    const budget = i18n.formatCredits ? i18n.formatCredits(monthlyCredits) : i18n.formatKrw(monthlyCredits);
     const tabs = status?.maxConcurrentTasks || 2;
     const historyCount = status?.profile?.savedConversationsCount || 0;
 

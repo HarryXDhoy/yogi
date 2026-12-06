@@ -8,6 +8,10 @@ const EVENT_KINDS = new Map([
   ['subscription_payment.failed', 'retry'],
   ['subscription.cancel_requested', 'cancel'],
   ['subscription.terminated', 'terminated'],
+  ['payment.completed', 'paid'],
+  ['payment.refunded', 'refund'],
+  ['one_time_payment.completed', 'paid'],
+  ['one_time_payment.refunded', 'refund'],
 ]);
 
 function bad() {
@@ -83,9 +87,62 @@ export async function verifyGrobleSignature(headers, bodyBytes, secret, nowMs = 
   return false;
 }
 
-function parseEventArgs(event, kind, deliveryKey) {
+function getConfiguredTopupIds(env) {
+  return [
+    env('GROBLE_TOPUP_SMALL_PRODUCT_ID')?.trim(),
+    env('GROBLE_TOPUP_LARGE_PRODUCT_ID')?.trim(),
+    env('GROBLE_TOPUP_FREE_SMALL_PRODUCT_ID')?.trim(),
+    env('GROBLE_TOPUP_FREE_LARGE_PRODUCT_ID')?.trim(),
+  ].filter(Boolean);
+}
+
+function parseEventArgs(event, kind, deliveryKey, env) {
   const obj = event?.data?.object;
-  if (!obj || obj.content?.paymentType !== 'SUBSCRIPTION') bad();
+  if (!obj) bad();
+
+  const productId = checkedId(obj.content?.id);
+  const topupIds = getConfiguredTopupIds(env);
+  const paymentType = String(obj.content?.paymentType || '').toUpperCase();
+  const isTopup = topupIds.includes(productId)
+    || paymentType === 'ONE_TIME'
+    || paymentType === 'SINGLE'
+    || String(obj.metadata?.order_kind || '').toLowerCase() === 'topup'
+    || String(event?.type || '').startsWith('payment.')
+    || String(event?.type || '').startsWith('one_time_payment.');
+
+  const rawEmail = obj.purchaser?.email || obj.buyer?.email || obj.purchaserEmail || null;
+  const buyerEmail = typeof rawEmail === 'string' && rawEmail.includes('@') && rawEmail.length <= 254
+    ? rawEmail.trim().toLowerCase()
+    : null;
+
+  if (isTopup) {
+    let amount = null;
+    if (kind === 'paid') {
+      if (obj.pricing?.currency !== 'KRW') bad();
+      amount = checkedInteger(obj.pricing.finalAmount, 1);
+    } else if (kind === 'refund') {
+      if (obj.refund?.currency !== 'KRW') bad();
+      amount = checkedInteger(obj.refund.amount, 1);
+    }
+    const activatedRaw = obj.paidAt || obj.createdAt || event.occurredAt;
+    return {
+      p_event_id: checkedId(event.id),
+      p_delivery_key: checkedId(deliveryKey),
+      p_kind: kind,
+      p_ref: kind === 'refund' ? null : obj.sellerReference,
+      p_product_id: productId,
+      p_merchant_uid: checkedId(obj.merchantUid),
+      p_activated_at: checkedTimestamp(activatedRaw),
+      p_occurred_at: checkedTimestamp(event.occurredAt),
+      p_ends_at: null,
+      p_amount: amount,
+      p_billing_months: null,
+      p_buyer_email: buyerEmail,
+      p_order_kind: 'topup',
+    };
+  }
+
+  if (obj.content?.paymentType !== 'SUBSCRIPTION') bad();
   const sub = obj.subscription;
   if (!sub) bad();
 
@@ -109,17 +166,12 @@ function parseEventArgs(event, kind, deliveryKey) {
     amount = checkedInteger(obj.refund.amount, 1);
   }
 
-  const rawEmail = obj.purchaser?.email || obj.buyer?.email || obj.purchaserEmail || null;
-  const buyerEmail = typeof rawEmail === 'string' && rawEmail.includes('@') && rawEmail.length <= 254
-    ? rawEmail.trim().toLowerCase()
-    : null;
-
   return {
     p_event_id: checkedId(event.id),
     p_delivery_key: checkedId(deliveryKey),
     p_kind: kind,
     p_ref: kind === 'refund' ? null : obj.sellerReference,
-    p_product_id: checkedId(obj.content.id),
+    p_product_id: productId,
     p_merchant_uid: checkedId(obj.merchantUid),
     p_activated_at: checkedTimestamp(sub.activatedAt),
     p_occurred_at: checkedTimestamp(event.occurredAt),
@@ -127,6 +179,7 @@ function parseEventArgs(event, kind, deliveryKey) {
     p_amount: amount,
     p_billing_months: kind === 'paid' ? sub.billingCycleMonths : null,
     p_buyer_email: buyerEmail,
+    p_order_kind: 'subscription',
   };
 }
 
@@ -160,6 +213,7 @@ export function createWebhook({ env, knowsProduct, apply, now = Date.now }) {
         env('GROBLE_PRO_ANNUAL_PRODUCT_ID')?.trim(),
         env('GROBLE_MAX_MONTHLY_PRODUCT_ID')?.trim(),
         env('GROBLE_MAX_ANNUAL_PRODUCT_ID')?.trim(),
+        ...getConfiguredTopupIds(env),
         'f4T5ge',
         'px5G39',
         'UiUmxn',
@@ -178,7 +232,7 @@ export function createWebhook({ env, knowsProduct, apply, now = Date.now }) {
 
     let args;
     try {
-      args = parseEventArgs(event, kind, request.headers.get('x-groble-idempotency-key'));
+      args = parseEventArgs(event, kind, request.headers.get('x-groble-idempotency-key'), env);
     } catch {
       return new Response('Invalid event', { status: 400 });
     }
