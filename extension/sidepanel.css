@@ -636,6 +636,42 @@ html, body {
   height: 28px;
 }
 
+.sp-turbo-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: var(--gb-radius-pill);
+  border: 0.5px solid var(--gb-warning, #f59e0b);
+  background: var(--gb-warning-soft, rgba(245, 158, 11, 0.14));
+  color: var(--gb-warning, #d97706);
+  font-family: var(--gb-font-mono, inherit);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  line-height: 1;
+  cursor: pointer;
+  white-space: nowrap;
+  flex: none;
+  transition: background var(--gb-dur-micro) var(--gb-ease), color var(--gb-dur-micro) var(--gb-ease), transform var(--gb-dur-micro) var(--gb-ease);
+}
+
+.sp-turbo-pill[hidden] {
+  display: none;
+}
+
+.sp-turbo-pill:hover {
+  background: var(--gb-warning, #f59e0b);
+  color: #ffffff;
+  transform: translateY(-0.5px);
+}
+
+.sp-turbo-pill:focus-visible {
+  outline: 2px solid var(--gb-warning, #f59e0b);
+  outline-offset: 1px;
+}
+
 .sp-plan-pill {
   height: 24px;
   padding: 0 8px;

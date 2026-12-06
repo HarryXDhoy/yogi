@@ -780,7 +780,7 @@ async function startVoiceSessionForTab(tabId) {
     if (seq !== voiceSessionSeq) return { cancelled: true };
 
     const [sync, tab] = await Promise.all([
-      chrome.storage.sync.get(['locale', 'voiceStyle', 'yogiCharacter']),
+      chrome.storage.sync.get(['locale', 'voiceStyle', 'yogiCharacter', 'turboMode']),
       resolvedTabId ? chrome.tabs.get(resolvedTabId).catch(() => null) : Promise.resolve(null),
     ]);
     if (seq !== voiceSessionSeq) return { cancelled: true };
@@ -795,6 +795,7 @@ async function startVoiceSessionForTab(tabId) {
       voice,
       pageContext: tab ? { title: tab.title, url: tab.url } : null,
       character: sync?.yogiCharacter || null,
+      turboMode: Boolean(sync?.turboMode),
     });
     if (seq !== voiceSessionSeq) return { cancelled: true };
 

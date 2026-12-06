@@ -15,7 +15,7 @@ export async function fetchAccountStatus({ signal } = {}) {
   }
 }
 
-export function requestAgentStep({ taskId, observationId, observation, screenshot, signal }) {
+export function requestAgentStep({ taskId, observationId, observation, screenshot, turboMode = false, signal }) {
   return authenticatedPost(
     API_PATH,
     {
@@ -23,6 +23,7 @@ export function requestAgentStep({ taskId, observationId, observation, screensho
       taskId,
       observationId,
       observation,
+      turboMode: Boolean(turboMode),
       ...(screenshot ? { screenshot } : {}),
     },
     { signal, timeout: 75_000 }
@@ -44,7 +45,7 @@ export function requestWebSearch({ taskId, observationId, goal, query, locale, s
   );
 }
 
-export function requestRealtimeSession({ sessionId, locale, voice, pageContext, character, signal }) {
+export function requestRealtimeSession({ sessionId, locale, voice, pageContext, character, turboMode = false, signal }) {
   return authenticatedPost(
     API_PATH,
     {
@@ -53,6 +54,7 @@ export function requestRealtimeSession({ sessionId, locale, voice, pageContext, 
       locale,
       voice,
       pageContext,
+      turboMode: Boolean(turboMode),
       ...(character ? { character } : {}),
     },
     { signal, timeout: 20_000 }

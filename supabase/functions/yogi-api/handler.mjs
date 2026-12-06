@@ -1026,12 +1026,13 @@ export function createHandler(env, send = fetch) {
         }
 
         case 'realtime_session': {
+          const turboMode = Boolean(body.turboMode);
           const result = await mintRealtimeSession({
             env,
             db,
             send,
             userId: user.userId,
-            body,
+            body: { ...body, turboMode },
             signal: request.signal,
           });
           return json(result);
@@ -1124,6 +1125,7 @@ export function createHandler(env, send = fetch) {
           }
           const observation = validateObservation(body.observation);
           const screenshot = validateScreenshot(body.screenshot);
+          const turboMode = Boolean(body.turboMode ?? body.observation?.turboMode);
 
           const proConfig = resolveOpenAIConfig(env, 'pro');
           const freeConfig = resolveOpenAIConfig(env, 'free');
@@ -1184,6 +1186,7 @@ export function createHandler(env, send = fetch) {
                 config: activeConfig,
                 observation,
                 screenshot,
+                turboMode,
                 availableMicroKrw: reservation.reservedMicroKrw,
                 signal: request.signal,
               });
@@ -1210,6 +1213,7 @@ export function createHandler(env, send = fetch) {
               config: activeConfig,
               observation,
               screenshot,
+              turboMode,
               counted,
               billing: { settle, rollback },
               signal: request.signal,

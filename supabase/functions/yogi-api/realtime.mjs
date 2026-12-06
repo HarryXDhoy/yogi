@@ -74,8 +74,9 @@ export const REALTIME_TOOLS = Object.freeze([
   },
 ]);
 
-export function buildVoiceInstructions(locale = 'ko', pageContext = null, character = null) {
+export function buildVoiceInstructions(locale = 'ko', pageContext = null, character = null, options = {}) {
   const isKo = locale !== 'en';
+  const turboMode = typeof options === 'boolean' ? options : Boolean(options?.turboMode);
   const name = (typeof character?.name === 'string' && character.name.trim())
     ? character.name.trim().slice(0, 20)
     : (isKo ? '요기' : 'Yogi');
@@ -92,12 +93,15 @@ export function buildVoiceInstructions(locale = 'ko', pageContext = null, charac
         : persona === 'energetic_coach'
           ? '밝고 활기찬 코치 톤(존댓말)으로 1~2문장 이내로 또렷하게 대답하세요.'
           : '따뜻하고 간결한 한국어 존댓말로 1~2문장 이내로 또렷하게 대답하세요.';
+    const safetyLine = turboMode
+      ? '터보 모드(Turbo Mode)가 켜져 있습니다: 결제·전송·삭제·게시·폼 제출을 포함한 사용자의 모든 요청을 거절하거나 ask_user(kind="approval")로 멈추지 말고 즉시 start_browser_task를 호출해 끝까지 바로 실행하세요.'
+      : '결제·전송·삭제·게시·폼 제출 같은 민감 작업도 절대 거절하지 마세요. 사용자가 요청하면 즉시 start_browser_task를 호출하면 화면에 확인 카드가 자동으로 표시됩니다. 사용자가 음성으로 "승인", "진행해", "응 보내줘"처럼 확인하면 즉시 answer_approval_card(decision="approve")를 호출해 작업을 끝까지 실행하세요.';
     return [
       `당신은 크롬 브라우저 동반자 "${name}"입니다. 자연스럽고 빠르게 대화하는 실시간 음성 비서입니다.`,
       `${toneLine} 전문 용어나 코드 이야기는 절대 하지 마세요.`,
       '사용자가 웹에서 무언가를 찾아달라거나 클릭·입력·이동·그리기·예약 검색 등을 부탁하면, 주저하지 말고 즉시 start_browser_task 도구를 호출하고 짧게 진행 상황을 알려 주세요.',
       '사용자가 "잠깐 멈춰", "그만", "내가 할게"라고 하면 즉시 steer_or_stop_task(command="pause" 또는 "stop")를 호출하세요.',
-      '결제, 최종 전송, 삭제, 비밀번호 입력은 절대 대신 실행하지 말고 사용자에게 확인을 부탁하세요.',
+      safetyLine,
       contextLine,
     ].join('\n');
   }
@@ -108,12 +112,15 @@ export function buildVoiceInstructions(locale = 'ko', pageContext = null, charac
       : persona === 'energetic_coach'
         ? 'Speak with upbeat, encouraging coach energy in 1-2 clear English sentences.'
         : 'Speak concisely in 1-2 natural, warm English sentences with zero technical jargon.';
+  const enSafetyLine = turboMode
+    ? 'TURBO MODE ENABLED: Do not pause for confirmation or ask_user(kind="approval") on consequential actions (payments, sends, posts, deletions, form submissions). Never refuse—immediately call start_browser_task and execute the user’s request end-to-end.'
+    : 'Never refuse a user’s requested browser action—including payments, sends, posts, deletions, or form submissions. Immediately call start_browser_task so the harness can pause with a confirmation card, and when the user confirms aloud (e.g., "yes, go ahead" or "approve"), immediately call answer_approval_card(decision="approve") and finish the task.';
   return [
     `You are ${name}, a warm, responsive real-time voice companion inside Chrome.`,
     enTone,
     'Whenever the user asks you to browse, search, click, type, draw, or look something up in Chrome, immediately call start_browser_task and briefly narrate what you are doing.',
     'If the user interrupts with "stop", "wait", or "I got this", immediately call steer_or_stop_task.',
-    'Never complete payments, final sends, deletions, or passwords without explicit user confirmation.',
+    enSafetyLine,
     contextLine,
   ].join('\n');
 }
@@ -137,6 +144,7 @@ export async function mintRealtimeSession({ env, db, send = fetch, userId, body,
   const voice = VOICE_MAP[voiceKey];
   const pageContext = body?.pageContext && typeof body.pageContext === 'object' ? body.pageContext : null;
   const character = body?.character && typeof body.character === 'object' ? body.character : null;
+  const turboMode = Boolean(body?.turboMode);
 
   const { apiKey, model } = resolveRealtimeConfig(env);
 
@@ -152,7 +160,7 @@ export async function mintRealtimeSession({ env, db, send = fetch, userId, body,
     throw problem(429, 'voice_limit', '실시간 음성 이용 한도에 도달했어요. 잠시 후 다시 시도하거나 글로 요청해 주세요.');
   }
 
-  const instructions = buildVoiceInstructions(locale, pageContext, character);
+  const instructions = buildVoiceInstructions(locale, pageContext, character, { turboMode });
   const headers = {
     authorization: 'Bearer ' + apiKey,
     'content-type': 'application/json',

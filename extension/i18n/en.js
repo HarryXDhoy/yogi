@@ -470,4 +470,12 @@ globalThis.YogiI18nLocales.en = Object.freeze({
   studioPetsErrInvalidJson: 'Could not read the pet configuration file.',
   studioPetsErrStorage: 'Could not save the custom pet. Please try again.',
   studioPetsErrGeneric: 'Could not load the pet file.',
+
+  // v2.6 Slice 2: Turbo Mode & Confirm-Then-Execute
+  turboModeLabel: 'Turbo Mode',
+  turboModeHint: 'Execute every action—including sends, deletions, and checkouts—without confirmation cards.',
+  turboModeOn: 'On · Executing without confirmation cards',
+  turboModeOff: 'Off (Default · Confirm before sensitive actions)',
+  turboPillText: 'TURBO',
+  turboPillTip: 'Turbo Mode is on — executing without confirmation cards (click to open Settings)',
 });

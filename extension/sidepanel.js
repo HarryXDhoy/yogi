@@ -56,6 +56,7 @@
   let railCollapsed = false;
   let wakeWordState = { enabled: false, state: 'off', error: '' };
   let confettiEnabled = true;
+  let turboMode = false;
   let firstUseGuide = null;
   let tmRowsBuiltKey = '';
   const mountedLiveTaskIds = new Set();
@@ -94,6 +95,7 @@
   const roleChip = document.getElementById('spRoleChip');
   const statusChip = document.getElementById('spStatusChip');
   const statusText = document.getElementById('spStatusText');
+  const turboPill = document.getElementById('spTurboPill');
   const planBtn = document.getElementById('spPlanBtn');
   const historyBtn = document.getElementById('spHistoryBtn');
   const newTaskBtn = document.getElementById('spNewTaskBtn');
@@ -716,6 +718,20 @@
     if (i18n?.formatCredits) return i18n.formatCredits(amount);
     if (i18n?.formatKrw) return i18n.formatKrw(amount);
     return Number(amount || 0).toLocaleString('en-US');
+  }
+
+  function renderTurboPill() {
+    if (!turboPill) return;
+    turboPill.hidden = !turboMode;
+    turboPill.textContent = tSafe('turboPillText', 'TURBO');
+    const tip = tSafe(
+      'turboPillTip',
+      locale === 'en'
+        ? 'Turbo Mode is on — executing without confirmation cards (click to open Settings)'
+        : '터보 모드 켜짐 — 확인 카드 없이 바로 실행 중 (클릭해 설정 열기)',
+    );
+    turboPill.title = tip;
+    turboPill.setAttribute?.('aria-label', tip);
   }
 
   function renderPlanPill() {
@@ -1847,6 +1863,7 @@
     applyActiveCharacterTheme();
     applyStaticStrings();
     renderHeaderCharacter(petState);
+    renderTurboPill();
     renderPlanPill();
     renderTrialBanner();
     renderLegacyUpgradeBanner();
@@ -2799,6 +2816,12 @@
     });
   });
 
+  turboPill?.addEventListener('click', () => {
+    chrome.runtime.sendMessage({ type: 'YOGI_OPEN_SETTINGS', section: 'turbo' }).catch(() => {
+      chrome.runtime.openOptionsPage();
+    });
+  });
+
   planBtn?.addEventListener('click', () => {
     if (accountStatus?.state === 'signed_in' && !accountStatus.isPaid) {
       openUpgradePaywall();
@@ -3097,6 +3120,10 @@
       if (changes.wakeWordEnabled) {
         refreshWakeWordState();
       }
+      if (changes.turboMode) {
+        turboMode = Boolean(changes.turboMode.newValue);
+        renderTurboPill();
+      }
     } else if (area === 'local') {
       if (changes.yogiActiveCustomPet) {
         customPet = changes.yogiActiveCustomPet.newValue || null;
@@ -3154,7 +3181,7 @@
     locale = i18n ? await i18n.getLocale() : 'ko';
     try {
       const [sync, local] = await Promise.all([
-        chrome.storage.sync.get(['theme', 'yogiCharacter', 'confettiEnabled', 'wakeWordEnabled']),
+        chrome.storage.sync.get(['theme', 'yogiCharacter', 'confettiEnabled', 'wakeWordEnabled', 'turboMode']),
         chrome.storage.local.get([
           'yogiActiveCustomPet',
           'yogiLegacyProBannerDismissed',
@@ -3169,6 +3196,7 @@
       character = sync?.yogiCharacter || null;
       confettiEnabled = sync?.confettiEnabled !== false;
       wakeWordState.enabled = Boolean(sync?.wakeWordEnabled);
+      turboMode = Boolean(sync?.turboMode);
       customPet = local?.yogiActiveCustomPet || null;
       legacyUpgradeDismissed = Boolean(local?.yogiLegacyProBannerDismissed);
       cachedPlanIsPaid = Boolean(local?.yogiPlanIsPaid);
@@ -3178,6 +3206,7 @@
     applyActiveCharacterTheme();
     renderRailToggle();
     renderWakeWordBtn();
+    renderTurboPill();
     renderHeaderCharacter('idle');
     await Promise.all([
       refreshActiveTab({ refreshContext: true }),

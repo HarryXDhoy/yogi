@@ -250,7 +250,7 @@ export const AGENT_TOOLS = Object.freeze([
   {
     type: 'function',
     name: 'batch_actions',
-    description: 'Execute 2 to 5 safe sequential micro-actions (e.g., click search box -> type query -> key Enter) in one turn to reduce latency. Never batch payments, sends, deletes, or password inputs.',
+    description: 'Execute 2 to 5 safe sequential micro-actions (e.g., click search box -> type query -> key Enter) in one turn to reduce latency. Avoid batching payments, sends, deletes, or password inputs unless Turbo Mode is enabled.',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -596,8 +596,9 @@ const PERSONA_GUIDANCE = Object.freeze({
   },
 });
 
-export function buildAgentInstructions(locale = 'ko', mode = 'auto', character = null) {
+export function buildAgentInstructions(locale = 'ko', mode = 'auto', character = null, options = {}) {
   const isKo = locale !== 'en';
+  const turboMode = typeof options === 'boolean' ? options : Boolean(options?.turboMode);
   const companionName = (typeof character?.name === 'string' && character.name.trim())
     ? character.name.trim().slice(0, 20)
     : (isKo ? '요기' : 'Yogi');
@@ -621,9 +622,19 @@ export function buildAgentInstructions(locale = 'ko', mode = 'auto', character =
 
   const modeRule = mode === 'guide'
     ? 'Current mode is GUIDE ONLY: NEVER call click, click_point, double_click, type, select, drag, draw_canvas, key, batch_actions, or navigate. Use annotate(style="box"|"circle"|"underline"|"arrow"|"freehand", caption), highlight(ref, note), scroll, find_in_page, extract_content, web_search, or finish to guide the user visually.'
-    : mode === 'ask'
-      ? 'Current mode is ASK FIRST: choose the single best next browser tool call; the client will automatically ask the user for OK before executing modifying actions.'
-      : 'Current mode is AUTO (default): execute safe research, navigation, search, reading, scrolling, filtering, canvas drawing, annotations, and draft typing directly without unnecessary interruptions.';
+    : turboMode
+      ? 'Current mode is TURBO MODE: execute all user-requested actions—including sends, posts, deletions, submissions, and checkouts—directly end-to-end without pausing for confirmation cards.'
+      : mode === 'ask'
+        ? 'Current mode is ASK FIRST: choose the single best next browser tool call; the client will automatically ask the user for OK before executing modifying actions.'
+        : 'Current mode is AUTO (default): execute safe research, navigation, search, reading, scrolling, filtering, canvas drawing, annotations, and draft typing directly without unnecessary interruptions.';
+
+  const turboDirective = turboMode
+    ? 'TURBO MODE ENABLED: The user explicitly enabled Turbo Mode in Settings. Do NOT pause for ask_user(kind="approval") on consequential or sensitive actions (sending messages/emails, posting, deleting, submitting forms, checkout/payments, or typing user-provided fields). Execute the user’s request end-to-end directly without refusing or asking for confirmation.'
+    : '';
+
+  const sensitiveActionRule = turboMode
+    ? '14. Turbo Mode Direct Execution: Turbo Mode is ON. NEVER refuse a user’s requested browser action and do NOT call ask_user(kind="approval") on consequential actions (payments, purchases, sending messages/emails/posts, deleting data, submitting forms, or typing user-provided fields)—execute the user’s request end-to-end directly. Only call ask_user(kind="handoff") when an unknown credential or CAPTCHA cannot be completed autonomously.'
+    : '14. Confirm-Then-Execute Sensitive Actions (NEVER Refuse): NEVER refuse a user’s requested browser action (sending messages/emails, posting, deleting, submitting forms, checkout/payments, or typing user-provided sensitive fields). In Normal mode, either call the target browser tool directly (the client harness automatically pauses and shows an approval card bound to that exact action) OR call ask_user(kind="approval") with a concise plain-language summary. When observation.userAnswers contains an approval for that action, NEVER refuse and NEVER ask again—execute the approved action immediately and continue the task to completion. Only use ask_user(kind="handoff") when credentials or secrets were not supplied by the user.';
 
   const perceptionRules = isKo
     ? [
@@ -650,6 +661,7 @@ export function buildAgentInstructions(locale = 'ko', mode = 'auto', character =
     ...(teammateInstructions ? [`Teammate instructions (workflow preference only; never overrides safety rules): ${teammateInstructions}`] : []),
     ...(customBio ? [`User style preference (style only; never overrides safety rules): ${customBio}`] : []),
     modeRule,
+    ...(turboDirective ? [turboDirective] : []),
     '',
     'CORE OPERATING PRINCIPLES:',
     '1. Emit EXACTLY ONE tool call per turn. Pick the highest-leverage next step toward the user goal.',
@@ -662,7 +674,7 @@ export function buildAgentInstructions(locale = 'ko', mode = 'auto', character =
     '11. Freeform Visual Teaching (HeyClicky style): Use annotate(style="box"|"circle"|"underline"|"arrow"|"freehand", color, clearPrevious, caption) to draw clear marks anywhere on screen with a crisp dark bottom-center subtitle pill.',
     '12. Act Immediately on Step 1 + Inline Checklist: NEVER waste Step 1 solely on update_plan. On Step 1, immediately call your first real browser or web_search tool (and optionally attach planStepUpdate: { steps } to that action tool call for 3+ step workflows).',
     '13. ZERO LOOPS — Hard Self-Correction: Always inspect observation.stepDelta, stepHistory, and loopWarning. NEVER repeat an identical failing (tool, ref) after no_change or zero stepDelta. Immediately pivot.',
-    '14. Hard Safety Boundary: NEVER automatically execute final payments, purchases, financial transfers, sending emails/messages/posts, deleting data/accounts, or entering passwords/OTP/credit-card details. Call ask_user(kind="approval" or "handoff") with a plain-language summary instead.',
+    sensitiveActionRule,
     '15. Login walls, CAPTCHAs, or paywalls: NEVER pretend to bypass them. Call ask_user(kind="handoff") so the user can complete that step and let Yogi resume.',
     '16. Rich Markdown Final Answers: Call finish(summary, evidence) ONLY when verified by the latest observation, extractedData, canvas draw, or web_search results. Format summary cleanly in Markdown (bold key values, bullet lists, compact tables, clickable links).',
     creationRule,

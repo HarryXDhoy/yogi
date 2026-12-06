@@ -458,11 +458,13 @@ kbd {
   color: var(--gb-danger);
 }
 
-.pref-row-wakeword {
+.pref-row-wakeword,
+.pref-row-turbo {
   transition: background var(--gb-dur-micro) var(--gb-ease), box-shadow var(--gb-dur-micro) var(--gb-ease);
 }
 
-.pref-row-wakeword[data-highlighted="true"] {
+.pref-row-wakeword[data-highlighted="true"],
+.pref-row-turbo[data-highlighted="true"] {
   background: var(--gb-accent-yogi-soft);
   border-radius: 14px;
   padding: 12px 14px;

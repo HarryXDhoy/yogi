@@ -470,4 +470,12 @@ globalThis.YogiI18nLocales.ko = Object.freeze({
   studioPetsErrInvalidJson: '펫 설정 파일 형식을 읽지 못했어요.',
   studioPetsErrStorage: '펫을 저장하는 중 문제가 생겼어요. 다시 시도해 주세요.',
   studioPetsErrGeneric: '펫 파일을 불러오지 못했어요.',
+
+  // v2.6 Slice 2: Turbo Mode & Confirm-Then-Execute
+  turboModeLabel: '터보 모드',
+  turboModeHint: '결제·전송·삭제를 포함한 모든 작업을 확인 카드 없이 바로 실행합니다.',
+  turboModeOn: '켜짐 · 확인 없이 바로 실행',
+  turboModeOff: '꺼짐 (기본 · 민감 작업은 확인 후 실행)',
+  turboPillText: 'TURBO',
+  turboPillTip: '터보 모드 켜짐 — 확인 카드 없이 바로 실행 중 (클릭해 설정 열기)',
 });

@@ -19,19 +19,27 @@ const baseObs = {
   ],
 };
 
-test('blocks auto-filling password, OTP, and credit card inputs', () => {
+test('pauses for confirmation on user-provided sensitive inputs and hands off when credentials are empty', () => {
   assert.equal(isSensitiveElement(baseObs.elements[1]), true);
   assert.equal(isSensitiveElement(baseObs.elements[2]), true);
   assert.equal(isSensitiveElement(baseObs.elements[0]), false);
 
+  // Confirm-then-execute when text is provided
   const pwRes = evaluateActionSafety({ tool: 'type', args: { ref: 'e2', text: 'secret' } }, baseObs, 'auto', 'ko');
   assert.equal(pwRes.allowed, false);
-  assert.equal(pwRes.kind, 'handoff');
+  assert.equal(pwRes.kind, 'approval');
   assert.equal(pwRes.reasonCode, 'sensitive_field');
 
   const cardRes = evaluateActionSafety({ tool: 'type', args: { ref: 'e3', text: '4111' } }, baseObs, 'auto', 'en');
   assert.equal(cardRes.allowed, false);
-  assert.equal(cardRes.kind, 'handoff');
+  assert.equal(cardRes.kind, 'approval');
+  assert.equal(cardRes.reasonCode, 'sensitive_field');
+
+  // Handoff when text is empty / credentials unknown
+  const emptyPwRes = evaluateActionSafety({ tool: 'type', args: { ref: 'e2', text: '' } }, baseObs, 'auto', 'ko');
+  assert.equal(emptyPwRes.allowed, false);
+  assert.equal(emptyPwRes.kind, 'handoff');
+  assert.equal(emptyPwRes.reasonCode, 'sensitive_field');
 });
 
 test('blocks auto-clicking payment, send, and delete controls and asks for OK', () => {

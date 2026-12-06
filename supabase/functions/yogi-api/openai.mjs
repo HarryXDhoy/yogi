@@ -140,7 +140,8 @@ export function estimateInputTokensLocal(basePayload) {
   return Math.max(1, Math.ceil(textBytes / 1.8) + imageTokens + 512);
 }
 
-function buildResponsesInput(observation, screenshot, config) {
+function buildResponsesInput(observation, screenshot, config, { turboMode = false } = {}) {
+  const effectiveTurbo = Boolean(turboMode || observation?.turboMode);
   const content = [{ type: 'input_text', text: JSON.stringify(observation) }];
   if (screenshot && config.vision) {
     content.push({
@@ -151,7 +152,7 @@ function buildResponsesInput(observation, screenshot, config) {
   }
   return {
     model: config.model,
-    instructions: buildAgentInstructions(observation.locale, observation.mode, observation.character || null),
+    instructions: buildAgentInstructions(observation.locale, observation.mode, observation.character || null, { turboMode: effectiveTurbo }),
     input: [{ role: 'user', content }],
     tools: AGENT_TOOLS,
     tool_choice: 'required',
@@ -226,8 +227,8 @@ async function postOpenAI(send, url, apiKey, payload, { signal, counting = false
   }
 }
 
-export async function countAndBoundStep({ env, send, config, observation, screenshot, availableMicroKrw, signal }) {
-  const basePayload = buildResponsesInput(observation, screenshot, config);
+export async function countAndBoundStep({ env, send, config, observation, screenshot, turboMode = false, availableMicroKrw, signal }) {
+  const basePayload = buildResponsesInput(observation, screenshot, config, { turboMode });
   const minCost = reserveCostMicro(env, config.model, 1, PRESERVED_PRICING.MIN_OUTPUT_TOKENS);
   if (minCost > availableMicroKrw) {
     throw problem(429, 'monthly_limit', '남은 크레딧으로 이번 단계를 진행하기 어려워요. 추가 요금 없이 멈췄어요.', {
@@ -356,8 +357,8 @@ export function extractToolAction(reply) {
   throw problem(502, 'invalid', 'AI 응답에서 실행할 행동을 찾지 못했어요.');
 }
 
-export async function runAgentStep({ env, send, config, observation, screenshot, counted, billing, signal }) {
-  const basePayload = counted?.basePayload || buildResponsesInput(observation, screenshot, config);
+export async function runAgentStep({ env, send, config, observation, screenshot, turboMode = false, counted, billing, signal }) {
+  const basePayload = counted?.basePayload || buildResponsesInput(observation, screenshot, config, { turboMode });
   const maxOutputTokens = counted?.maxOutputTokens || PRESERVED_PRICING.MAX_OUTPUT_TOKENS;
   const requestBody = {
     ...basePayload,

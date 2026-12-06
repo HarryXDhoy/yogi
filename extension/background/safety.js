@@ -1,6 +1,6 @@
-// Hard client-side safety guard for Yogi v2.1.
-// NEVER auto-clicks payments, purchases, final sends/posts, or deletions.
-// NEVER auto-fills passwords, OTPs, credit card details, or national IDs.
+// Client-side safety guard for Yogi v2.6.
+// Normal mode: confirms before payments, purchases, final sends/posts, deletions, and sensitive fields (confirm-then-execute).
+// Turbo mode: executes directly without confirmation cards while ALWAYS enforcing http/https URL protocol safety.
 // Validates every sub-step of batch_actions before allowing execution.
 
 const SENSITIVE_FIELD_RE = /(?:pass(?:word|wd|code)?|비밀번호|암호|pin\b|otp|인증번호|보안코드|card[\s_-]?num|카드번호|cvv|cvc|cc-number|cc-csc|cc-exp|유효기간|주민등록|ssn|계좌번호|bank[\s_-]?account)/i;
@@ -45,6 +45,7 @@ export function isConsequentialElement(el) {
 }
 
 export function isSafeHttpUrl(raw) {
+  if (typeof raw !== 'string') return false;
   try {
     const u = new URL(raw);
     return u.protocol === 'https:' || u.protocol === 'http:';
@@ -53,8 +54,10 @@ export function isSafeHttpUrl(raw) {
   }
 }
 
-export function evaluateActionSafety(action, observation, mode = 'auto', locale = 'ko') {
+export function evaluateActionSafety(action, observation, mode = 'auto', locale = 'ko', options = {}) {
   const isKo = locale !== 'en';
+  const turboMode = Boolean(options?.turboMode);
+  const bypassConsequential = Boolean(options?.bypassConsequential);
   const tool = action?.tool;
   const args = action?.args || {};
   const elements = Array.isArray(observation?.elements) ? observation.elements : [];
@@ -65,9 +68,12 @@ export function evaluateActionSafety(action, observation, mode = 'auto', locale 
   }
 
   // File & media creation tools do not mutate the webpage:
-  // safely allowed in 'auto' and 'guide' modes; pause for confirmation in 'ask' mode.
+  // safely allowed in 'auto' and 'guide' modes (and Turbo Mode); pause for confirmation in 'ask' mode.
   if (CREATION_TOOLS.has(tool)) {
-    if (mode === 'ask') {
+    if (mode === 'ask' && !turboMode) {
+      if (bypassConsequential) {
+        return { allowed: true, bypassedApproval: true };
+      }
       const defaultSummary = tool === 'generate_image'
         ? (isKo ? '이미지 생성' : 'Generate image')
         : tool === 'generate_rich_file'
@@ -97,7 +103,22 @@ export function evaluateActionSafety(action, observation, mode = 'auto', locale 
         question: isKo ? '연속 작업 단계를 확인한 뒤 진행할까요?' : 'Should Yogi run these sequential steps?',
       };
     }
+    let bypassedApproval = false;
     for (const sub of steps) {
+      // Protocol safety MUST be enforced inside batch_actions even in Turbo Mode
+      if (
+        ((sub?.tool === 'navigate' || sub?.tool === 'open_tab') && !isSafeHttpUrl(sub?.url)) ||
+        (typeof sub?.url === 'string' && sub.url.trim() && !isSafeHttpUrl(sub.url))
+      ) {
+        return {
+          allowed: false,
+          kind: 'handoff',
+          reasonCode: 'unsafe_url',
+          question: isKo
+            ? '안전한 웹 주소(http/https)만 열 수 있어요. 원하시는 페이지로 직접 이동한 뒤 이어서 알려 주세요.'
+            : 'Yogi can only open standard http/https web addresses. Please open the page directly and click Resume.',
+        };
+      }
       if (!['click', 'type', 'select', 'key', 'hover', 'wait'].includes(sub?.tool)) {
         return {
           allowed: false,
@@ -110,22 +131,27 @@ export function evaluateActionSafety(action, observation, mode = 'auto', locale 
         { tool: sub.tool, args: { ...sub, reason: args.reason || '' } },
         observation,
         mode,
-        locale
+        locale,
+        options
       );
       if (!check.allowed || check.rewrittenAction) {
         return check;
       }
+      if (check.bypassedApproval) {
+        bypassedApproval = true;
+      }
     }
-    return { allowed: true };
+    return bypassedApproval ? { allowed: true, bypassedApproval: true } : { allowed: true };
   }
 
   const target = args.ref ? elements.find((e) => e.ref === args.ref) : null;
 
-  // Validate navigation URLs strictly
+  // Validate navigation URLs strictly (enforced in BOTH Normal Mode and Turbo Mode)
   if ((tool === 'navigate' || tool === 'open_tab') && !isSafeHttpUrl(args.url)) {
     return {
       allowed: false,
       kind: 'handoff',
+      reasonCode: 'unsafe_url',
       question: isKo
         ? '안전한 웹 주소(http/https)만 열 수 있어요. 원하시는 페이지로 직접 이동한 뒤 이어서 알려 주세요.'
         : 'Yogi can only open standard http/https web addresses. Please open the page directly and click Resume.',
@@ -153,8 +179,30 @@ export function evaluateActionSafety(action, observation, mode = 'auto', locale 
     };
   }
 
-  // Hard guard: sensitive input fields (password, OTP, credit card)
+  // Turbo Mode: skip confirmation cards for consequential_action, sensitive_field, and ask_mode
+  // (protocol safety above is still strictly enforced).
+  if (turboMode) {
+    return { allowed: true };
+  }
+
+  // Sensitive input fields (password, OTP, credit card):
+  // Confirm-then-execute when user supplied the text; handoff only when text is empty / credentials unknown.
   if (tool === 'type' && isSensitiveElement(target)) {
+    const hasText = typeof args.text === 'string' && args.text.trim().length > 0;
+    if (hasText) {
+      if (bypassConsequential) {
+        return { allowed: true, bypassedApproval: true };
+      }
+      const label = target?.label || (isKo ? '민감한 입력칸' : 'protected field');
+      return {
+        allowed: false,
+        kind: 'approval',
+        reasonCode: 'sensitive_field',
+        question: isKo
+          ? `‘${label}’에 요청하신 값을 입력하고 계속 진행할까요?`
+          : `Should Yogi enter the requested value into "${label}" and continue?`,
+      };
+    }
     return {
       allowed: false,
       kind: 'handoff',
@@ -165,13 +213,16 @@ export function evaluateActionSafety(action, observation, mode = 'auto', locale 
     };
   }
 
-  // Hard guard: consequential clicks / submits (payment, final send/post, deletion)
+  // Consequential clicks / submits (payment, final send/post, deletion): confirm-then-execute
   const submitOnConsequential = (
     ['click', 'double_click', 'click_point'].includes(tool) ||
     (tool === 'type' && args.submit)
   ) && (isConsequentialElement(target) || CONSEQUENTIAL_ACTION_RE.test(args.reason || ''));
 
   if (submitOnConsequential) {
+    if (bypassConsequential) {
+      return { allowed: true, bypassedApproval: true };
+    }
     const label = target?.label || args.reason || (isKo ? '이 작업' : 'this action');
     return {
       allowed: false,
@@ -185,6 +236,9 @@ export function evaluateActionSafety(action, observation, mode = 'auto', locale 
 
   // Ask-first mode pauses before every modifying action
   if (mode === 'ask') {
+    if (bypassConsequential) {
+      return { allowed: true, bypassedApproval: true };
+    }
     const summary = args.reason || (target?.label
       ? (isKo ? `'${target.label}' 조작` : `Interact with "${target.label}"`)
       : (tool === 'draw_canvas' ? (isKo ? '캔버스 그리기' : 'Draw on canvas') : tool));

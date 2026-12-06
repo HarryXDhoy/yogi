@@ -11,6 +11,7 @@
   let activeCharColor = '#885cf5';
   let wakeWordState = { enabled: false, state: 'off', error: '' };
   let confettiEnabled = true;
+  let turboMode = false;
   let toastTimer = null;
   let highlightTimer = null;
   let studioCtrl = null;
@@ -54,6 +55,9 @@
   const wakeWordStatusLabel = document.getElementById('wakeWordStatusLabel');
   const confettiToggle = document.getElementById('confettiToggle');
   const confettiStatusLabel = document.getElementById('confettiStatusLabel');
+  const turboRow = document.getElementById('turbo');
+  const turboModeToggle = document.getElementById('turboModeToggle');
+  const turboModeStatusLabel = document.getElementById('turboModeStatusLabel');
   const currBtns = [...document.querySelectorAll('[data-curr-val]')];
   const intBtns = [...document.querySelectorAll('[data-int-val]')];
   const cornerBtns = [...document.querySelectorAll('[data-corner-val]')];
@@ -72,6 +76,13 @@
     confettiLabel: ['작업 완료 축하 효과 (Confetti)', 'Task completion confetti'],
     confettiOn: ['켜짐', 'On'],
     confettiOff: ['꺼짐', 'Off'],
+    turboModeLabel: ['터보 모드', 'Turbo Mode'],
+    turboModeHint: [
+      '결제·전송·삭제를 포함한 모든 작업을 확인 카드 없이 바로 실행합니다.',
+      'Execute every action—including sends, deletions, and checkouts—without confirmation cards.',
+    ],
+    turboModeOn: ['켜짐 · 확인 없이 바로 실행', 'On · Executing without confirmation cards'],
+    turboModeOff: ['꺼짐 (기본 · 민감 작업은 확인 후 실행)', 'Off (Default · Confirm before sensitive actions)'],
     websiteBtn: ['요기 홈페이지', 'Yogi Website'],
     billingPortalBtn: ['구독 관리 포털 열기', 'Open billing portal'],
     billingPortalOpening: ['구독 관리 페이지 여는 중...', 'Opening billing portal...'],
@@ -175,6 +186,14 @@
     if (!confettiStatusLabel) return;
     confettiStatusLabel.dataset.state = confettiEnabled ? 'on' : 'off';
     confettiStatusLabel.textContent = confettiEnabled ? t('confettiOn') : t('confettiOff');
+  }
+
+  function renderTurboModeStatus(enabled = turboMode) {
+    turboMode = Boolean(enabled);
+    if (turboModeToggle) turboModeToggle.checked = turboMode;
+    if (!turboModeStatusLabel) return;
+    turboModeStatusLabel.dataset.state = turboMode ? 'on' : 'off';
+    turboModeStatusLabel.textContent = turboMode ? t('turboModeOn') : t('turboModeOff');
   }
 
   function renderPrices() {
@@ -281,6 +300,7 @@
     renderPrices();
     renderWakeWordStatus();
     renderConfettiStatus();
+    renderTurboModeStatus();
     if (currentStatus) renderAccount(currentStatus);
     studioCtrl?.update({ locale });
   }
@@ -693,6 +713,13 @@
     flashSaved();
   });
 
+  turboModeToggle?.addEventListener('change', async () => {
+    const enable = Boolean(turboModeToggle.checked);
+    renderTurboModeStatus(enable);
+    await chrome.storage.sync.set({ turboMode: enable }).catch(() => {});
+    flashSaved();
+  });
+
   cornerBtns.forEach((btn) => {
     btn.addEventListener('click', async () => {
       const enable = btn.dataset.cornerVal === 'on';
@@ -774,6 +801,9 @@
     if (changes.wakeWordEnabled && changes.wakeWordEnabled.newValue !== undefined) {
       renderWakeWordStatus({ enabled: Boolean(changes.wakeWordEnabled.newValue) });
     }
+    if (changes.turboMode && changes.turboMode.newValue !== undefined) {
+      renderTurboModeStatus(Boolean(changes.turboMode.newValue));
+    }
   });
 
   try {
@@ -795,6 +825,15 @@
         clearTimeout(highlightTimer);
         highlightTimer = setTimeout(() => { delete target.dataset.highlighted; }, 3200);
       }
+    } else if (location.hash === '#turbo' || sectionParam === 'turbo') {
+      const target = turboRow || document.getElementById('turboModeSection');
+      target?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+      if (target) {
+        target.dataset.highlighted = 'true';
+        clearTimeout(highlightTimer);
+        highlightTimer = setTimeout(() => { delete target.dataset.highlighted; }, 3200);
+      }
+      turboModeToggle?.focus?.();
     } else if (location.hash === '#character-studio') {
       document.getElementById('character-studio')?.scrollIntoView?.({ behavior: 'smooth' });
     }
@@ -814,6 +853,7 @@
           'yogiCharacter',
           'wakeWordEnabled',
           'confettiEnabled',
+          'turboMode',
         ]),
         chrome.storage.local.get(['yogiLegacyProBannerDismissed']),
       ]);
@@ -827,6 +867,7 @@
       applyCornerLauncher(prefs?.cornerLauncherEnabled !== false);
       applySubtitles(prefs?.subtitlesEnabled !== false);
       renderConfettiStatus(prefs?.confettiEnabled !== false);
+      renderTurboModeStatus(Boolean(prefs?.turboMode));
       renderWakeWordStatus({
         enabled: Boolean(prefs?.wakeWordEnabled),
         state: prefs?.wakeWordEnabled ? 'listening' : 'off',

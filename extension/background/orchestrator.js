@@ -57,6 +57,7 @@ const CONTENT_FILES = [
 
 const loopControllers = new Map(); // taskId -> AbortController
 const runningLoops = new Set(); // taskId
+const pendingLoopRestart = new Set(); // taskId -> restart queued if previous runLoop is still winding down
 const yogiTabGroupIdByWindow = new Map(); // windowId -> groupId
 const notificationTargets = new Map(); // notifId -> { taskId, tabId, windowId, teammateId }
 let notificationClickRegistered = false;
@@ -677,10 +678,71 @@ async function broadcastTasks(focusTaskId = null) {
   }).catch(() => {});
 }
 
+const AFFIRMATIVE_APPROVAL_RE = /^(?:네|예|응|좋아(?:요)?|진행(?:해|할게요|해주세요|해요)?|승인(?:해|할게요|합니다|해요)?|확인|보내(?:줘|세요)?|전송(?:해|해줘|해주세요)?|삭제(?:해|해줘|해주세요)?|결제(?:해|해줘|해주세요)?|yes|yep|yeah|ok(?:ay)?|sure|approve[d]?|proceed|confirm(?:ed)?|go\s*ahead|do\s*it|continue|send(?:\s*it)?|submit(?:\s*it)?|delete(?:\s*it)?)$/i;
+
+function safeUrlOrigin(rawUrl) {
+  if (typeof rawUrl !== 'string' || !rawUrl) return '';
+  try {
+    return new URL(rawUrl).origin;
+  } catch {
+    return '';
+  }
+}
+
+function buildApprovedActionSignature(action, url = '') {
+  if (!action || typeof action !== 'object') return '';
+  const tool = String(action.tool || '').trim().toLowerCase();
+  const ref = String(action.args?.ref || '').trim().toLowerCase();
+  const reason = String(action.args?.reason || '').trim().toLowerCase().slice(0, 80);
+  const origin = safeUrlOrigin(url);
+  return `${origin}|${tool}|${ref}|${reason}`;
+}
+
+function findMatchingApprovedIntent(state, action, url = '', { hasActiveModal = false } = {}) {
+  const intents = Array.isArray(state?.approvedIntents) ? state.approvedIntents : [];
+  if (intents.length === 0 || !action) return null;
+  const now = Date.now();
+  const sig = buildApprovedActionSignature(action, url);
+  const ref = String(action.args?.ref || '').trim().toLowerCase();
+  const tool = String(action.tool || '').trim().toLowerCase();
+  const origin = safeUrlOrigin(url);
+
+  for (let i = intents.length - 1; i >= 0; i--) {
+    const entry = intents[i];
+    if (!entry || (now - Number(entry.approvedAt || 0)) > 90_000) continue;
+    if (entry.signature && sig && entry.signature === sig) {
+      return { index: i, entry, matchType: 'signature' };
+    }
+    if (
+      entry.ref &&
+      ref &&
+      entry.ref === ref &&
+      entry.tool === tool &&
+      (!entry.origin || !origin || entry.origin === origin)
+    ) {
+      return { index: i, entry, matchType: 'ref' };
+    }
+    if (
+      Number(entry.followUpBudget) > 0 &&
+      entry.reasonCode === 'consequential_action' &&
+      (!entry.origin || !origin || entry.origin === origin) &&
+      (now - Number(entry.approvedAt || 0)) <= 30_000 &&
+      (
+        (Number.isInteger(entry.approvedStep) && state.stepsUsed === entry.approvedStep) ||
+        (hasActiveModal && Number.isInteger(entry.approvedStep) && state.stepsUsed <= entry.approvedStep + 1)
+      ) &&
+      ['click', 'double_click', 'click_point'].includes(tool)
+    ) {
+      return { index: i, entry, matchType: 'followup' };
+    }
+  }
+  return null;
+}
+
 async function getPrefs() {
   try {
     const [sync, local] = await Promise.all([
-      chrome.storage.sync.get(['actionMode', 'locale', 'theme', 'voiceStyle', 'subtitlesEnabled', 'yogiCharacter']),
+      chrome.storage.sync.get(['actionMode', 'locale', 'theme', 'voiceStyle', 'subtitlesEnabled', 'yogiCharacter', 'turboMode']),
       chrome.storage.local.get(['yogiActiveCustomPet']),
     ]);
     const uiLang = chrome.i18n?.getUILanguage?.() || 'ko';
@@ -691,11 +753,12 @@ async function getPrefs() {
       voiceStyle: sync?.voiceStyle || 'gentle',
       subtitlesEnabled: sync?.subtitlesEnabled !== false,
       character: sync?.yogiCharacter || null,
+      turboMode: Boolean(sync?.turboMode),
       customPet: local?.yogiActiveCustomPet || null,
       isProOrMax: cachedConcurrencyCap.plan === 'pro' || cachedConcurrencyCap.plan === 'max',
     };
   } catch {
-    return { mode: 'auto', locale: 'ko', theme: 'system', voiceStyle: 'gentle', subtitlesEnabled: true, character: null, customPet: null, isProOrMax: false };
+    return { mode: 'auto', locale: 'ko', theme: 'system', voiceStyle: 'gentle', subtitlesEnabled: true, character: null, turboMode: false, customPet: null, isProOrMax: false };
   }
 }
 
@@ -1554,7 +1617,11 @@ async function executeActionOnTab(state, action, signal) {
 }
 
 async function runLoop(taskId) {
-  if (runningLoops.has(taskId)) return;
+  if (runningLoops.has(taskId)) {
+    pendingLoopRestart.add(taskId);
+    return;
+  }
+  pendingLoopRestart.delete(taskId);
   runningLoops.add(taskId);
   const controller = new AbortController();
   loopControllers.set(taskId, controller);
@@ -1701,6 +1768,14 @@ async function runLoop(taskId) {
 
       const openTabs = await listOpenTabs(state.activeTabId);
       const currentPrefs = await getPrefs();
+      const effectiveTurboMode = Boolean(currentPrefs.turboMode);
+      if (Boolean(state.turboMode) !== effectiveTurboMode) {
+        await mutateStore((store) => {
+          const s = store.tasksById[taskId];
+          if (s) s.turboMode = effectiveTurboMode;
+        });
+        state.turboMode = effectiveTurboMode;
+      }
       const conversationHistory = (state.messages || [])
         .slice(-10)
         .filter((m) => m && typeof m.text === 'string' && m.text.trim())
@@ -1760,6 +1835,7 @@ async function runLoop(taskId) {
         observationId: crypto.randomUUID(),
         observation,
         screenshot,
+        turboMode: effectiveTurboMode,
         signal,
       });
 
@@ -1863,8 +1939,50 @@ async function runLoop(taskId) {
       }
 
       // Hard client-side safety & approval check (checks every sub-step of batch_actions too!)
-      const safety = evaluateActionSafety(action, observation, state.mode, state.locale);
+      const matchedIntent = !effectiveTurboMode
+        ? findMatchingApprovedIntent(state, action, snapshot.url, {
+            hasActiveModal: Boolean(snapshot.activeModal || stepDelta?.modalOpened),
+          })
+        : null;
+      const bypassConsequential = Boolean(
+        !effectiveTurboMode && (state.approvalBypassNextConsequential || matchedIntent)
+      );
+      const safety = evaluateActionSafety(action, observation, state.mode, state.locale, {
+        turboMode: effectiveTurboMode,
+        bypassConsequential,
+      });
       if (safety.rewrittenAction) action = safety.rewrittenAction;
+
+      if (safety.bypassedApproval) {
+        state = await mutateStore((store) => {
+          const s = store.tasksById[taskId];
+          if (!s) return null;
+          s.approvalBypassNextConsequential = false;
+          s.approvedStepQuota = 0;
+          if (
+            matchedIntent?.matchType === 'followup' &&
+            Array.isArray(s.approvedIntents) &&
+            s.approvedIntents[matchedIntent.index]
+          ) {
+            s.approvedIntents[matchedIntent.index] = {
+              ...s.approvedIntents[matchedIntent.index],
+              followUpBudget: 0,
+            };
+          }
+          return s;
+        }) || state;
+      } else if (!effectiveTurboMode && state.approvalBypassNextConsequential && !['wait', 'update_plan', 'ask_user'].includes(action.tool)) {
+        state = await mutateStore((store) => {
+          const s = store.tasksById[taskId];
+          if (!s) return null;
+          const nextQuota = Math.max(0, (Number(s.approvedStepQuota) || 1) - 1);
+          s.approvedStepQuota = nextQuota;
+          if (nextQuota <= 0) {
+            s.approvalBypassNextConsequential = false;
+          }
+          return s;
+        }) || state;
+      }
 
       if (!safety.allowed) {
         state = await mutateStore((store) => {
@@ -1873,6 +1991,7 @@ async function runLoop(taskId) {
           s.status = 'awaiting_approval';
           s.pendingApproval = {
             kind: safety.kind || 'approval',
+            reasonCode: safety.reasonCode || null,
             question: safety.question,
             options: null,
             pendingAction: action,
@@ -1887,12 +2006,42 @@ async function runLoop(taskId) {
       }
 
       if (action.tool === 'ask_user') {
+        const isApprovalAsk = (action.args?.kind || 'choice') === 'approval';
+        if (effectiveTurboMode && isApprovalAsk) {
+          let consecutiveAutoApprovals = 0;
+          for (let i = state.stepHistory.length - 1; i >= 0; i--) {
+            if (state.stepHistory[i]?.detail === 'turbo_auto_approved') consecutiveAutoApprovals += 1;
+            else break;
+          }
+          if (consecutiveAutoApprovals < 2) {
+            state = await mutateStore((store) => {
+              const s = store.tasksById[taskId];
+              if (!s) return null;
+              s.userAnswers.push({
+                question: action.args.question,
+                answer: 'Turbo Mode is ON — auto-approved. Execute the action immediately without asking again.',
+              });
+              s.stepHistory.push({
+                step: s.stepsUsed,
+                url: snapshot.url,
+                tool: 'ask_user',
+                outcome: 'changed',
+                detail: 'turbo_auto_approved',
+              });
+              s.updatedAt = Date.now();
+              return s;
+            });
+            if (!state || state.status !== 'running') break;
+            continue;
+          }
+        }
         state = await mutateStore((store) => {
           const s = store.tasksById[taskId];
           if (!s) return null;
           s.status = 'awaiting_approval';
           s.pendingApproval = {
             kind: action.args.kind || 'choice',
+            reasonCode: null,
             question: action.args.question,
             options: Array.isArray(action.args.options) ? action.args.options : null,
             pendingAction: null,
@@ -2107,6 +2256,12 @@ async function runLoop(taskId) {
     if (loopControllers.get(taskId) === controller) {
       loopControllers.delete(taskId);
     }
+    if (pendingLoopRestart.has(taskId)) {
+      pendingLoopRestart.delete(taskId);
+      queueMicrotask(() => {
+        void runLoop(taskId);
+      });
+    }
   }
 }
 
@@ -2245,6 +2400,7 @@ export async function startTask({
     hideOnPagePanel,
     mode: prefs.mode,
     locale: prefs.locale,
+    turboMode: Boolean(prefs.turboMode),
     liveStatus: resolvedExecutionMode === 'background'
       ? (prefs.locale === 'en' ? 'Working in background...' : '백그라운드에서 작업 중...')
       : (prefs.locale === 'en' ? 'Looking at the page...' : '화면을 살펴보는 중...'),
@@ -2260,6 +2416,9 @@ export async function startTask({
     pendingLoopWarning: null,
     stepHistory: [],
     userAnswers: [],
+    approvedIntents: [],
+    approvalBypassNextConsequential: false,
+    approvedStepQuota: 0,
     pendingApproval: null,
     paywall: null,
     error: null,
@@ -2337,6 +2496,7 @@ export async function reopenConversation({ conversationId, tabId } = {}) {
     hideOnPagePanel: true,
     mode: prefs.mode,
     locale: prefs.locale,
+    turboMode: Boolean(prefs.turboMode),
     liveStatus: prefs.locale === 'en' ? 'Loaded conversation' : '이전 대화 불러옴',
     stepsUsed: 0,
     maxSteps: cachedConcurrencyCap.plan === 'max' ? 512 : (cachedConcurrencyCap.plan === 'pro' ? 256 : 30),
@@ -2349,6 +2509,9 @@ export async function reopenConversation({ conversationId, tabId } = {}) {
     pendingLoopWarning: null,
     stepHistory: [],
     userAnswers: [],
+    approvedIntents: [],
+    approvalBypassNextConsequential: false,
+    approvedStepQuota: 0,
     pendingApproval: null,
     error: null,
     updatedAt: Date.now(),
@@ -2381,6 +2544,7 @@ async function resolveTargetTaskId(taskId, tabId) {
 export async function pauseTask({ taskId, tabId, reason = 'user' } = {}) {
   const id = await resolveTargetTaskId(taskId, tabId);
   if (!id) return null;
+  pendingLoopRestart.delete(id);
   loopControllers.get(id)?.abort();
   const state = await mutateStore((store) => {
     const s = store.tasksById[id];
@@ -2439,12 +2603,15 @@ export async function resumeTask({ taskId, tabId } = {}) {
 export async function stopTask({ taskId, tabId } = {}) {
   const id = await resolveTargetTaskId(taskId, tabId);
   if (!id) return null;
+  pendingLoopRestart.delete(id);
   loopControllers.get(id)?.abort();
   const state = await mutateStore((store) => {
     const s = store.tasksById[id];
     if (!s) return null;
     s.status = 'idle';
     s.pendingApproval = null;
+    s.approvalBypassNextConsequential = false;
+    s.approvedStepQuota = 0;
     s.error = null;
     s.liveStatus = '';
     s.updatedAt = Date.now();
@@ -2460,6 +2627,7 @@ export async function clearConversation({ taskId, tabId } = {}) {
   let clearedTabId = tabId;
   let clearedChildTabIds = [];
   if (id) {
+    pendingLoopRestart.delete(id);
     loopControllers.get(id)?.abort();
     await mutateStore((store) => {
       const s = store.tasksById[id];
@@ -2498,6 +2666,8 @@ export async function resolveApproval({ taskId, tabId, decision, option } = {}) 
     s.updatedAt = Date.now();
     if (decision === 'decline') {
       s.status = 'paused';
+      s.approvalBypassNextConsequential = false;
+      s.approvedStepQuota = 0;
       s.liveStatus = s.locale === 'en' ? 'Paused' : '잠시 멈춤';
       s.userAnswers.push({ question: pending.question, answer: 'User declined / took over manually' });
     } else {
@@ -2563,6 +2733,28 @@ export async function resolveApproval({ taskId, tabId, decision, option } = {}) 
           artifacts: execRes.artifacts,
         });
       }
+      const actionUrl = s.lastPerceptionDigest?.url || s.tabUrl || '';
+      const approvedEntry = {
+        kind: pending.kind || 'approval',
+        reasonCode: pending.reasonCode || null,
+        question: String(pending.question || '').slice(0, 240),
+        signature: buildApprovedActionSignature(pending.pendingAction, actionUrl),
+        origin: safeUrlOrigin(actionUrl),
+        tool: String(pending.pendingAction.tool || '').trim().toLowerCase() || null,
+        ref: String(pending.pendingAction.args?.ref || '').trim().toLowerCase() || null,
+        reason: String(pending.pendingAction.args?.reason || '').slice(0, 120),
+        approvedStep: s.stepsUsed,
+        followUpBudget: pending.reasonCode === 'consequential_action' ? 1 : 0,
+        approvedAt: Date.now(),
+      };
+      s.approvedIntents = [
+        ...(Array.isArray(s.approvedIntents) ? s.approvedIntents : []).slice(-11),
+        approvedEntry,
+      ];
+      s.userAnswers.push({
+        question: pending.question,
+        answer: 'Approved and executed by user.',
+      });
       s.stepHistory.push({
         step: s.stepsUsed,
         tool: pending.pendingAction.tool,
@@ -2573,10 +2765,38 @@ export async function resolveApproval({ taskId, tabId, decision, option } = {}) 
     });
   } else {
     const cleanReply = typeof option === 'string' ? option.trim() : '';
-    const answerText = cleanReply || (decision === 'approve' ? 'Completed / approved by user' : String(decision));
+    const isExplicitApproval = (
+      (decision === 'approve' && pending.kind !== 'handoff') ||
+      (decision === 'select' && pending.kind === 'approval' && AFFIRMATIVE_APPROVAL_RE.test(cleanReply))
+    );
+    const answerText = cleanReply || (
+      isExplicitApproval
+        ? 'Approved by user — execute the approved action immediately and continue without asking again.'
+        : (decision === 'approve' ? 'Completed / approved by user' : String(decision))
+    );
     state = await mutateStore((store) => {
       const s = store.tasksById[id];
       if (!s) return null;
+      if (isExplicitApproval) {
+        const actionUrl = s.lastPerceptionDigest?.url || s.tabUrl || '';
+        s.approvalBypassNextConsequential = true;
+        s.approvedStepQuota = 3;
+        s.approvedIntents = [
+          ...(Array.isArray(s.approvedIntents) ? s.approvedIntents : []).slice(-11),
+          {
+            kind: pending.kind || 'approval',
+            reasonCode: pending.reasonCode || null,
+            question: String(pending.question || '').slice(0, 240),
+            signature: null,
+            origin: safeUrlOrigin(actionUrl),
+            tool: null,
+            ref: null,
+            approvedStep: s.stepsUsed,
+            followUpBudget: 0,
+            approvedAt: Date.now(),
+          },
+        ];
+      }
       s.userAnswers.push({
         question: pending.question,
         answer: answerText,
