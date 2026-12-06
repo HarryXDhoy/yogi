@@ -203,12 +203,16 @@
       }
     }
 
-    async function saveCharacter() {
+    async function saveCharacter({ broadcast = false, preserveLocalPet = true } = {}) {
       const normalized = R.normalizeCharacter(character, { isProOrMax: paid });
       character = normalized;
       try {
         await global.chrome?.storage?.sync?.set({ yogiCharacter: normalized });
-        await global.chrome?.storage?.local?.set({ yogiPlanIsPaid: paid });
+        const localPatch = { yogiPlanIsPaid: paid };
+        if (paid && normalized.useCustomPet && activePet?.dataUrl) {
+          localPatch.yogiActiveCustomPet = activePet;
+        }
+        await global.chrome?.storage?.local?.set(localPatch);
         if (normalized.name) {
           global.chrome?.runtime?.sendMessage({
             type: 'YOGI_PROFILE_UPDATE',
@@ -216,6 +220,9 @@
           }).catch(() => {});
         }
       } catch {}
+      if (broadcast) {
+        notifyCustomPetSync(normalized, { preserveLocalPet });
+      }
       onSaved?.(normalized);
       notifyColorPreview(normalized.color);
       renderPreviewOnly();
@@ -392,7 +399,7 @@
         b.addEventListener('click', () => {
           character.useCustomPet = false;
           character.shape = id;
-          saveCharacter();
+          saveCharacter({ broadcast: true, preserveLocalPet: true });
           render();
         });
         shapeRow.appendChild(b);
@@ -423,7 +430,7 @@
           character.useCustomPet = false;
           character.color = hex;
           notifyColorPreview(hex);
-          saveCharacter();
+          saveCharacter({ broadcast: true, preserveLocalPet: true });
           render();
         });
         colorRow.appendChild(b);
@@ -444,7 +451,7 @@
           character.useCustomPet = false;
           character.color = e.target.value;
           notifyColorPreview(character.color);
-          saveCharacter();
+          saveCharacter({ broadcast: true, preserveLocalPet: true });
         });
       }
       colorRow.appendChild(hexWrap);
@@ -463,7 +470,7 @@
         b.addEventListener('click', () => {
           character.useCustomPet = false;
           character.eyes = id;
-          saveCharacter();
+          saveCharacter({ broadcast: true, preserveLocalPet: true });
           render();
         });
         eyesRow.appendChild(b);
@@ -495,7 +502,7 @@
           }
           character.useCustomPet = false;
           character.accessory = id;
-          saveCharacter();
+          saveCharacter({ broadcast: true, preserveLocalPet: true });
           render();
         });
         accRow.appendChild(b);
@@ -569,10 +576,11 @@
           render();
           const savedPet = await Loader.savePetToStore(pet);
           activePet = savedPet || pet;
+          character.useCustomPet = true;
+          character.customPetId = activePet.id || pet.id;
           storedPets = await Loader.listStoredPets();
-          await saveCharacter();
-          notifyCustomPetSync(character, { preserveLocalPet: false });
-          renderPreviewOnly();
+          await saveCharacter({ broadcast: true, preserveLocalPet: false });
+          render();
         } catch (err) {
           uploadError = formatPetUploadError(err);
           render();
@@ -671,8 +679,10 @@
             try {
               const saved = await Loader?.setActivePet(pet);
               if (saved) activePet = saved;
-              await saveCharacter();
-              notifyCustomPetSync(character, { preserveLocalPet: false });
+              character.useCustomPet = true;
+              character.customPetId = activePet.id || pet.id;
+              await saveCharacter({ broadcast: true, preserveLocalPet: false });
+              render();
             } catch (err) {
               uploadError = formatPetUploadError(err);
               render();

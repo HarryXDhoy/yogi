@@ -52,6 +52,8 @@
   let demoRunning = false;
   let theme = 'system';
   let isProOrMax = false;
+  let isSignedIn = false;
+  let pendingInviteCode = '';
   let character = {
     ...(PetRenderer?.DEFAULT_CHARACTER || {}),
     shape: 'cursor',
@@ -97,6 +99,11 @@
   const backToBeat1Btn = document.getElementById('backToBeat1Btn');
   const requestSitePermBtn = document.getElementById('requestSitePermBtn');
   const testMicBtn = document.getElementById('testMicBtn');
+  const welcomeRefToggleBtn = document.getElementById('welcomeRefToggleBtn');
+  const welcomeRefForm = document.getElementById('welcomeRefForm');
+  const welcomeRefInput = document.getElementById('welcomeRefInput');
+  const welcomeRefApplyBtn = document.getElementById('welcomeRefApplyBtn');
+  const welcomeRefFeedback = document.getElementById('welcomeRefFeedback');
 
   // Beat 3
   const sandboxAura = document.getElementById('sandboxAura');
@@ -239,6 +246,9 @@
     goBeat2Btn.textContent = locale === 'en' ? 'Next: 3s Sign-In & Site Access' : '다음: 로그인 & 사이트 연결';
     sandboxSearchInput.placeholder = tr('welcomeDemoSearchPh');
     welcomePetNameInput.placeholder = tr('studioNamePh');
+    if (welcomeRefInput) {
+      welcomeRefInput.placeholder = tr('inviteCodePlaceholder');
+    }
     if (locale === 'en') {
       welcomeTrialOrigPrice.textContent = '$95.88';
       welcomeTrialAnnualPrice.textContent = '$79.90/yr';
@@ -505,6 +515,7 @@
       if (resp?.ok && resp.data) {
         isProOrMax = Boolean(resp.data.isPaid || resp.data.trial);
         if (resp.data.state === 'signed_in') {
+          isSignedIn = true;
           const displayName = resp.data.account?.name || resp.data.account?.email || 'Google';
           authActionArea.hidden = true;
           signedInBanner.hidden = false;
@@ -515,7 +526,23 @@
     } catch {
       // Running in standalone preview without background worker
     }
+    isSignedIn = false;
     return false;
+  }
+
+  function extractReferralCode(raw) {
+    const trimmed = String(raw || '').trim();
+    if (!trimmed) return '';
+    try {
+      if (/^https?:\/\//i.test(trimmed)) {
+        const u = new URL(trimmed);
+        const refParam = u.searchParams.get('ref') || u.searchParams.get('code') || '';
+        if (refParam) return refParam.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 24);
+      }
+    } catch {}
+    const paramMatch = /[?&](?:ref|code)=([A-Za-z0-9_-]{4,24})/i.exec(trimmed);
+    if (paramMatch) return paramMatch[1].toUpperCase();
+    return trimmed.toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 24);
   }
 
   async function checkSitePermissions() {
@@ -588,6 +615,10 @@
       const resp = await chrome.runtime.sendMessage({ type: 'YOGI_SIGN_IN' });
       if (!resp?.ok) throw new Error(resp?.error || 'Sign-in failed');
       await refreshAuthStatus();
+      if (pendingInviteCode) {
+        await chrome.runtime.sendMessage({ type: 'YOGI_CLAIM_REFERRAL', code: pendingInviteCode }).catch(() => {});
+        pendingInviteCode = '';
+      }
       setTimeout(() => showStep(3), 420);
     } catch (err) {
       authError.textContent = err?.message || (locale === 'en' ? 'Could not complete Google sign-in.' : 'Google 로그인을 완료하지 못했어요.');
@@ -601,6 +632,65 @@
   goStep2Btn.addEventListener('click', () => showStep(3));
   goBeat3Btn.addEventListener('click', () => showStep(3));
   backToBeat1Btn.addEventListener('click', () => showStep(1));
+
+  welcomeRefToggleBtn?.addEventListener('click', () => {
+    if (!welcomeRefForm) return;
+    const nextOpen = welcomeRefForm.hidden;
+    welcomeRefForm.hidden = !nextOpen;
+    welcomeRefToggleBtn.setAttribute('aria-expanded', String(nextOpen));
+    if (nextOpen) welcomeRefInput?.focus?.();
+  });
+
+  welcomeRefForm?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (!welcomeRefInput) return;
+    const code = extractReferralCode(welcomeRefInput.value);
+    if (!code) {
+      if (welcomeRefFeedback) {
+        welcomeRefFeedback.dataset.error = 'true';
+        welcomeRefFeedback.textContent = tr('inviteClaimErr');
+        welcomeRefFeedback.hidden = false;
+      }
+      return;
+    }
+    if (welcomeRefApplyBtn) welcomeRefApplyBtn.disabled = true;
+    if (welcomeRefFeedback) welcomeRefFeedback.hidden = true;
+    try {
+      if (isSignedIn) {
+        const resp = await chrome.runtime.sendMessage({ type: 'YOGI_CLAIM_REFERRAL', code });
+        if (!resp?.ok) {
+          throw new Error(resp?.error || tr('inviteClaimErr'));
+        }
+        welcomeRefInput.value = '';
+        pendingInviteCode = '';
+        if (welcomeRefFeedback) {
+          delete welcomeRefFeedback.dataset.error;
+          welcomeRefFeedback.textContent = tr('inviteClaimSuccess');
+          welcomeRefFeedback.hidden = false;
+        }
+      } else {
+        const resp = await chrome.runtime.sendMessage({ type: 'YOGI_SAVE_PENDING_REF_CODE', code }).catch(() => ({ ok: true }));
+        if (resp && resp.ok === false) {
+          throw new Error(resp.error || tr('inviteClaimErr'));
+        }
+        pendingInviteCode = code;
+        welcomeRefInput.value = '';
+        if (welcomeRefFeedback) {
+          delete welcomeRefFeedback.dataset.error;
+          welcomeRefFeedback.textContent = tr('inviteClaimSavedPending');
+          welcomeRefFeedback.hidden = false;
+        }
+      }
+    } catch (err) {
+      if (welcomeRefFeedback) {
+        welcomeRefFeedback.dataset.error = 'true';
+        welcomeRefFeedback.textContent = err?.message || tr('inviteClaimErr');
+        welcomeRefFeedback.hidden = false;
+      }
+    } finally {
+      if (welcomeRefApplyBtn) welcomeRefApplyBtn.disabled = false;
+    }
+  });
 
   requestSitePermBtn.addEventListener('click', async () => {
     try {

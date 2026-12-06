@@ -75,27 +75,16 @@
         mainActions.hidden = false;
         if (d.trial) {
           planChip.dataset.state = 'working';
-          planText.textContent = i18n.t(locale, 'popupPlanTrial', {
-            used: d.usage?.used ?? 0,
-            limit: d.usage?.limit ?? 30,
-          });
-        } else if (d.plan === 'free') {
-          planChip.dataset.state = 'idle';
-          planText.textContent = i18n.t(locale, 'popupPlanFree', {
-            used: d.usage?.used ?? 0,
-            limit: d.usage?.limit ?? 10,
-          });
-        } else {
+          planText.textContent = i18n.t(locale, 'planBadgeTrial');
+        } else if (d.plan === 'max') {
           planChip.dataset.state = 'working';
-          const weekly = d.usage?.weekly || null;
-          const used = weekly?.used ?? d.usage?.used ?? 0;
-          const fallbackLimit = d.plan === 'max' ? 4725 : 2225;
-          const limit = weekly?.limit ?? d.usage?.limit ?? fallbackLimit;
-          const fmt = (n) => (i18n.formatCredits ? i18n.formatCredits(n) : i18n.formatKrw(n));
-          planText.textContent = i18n.t(locale, d.plan === 'max' ? 'popupPlanMax' : 'popupPlanPro', {
-            used: fmt(used),
-            limit: fmt(limit),
-          });
+          planText.textContent = i18n.t(locale, 'planBadgeMax');
+        } else if (d.plan === 'pro') {
+          planChip.dataset.state = 'working';
+          planText.textContent = i18n.t(locale, 'planBadgePro');
+        } else {
+          planChip.dataset.state = 'idle';
+          planText.textContent = i18n.t(locale, 'planBadgeFree');
         }
         return;
       }

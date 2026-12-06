@@ -141,6 +141,16 @@
         </div>
         <p id="authError" class="welcome-error" hidden></p>
 
+        <!-- Subtle Collapsible Optional Invite Code -->
+        <div class="welcome-ref-wrap" id="welcomeRefWrap">
+          <button type="button" class="welcome-ref-toggle" id="welcomeRefToggleBtn" aria-expanded="false" data-i18n="inviteHaveCodeToggle">초대 코드 입력</button>
+          <form class="welcome-ref-form" id="welcomeRefForm" hidden>
+            <input type="text" id="welcomeRefInput" class="wc-input welcome-ref-input" maxlength="120" autocomplete="off" placeholder="초대 코드 또는 초대 링크 입력">
+            <button type="submit" id="welcomeRefApplyBtn" class="gb-btn gb-btn-sm gb-btn-secondary" data-i18n="inviteClaimBtn">적용</button>
+          </form>
+          <p id="welcomeRefFeedback" class="welcome-ref-feedback" hidden></p>
+        </div>
+
         <div class="perm-list">
           <div class="perm-row">
             <div>

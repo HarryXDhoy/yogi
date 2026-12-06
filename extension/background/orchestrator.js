@@ -56,9 +56,11 @@ const CONTENT_FILES = [
   'content/voice-client.js',
   'content/companion-panel.js',
   'content/vault-capture.js',
+  'content/selection-quote.js',
   'content/index.js',
 ];
 
+const LAST_QUOTA_EXHAUSTED_KEY = 'yogiLastQuotaExhausted';
 const loopControllers = new Map(); // taskId -> AbortController
 const runningLoops = new Set(); // taskId
 const pendingLoopRestart = new Set(); // taskId -> restart queued if previous runLoop is still winding down
@@ -68,12 +70,111 @@ let notificationClickRegistered = false;
 let storeCache = null;
 let storeMutex = Promise.resolve();
 let cachedConcurrencyCap = { value: 1, plan: 'free', fetchedAt: 0 };
+let cachedAccountStatus = {
+  plan: 'free',
+  isPaid: false,
+  trial: false,
+  trialEligible: false,
+  currency: null,
+  topupPacks: [],
+  fetchedAt: 0,
+};
 
 const VALID_TAB_GROUP_COLORS = new Set(['grey', 'blue', 'red', 'yellow', 'green', 'pink', 'purple', 'cyan', 'orange']);
 const TAB_GROUP_COLOR_CYCLE = ['purple', 'blue', 'cyan', 'green', 'orange', 'pink'];
 const ACTIVE_TEAMMATE_STATUSES = new Set(['running', 'awaiting_approval', 'awaiting_permission', 'paused']);
+const RUNNING_OR_WAITING_STATUSES = new Set(['running', 'awaiting_approval', 'awaiting_permission']);
 const NON_VISUAL_SKIP_TOOLS = new Set(['web_search', 'wait', 'create_file', 'generate_rich_file', 'generate_image']);
+const VALID_SELECTED_TOOLS = new Set(['web_search', 'browser_auto', 'draw_annotate', 'create_file', 'generate_image']);
+const VALID_ANNOTATION_AUTO_FADE_MS = new Set([0, 2000, 4000, 8000]);
+const QUOTA_EXHAUSTED_CODES = new Set([
+  'quota_exceeded',
+  'insufficient_credits',
+  'free_limit_reached',
+  'trial_limit_reached',
+  'paywall_required',
+  'weekly_limit',
+  'monthly_limit',
+]);
+const QUOTA_EXHAUSTED_REASONS = new Set([
+  'weekly_limit',
+  'monthly_limit',
+  'insufficient_credits',
+  'free_limit_reached',
+  'trial_limit_reached',
+]);
+const QUOTA_EXHAUSTED_STATES = new Set([
+  'insufficient_credits',
+  'free_exhausted',
+  'free_daily',
+  'weekly_limit_exhausted',
+  'pro_credits_exhausted',
+]);
+const FEATURE_GATE_FEATURES = new Set(['background_task', 'light_file', 'rich_file', 'image_generation']);
+const FEATURE_GATE_REASONS = new Set(['pro_feature_required', 'background_daily_limit', 'free_light_file_limit']);
+const USER_REQUESTED_OPEN_RE = /(?:열어\s*줘|열어\s*봐|열어\s*주세요|띄워\s*줘|띄워\s*주세요|\b(?:open\s+(?:the\s+)?|launch\s+|go\s+to\s+))/i;
+const PURE_EXTRACTION_OR_RESEARCH_RE = /(?:요약해|정리해|비교해|조사해|수집해|추출해|크롤링|분석해|검색해서\s*(?:알려|정리|요약|비교)|찾아서\s*(?:알려|정리|요약|비교)|파일로|엑셀|워드|보고서|표로|\b(?:summarize|summary|extract|scrape|research|compare|compile|gather|analyze|report|spreadsheet|csv|xlsx|docx|pdf)\b)/i;
 const REF_TOKEN_RE = /\s*\[ref=[a-z0-9_-]+\]/gi;
+
+function sanitizeSelectedTool(raw) {
+  if (typeof raw !== 'string') return null;
+  const clean = raw.trim();
+  return VALID_SELECTED_TOOLS.has(clean) ? clean : null;
+}
+
+function sanitizePageQuote(raw) {
+  if (!raw) return null;
+  if (typeof raw === 'string') {
+    const text = raw.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '').trim().slice(0, 1200);
+    return text ? { text, url: '', title: '' } : null;
+  }
+  if (typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const text = typeof raw.text === 'string'
+    ? raw.text.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '').trim().slice(0, 1200)
+    : '';
+  if (!text) return null;
+  const url = typeof raw.url === 'string' ? raw.url.trim().slice(0, 1024) : '';
+  const title = typeof raw.title === 'string'
+    ? raw.title.replace(/[\r\n\u0000-\u001F\u007F]+/g, ' ').trim().slice(0, 300)
+    : '';
+  return { text, url, title };
+}
+
+export function sanitizeAnnotationAutoFadeMs(raw) {
+  const n = Number(raw);
+  return VALID_ANNOTATION_AUTO_FADE_MS.has(n) ? n : 4000;
+}
+
+export function isUserRequestedOpenGoal(goal) {
+  const text = String(goal || '').trim();
+  if (!text) return false;
+  if (!USER_REQUESTED_OPEN_RE.test(text)) return false;
+  if (PURE_EXTRACTION_OR_RESEARCH_RE.test(text)) return false;
+  return true;
+}
+
+export function isQuotaExhaustedError(err) {
+  if (!err || typeof err !== 'object') return false;
+  const status = Number(err.status);
+  const hasQuotaStatus = status === 402 || status === 429;
+  const hasOtherHttpStatus = Number.isFinite(status) && status > 0 && !hasQuotaStatus;
+  if (hasOtherHttpStatus) return false;
+  if (QUOTA_EXHAUSTED_STATES.has(err.quotaState)) return true;
+  if (QUOTA_EXHAUSTED_CODES.has(err.code)) return true;
+  if (QUOTA_EXHAUSTED_REASONS.has(err.reason)) return true;
+  return false;
+}
+
+function isPureFeatureGateError(err) {
+  if (!err || typeof err !== 'object') return false;
+  if (QUOTA_EXHAUSTED_STATES.has(err.quotaState)) return false;
+  if (QUOTA_EXHAUSTED_REASONS.has(err.reason)) return false;
+  return Boolean(
+    err.code === 'paywall_required' &&
+    FEATURE_GATE_FEATURES.has(err.feature) &&
+    FEATURE_GATE_REASONS.has(err.reason)
+  );
+}
 
 const PAGE_OR_DOM_ACTION_RE = /(?:이\s*(?:페이지|화면|사이트|웹페이지|글|기사|표|영상|동영상|버튼|링크|입력칸|폼|그래프)|현재\s*(?:페이지|화면|탭|사이트)|여기(?:를|서|에|에다가)?|클릭|눌러|누르|입력해|써\s*줘|작성해|타이핑|스크롤|그려|그리|캔버스|칠판|지오지브라|로그인|로그\s*인|비밀번호|예약|결제|구매|주문|장바구니|이메일\s*(?:전송|보내)|전송해|발송해|보내\s*줘|다운로드|파일로|엑셀|워드|스프레드시트|보고서|이미지\s*(?:만들|생성)|그림\s*(?:만들|생성)|사진\s*(?:만들|생성)|제출|삭제|새\s*탭|열어\s*줘|방문|이동해|들어가|동그라미|밑줄|강조|안내만|백그라운드|\b(?:this\s+(?:page|site|website|tab|screen|article|video|form|table)|current\s+(?:page|tab|screen)|click|tap|press|type|fill|scroll|draw|canvas|sketch|log\s*in|sign\s*in|password|vault|book|reserve|checkout|buy|purchase|pay|order|cart|send\s+(?:an?\s+)?(?:email|message)|download|create\s+(?:a\s+)?file|spreadsheet|report|generate\s+(?:an?\s+)?image|submit|delete|open\s+(?:a\s+)?tab|navigate|visit|go\s+to|highlight|annotate)\b)/i;
 const ACTIVE_TAB_DOC_REF_RE = /(?:이\s*(?:pdf|피디에프|파일|문서|자료|논문|슬라이드)|현재\s*(?:pdf|파일|문서)|열린\s*(?:pdf|파일|문서)|\b(?:this|the\s+current|the\s+open)\s+(?:pdf|file|doc|document|paper|slides?)\b)/i;
@@ -90,7 +191,19 @@ export function isDirectWebSearchGoal(goal, activeTabUrl = '', opts = {}) {
     hasFileEditIntent = false,
     forceBrowserSearch = false,
     attachments = null,
+    selectedTool = null,
   } = opts && typeof opts === 'object' ? opts : {};
+
+  const cleanTool = sanitizeSelectedTool(selectedTool);
+  if (cleanTool === 'web_search') return true;
+  if (
+    cleanTool === 'browser_auto' ||
+    cleanTool === 'draw_annotate' ||
+    cleanTool === 'create_file' ||
+    cleanTool === 'generate_image'
+  ) {
+    return false;
+  }
 
   if (forceBrowserSearch === true) return false;
   const text = String(goal || '').trim();
@@ -127,6 +240,11 @@ export async function hasTabOriginPermission(url) {
   const originPattern = `${parsed.origin}/*`;
   try {
     if (await chrome.permissions.contains({ origins: [originPattern] })) {
+      return true;
+    }
+  } catch {}
+  try {
+    if (await chrome.permissions.contains({ origins: [`${parsed.protocol}//*/*`] })) {
       return true;
     }
   } catch {}
@@ -372,6 +490,7 @@ export function classifyExecutionMode({
   teammateId = null,
   activeTeammateId = null,
   explicitMode = null,
+  selectedTool = null,
 } = {}) {
   if (explicitMode === 'background') return 'background';
   if (explicitMode === 'foreground') return 'foreground';
@@ -382,6 +501,11 @@ export function classifyExecutionMode({
     (teammateId && teammateId !== DEFAULT_TEAMMATE_ID)
   ) {
     return 'background';
+  }
+
+  const cleanTool = sanitizeSelectedTool(selectedTool);
+  if (cleanTool === 'draw_annotate') {
+    return 'foreground';
   }
 
   const text = String(goal || '').trim();
@@ -414,7 +538,7 @@ function isPaywallError(err) {
   return false;
 }
 
-function buildPaywallError(feature, { plan = 'free', message = '', locale = 'ko', used, limit } = {}) {
+function buildPaywallError(feature, { plan = 'free', message = '', locale = 'ko', used, limit, reason, status } = {}) {
   const isEn = locale === 'en';
   const fallbackByFeature = {
     background_task: isEn
@@ -435,6 +559,8 @@ function buildPaywallError(feature, { plan = 'free', message = '', locale = 'ko'
   err.feature = feature;
   err.plan = plan || 'free';
   err.requiresUpgrade = true;
+  if (reason !== undefined) err.reason = reason;
+  if (Number.isInteger(status)) err.status = status;
   if (used !== undefined) err.used = used;
   if (limit !== undefined) err.limit = limit;
   return err;
@@ -457,11 +583,135 @@ function emitPaywallRequired(err) {
   }).catch?.(() => {});
 }
 
+async function clearLastQuotaExhausted() {
+  try {
+    await chrome.storage?.local?.remove?.(LAST_QUOTA_EXHAUSTED_KEY);
+  } catch {}
+}
+
+export async function emitQuotaExhaustedEvent(err, { taskId = null } = {}) {
+  const errPlan = typeof err?.plan === 'string' && err.plan.trim() ? err.plan.trim() : null;
+  const cachedPlan = cachedAccountStatus.plan || cachedConcurrencyCap.plan || 'free';
+  const plan = errPlan || cachedPlan;
+  const planMatchesCache = !errPlan || errPlan === cachedAccountStatus.plan;
+  const trial = err?.trial !== undefined
+    ? Boolean(err.trial)
+    : (planMatchesCache ? Boolean(cachedAccountStatus.trial) : false);
+  const isPaid = err?.isPaid !== undefined
+    ? Boolean(err.isPaid)
+    : (planMatchesCache && cachedAccountStatus.fetchedAt > 0
+      ? Boolean(cachedAccountStatus.isPaid)
+      : ((plan === 'pro' || plan === 'max') && !trial));
+  const trialEligible = err?.trialEligible !== undefined
+    ? Boolean(err.trialEligible)
+    : (plan === 'free' ? Boolean(cachedAccountStatus.trialEligible) : false);
+  const currency = err?.currency || cachedAccountStatus.currency || null;
+  const topupPacks = Array.isArray(err?.topupPacks) && err.topupPacks.length > 0
+    ? err.topupPacks
+    : (Array.isArray(cachedAccountStatus.topupPacks) ? cachedAccountStatus.topupPacks : []);
+  const reason = err?.reason || err?.quotaState || err?.code || 'insufficient_credits';
+  const code = err?.code || 'insufficient_credits';
+  const resetsAt = err?.resetsAt || null;
+  const message = err?.message || '';
+
+  const payload = {
+    type: 'YOGI_QUOTA_EXHAUSTED',
+    taskId: taskId || null,
+    plan,
+    isPaid,
+    trial,
+    trialEligible,
+    currency,
+    reason,
+    code,
+    message,
+    topupPacks,
+    resetsAt,
+    ts: Date.now(),
+  };
+
+  try {
+    await chrome.storage?.local?.set?.({ [LAST_QUOTA_EXHAUSTED_KEY]: payload });
+  } catch {}
+  try {
+    chrome.runtime?.sendMessage?.(payload)?.catch?.(() => {});
+  } catch {}
+  return payload;
+}
+
+async function handleQuotaExhausted(taskId, err) {
+  pendingLoopRestart.delete(taskId);
+  loopControllers.get(taskId)?.abort();
+
+  const quotaEvent = await emitQuotaExhaustedEvent(err, { taskId });
+
+  const paused = await mutateStore((store) => {
+    const s = store.tasksById[taskId];
+    if (!s) return null;
+    s.status = 'paused';
+    s.stopReason = 'quota_exhausted';
+    s.pauseReason = 'quota_exhausted';
+    s.pendingApproval = null;
+    s.approvalBypassNextConsequential = false;
+    s.approvedStepQuota = 0;
+    s.liveActivity = null;
+    s.liveStatus = s.locale === 'en' ? 'Credits exhausted' : '크레딧이 부족해요';
+    s.error = quotaEvent.message || (s.locale === 'en'
+      ? 'You have run out of credits for this task.'
+      : '크레딧을 모두 사용해 작업을 멈췄어요.');
+    s.quotaExhausted = {
+      plan: quotaEvent.plan,
+      isPaid: quotaEvent.isPaid,
+      trial: quotaEvent.trial,
+      trialEligible: quotaEvent.trialEligible,
+      currency: quotaEvent.currency,
+      reason: quotaEvent.reason,
+      code: quotaEvent.code,
+      topupPacks: quotaEvent.topupPacks,
+      resetsAt: quotaEvent.resetsAt,
+    };
+    s.updatedAt = Date.now();
+    return s;
+  });
+
+  if (paused) {
+    await pushStateToTab(paused);
+    // Explicitly stop cursor/driving overlay on any secondary tabs this task touched
+    const extraTabs = [
+      ...new Set([
+        ...(Array.isArray(paused.childTabIds) ? paused.childTabIds : []),
+        ...(Array.isArray(paused.openedByYogiTabIds) ? paused.openedByYogiTabIds : []),
+      ].filter((tid) => tid && tid !== paused.activeTabId)),
+    ];
+    if (extraTabs.length > 0) {
+      const prefs = await getPrefs();
+      await Promise.all(
+        extraTabs.map(async (tid) => {
+          const tab = await chrome.tabs?.get?.(tid).catch(() => null);
+          if (!tab || isRestrictedUrl(tab.url)) return;
+          await chrome.tabs?.sendMessage?.(tid, {
+            type: 'YOGI_SYNC_UI',
+            hidePanel: paused.hideOnPagePanel !== false,
+            prefs,
+            taskState: paused,
+          })?.catch?.(() => {});
+          await syncTabFaviconBadge(tid, { active: false }).catch(() => {});
+        })
+      );
+    }
+    await cleanupFinishedTaskTabs(paused);
+  }
+  return paused;
+}
+
 async function enforceFeatureQuota(feature, { locale = 'ko', signal } = {}) {
   let res = null;
   try {
     res = await requestCheckFeatureQuota({ feature, consume: true, signal });
   } catch (err) {
+    if (isQuotaExhaustedError(err) && !isPureFeatureGateError(err)) {
+      throw err;
+    }
     if (isPaywallError(err)) {
       const paywallErr = buildPaywallError(feature, {
         plan: err.plan || cachedConcurrencyCap.plan || 'free',
@@ -469,6 +719,8 @@ async function enforceFeatureQuota(feature, { locale = 'ko', signal } = {}) {
         locale,
         used: err.used,
         limit: err.limit,
+        reason: err.reason,
+        status: err.status,
       });
       emitPaywallRequired(paywallErr);
       throw paywallErr;
@@ -483,6 +735,8 @@ async function enforceFeatureQuota(feature, { locale = 'ko', signal } = {}) {
       locale,
       used: res.used,
       limit: res.limit,
+      reason: res.reason,
+      status: 402,
     });
     emitPaywallRequired(paywallErr);
     throw paywallErr;
@@ -815,10 +1069,19 @@ function findMatchingApprovedIntent(state, action, url = '', { hasActiveModal = 
   return null;
 }
 
-async function getPrefs() {
+export async function getPrefs() {
   try {
     const [sync, local] = await Promise.all([
-      chrome.storage.sync.get(['actionMode', 'locale', 'theme', 'voiceStyle', 'subtitlesEnabled', 'yogiCharacter', 'turboMode']),
+      chrome.storage.sync.get([
+        'actionMode',
+        'locale',
+        'theme',
+        'voiceStyle',
+        'subtitlesEnabled',
+        'yogiCharacter',
+        'turboMode',
+        'annotationAutoFadeMs',
+      ]),
       chrome.storage.local.get(['yogiActiveCustomPet']),
     ]);
     const uiLang = chrome.i18n?.getUILanguage?.() || 'en';
@@ -830,12 +1093,37 @@ async function getPrefs() {
       subtitlesEnabled: sync?.subtitlesEnabled !== false,
       character: sync?.yogiCharacter || null,
       turboMode: Boolean(sync?.turboMode),
+      annotationAutoFadeMs: sanitizeAnnotationAutoFadeMs(sync?.annotationAutoFadeMs),
       customPet: local?.yogiActiveCustomPet || null,
       isProOrMax: cachedConcurrencyCap.plan === 'pro' || cachedConcurrencyCap.plan === 'max',
     };
   } catch {
-    return { mode: 'auto', locale: 'en', theme: 'system', voiceStyle: 'gentle', subtitlesEnabled: true, character: null, turboMode: false, customPet: null, isProOrMax: false };
+    return {
+      mode: 'auto',
+      locale: 'en',
+      theme: 'system',
+      voiceStyle: 'gentle',
+      subtitlesEnabled: true,
+      character: null,
+      turboMode: false,
+      annotationAutoFadeMs: 4000,
+      customPet: null,
+      isProOrMax: false,
+    };
   }
+}
+
+export async function broadcastSyncPrefs(prefsOverride = null) {
+  const prefs = prefsOverride || await getPrefs();
+  try {
+    const tabs = await chrome.tabs?.query?.({}).catch(() => []);
+    await Promise.all(
+      (tabs || [])
+        .filter((t) => t?.id && !isRestrictedUrl(t.url))
+        .map((t) => chrome.tabs?.sendMessage?.(t.id, { type: 'YOGI_SYNC_PREFS', prefs })?.catch?.(() => {}))
+    );
+  } catch {}
+  return prefs;
 }
 
 async function resolveAccountTierCap() {
@@ -854,6 +1142,15 @@ async function resolveAccountTierCap() {
           ? Math.min(expectedCap, status.maxConcurrentTasks)
           : expectedCap);
       cachedConcurrencyCap = { value: cap, plan, fetchedAt: now };
+      cachedAccountStatus = {
+        plan,
+        isPaid: Boolean(status.isPaid ?? (plan !== 'free' && !status.trial)),
+        trial: Boolean(status.trial),
+        trialEligible: Boolean(status.trialEligible),
+        currency: status.currency || null,
+        topupPacks: Array.isArray(status.topupPacks) ? status.topupPacks : [],
+        fetchedAt: now,
+      };
       chrome.storage?.local?.set?.({ yogiPlanIsPaid: plan === 'pro' || plan === 'max' }).catch?.(() => {});
       return cachedConcurrencyCap;
     }
@@ -889,6 +1186,9 @@ function formatTurnTextForContext(m, maxChars = 1400) {
   let base = String(m.text || '').trim();
   if (!base) return '';
   const extras = [];
+  if (m.pageQuote && typeof m.pageQuote.text === 'string' && m.pageQuote.text.trim()) {
+    extras.push(`[Quoted: "${m.pageQuote.text.trim().slice(0, 200)}"]`);
+  }
   if (Array.isArray(m.attachments) && m.attachments.length > 0) {
     const names = m.attachments.map((a) => a?.name).filter(Boolean).join(', ');
     if (names) extras.push(`[Attachments: ${names}]`);
@@ -961,6 +1261,7 @@ async function persistTaskToHistory(state, { syncRemote = true } = {}) {
 
 export function invalidateAccountCapCache() {
   cachedConcurrencyCap.fetchedAt = 0;
+  cachedAccountStatus.fetchedAt = 0;
 }
 
 export async function syncTabFaviconBadge(tabId, { active = false, teammate = null } = {}) {
@@ -1029,7 +1330,11 @@ export async function syncYogiTabGroup({ taskId = null, tabId, plan, locale = 'k
 
     const tabIdSet = new Set([tabId]);
     if (task) {
-      for (const tid of [task.activeTabId, ...(Array.isArray(task.childTabIds) ? task.childTabIds : [])]) {
+      for (const tid of [
+        task.activeTabId,
+        ...(Array.isArray(task.childTabIds) ? task.childTabIds : []),
+        ...(Array.isArray(task.openedByYogiTabIds) ? task.openedByYogiTabIds : []),
+      ]) {
         if (!tid) continue;
         const tabObj = windowTabMap.get(tid);
         if (!windowTabs?.length || (tabObj && !tabObj.pinned)) {
@@ -1103,8 +1408,14 @@ export async function ungroupYogiTabIfIdle(tabId, expectedGroupId = null, remain
     const hasActiveOnTab = taskPool.some(
       (t) =>
         t &&
-        ACTIVE_TEAMMATE_STATUSES.has(t.status) &&
-        (t.activeTabId === tabId || t.childTabIds?.includes(tabId))
+        RUNNING_OR_WAITING_STATUSES.has(t.status) &&
+        (
+          t.activeTabId === tabId ||
+          t.originTabId === tabId ||
+          t.childTabIds?.includes(tabId) ||
+          t.openedByYogiTabIds?.includes(tabId) ||
+          t.userRequestedOpenTabIds?.includes(tabId)
+        )
     );
     if (hasActiveOnTab) return;
 
@@ -1132,7 +1443,7 @@ export async function ungroupYogiTabIfIdle(tabId, expectedGroupId = null, remain
     const windowTabs = await chrome.tabs.query({ windowId: tab.windowId }).catch(() => []);
     const windowTabIds = new Set((windowTabs || []).map((t) => t.id));
     const anyTaskInWindow = taskPool.some(
-      (t) => t && ACTIVE_TEAMMATE_STATUSES.has(t.status) && windowTabIds.has(t.activeTabId)
+      (t) => t && RUNNING_OR_WAITING_STATUSES.has(t.status) && windowTabIds.has(t.activeTabId)
     );
     if (!anyTaskInWindow) {
       yogiTabGroupIdByWindow.delete(tab.windowId);
@@ -1142,10 +1453,6 @@ export async function ungroupYogiTabIfIdle(tabId, expectedGroupId = null, remain
 
 export async function cleanupFinishedTaskTabs(state, remainingTasks = null) {
   if (!state) return;
-  const tabIds = [
-    ...new Set([state.activeTabId, ...(Array.isArray(state.childTabIds) ? state.childTabIds : [])].filter(Boolean)),
-  ];
-  if (tabIds.length === 0) return;
 
   const store = await ensureStoreLoaded();
   const taskPool = Array.isArray(remainingTasks)
@@ -1154,17 +1461,58 @@ export async function cleanupFinishedTaskTabs(state, remainingTasks = null) {
       ? Object.values(remainingTasks)
       : Object.values(store.tasksById));
 
-  for (const tid of tabIds) {
-    const otherActive = taskPool.some(
-      (t) =>
-        t &&
-        t.taskId !== state.taskId &&
-        ACTIVE_TEAMMATE_STATUSES.has(t.status) &&
-        (t.activeTabId === tid || t.childTabIds?.includes(tid))
-    );
-    if (otherActive) continue;
+  // 1. Collect all tab IDs still referenced by other active tasks (running / awaiting_approval / awaiting_permission)
+  const otherTasks = taskPool.filter((t) => t && t.taskId !== state.taskId);
+  const otherActiveTabIds = new Set();
+  for (const t of otherTasks) {
+    if (!RUNNING_OR_WAITING_STATUSES.has(t.status)) continue;
+    const refs = [
+      t.activeTabId,
+      t.originTabId,
+      ...(Array.isArray(t.childTabIds) ? t.childTabIds : []),
+      ...(Array.isArray(t.openedByYogiTabIds) ? t.openedByYogiTabIds : []),
+      ...(Array.isArray(t.userRequestedOpenTabIds) ? t.userRequestedOpenTabIds : []),
+    ];
+    for (const tid of refs) {
+      if (tid) otherActiveTabIds.add(tid);
+    }
+  }
+
+  // 2. Close every temporary tab opened by Yogi that is NOT originTabId, NOT user-requested, and NOT used by another active task
+  const originTabId = state.originTabId ?? null;
+  const userRequestedSet = new Set(
+    Array.isArray(state.userRequestedOpenTabIds) ? state.userRequestedOpenTabIds.filter(Boolean) : []
+  );
+  const openedByYogi = [
+    ...new Set(Array.isArray(state.openedByYogiTabIds) ? state.openedByYogiTabIds.filter(Boolean) : []),
+  ];
+  const closedTabIds = new Set();
+
+  for (const tid of openedByYogi) {
+    if (tid === originTabId) continue;
+    if (userRequestedSet.has(tid)) continue;
+    if (otherActiveTabIds.has(tid)) continue;
     await syncTabFaviconBadge(tid, { active: false }).catch(() => {});
-    await ungroupYogiTabIfIdle(tid, state.tabGroupId ?? null, taskPool.filter((t) => t && t.taskId !== state.taskId)).catch(() => {});
+    if (typeof chrome.tabs?.remove === 'function') {
+      await chrome.tabs.remove(tid).catch(() => {});
+    }
+    closedTabIds.add(tid);
+  }
+
+  // 3. Ungroup any remaining tabs (originTabId, activeTabId, userRequestedOpenTabIds, childTabIds) not used by another active task
+  const remainingTabIds = [
+    ...new Set([
+      originTabId,
+      state.activeTabId,
+      ...userRequestedSet,
+      ...(Array.isArray(state.childTabIds) ? state.childTabIds : []),
+      ...openedByYogi,
+    ].filter((tid) => tid && !closedTabIds.has(tid) && !otherActiveTabIds.has(tid))),
+  ];
+
+  for (const tid of remainingTabIds) {
+    await syncTabFaviconBadge(tid, { active: false }).catch(() => {});
+    await ungroupYogiTabIfIdle(tid, state.tabGroupId ?? null, otherTasks).catch(() => {});
   }
 }
 
@@ -1262,6 +1610,10 @@ export async function ensureMounted(tabId, { expand = false, startVoice = false,
       startVoice,
       prefs,
       taskState,
+    }).catch(() => {});
+    await chrome.tabs.sendMessage(tabId, {
+      type: 'YOGI_SYNC_PREFS',
+      prefs,
     }).catch(() => {});
     if (taskState?.status === 'running' && taskState.activeTabId === tabId) {
       await syncTabFaviconBadge(tabId, { active: true, teammate: taskState.teammate });
@@ -1483,6 +1835,8 @@ async function executeActionOnTab(state, action, signal) {
       attachments: sanitizeAttachmentsForRequest(state.attachments, { includeBinary: true })
         .filter((a) => a.kind === 'image')
         .slice(0, 2),
+      preferredTool: state.selectedTool || null,
+      pageQuote: state.pageQuote || null,
       signal,
     });
     const sourcesText = (res.sources || []).map((s) => `- ${s.title}: ${s.url}`).join('\n');
@@ -1549,6 +1903,9 @@ async function executeActionOnTab(state, action, signal) {
         signal,
       });
     } catch (err) {
+      if (isQuotaExhaustedError(err) && !isPureFeatureGateError(err)) {
+        throw err;
+      }
       if (isPaywallError(err)) {
         const paywallErr = buildPaywallError('rich_file', {
           plan: err.plan || cachedConcurrencyCap.plan || 'free',
@@ -1556,6 +1913,8 @@ async function executeActionOnTab(state, action, signal) {
           locale: state.locale,
           used: err.used,
           limit: err.limit,
+          reason: err.reason,
+          status: err.status,
         });
         emitPaywallRequired(paywallErr);
         throw paywallErr;
@@ -1637,6 +1996,9 @@ async function executeActionOnTab(state, action, signal) {
         signal,
       });
     } catch (err) {
+      if (isQuotaExhaustedError(err) && !isPureFeatureGateError(err)) {
+        throw err;
+      }
       if (isPaywallError(err)) {
         const paywallErr = buildPaywallError('image_generation', {
           plan: err.plan || cachedConcurrencyCap.plan || 'free',
@@ -1644,6 +2006,8 @@ async function executeActionOnTab(state, action, signal) {
           locale: state.locale,
           used: err.used,
           limit: err.limit,
+          reason: err.reason,
+          status: err.status,
         });
         emitPaywallRequired(paywallErr);
         throw paywallErr;
@@ -1708,13 +2072,23 @@ async function executeActionOnTab(state, action, signal) {
     const shouldFocus = state.executionMode !== 'background';
     const created = await chrome.tabs.create({ url: args.url, active: shouldFocus, openerTabId: tabId });
     await syncTabFaviconBadge(tabId, { active: false });
+    const keepForUser = isUserRequestedOpenGoal(state.goal);
     await mutateStore((store) => {
       const s = store.tasksById[state.taskId];
       if (!s) return;
       s.childTabIds = [...new Set([...(s.childTabIds || []), created.id])];
+      s.openedByYogiTabIds = [...new Set([...(s.openedByYogiTabIds || []), created.id])];
+      if (keepForUser) {
+        s.userRequestedOpenTabIds = [...new Set([...(s.userRequestedOpenTabIds || []), created.id])];
+      }
       s.activeTabId = created.id;
       store.tabToTaskId[String(created.id)] = s.taskId;
     });
+    state.childTabIds = [...new Set([...(state.childTabIds || []), created.id])];
+    state.openedByYogiTabIds = [...new Set([...(state.openedByYogiTabIds || []), created.id])];
+    if (keepForUser) {
+      state.userRequestedOpenTabIds = [...new Set([...(state.userRequestedOpenTabIds || []), created.id])];
+    }
     state.activeTabId = created.id;
     await syncYogiTabGroup({
       taskId: state.taskId,
@@ -1723,7 +2097,7 @@ async function executeActionOnTab(state, action, signal) {
       locale: state.locale,
       teammate: state.teammate,
       goal: state.goal,
-      force: state.executionMode === 'background',
+      force: true,
     });
     await waitForTabSettled(created.id);
     await ensureMounted(created.id, { hidePanel: state.hideOnPagePanel !== false }).catch(() => {});
@@ -1746,25 +2120,123 @@ async function executeActionOnTab(state, action, signal) {
       store.tabToTaskId[String(targetId)] = s.taskId;
     });
     state.activeTabId = targetId;
+    await syncYogiTabGroup({
+      taskId: state.taskId,
+      tabId: targetId,
+      plan: cachedConcurrencyCap.plan,
+      locale: state.locale,
+      teammate: state.teammate,
+      goal: state.goal,
+      force: state.executionMode === 'background',
+    });
     await ensureMounted(targetId, { hidePanel: state.hideOnPagePanel !== false }).catch(() => {});
     await syncTabFaviconBadge(targetId, { active: true, teammate: state.teammate });
     return { outcome: 'changed', detail: `switched to tab ${targetId}` };
   }
 
   if (tool === 'close_tab') {
-    const targetId = Number(args.tabId) || tabId;
-    await chrome.tabs.remove(targetId).catch(() => {});
-    const [fallbackTab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    if (fallbackTab?.id && targetId === state.activeTabId) {
-      await mutateStore((store) => {
-        const s = store.tasksById[state.taskId];
-        if (!s) return;
-        s.activeTabId = fallbackTab.id;
-        store.tabToTaskId[String(fallbackTab.id)] = s.taskId;
-      });
-      state.activeTabId = fallbackTab.id;
+    const requestedId = Number(args.tabId);
+    const targetId = Number.isInteger(requestedId) && requestedId > 0 ? requestedId : tabId;
+    if (!targetId) {
+      return { outcome: 'error', detail: 'no_tab_to_close' };
     }
-    return { outcome: 'changed', detail: `closed tab ${targetId}` };
+
+    const targetTab = await chrome.tabs.get(targetId).catch(() => null);
+    const targetWindowId = Number.isInteger(targetTab?.windowId) ? targetTab.windowId : undefined;
+    const isClosingActiveTaskTab = targetId === state.activeTabId;
+
+    const pickFallbackTab = (tabsList) => {
+      const candidates = (Array.isArray(tabsList) ? tabsList : []).filter((t) => t?.id && t.id !== targetId);
+      if (candidates.length === 0) return null;
+      if (state.originTabId) {
+        const originMatch = candidates.find((t) => t.id === state.originTabId && !isRestrictedUrl(t.url));
+        if (originMatch) return originMatch;
+      }
+      const activeNonRestricted = candidates.find((t) => t.active && !isRestrictedUrl(t.url));
+      if (activeNonRestricted) return activeNonRestricted;
+      const anyNonRestricted = candidates.find((t) => !isRestrictedUrl(t.url));
+      if (anyNonRestricted) return anyNonRestricted;
+      return candidates.find((t) => t.active) || candidates[0];
+    };
+
+    let fallbackTab = null;
+    if (isClosingActiveTaskTab) {
+      const sameWinTabsBefore = await chrome.tabs
+        .query(targetWindowId !== undefined ? { windowId: targetWindowId } : { currentWindow: true })
+        .catch(() => []);
+      fallbackTab = pickFallbackTab(sameWinTabsBefore);
+    }
+
+    await syncTabFaviconBadge(targetId, { active: false }).catch(() => {});
+    let removed = true;
+    try {
+      await chrome.tabs.remove(targetId);
+    } catch {
+      removed = false;
+    }
+
+    if (isClosingActiveTaskTab) {
+      const sameWinTabsAfter = await chrome.tabs
+        .query(targetWindowId !== undefined ? { windowId: targetWindowId } : { currentWindow: true })
+        .catch(() => []);
+      const verifiedAfter = pickFallbackTab(sameWinTabsAfter);
+      if (verifiedAfter) {
+        fallbackTab = verifiedAfter;
+      } else if (fallbackTab?.id) {
+        const stillOpen = await chrome.tabs.get(fallbackTab.id).catch(() => null);
+        if (!stillOpen) fallbackTab = null;
+      }
+    }
+
+    const closedTitle = targetTab?.title ? ` ("${String(targetTab.title).slice(0, 60)}")` : '';
+    const deltaSummary = `Closed tab ${targetId}${closedTitle}${isClosingActiveTaskTab
+      ? (fallbackTab?.id ? `; switched active tab to ${fallbackTab.id}` : '; no remaining tabs in window')
+      : ''}`;
+
+    await mutateStore((store) => {
+      const s = store.tasksById[state.taskId];
+      if (!s) return;
+      s.childTabIds = (Array.isArray(s.childTabIds) ? s.childTabIds : []).filter((id) => id !== targetId);
+      s.openedByYogiTabIds = (Array.isArray(s.openedByYogiTabIds) ? s.openedByYogiTabIds : []).filter((id) => id !== targetId);
+      s.userRequestedOpenTabIds = (Array.isArray(s.userRequestedOpenTabIds) ? s.userRequestedOpenTabIds : []).filter((id) => id !== targetId);
+      delete store.tabToTaskId[String(targetId)];
+      if (isClosingActiveTaskTab) {
+        s.activeTabId = fallbackTab?.id ?? null;
+        if (fallbackTab?.id) {
+          store.tabToTaskId[String(fallbackTab.id)] = s.taskId;
+          s.tabUrl = String(fallbackTab.url || '').slice(0, 500);
+          s.tabTitle = String(fallbackTab.title || s.tabTitle || '').slice(0, 60);
+        }
+      }
+      s.lastStepDeltaSummary = deltaSummary;
+      s.updatedAt = Date.now();
+    });
+
+    state.childTabIds = (Array.isArray(state.childTabIds) ? state.childTabIds : []).filter((id) => id !== targetId);
+    state.openedByYogiTabIds = (Array.isArray(state.openedByYogiTabIds) ? state.openedByYogiTabIds : []).filter((id) => id !== targetId);
+    state.userRequestedOpenTabIds = (Array.isArray(state.userRequestedOpenTabIds) ? state.userRequestedOpenTabIds : []).filter((id) => id !== targetId);
+    if (isClosingActiveTaskTab) {
+      state.activeTabId = fallbackTab?.id ?? null;
+      if (fallbackTab?.id) {
+        if (state.executionMode !== 'background' && !fallbackTab.active) {
+          await chrome.tabs.update(fallbackTab.id, { active: true }).catch(() => {});
+        }
+        if (!isRestrictedUrl(fallbackTab.url)) {
+          await ensureMounted(fallbackTab.id, { hidePanel: state.hideOnPagePanel !== false }).catch(() => {});
+          await syncTabFaviconBadge(fallbackTab.id, { active: true, teammate: state.teammate }).catch(() => {});
+        }
+      }
+    }
+
+    return {
+      outcome: removed ? 'changed' : 'no_change',
+      detail: `closed tab ${targetId}${isClosingActiveTaskTab && fallbackTab?.id ? ` -> fallback tab ${fallbackTab.id}` : ''}`,
+      stepDelta: {
+        urlChanged: Boolean(isClosingActiveTaskTab),
+        titleChanged: Boolean(isClosingActiveTaskTab),
+        summary: deltaSummary,
+      },
+    };
   }
 
   if (tool === 'click_point') {
@@ -2003,7 +2475,9 @@ async function runLoop(taskId) {
         break;
       }
 
-      const activeTab = await chrome.tabs.get(state.activeTabId).catch(() => null);
+      const activeTab = state.activeTabId
+        ? await chrome.tabs.get(state.activeTabId).catch(() => null)
+        : null;
       if (!activeTab) {
         state = await mutateStore((store) => {
           const s = store.tasksById[taskId];
@@ -2106,7 +2580,22 @@ async function runLoop(taskId) {
         }
       }
 
-      const stepDelta = computeStepDelta(state.lastPerceptionDigest, snapshot);
+      const computedDelta = computeStepDelta(state.lastPerceptionDigest, snapshot);
+      const stepDelta = state.lastStepDeltaSummary
+        ? {
+            ...(computedDelta || {
+              urlChanged: false,
+              titleChanged: false,
+              scrollDeltaY: 0,
+              modalOpened: false,
+              modalClosed: false,
+              focusedChanged: false,
+              addedLines: [],
+              removedLines: [],
+            }),
+            summary: state.lastStepDeltaSummary,
+          }
+        : computedDelta;
       const nextDigest = buildPerceptionDigest(snapshot);
       const recoveryHint = buildDiagnosticRecoveryHint(state.stepHistory, state.locale);
       const viewportElementCount = Number.isFinite(snapshot.viewportElementCount)
@@ -2233,6 +2722,8 @@ async function runLoop(taskId) {
         userAnswers: state.userAnswers.slice(-6),
         ...(conversationHistory.length ? { conversationHistory } : {}),
         ...(effectiveCharacter ? { character: effectiveCharacter } : {}),
+        ...(state.selectedTool ? { preferredTool: state.selectedTool } : {}),
+        ...(state.pageQuote ? { pageQuote: state.pageQuote } : {}),
         recoveryHint,
         loopWarning: state.pendingLoopWarning || null,
       };
@@ -2243,6 +2734,8 @@ async function runLoop(taskId) {
         observation,
         screenshot,
         turboMode: effectiveTurboMode,
+        preferredTool: state.selectedTool || null,
+        pageQuote: state.pageQuote || null,
         signal,
       });
 
@@ -2253,6 +2746,7 @@ async function runLoop(taskId) {
         const s = store.tasksById[taskId];
         if (!s) return;
         s.lastPerceptionDigest = nextDigest;
+        s.lastStepDeltaSummary = null;
         if (stepResp.maxSteps) s.maxSteps = stepResp.maxSteps;
         s.pendingLoopWarning = null;
       });
@@ -2697,7 +3191,9 @@ async function runLoop(taskId) {
     }
   } catch (err) {
     if (!signal.aborted) {
-      if (isPaywallError(err)) {
+      if (isQuotaExhaustedError(err) && !isPureFeatureGateError(err)) {
+        await handleQuotaExhausted(taskId, err);
+      } else if (isPaywallError(err)) {
         const paywallErr = err.code === 'paywall_required' && err.feature
           ? err
           : buildPaywallError(err.feature || 'upgrade', {
@@ -2724,6 +3220,7 @@ async function runLoop(taskId) {
           return s;
         });
         await pushStateToTab(state);
+        await cleanupFinishedTaskTabs(state);
       } else {
         const state = await mutateStore((store) => {
           const s = store.tasksById[taskId];
@@ -2764,9 +3261,17 @@ export async function startTask({
   executionMode = null,
   attachments = null,
   forceBrowserSearch = false,
+  selectedTool = null,
+  pageQuote = null,
 }) {
   const cleanGoal = String(goal || '').trim();
   if (!cleanGoal) throw new Error('요청 내용을 입력해 주세요.');
+
+  const cleanSelectedTool = sanitizeSelectedTool(selectedTool);
+  const cleanPageQuote = sanitizePageQuote(pageQuote);
+
+  // Clear any prior persisted quota-exhausted notice when starting a fresh task
+  await clearLastQuotaExhausted();
 
   const prefs = await getPrefs();
   const tierCap = await resolveAccountTierCap();
@@ -2797,12 +3302,15 @@ export async function startTask({
   const hasFileEditIntent = FILE_EDIT_INTENT_RE.test(cleanGoal);
 
   const activeTabInfo = tabId ? await chrome.tabs.get(tabId).catch(() => null) : null;
-  const directSearch = isDirectWebSearchGoal(cleanGoal, activeTabInfo?.url || '', {
-    hasAttachments: incomingAttachments.length > 0,
-    hasFileEditIntent,
-    forceBrowserSearch: Boolean(forceBrowserSearch),
-    attachments: incomingAttachments,
-  }) && executionMode !== 'background';
+  const directSearch = cleanSelectedTool === 'web_search'
+    ? true
+    : (isDirectWebSearchGoal(cleanGoal, activeTabInfo?.url || '', {
+        hasAttachments: incomingAttachments.length > 0,
+        hasFileEditIntent,
+        forceBrowserSearch: Boolean(forceBrowserSearch),
+        attachments: incomingAttachments,
+        selectedTool: cleanSelectedTool,
+      }) && executionMode !== 'background');
 
   if (directSearch) {
     const searchTabId = tabId || activeTabInfo?.id || null;
@@ -2858,10 +3366,13 @@ export async function startTask({
       goal: cleanGoal,
       status: 'running',
       executionMode: 'foreground',
+      originTabId: searchTabId,
       activeTabId: searchTabId,
       tabUrl: String(activeTabInfo?.url || '').slice(0, 500),
       tabTitle: String(activeTabInfo?.title || cleanGoal).slice(0, 60),
       childTabIds: [],
+      openedByYogiTabIds: [],
+      userRequestedOpenTabIds: [],
       tabGroupId: null,
       tabGroupTitle: '',
       tabGroupColor: null,
@@ -2871,6 +3382,12 @@ export async function startTask({
       mode: prefs.mode,
       locale: prefs.locale,
       turboMode: Boolean(prefs.turboMode),
+      selectedTool: cleanSelectedTool,
+      preferredTool: cleanSelectedTool,
+      pageQuote: cleanPageQuote,
+      stopReason: null,
+      quotaExhausted: null,
+      lastStepDeltaSummary: null,
       liveStatus: searchLabel,
       liveActivity: {
         kind: 'searching_bg',
@@ -2909,6 +3426,8 @@ export async function startTask({
           role: 'user',
           text: cleanGoal,
           ...(storedUserAttachments.length ? { attachments: storedUserAttachments } : {}),
+          ...(cleanSelectedTool ? { selectedTool: cleanSelectedTool } : {}),
+          ...(cleanPageQuote ? { pageQuote: cleanPageQuote } : {}),
           ts: Date.now(),
         },
       ],
@@ -2940,6 +3459,8 @@ export async function startTask({
         conversationHistory: buildConversationHistoryForModel(priorMessages, 8, 800),
         attachmentsContext: buildAttachmentsContextString(carriedAttachments, 3000),
         attachments: carriedAttachments.filter((a) => a.kind === 'image').slice(0, 2),
+        preferredTool: cleanSelectedTool,
+        pageQuote: cleanPageQuote,
       });
       const sources = Array.isArray(searchRes?.sources) ? searchRes.sources.slice(0, 8) : [];
       let answerText = String(searchRes?.summary || '').trim()
@@ -2986,6 +3507,9 @@ export async function startTask({
       await maybeNotifyTaskEvent(doneState, 'done', answerText);
       return doneState;
     } catch (err) {
+      if (isQuotaExhaustedError(err) && !isPureFeatureGateError(err)) {
+        return handleQuotaExhausted(taskId, err);
+      }
       if (isPaywallError(err)) {
         const paywallErr = err.code === 'paywall_required' && err.feature
           ? err
@@ -3039,11 +3563,14 @@ export async function startTask({
     teammateId: persistentTeammate.id,
     activeTeammateId,
     explicitMode: executionMode,
+    selectedTool: cleanSelectedTool,
   });
 
   // Determine target tab & whether to spawn/reuse a non-intrusive background tab (NEVER stealing focus!)
+  const originTabId = activeTabInfo?.id || tabId || null;
   let targetTabId = tabId || null;
   let spawnedBackgroundTab = false;
+  let spawnedGoalUrl = null;
   let needsFreshBackgroundTab = false;
 
   if (resolvedExecutionMode === 'background') {
@@ -3079,12 +3606,19 @@ export async function startTask({
 
   // Enforce Free daily background quota (1/day on Free, unlimited on Pro/Max)
   if (resolvedExecutionMode === 'background') {
-    await enforceFeatureQuota('background_task', { locale: prefs.locale });
+    try {
+      await enforceFeatureQuota('background_task', { locale: prefs.locale });
+    } catch (err) {
+      if (isQuotaExhaustedError(err) && !isPureFeatureGateError(err)) {
+        await emitQuotaExhaustedEvent(err);
+      }
+      throw err;
+    }
   }
 
   if (needsFreshBackgroundTab) {
-    const goalUrl = extractUrlFromGoal(cleanGoal);
-    const initialUrl = goalUrl || 'https://www.google.com/';
+    spawnedGoalUrl = extractUrlFromGoal(cleanGoal);
+    const initialUrl = spawnedGoalUrl || 'https://www.google.com/';
     const createOpts = {
       url: initialUrl,
       active: false,
@@ -3096,6 +3630,10 @@ export async function startTask({
   }
 
   if (!targetTabId) throw new Error('활성 탭을 찾지 못했어요.');
+  const initialOpenedByYogiTabIds = spawnedBackgroundTab ? [targetTabId] : [];
+  const initialUserRequestedOpenTabIds = (
+    spawnedBackgroundTab && spawnedGoalUrl && isUserRequestedOpenGoal(cleanGoal)
+  ) ? [targetTabId] : [];
 
   // Find prior thread for this teammate or tab so teammates keep continuous conversation history
   const prevOnTab = await getTaskForTab(targetTabId);
@@ -3163,10 +3701,13 @@ export async function startTask({
     goal: cleanGoal,
     status: needsSitePermission ? 'awaiting_permission' : 'running',
     executionMode: resolvedExecutionMode,
+    originTabId: spawnedBackgroundTab ? originTabId : targetTabId,
     activeTabId: targetTabId,
     tabUrl: String(targetUrl).slice(0, 500),
     tabTitle: String(tabInfo?.title || cleanGoal).slice(0, 60),
     childTabIds: [],
+    openedByYogiTabIds: initialOpenedByYogiTabIds,
+    userRequestedOpenTabIds: initialUserRequestedOpenTabIds,
     tabGroupId: null,
     tabGroupTitle: '',
     tabGroupColor: null,
@@ -3176,6 +3717,12 @@ export async function startTask({
     mode: prefs.mode,
     locale: prefs.locale,
     turboMode: Boolean(prefs.turboMode),
+    selectedTool: cleanSelectedTool,
+    preferredTool: cleanSelectedTool,
+    pageQuote: cleanPageQuote,
+    stopReason: null,
+    quotaExhausted: null,
+    lastStepDeltaSummary: null,
     liveStatus: initialLiveStatus,
     liveActivity: needsSitePermission
       ? null
@@ -3224,6 +3771,8 @@ export async function startTask({
         role: 'user',
         text: cleanGoal,
         ...(storedUserAttachments.length ? { attachments: storedUserAttachments } : {}),
+        ...(cleanSelectedTool ? { selectedTool: cleanSelectedTool } : {}),
+        ...(cleanPageQuote ? { pageQuote: cleanPageQuote } : {}),
         ts: Date.now(),
       },
     ],
@@ -3271,6 +3820,43 @@ export async function startTask({
   return state;
 }
 
+export async function followUp({
+  taskId = null,
+  tabId = null,
+  goal = '',
+  text = '',
+  conversationId = null,
+  hideOnPagePanel = true,
+  teammateId = null,
+  activeTeammateId = null,
+  executionMode = null,
+  attachments = null,
+  forceBrowserSearch = false,
+  selectedTool = null,
+  pageQuote = null,
+} = {}) {
+  const cleanGoal = String(goal || text || '').trim();
+  const existingTask = taskId
+    ? await getTask(taskId)
+    : (tabId ? await getTaskForTab(tabId) : null);
+  const resolvedTabId = tabId || existingTask?.activeTabId || null;
+  const resolvedConversationId = conversationId || existingTask?.conversationId || null;
+  const resolvedTeammateId = teammateId || existingTask?.teammateId || null;
+  return startTask({
+    tabId: resolvedTabId,
+    goal: cleanGoal,
+    conversationId: resolvedConversationId,
+    hideOnPagePanel,
+    teammateId: resolvedTeammateId,
+    activeTeammateId: activeTeammateId || resolvedTeammateId,
+    executionMode,
+    attachments,
+    forceBrowserSearch,
+    selectedTool,
+    pageQuote,
+  });
+}
+
 export async function reopenConversation({ conversationId, tabId } = {}) {
   const thread = await getConversationThread(conversationId);
   if (!thread) throw new Error('저장된 대화를 찾지 못했어요.');
@@ -3303,10 +3889,13 @@ export async function reopenConversation({ conversationId, tabId } = {}) {
     goal: thread.title,
     status: 'done',
     executionMode: 'foreground',
+    originTabId: targetTabId,
     activeTabId: targetTabId,
     tabUrl: String(tabInfo?.url || thread.tabUrl || '').slice(0, 500),
     tabTitle: String(tabInfo?.title || thread.tabTitle || thread.title).slice(0, 60),
     childTabIds: [],
+    openedByYogiTabIds: [],
+    userRequestedOpenTabIds: [],
     tabGroupId: null,
     tabGroupTitle: '',
     tabGroupColor: null,
@@ -3316,6 +3905,12 @@ export async function reopenConversation({ conversationId, tabId } = {}) {
     mode: prefs.mode,
     locale: prefs.locale,
     turboMode: Boolean(prefs.turboMode),
+    selectedTool: null,
+    preferredTool: null,
+    pageQuote: null,
+    stopReason: null,
+    quotaExhausted: null,
+    lastStepDeltaSummary: null,
     liveStatus: prefs.locale === 'en' ? 'Loaded conversation' : '이전 대화 불러옴',
     liveActivity: null,
     stepsUsed: 0,
@@ -3406,6 +4001,8 @@ export async function resumeTask({ taskId, tabId } = {}) {
     const s = store.tasksById[id];
     if (!s || !['paused', 'error'].includes(s.status)) return s || null;
     s.status = 'running';
+    s.stopReason = null;
+    s.quotaExhausted = null;
     s.error = null;
     s.pendingApproval = null;
     s.liveStatus = s.locale === 'en' ? 'Looking at the page...' : '화면을 살펴보는 중...';
@@ -3419,6 +4016,7 @@ export async function resumeTask({ taskId, tabId } = {}) {
     return s;
   });
   if (state?.status === 'running') {
+    await clearLastQuotaExhausted();
     await syncYogiTabGroup({
       taskId: state.taskId,
       tabId: state.activeTabId,
@@ -3532,8 +4130,7 @@ export async function stopTask({ taskId, tabId } = {}) {
 export async function clearConversation({ taskId, tabId } = {}) {
   const id = await resolveTargetTaskId(taskId, tabId);
   let clearedTabId = tabId;
-  let clearedChildTabIds = [];
-  let clearedGroupId = null;
+  let clearedState = null;
   if (id) {
     pendingLoopRestart.delete(id);
     loopControllers.get(id)?.abort();
@@ -3541,8 +4138,7 @@ export async function clearConversation({ taskId, tabId } = {}) {
       const s = store.tasksById[id];
       if (s) {
         clearedTabId = clearedTabId || s.activeTabId;
-        clearedChildTabIds = Array.isArray(s.childTabIds) ? [...s.childTabIds] : [];
-        clearedGroupId = s.tabGroupId ?? null;
+        clearedState = { ...s };
         delete store.tasksById[id];
       }
       for (const [k, v] of Object.entries(store.tabToTaskId)) {
@@ -3551,15 +4147,16 @@ export async function clearConversation({ taskId, tabId } = {}) {
     });
   }
   await broadcastTasks(null);
-  const tabsToCleanup = [...new Set([clearedTabId, ...clearedChildTabIds].filter(Boolean))];
   if (clearedTabId) {
     const prefs = await getPrefs();
     await chrome.tabs.sendMessage(clearedTabId, { type: 'YOGI_CLEAR_ANNOTATIONS' }).catch(() => {});
     await chrome.tabs.sendMessage(clearedTabId, { type: 'YOGI_SYNC_UI', prefs, taskState: null }).catch(() => {});
   }
-  for (const tid of tabsToCleanup) {
-    await syncTabFaviconBadge(tid, { active: false });
-    await ungroupYogiTabIfIdle(tid, clearedGroupId);
+  if (clearedState) {
+    await cleanupFinishedTaskTabs(clearedState);
+  } else if (clearedTabId) {
+    await syncTabFaviconBadge(clearedTabId, { active: false });
+    await ungroupYogiTabIfIdle(clearedTabId, null);
   }
 }
 
@@ -3605,6 +4202,9 @@ export async function resolveApproval({ taskId, tabId, decision, option } = {}) 
     try {
       execRes = await executeActionOnTab(state, pending.pendingAction, new AbortController().signal);
     } catch (err) {
+      if (isQuotaExhaustedError(err) && !isPureFeatureGateError(err)) {
+        return handleQuotaExhausted(id, err);
+      }
       if (isPaywallError(err)) {
         const paywallErr = err.code === 'paywall_required' && err.feature
           ? err
@@ -3813,6 +4413,12 @@ export function registerNavigationListeners() {
       const s = st.tasksById[matching.taskId];
       if (!s) return;
       s.childTabIds = [...new Set([...(s.childTabIds || []), tab.id])];
+      if (tab.id !== s.originTabId) {
+        s.openedByYogiTabIds = [...new Set([...(s.openedByYogiTabIds || []), tab.id])];
+        if (isUserRequestedOpenGoal(s.goal)) {
+          s.userRequestedOpenTabIds = [...new Set([...(s.userRequestedOpenTabIds || []), tab.id])];
+        }
+      }
       s.activeTabId = tab.id;
       st.tabToTaskId[String(tab.id)] = s.taskId;
       s.updatedAt = Date.now();
