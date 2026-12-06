@@ -312,7 +312,7 @@ export const AGENT_TOOLS = Object.freeze([
   {
     type: 'function',
     name: 'open_tab',
-    description: 'Open a new browser tab at a safe https:// URL and switch task focus to it.',
+    description: 'Open a new browser tab at a safe https:// URL ONLY when genuinely needed (prefer reusing the current tab via navigate, using web_search for facts, or switching to an existing tab in openTabs first).',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -341,15 +341,16 @@ export const AGENT_TOOLS = Object.freeze([
   {
     type: 'function',
     name: 'close_tab',
-    description: 'Close a tab opened during the task and return focus cleanly.',
+    description: 'Close any specified browser tab by tabId (from openTabs or opened during the task), or omit tabId to close the current active tab when the user explicitly asks (e.g., "이 탭 닫아줘" / "Close this tab"), returning focus cleanly.',
     parameters: {
       type: 'object',
       additionalProperties: false,
       properties: {
-        tabId: { type: 'integer', description: 'Tab ID to close.' },
+        tabId: { type: 'integer', description: 'Optional Tab ID to close (from openTabs or opened during the task). Omit to close the current active tab when explicitly requested by the user.' },
         reason: { type: 'string', description: 'Short, friendly user-facing status in the user locale.' },
+        planStepUpdate: PLAN_STEP_UPDATE_SCHEMA,
       },
-      required: ['tabId', 'reason'],
+      required: ['reason'],
     },
   },
   {
@@ -402,7 +403,7 @@ export const AGENT_TOOLS = Object.freeze([
           required: ['left', 'top', 'width', 'height'],
         },
         style: { type: 'string', enum: ['box', 'circle', 'underline', 'arrow', 'freehand', 'ring'], description: 'Annotation style (default: box).' },
-        color: { type: 'string', enum: ['coral', 'yogi', 'obsidian', 'emerald'], description: 'Ink color choice (default: coral for boxes/circles/arrows, yogi for underlines).' },
+        color: { type: 'string', enum: ['yogi', 'coral', 'obsidian', 'emerald'], description: "Ink color choice (default: 'yogi' matching Yogi's active character color unless the user specifically requests contrast)." },
         clearPrevious: { type: 'boolean', description: 'Clear earlier marks before drawing (default: true). Set false to layer multiple annotations.' },
         fromPoint: {
           type: 'object',
@@ -599,6 +600,30 @@ export const AGENT_TOOLS = Object.freeze([
 
 export const TOOL_NAMES = new Set(AGENT_TOOLS.map((t) => t.name));
 
+export const PREFERRED_TOOLS = Object.freeze([
+  'web_search',
+  'browser_auto',
+  'draw_annotate',
+  'create_file',
+  'generate_image',
+]);
+
+const PREFERRED_TOOL_SET = new Set(PREFERRED_TOOLS);
+
+export function normalizePreferredTool(raw) {
+  if (typeof raw !== 'string') return null;
+  const cleaned = raw.trim();
+  return PREFERRED_TOOL_SET.has(cleaned) ? cleaned : null;
+}
+
+const PREFERRED_TOOL_DIRECTIVES = Object.freeze({
+  draw_annotate: 'PREFERRED TOOL DIRECTIVE (draw_annotate): The user explicitly selected Draw & Annotate. Prioritize annotate (hand-drawn boxes, circles, underlines, arrows, or freehand marks with a clear caption, defaulting to color="yogi") or draw_canvas (when an interactive <canvas> is present) to visually explain or draw directly on screen.',
+  create_file: 'PREFERRED TOOL DIRECTIVE (create_file): The user explicitly selected Create File. Prioritize generate_rich_file (for formatted .xlsx, .docx, .pdf, or Python .png charts) or create_file (for lightweight .md, .csv, .txt, .json, .html, .svg) to produce and download the requested file.',
+  generate_image: 'PREFERRED TOOL DIRECTIVE (generate_image): The user explicitly selected Generate Image. Prioritize calling generate_image with a vivid, detailed prompt matching the user’s request.',
+  browser_auto: 'PREFERRED TOOL DIRECTIVE (browser_auto): The user explicitly selected Browser Control. Operate directly in browser tabs using DOM/CDP browser tools (click, type, navigate, scroll, batch_actions, extract_content) rather than deflecting to standalone web_search unless strictly necessary.',
+  web_search: 'PREFERRED TOOL DIRECTIVE (web_search): The user explicitly selected Web Search. Prioritize calling web_search to look up live cited facts and official URLs immediately.',
+});
+
 const PERSONA_GUIDANCE = Object.freeze({
   ko: {
     warm_polite: '따뜻하고 차분한 한국어 존댓말로 답하세요.',
@@ -617,6 +642,10 @@ const PERSONA_GUIDANCE = Object.freeze({
 export function buildAgentInstructions(locale = 'ko', mode = 'auto', character = null, options = {}) {
   const isKo = locale !== 'en';
   const turboMode = typeof options === 'boolean' ? options : Boolean(options?.turboMode);
+  const preferredTool = typeof options === 'object' && options !== null
+    ? normalizePreferredTool(options.preferredTool)
+    : null;
+  const preferredToolDirective = preferredTool ? PREFERRED_TOOL_DIRECTIVES[preferredTool] : '';
   const companionName = (typeof character?.name === 'string' && character.name.trim())
     ? character.name.trim().slice(0, 20)
     : (isKo ? '요기' : 'Yogi');
@@ -673,8 +702,12 @@ export function buildAgentInstructions(locale = 'ko', mode = 'auto', character =
     : '17. File, Document & Image Creation: Use create_file for lightweight text, data, or markup files (md, csv, txt, json, html, svg) saved directly in the browser. Use generate_rich_file when the user wants formatted Excel (.xlsx), Word (.docx), PDF (.pdf), or Python-rendered data charts (.png). Use generate_image (1024x1024, 1536x1024, 1024x1536) for original illustrations, thumbnails, posters, or visual assets.';
 
   const continuityRule = isKo
-    ? '2. 연속성·대화 맥락·첨부 파일 활용: 이전 대화 턴(구조화된 이전 user/assistant 메시지 및 `observation.conversationHistory`), `observation.userAnswers`, `observation.extractedData`, 그리고 사용자가 첨부한 파일(`input_file` PDF, `input_image` 이미지, 첨부 문서 텍스트)을 자연스럽게 함께 참고해 과제·공부·문서 작성과 후속 질문을 정확하게 이어가세요.'
-    : '2. Continuity, Conversation Context & Attached Files: Naturally consult the structured prior conversation turns (`observation.conversationHistory` / prior user & assistant messages), `observation.userAnswers`, `observation.extractedData`, and any user-attached files (`input_file` PDFs, `input_image` screenshots/photos, and attached document text) to handle student assignments, study questions, document drafting, and follow-up turns seamlessly.';
+    ? '2. 연속성·대화 맥락·인용 텍스트·첨부 파일 활용: 이전 대화 턴(구조화된 이전 user/assistant 메시지 및 `observation.conversationHistory`), 사용자가 웹페이지에서 드래그해 인용한 텍스트(`observation.pageQuote`), `observation.userAnswers`, `observation.extractedData`, 그리고 사용자가 첨부한 파일(`input_file` PDF, `input_image` 이미지, 첨부 문서 텍스트)을 자연스럽게 함께 참고해 인용된 문맥과 과제·공부·문서 작성·후속 질문을 정확하게 이어가세요.'
+    : '2. Continuity, Conversation Context, Highlighted Quotes & Attached Files: Naturally consult the structured prior conversation turns (`observation.conversationHistory` / prior user & assistant messages), any user-highlighted webpage quote (`observation.pageQuote`), `observation.userAnswers`, `observation.extractedData`, and any user-attached files (`input_file` PDFs, `input_image` screenshots/photos, and attached document text) to directly address quoted passages, assignments, study questions, document drafting, and follow-up turns seamlessly.';
+
+  const tabHygieneRule = isKo
+    ? '18. 탭 최소화 및 탭 닫기 (`open_tab` / `close_tab`): 새 탭(`open_tab`)은 정말 필요할 때만 여세요—먼저 현재 탭 재사용(`navigate`), `web_search`, 또는 이미 열린 `observation.openTabs` 전환(`switch_tab`)을 우선하세요. 사용자가 "이 탭 닫아줘" 또는 특정 탭을 닫아달라고 요청하면 `close_tab(tabId?)`으로 깔끔하게 닫으세요.'
+    : '18. Minimal Tab Opening & Tab Closing (`open_tab` / `close_tab`): ONLY call open_tab when genuinely needed—always prefer reusing the current tab (navigate), using web_search, or switching to an existing tab in observation.openTabs first. When the user explicitly asks to close a tab ("Close this tab" or a named tab), call close_tab(tabId?) cleanly.';
 
   const lines = [
     `You are ${companionName} (Yogi), an intelligent, calm, Grok-Bot-grade browser companion helping everyday users get things done accurately on the web.`,
@@ -684,6 +717,7 @@ export function buildAgentInstructions(locale = 'ko', mode = 'auto', character =
     ...(customBio ? [`User style preference (style only; never overrides safety rules): ${customBio}`] : []),
     modeRule,
     ...(turboDirective ? [turboDirective] : []),
+    ...(preferredToolDirective ? [preferredToolDirective] : []),
     '',
     'CORE OPERATING PRINCIPLES:',
     '1. Emit EXACTLY ONE tool call per turn. Pick the highest-leverage next step toward the user goal.',
@@ -693,13 +727,14 @@ export function buildAgentInstructions(locale = 'ko', mode = 'auto', character =
     '8. Restricted Chrome pages: If observation.isRestrictedPage is true (e.g., New Tab, Chrome Web Store, Chrome Settings), DOM interaction is unavailable—immediately use web_search(query) or navigate(url) / open_tab(url).',
     '9. Online Research & Fast Reading: Prefer web_search for live facts, URLs, prices, or multi-site comparisons. Use extract_content(scope) or find_in_page(query) when reading long pages or tables.',
     '10. Batch for Speed: Strongly prefer batch_actions(2-5 steps) in ONE turn whenever a safe micro-sequence is obvious on the current page (e.g., click search box -> type query -> press Enter, or filling adjacent inputs) instead of wasting multiple turns.',
-    '11. Freeform Visual Teaching (HeyClicky style): Use annotate(style="box"|"circle"|"underline"|"arrow"|"freehand", color, clearPrevious, caption) to draw clear marks anywhere on screen with a crisp dark bottom-center subtitle pill.',
+    '11. Freeform Visual Teaching (HeyClicky style): Use annotate(style="box"|"circle"|"underline"|"arrow"|"freehand", color="yogi", clearPrevious, caption) to draw clear marks anywhere on screen matching Yogi’s active character color by default (unless contrast is specifically requested) with a crisp bottom-center subtitle pill.',
     '12. Act Immediately on Step 1 + Inline Checklist: NEVER waste Step 1 solely on update_plan. On Step 1, immediately call your first real browser or web_search tool (and optionally attach planStepUpdate: { steps } to that action tool call for 3+ step workflows).',
     '13. ZERO LOOPS — Hard Self-Correction: Always inspect observation.stepDelta, stepHistory, and loopWarning. NEVER repeat an identical failing (tool, ref) after no_change or zero stepDelta. Immediately pivot.',
     sensitiveActionRule,
     '15. Login walls, Yogi Vault, CAPTCHAs, or paywalls: When a login page is shown and observation.vaultMatches contains a matching account, call fill_vault_credential(vaultId, usernameRef?, passwordRef?, submit?, reason) immediately instead of asking the user to type their password manually! Only call ask_user(kind="handoff") when no matching account exists in observation.vaultMatches or a CAPTCHA/2FA/paywall blocks progress.',
     '16. Finish Immediately + Rich Markdown Answers: Call finish(summary, evidence) immediately once the user goal is visibly achieved—never burn an extra turn just to double-check. Format summary cleanly in Markdown (bold key values, bullet lists, compact tables, clickable links) backed by the latest observation, extractedData, canvas draw, or web_search results.',
     creationRule,
+    tabHygieneRule,
   ];
 
   return lines.join('\n');

@@ -28,10 +28,15 @@ import {
   runImageGeneration,
   runWakeWordCheck,
   runWebSearch,
+  sanitizePageQuote,
 } from './openai.mjs';
 import { mintRealtimeSession, runVoicePreview } from './realtime.mjs';
+import { normalizePreferredTool } from './tools.mjs';
 
 const EXTENSION_ORIGIN = 'chrome-extension://pkdhonmhnimkehmfdklgkgjieaeiiolc';
+const DEFAULT_LATEST_EXTENSION_VERSION = '2.9.0';
+const CHROME_WEB_STORE_URL = 'https://chromewebstore.google.com/detail/klhgppkgfeldolidgodhgfnchoakdbol';
+const REFERRAL_CODE_RE = /^[A-Z2-9]{6,16}$/;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_REQUEST_BYTES = 8 * 1024 * 1024;
 const MAX_SCREENSHOT_B64 = 1_200_000;
@@ -385,6 +390,58 @@ function sanitizeWebSearchHistory(raw) {
     }));
 }
 
+function extractReferralCode(raw) {
+  if (typeof raw !== 'string') return null;
+  let candidate = raw.trim();
+  if (!candidate || candidate.length > 500) return null;
+
+  if (/^https?:\/\//i.test(candidate)) {
+    try {
+      const parsed = new URL(candidate);
+      candidate = parsed.searchParams.get('ref') || '';
+    } catch {
+      return null;
+    }
+  } else if (/[?&]?ref=/i.test(candidate)) {
+    const match = /(?:^|[?&])ref=([^&#\s]+)/i.exec(candidate);
+    if (!match) return null;
+    try {
+      candidate = decodeURIComponent(match[1]);
+    } catch {
+      candidate = match[1];
+    }
+  }
+
+  const normalized = candidate.trim().toUpperCase();
+  return REFERRAL_CODE_RE.test(normalized) ? normalized : null;
+}
+
+function resolveReservationAccountState(reservation) {
+  const plan = reservation?.plan || 'free';
+  const trial = Boolean(
+    reservation?.trial ?? (reservation?.usagePeriod === 'trial' || reservation?.usage?.period === 'trial')
+  );
+  const isPaid = Boolean(reservation?.isPaid ?? ((plan === 'pro' || plan === 'max') && !trial));
+  return { plan, isPaid, trial };
+}
+
+function referralClaimRejection(errorCode) {
+  switch (errorCode) {
+    case 'invalid_code':
+      return { status: 400, error: 'invalid_code', code: 'invalid_code', message: '유효하지 않은 초대 코드예요.' };
+    case 'self_referral':
+      return { status: 400, error: 'self_referral', code: 'self_referral', message: '본인의 초대 코드는 등록할 수 없어요.' };
+    case 'already_claimed':
+      return { status: 409, error: 'already_claimed', code: 'already_claimed', message: '이미 초대 코드가 등록된 계정이에요.' };
+    case 'already_paid':
+      return { status: 409, error: 'already_paid', code: 'already_paid', message: '이미 유료 구독 이력이 있는 계정은 초대 코드를 등록할 수 없어요.' };
+    default: {
+      const safeCode = typeof errorCode === 'string' && errorCode.trim() ? errorCode.trim() : 'invalid_code';
+      return { status: 400, error: safeCode, code: safeCode, message: '초대 코드를 등록하지 못했어요.' };
+    }
+  }
+}
+
 function sanitizeAttachmentsContext(raw) {
   if (typeof raw !== 'string') return '';
   return raw
@@ -429,6 +486,8 @@ function validateObservation(obs) {
   const vaultMatches = sanitizeVaultMatches(obs.vaultMatches);
   const siteMemory = sanitizeSiteMemory(obs.siteMemory);
   const attachments = sanitizeAttachments(obs.attachments, { allowPdfBinary: true, maxItems: MAX_ATTACHMENTS });
+  const preferredTool = normalizePreferredTool(obs.preferredTool);
+  const pageQuote = sanitizePageQuote(obs.pageQuote);
   const scrollPercent = (typeof obs.scrollPercent === 'number' && Number.isFinite(obs.scrollPercent))
     ? Math.max(0, Math.min(100, Math.round(obs.scrollPercent)))
     : null;
@@ -460,6 +519,8 @@ function validateObservation(obs) {
     ...(vaultMatches.length ? { vaultMatches } : {}),
     ...(siteMemory ? { siteMemory } : {}),
     ...(attachments.length ? { attachments } : {}),
+    ...(preferredTool ? { preferredTool } : {}),
+    ...(pageQuote ? { pageQuote } : {}),
     elements,
     openTabs,
     stepHistory,
@@ -475,10 +536,16 @@ function validateObservation(obs) {
 
 function quotaErrorMessage(plan, usage, usagePeriod, reason = 'monthly_limit') {
   if (plan === 'free') {
-    if (usagePeriod === 'day') return { quotaState: 'free_daily', message: '오늘의 무료 사용량을 모두 사용했어요.' };
+    if (usagePeriod === 'day') return { quotaState: 'quota_exceeded', message: '오늘의 무료 사용량을 모두 사용했어요.' };
     return {
-      quotaState: 'free_exhausted',
+      quotaState: 'quota_exceeded',
       message: '이번 달 무료 작업 10건을 모두 사용했어요. Pro로 업그레이드하거나 추가 크레딧 팩으로 바로 이어갈 수 있어요.',
+    };
+  }
+  if (usagePeriod === 'trial' || usage?.period === 'trial') {
+    return {
+      quotaState: 'quota_exceeded',
+      message: '7일 무료 체험 사용량을 모두 사용했어요. Pro 또는 Max를 시작해 계속 이어갈 수 있어요.',
     };
   }
   const tierLabel = plan === 'max' ? 'Max' : 'Pro';
@@ -486,7 +553,7 @@ function quotaErrorMessage(plan, usage, usagePeriod, reason = 'monthly_limit') {
     const weekLimit = usage?.weekly?.limit ?? usage?.limit;
     const limitText = Number.isFinite(weekLimit) ? `${Number(weekLimit).toLocaleString('ko-KR')} 크레딧` : '주간 크레딧';
     return {
-      quotaState: 'weekly_limit_exhausted',
+      quotaState: 'insufficient_credits',
       message: `이번 주 ${tierLabel} 크레딧(${limitText})을 모두 사용했어요. 자동 초과 과금 없이 멈췄으며, 추가 크레딧 팩으로 바로 이어갈 수 있어요.`,
     };
   }
@@ -495,7 +562,7 @@ function quotaErrorMessage(plan, usage, usagePeriod, reason = 'monthly_limit') {
   const limitText = Number.isFinite(monthLimit) ? `${Number(monthLimit).toLocaleString('ko-KR')} 크레딧` : '월간 크레딧';
   if ((usage?.unit === 'credits' || usage?.unit === 'krw') && Number.isFinite(monthLimit) && monthUsed >= monthLimit) {
     return {
-      quotaState: 'pro_credits_exhausted',
+      quotaState: 'insufficient_credits',
       message: `이번 달 ${tierLabel} 크레딧(${limitText})을 모두 사용했어요. 자동 초과 과금 없이 멈췄으며, 추가 크레딧 팩으로 바로 이어갈 수 있어요.`,
     };
   }
@@ -544,10 +611,14 @@ function defaultFeatureDenyReason(feature) {
 }
 
 function paywallRequiredResponse(json, feature, quotaRes, locale = 'ko') {
+  const { plan, isPaid, trial } = resolveReservationAccountState(quotaRes);
   return json({
     code: 'paywall_required',
+    quotaState: 'quota_exceeded',
     feature,
-    plan: quotaRes?.plan || 'free',
+    plan,
+    isPaid,
+    trial,
     requiresUpgrade: true,
     reason: quotaRes?.reason || defaultFeatureDenyReason(feature),
     used: quotaRes?.used ?? 0,
@@ -565,7 +636,8 @@ function throwReservationError(reservation, duplicateMessage = '이미 처리한
   }
   if (reservation?.reason === 'weekly_limit' || reservation?.reason === 'monthly_limit') {
     const reason = reservation.reason;
-    const info = quotaErrorMessage(reservation.plan, reservation.usage, reservation.usagePeriod, reason);
+    const { plan, isPaid, trial } = resolveReservationAccountState(reservation);
+    const info = quotaErrorMessage(plan, reservation.usage, reservation.usagePeriod, reason);
     const resetsAt = reservation.resetsAt
       || (reason === 'monthly_limit' ? reservation.monthlyResetsAt : reservation.weeklyResetsAt)
       || reservation.usage?.resetsAt
@@ -574,18 +646,20 @@ function throwReservationError(reservation, duplicateMessage = '이미 처리한
       ? reservation.extraCredits
       : (Number.isFinite(reservation.usage?.extraCredits) ? reservation.usage.extraCredits : 0);
     const topupPacks = typeof env === 'function'
-      ? getTopupPacksCatalog(reservation.plan || 'free', env)
+      ? getTopupPacksCatalog({ plan, isPaid, trial }, env)
       : [];
     throw problem(429, reason, info.message, {
       quotaState: info.quotaState,
       reason,
-      plan: reservation.plan || 'free',
+      plan,
+      isPaid,
+      trial,
       resetsAt,
       weekly: reservation.usage?.weekly || null,
       monthly: reservation.usage?.monthly || null,
       extraCredits,
       topupPacks,
-      ...(reservation.plan === 'free' ? { requiresUpgrade: true, feature: 'free_limit' } : {}),
+      ...(plan === 'free' || trial ? { requiresUpgrade: true, feature: trial ? 'trial_limit' : 'free_limit' } : {}),
     });
   }
   throw problem(503, 'network', '이용 권한을 확인하지 못했어요.');
@@ -653,20 +727,40 @@ export function createHandler(env, send = fetch) {
         status: 204,
         headers: {
           ...headers,
-          'access-control-allow-methods': 'POST, OPTIONS',
+          'access-control-allow-methods': 'GET, POST, OPTIONS',
           'access-control-allow-headers': 'authorization, apikey, content-type',
         },
       });
     }
-    if (request.method !== 'POST') {
+
+    let pathname = '';
+    try {
+      pathname = new URL(request.url).pathname.replace(/\/+$/, '');
+    } catch {
+      pathname = '';
+    }
+
+    let routeAction = null;
+    if (request.method === 'GET') {
+      if (/(?:^|\/)v1\/status$/.test(pathname)) routeAction = 'status';
+      else if (/(?:^|\/)v1\/referral$/.test(pathname)) routeAction = 'referral';
+      else return json({ code: 'invalid', message: 'POST 요청이 필요해요.' }, 405);
+    } else if (request.method === 'POST') {
+      if (/(?:^|\/)v1\/referral\/claim$/.test(pathname)) routeAction = 'referral_claim';
+      else if (/(?:^|\/)v1\/referral$/.test(pathname)) routeAction = 'referral';
+      else if (/(?:^|\/)v1\/status$/.test(pathname)) routeAction = 'status';
+    } else {
       return json({ code: 'invalid', message: 'POST 요청이 필요해요.' }, 405);
     }
 
     try {
       const user = await db.googleUser(request.headers.get('authorization'));
-      const body = await readJsonBody(request);
+      const body = request.method === 'POST' ? await readJsonBody(request) : {};
+      const action = routeAction === 'referral_claim'
+        ? 'referral_claim'
+        : (body.action || routeAction);
 
-      switch (body.action) {
+      switch (action) {
         case 'status': {
           const status = await db.rpc('yogi_status', { p_user_id: user.userId });
           const catalog = buildOfferCatalog(env);
@@ -788,9 +882,85 @@ export function createHandler(env, send = fetch) {
               maxMonthlyPriceUsdCents: V22_PRICING.MAX.monthlyPriceUsdCents,
               maxAnnualPriceUsdCents: V22_PRICING.MAX.annualPriceUsdCents,
             },
+            clientVersion: {
+              latest: env('YOGI_LATEST_EXTENSION_VERSION')?.trim() || DEFAULT_LATEST_EXTENSION_VERSION,
+              updateUrl: CHROME_WEB_STORE_URL,
+            },
             aiReady,
             voiceReady: Boolean(env('YOGI_MODEL_API_KEY')?.trim()),
           });
+        }
+
+        case 'referral':
+        case 'referral_summary':
+        case 'get_referral': {
+          const summary = await db.rpc('yogi_get_or_create_referral_summary', { p_user_id: user.userId });
+          const code = typeof summary?.code === 'string' ? summary.code : '';
+          const inviteUrl = typeof summary?.inviteUrl === 'string' && summary.inviteUrl
+            ? summary.inviteUrl
+            : (code ? `https://yogi-yogi.vercel.app/?ref=${encodeURIComponent(code)}` : '');
+          const qualifiedCount = Number.isInteger(summary?.qualifiedCount) ? summary.qualifiedCount : 0;
+          const pendingCount = Number.isInteger(summary?.pendingCount) ? summary.pendingCount : 0;
+          const totalEarnedCredits = Number.isFinite(summary?.totalEarnedCredits) ? Number(summary.totalEarnedCredits) : 0;
+          const nextMilestone = summary?.nextMilestone !== undefined
+            ? summary.nextMilestone
+            : (qualifiedCount < 5
+                ? { target: 5, rewardCredits: 18900, remaining: 5 - qualifiedCount }
+                : (qualifiedCount < 10
+                    ? { target: 10, rewardCredits: 226800, remaining: 10 - qualifiedCount }
+                    : null));
+          const milestones = summary?.milestones && typeof summary.milestones === 'object'
+            ? {
+                fiveReached: Boolean(summary.milestones.fiveReached),
+                tenReached: Boolean(summary.milestones.tenReached),
+              }
+            : {
+                fiveReached: qualifiedCount >= 5,
+                tenReached: qualifiedCount >= 10,
+              };
+          return json({
+            code,
+            inviteUrl,
+            qualifiedCount,
+            pendingCount,
+            totalEarnedCredits,
+            nextMilestone,
+            milestones,
+            referredByCode: typeof summary?.referredByCode === 'string' && summary.referredByCode
+              ? summary.referredByCode
+              : null,
+          });
+        }
+
+        case 'referral_claim':
+        case 'claim_referral': {
+          const extractedCode = extractReferralCode(body.code ?? body.inviteUrl ?? body.url);
+          if (!extractedCode) {
+            return json({
+              ok: false,
+              error: 'invalid_code',
+              code: 'invalid_code',
+              message: '유효한 초대 코드를 입력해 주세요.',
+            }, 400);
+          }
+          const claimed = await db.rpc('yogi_claim_referral', {
+            p_referred_user_id: user.userId,
+            p_code: extractedCode,
+          });
+          if (claimed?.ok === true) {
+            return json({
+              ok: true,
+              claimed: true,
+              code: typeof claimed.code === 'string' && claimed.code ? claimed.code : extractedCode,
+            }, 200);
+          }
+          const rej = referralClaimRejection(claimed?.error);
+          return json({
+            ok: false,
+            error: rej.error,
+            code: rej.code,
+            message: rej.message,
+          }, rej.status);
         }
 
         case 'check_feature_quota': {
@@ -1357,6 +1527,8 @@ export function createHandler(env, send = fetch) {
           if (!attachmentsContext && rawSearchAttachments.length > 0) {
             attachmentsContext = buildAttachmentTextExcerpts(rawSearchAttachments, 3000);
           }
+          const preferredTool = normalizePreferredTool(body.preferredTool);
+          const pageQuote = sanitizePageQuote(body.pageQuote);
 
           const proConfig = resolveOpenAIConfig(env, 'pro');
           const freeConfig = resolveOpenAIConfig(env, 'free');
@@ -1370,6 +1542,7 @@ export function createHandler(env, send = fetch) {
             conversationHistory,
             attachmentsContext,
             attachments: imageAttachments,
+            pageQuote,
           });
           const proSearchModel = proConfig ? (proConfig.searchModel || proConfig.model) : null;
           const proSchedule = proConfig ? pricingSchedule(env, proSearchModel) : null;
@@ -1408,8 +1581,14 @@ export function createHandler(env, send = fetch) {
             if (costFor(searchMaxOutputTokens) > reservation.reservedMicroKrw) {
               if (costFor(PRESERVED_PRICING.MIN_OUTPUT_TOKENS) > reservation.reservedMicroKrw) {
                 await db.rpc('yogi_rollback_step', { p_user_id: user.userId, p_observation_id: observationId }).catch(() => {});
+                const { plan, isPaid, trial } = resolveReservationAccountState(reservation);
                 throw problem(429, 'monthly_limit', '남은 크레딧으로 이번 검색을 진행하기 어려워요. 추가 요금 없이 멈췄어요.', {
                   quotaState: 'insufficient_credits',
+                  reason: 'insufficient_credits',
+                  plan,
+                  isPaid,
+                  trial,
+                  topupPacks: getTopupPacksCatalog({ plan, isPaid, trial }, env),
                 });
               }
               let lo = PRESERVED_PRICING.MIN_OUTPUT_TOKENS;
@@ -1455,6 +1634,8 @@ export function createHandler(env, send = fetch) {
               conversationHistory,
               attachmentsContext,
               attachments: imageAttachments,
+              pageQuote,
+              preferredTool,
               billing: { settle, rollback },
               signal: request.signal,
             });
@@ -1477,6 +1658,14 @@ export function createHandler(env, send = fetch) {
             throw problem(400, 'invalid', '작업 식별자를 확인할 수 없어요.');
           }
           const observation = validateObservation(body.observation);
+          if (!observation.preferredTool) {
+            const topTool = normalizePreferredTool(body.preferredTool);
+            if (topTool) observation.preferredTool = topTool;
+          }
+          if (!observation.pageQuote) {
+            const topQuote = sanitizePageQuote(body.pageQuote);
+            if (topQuote) observation.pageQuote = topQuote;
+          }
           const screenshot = validateScreenshot(body.screenshot);
           const turboMode = Boolean(body.turboMode ?? body.observation?.turboMode);
 
@@ -1549,12 +1738,27 @@ export function createHandler(env, send = fetch) {
                 p_bound_micro_krw: counted.boundMicroKrw,
               });
               if (bounded?.allowed !== true) {
+                const { plan, isPaid, trial } = resolveReservationAccountState(reservation);
                 throw problem(429, 'monthly_limit', '남은 크레딧으로 이번 단계를 진행하기 어려워요. 추가 요금 없이 멈췄어요.', {
                   quotaState: 'insufficient_credits',
+                  reason: 'insufficient_credits',
+                  plan,
+                  isPaid,
+                  trial,
+                  topupPacks: getTopupPacksCatalog({ plan, isPaid, trial }, env),
                 });
               }
             } catch (err) {
               await rollback();
+              if (err?.status === 429 && (err?.quotaState === 'insufficient_credits' || err?.code === 'monthly_limit')) {
+                const { plan, isPaid, trial } = resolveReservationAccountState(reservation);
+                if (!err.plan) err.plan = plan;
+                if (err.isPaid === undefined) err.isPaid = isPaid;
+                if (err.trial === undefined) err.trial = trial;
+                if (!err.reason) err.reason = 'insufficient_credits';
+                if (!err.quotaState) err.quotaState = 'insufficient_credits';
+                if (!Array.isArray(err.topupPacks)) err.topupPacks = getTopupPacksCatalog({ plan, isPaid, trial }, env);
+              }
               throw err;
             }
           }
@@ -1596,9 +1800,12 @@ export function createHandler(env, send = fetch) {
     } catch (err) {
       if (Number.isInteger(err?.status) && err?.code) {
         const out = { code: err.code, message: err.message };
+        if (err.error) out.error = err.error;
         if (err.quotaState) out.quotaState = err.quotaState;
         if (err.reason) out.reason = err.reason;
         if (err.plan) out.plan = err.plan;
+        if (err.isPaid !== undefined) out.isPaid = Boolean(err.isPaid);
+        if (err.trial !== undefined) out.trial = Boolean(err.trial);
         if (err.resetsAt !== undefined) out.resetsAt = err.resetsAt;
         if (err.weekly !== undefined) out.weekly = err.weekly;
         if (err.monthly !== undefined) out.monthly = err.monthly;

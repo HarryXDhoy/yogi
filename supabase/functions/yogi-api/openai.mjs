@@ -8,11 +8,14 @@ import {
   reserveCostMicro,
   trimEnv,
 } from './billing.mjs';
-import { AGENT_TOOLS, TOOL_NAMES, buildAgentInstructions } from './tools.mjs';
+import { AGENT_TOOLS, TOOL_NAMES, buildAgentInstructions, normalizePreferredTool } from './tools.mjs';
 
 const MAX_RESPONSE_BYTES = 256 * 1024;
 const MAX_IMAGE_RESPONSE_BYTES = 12 * 1024 * 1024;
 const MAX_SITE_MEMORY_CHARS = 600;
+const MAX_PAGE_QUOTE_TEXT_CHARS = 1200;
+const MAX_PAGE_QUOTE_URL_CHARS = 500;
+const MAX_PAGE_QUOTE_TITLE_CHARS = 200;
 const MAX_ATTACHMENTS = 3;
 const MAX_ATTACHMENT_NAME_CHARS = 140;
 const MAX_ATTACHMENT_TEXT_CHARS = 18_000;
@@ -333,6 +336,40 @@ function sanitizeAttachmentList(raw) {
   return out;
 }
 
+export function sanitizePageQuote(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const text = typeof raw.text === 'string'
+    ? raw.text
+      .replace(/\r\n?/g, '\n')
+      .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '')
+      .trim()
+      .slice(0, MAX_PAGE_QUOTE_TEXT_CHARS)
+    : '';
+  if (!text) return null;
+  const url = typeof raw.url === 'string'
+    ? raw.url.replace(/[\r\n\u0000-\u001F\u007F]+/g, '').trim().slice(0, MAX_PAGE_QUOTE_URL_CHARS)
+    : '';
+  const title = typeof raw.title === 'string'
+    ? raw.title.replace(/[\r\n\u0000-\u001F\u007F]+/g, ' ').trim().slice(0, MAX_PAGE_QUOTE_TITLE_CHARS)
+    : '';
+  return {
+    text,
+    ...(url ? { url } : {}),
+    ...(title ? { title } : {}),
+  };
+}
+
+function formatPageQuoteBlock(pageQuote) {
+  if (!pageQuote?.text) return '';
+  const metaParts = [];
+  if (pageQuote.title) metaParts.push(pageQuote.title);
+  if (pageQuote.url) metaParts.push(pageQuote.url);
+  const header = metaParts.length > 0
+    ? `[User-highlighted webpage quote — ${metaParts.join(' | ')}]`
+    : '[User-highlighted webpage quote]';
+  return `${header}\n"${pageQuote.text}"`;
+}
+
 export function sanitizeObservation(observation) {
   if (!observation || typeof observation !== 'object' || Array.isArray(observation)) {
     return observation;
@@ -340,7 +377,9 @@ export function sanitizeObservation(observation) {
   const hasVault = Array.isArray(observation.vaultMatches);
   const hasSiteMemory = 'siteMemory' in observation;
   const hasAttachments = 'attachments' in observation;
-  if (!hasVault && !hasSiteMemory && !hasAttachments) {
+  const hasPreferredTool = 'preferredTool' in observation;
+  const hasPageQuote = 'pageQuote' in observation;
+  if (!hasVault && !hasSiteMemory && !hasAttachments && !hasPreferredTool && !hasPageQuote) {
     return observation;
   }
 
@@ -387,6 +426,24 @@ export function sanitizeObservation(observation) {
       delete out.attachments;
     }
   }
+
+  if (hasPreferredTool) {
+    const cleanTool = normalizePreferredTool(observation.preferredTool);
+    if (cleanTool) {
+      out.preferredTool = cleanTool;
+    } else {
+      delete out.preferredTool;
+    }
+  }
+
+  if (hasPageQuote) {
+    const cleanQuote = sanitizePageQuote(observation.pageQuote);
+    if (cleanQuote) {
+      out.pageQuote = cleanQuote;
+    } else {
+      delete out.pageQuote;
+    }
+  }
   return out;
 }
 
@@ -425,6 +482,10 @@ function buildResponsesInput(observation, screenshot, config, { turboMode = fals
   }
 
   const content = [{ type: 'input_text', text: JSON.stringify(obsForPayload) }];
+
+  if (safeObs?.pageQuote) {
+    content.push({ type: 'input_text', text: formatPageQuoteBlock(safeObs.pageQuote) });
+  }
 
   for (const att of sanitizedAttachments) {
     if (att.kind === 'text') {
@@ -475,7 +536,10 @@ function buildResponsesInput(observation, screenshot, config, { turboMode = fals
 
   return {
     model: config.model,
-    instructions: buildAgentInstructions(safeObs.locale, safeObs.mode, safeObs.character || null, { turboMode: effectiveTurbo }),
+    instructions: buildAgentInstructions(safeObs.locale, safeObs.mode, safeObs.character || null, {
+      turboMode: effectiveTurbo,
+      preferredTool: safeObs?.preferredTool || null,
+    }),
     input: [...priorTurns, { role: 'user', content }],
     tools: AGENT_TOOLS,
     tool_choice: 'required',
@@ -783,10 +847,14 @@ function normalizeSearchContextSize(raw) {
   return raw === 'medium' || raw === 'high' ? raw : 'low';
 }
 
-function webSearchInstructions(locale = 'ko') {
-  return locale !== 'en'
+function webSearchInstructions(locale = 'ko', { hasPageQuote = false } = {}) {
+  const base = locale !== 'en'
     ? '최신 웹 검색 결과와 대화 맥락·첨부 자료를 바탕으로 핵심 사실과 정확한 공식 URL을 간결한 한국어로 정리해 주세요.'
     : 'Using live web search results along with prior conversation context and attached materials, concisely summarize the key facts and exact official URLs in English.';
+  if (!hasPageQuote) return base;
+  return locale !== 'en'
+    ? `${base} 사용자가 웹페이지에서 드래그해 인용한 텍스트가 포함되어 있으므로 그 인용 내용을 직접 반영해 답변하세요.`
+    : `${base} Directly address the user-highlighted webpage quote included in the input.`;
 }
 
 export function buildWebSearchInput({
@@ -794,6 +862,7 @@ export function buildWebSearchInput({
   conversationHistory = [],
   attachmentsContext = '',
   attachments = [],
+  pageQuote = null,
 }) {
   const cleanHistory = Array.isArray(conversationHistory)
     ? conversationHistory
@@ -810,8 +879,9 @@ export function buildWebSearchInput({
   const imageAttachments = sanitizeAttachmentList(attachments)
     .filter((a) => a.kind === 'image' && a.dataUrl)
     .slice(0, 2);
+  const cleanPageQuote = sanitizePageQuote(pageQuote);
 
-  if (cleanHistory.length === 0 && !cleanContext && imageAttachments.length === 0) {
+  if (cleanHistory.length === 0 && !cleanContext && imageAttachments.length === 0 && !cleanPageQuote) {
     return query;
   }
 
@@ -821,6 +891,9 @@ export function buildWebSearchInput({
   }));
 
   const finalContent = [];
+  if (cleanPageQuote) {
+    finalContent.push({ type: 'input_text', text: formatPageQuoteBlock(cleanPageQuote) });
+  }
   if (cleanContext) {
     finalContent.push({ type: 'input_text', text: `[Attached context]\n${cleanContext}` });
   }
@@ -840,10 +913,18 @@ export function estimateWebSearchInputTokens({
   conversationHistory = [],
   attachmentsContext = '',
   attachments = [],
+  pageQuote = null,
 }) {
-  const input = buildWebSearchInput({ query, conversationHistory, attachmentsContext, attachments });
+  const cleanPageQuote = sanitizePageQuote(pageQuote);
+  const input = buildWebSearchInput({
+    query,
+    conversationHistory,
+    attachmentsContext,
+    attachments,
+    pageQuote: cleanPageQuote,
+  });
   return estimateInputTokensLocal({
-    instructions: webSearchInstructions(locale),
+    instructions: webSearchInstructions(locale, { hasPageQuote: Boolean(cleanPageQuote) }),
     input,
     tools: [{ type: 'web_search' }],
   });
@@ -860,18 +941,25 @@ export async function runWebSearch({
   conversationHistory = [],
   attachmentsContext = '',
   attachments = [],
+  pageQuote = null,
+  preferredTool = null,
   billing,
   signal,
 }) {
   const effectiveModel = config.searchModel || trimEnv(env, 'YOGI_SEARCH_MODEL') || config.model;
   const searchConfig = { ...config, model: effectiveModel };
   const normalizedContextSize = normalizeSearchContextSize(searchContextSize);
-  const instructions = webSearchInstructions(locale);
+  const cleanPageQuote = sanitizePageQuote(pageQuote);
+  const instructions = webSearchInstructions(locale, {
+    hasPageQuote: Boolean(cleanPageQuote),
+    preferredTool: normalizePreferredTool(preferredTool),
+  });
   const searchInput = buildWebSearchInput({
     query,
     conversationHistory,
     attachmentsContext,
     attachments,
+    pageQuote: cleanPageQuote,
   });
 
   const makePayload = (toolType, includeContextSize = true, includeReasoning = true) => {

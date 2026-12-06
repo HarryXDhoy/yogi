@@ -26,6 +26,7 @@ import {
 import { createHandler } from '../functions/yogi-api/handler.mjs';
 import {
   MAX_CONTAINER_FILE_BYTES,
+  buildWebSearchInput,
   estimateInputTokensLocal,
   estimateWebSearchInputTokens,
   resolveReasoningEffort,
@@ -34,6 +35,7 @@ import {
   runImageGeneration,
   runWebSearch,
   sanitizeObservation,
+  sanitizePageQuote,
 } from '../functions/yogi-api/openai.mjs';
 import {
   DEFAULT_VOICE_KEY,
@@ -41,7 +43,12 @@ import {
   VOICE_PRESETS,
   runVoicePreview,
 } from '../functions/yogi-api/realtime.mjs';
-import { AGENT_TOOLS, buildAgentInstructions } from '../functions/yogi-api/tools.mjs';
+import {
+  AGENT_TOOLS,
+  PREFERRED_TOOLS,
+  buildAgentInstructions,
+  normalizePreferredTool,
+} from '../functions/yogi-api/tools.mjs';
 import { createWebhook } from '../functions/groble-webhook/webhook.mjs';
 import { createPolarWebhook } from '../functions/polar-webhook/webhook.mjs';
 
@@ -4120,4 +4127,692 @@ test('v2.8 web_search & code_interpreter: contextual conversationHistory + attac
   }));
   assert.equal(ciRes.status, 200);
   assert.match(JSON.stringify(openAiBodies[0]), /ATTACHMENT_EXCERPT_MARKER/);
+});
+
+test('v2.9 migration 0007 defines referral schema, strict RLS, RPCs, unlimited milestones & Groble/Polar webhook hooks', async () => {
+  const sql7 = fs.readFileSync(
+    path.join(__dirname, '../migrations/202612060007_yogi_v2_9_referrals.sql'),
+    'utf8'
+  );
+
+  // 1. Tables, constraints, and strict RLS (service_role RPC access only — zero direct client policies)
+  assert.match(sql7, /create table if not exists yogi\.referral_codes/i);
+  assert.match(sql7, /code text not null unique check \(code ~ '\^\[A-Z2-9\]\{6,16\}\$'\)/i);
+  assert.match(sql7, /create table if not exists yogi\.referrals/i);
+  assert.match(sql7, /referred_user_id uuid not null unique references auth\.users\(id\) on delete cascade/i);
+  assert.match(sql7, /status text not null default 'attributed' check \(status in \('attributed', 'qualified', 'revoked'\)\)/i);
+  assert.match(sql7, /qualified_event_id text unique/i);
+  assert.match(sql7, /qualified_plan_tier text check \(qualified_plan_tier is null or qualified_plan_tier in \('pro', 'max'\)\)/i);
+  assert.match(sql7, /constraint yogi_no_self_referral check \(referrer_user_id <> referred_user_id\)/i);
+  assert.match(sql7, /create table if not exists yogi\.referral_rewards/i);
+  assert.match(sql7, /reward_key text not null unique/i);
+  assert.match(sql7, /reward_kind text not null check \(reward_kind in \('pro_month', 'max_month_milestone', 'max_year_milestone'\)\)/i);
+  assert.match(sql7, /credits_micro_krw bigint not null check \(credits_micro_krw > 0\)/i);
+
+  assert.match(sql7, /alter table yogi\.referral_codes enable row level security/i);
+  assert.match(sql7, /alter table yogi\.referrals enable row level security/i);
+  assert.match(sql7, /alter table yogi\.referral_rewards enable row level security/i);
+  assert.match(sql7, /revoke all on table yogi\.referral_codes, yogi\.referrals, yogi\.referral_rewards[\s\S]*from public, anon, authenticated/i);
+  assert.doesNotMatch(sql7, /create policy/i, 'Referral tables must have ZERO direct client RLS policies');
+
+  // 2. RPC definitions, safe alphabet, reward amounts, security definer, search_path, grants
+  assert.match(sql7, /create or replace function public\.yogi_get_or_create_referral_summary\(p_user_id uuid\)/i);
+  assert.match(sql7, /ABCDEFGHJKLMNPQRSTUVWXYZ23456789/);
+  assert.match(sql7, /https:\/\/yogi-yogi\.vercel\.app\/\?ref=/);
+  assert.match(sql7, /create or replace function public\.yogi_claim_referral\(/i);
+  assert.match(sql7, /'invalid_code'/);
+  assert.match(sql7, /'self_referral'/);
+  assert.match(sql7, /'already_claimed'/);
+  assert.match(sql7, /'already_paid'/);
+  assert.match(sql7, /create or replace function yogi\.grant_referral_rewards_for_paid_sub\(/i);
+  assert.match(sql7, /set search_path = public, yogi/i);
+  assert.match(sql7, /ref_base:/);
+  assert.match(sql7, /8900000000/);
+  assert.match(sql7, /ref_milestone_5:/);
+  assert.match(sql7, /18900000000/);
+  assert.match(sql7, /ref_milestone_10:/);
+  assert.match(sql7, /226800000000/);
+  assert.match(sql7, /on conflict \(reward_key\) do nothing[\s\S]*returning id/i);
+  assert.match(sql7, /extra_credit_micro = yogi\.accounts\.extra_credit_micro \+ excluded\.extra_credit_micro/i);
+
+  // 3. Both Groble and Polar webhook RPCs preserve exact signatures and invoke referral helper strictly on paid subscriptions
+  const grobleBlock = sql7.slice(sql7.indexOf('create or replace function public.yogi_apply_groble_event'), sql7.indexOf('create or replace function public.yogi_apply_polar_event'));
+  const polarBlock = sql7.slice(sql7.indexOf('create or replace function public.yogi_apply_polar_event'));
+  assert.match(grobleBlock, /p_order_kind text default null/i);
+  assert.match(grobleBlock, /if not is_topup and ord\.plan_tier in \('pro', 'max'\) then\s+perform yogi\.grant_referral_rewards_for_paid_sub\(target_user, ord\.plan_tier, p_event_id\);/i);
+  assert.match(polarBlock, /p_credit_grant_micro bigint default null/i);
+  assert.match(polarBlock, /if eff_order_kind = 'subscription' and eff_tier in \('pro', 'max'\) then\s+perform yogi\.grant_referral_rewards_for_paid_sub\(target_user, eff_tier, p_event_id\);/i);
+  assert.match(sql7, /revoke all on function[\s\S]*public\.yogi_get_or_create_referral_summary\(uuid\)[\s\S]*public\.yogi_claim_referral\(uuid, text\)[\s\S]*yogi\.grant_referral_rewards_for_paid_sub\(uuid, text, text\)[\s\S]*from public, anon, authenticated/i);
+  assert.match(sql7, /grant execute on function[\s\S]*public\.yogi_get_or_create_referral_summary\(uuid\)[\s\S]*public\.yogi_claim_referral\(uuid, text\)[\s\S]*to service_role/i);
+  assert.doesNotMatch(sql7, /create table[^;]*(routine|schedule)/i);
+  assert.doesNotMatch(sql7, /\b(cron|alarms)\b/i);
+
+  // 4. Stateful end-to-end simulation of referral attribution, idempotency, anti-abuse, milestones (5 & 10), and unlimited 11+
+  const SAFE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const dbState = {
+    codesByUser: new Map(),
+    userByCode: new Map(),
+    referralsByReferred: new Map(), // referredUserId -> { referrerUserId, referredUserId, code, status, qualifiedEventId, qualifiedPlanTier }
+    rewardsByKey: new Map(), // rewardKey -> { referrerUserId, referredUserId, rewardKind, creditsMicroKrw, sourceEventId }
+    extraCreditMicroByUser: new Map(),
+    paidSubUsers: new Set(),
+    seenEvents: new Set(),
+  };
+
+  function getOrCreateSummary(userId) {
+    let code = dbState.codesByUser.get(userId);
+    if (!code) {
+      for (let attempt = 0; attempt < 24; attempt++) {
+        const bytes = crypto.randomBytes(8);
+        let cand = '';
+        for (let i = 0; i < 8; i++) cand += SAFE_ALPHABET[bytes[i] % 32];
+        if (!dbState.userByCode.has(cand)) {
+          code = cand;
+          dbState.codesByUser.set(userId, code);
+          dbState.userByCode.set(code, userId);
+          break;
+        }
+      }
+    }
+    let qualifiedCount = 0;
+    let pendingCount = 0;
+    for (const r of dbState.referralsByReferred.values()) {
+      if (r.referrerUserId === userId) {
+        if (r.status === 'qualified') qualifiedCount += 1;
+        else if (r.status === 'attributed') pendingCount += 1;
+      }
+    }
+    let totalMicro = 0;
+    for (const rw of dbState.rewardsByKey.values()) {
+      if (rw.referrerUserId === userId) totalMicro += rw.creditsMicroKrw;
+    }
+    const referredRow = dbState.referralsByReferred.get(userId);
+    const nextMilestone = qualifiedCount < 5
+      ? { target: 5, rewardCredits: 18900, remaining: 5 - qualifiedCount }
+      : (qualifiedCount < 10
+          ? { target: 10, rewardCredits: 226800, remaining: 10 - qualifiedCount }
+          : null);
+    return {
+      code,
+      inviteUrl: `https://yogi-yogi.vercel.app/?ref=${code}`,
+      qualifiedCount,
+      pendingCount,
+      totalEarnedCredits: Math.floor(totalMicro / 1_000_000),
+      nextMilestone,
+      milestones: {
+        fiveReached: qualifiedCount >= 5 || dbState.rewardsByKey.has(`ref_milestone_5:${userId}`),
+        tenReached: qualifiedCount >= 10 || dbState.rewardsByKey.has(`ref_milestone_10:${userId}`),
+      },
+      referredByCode: referredRow && (referredRow.status === 'attributed' || referredRow.status === 'qualified')
+        ? referredRow.code
+        : null,
+    };
+  }
+
+  function claimReferral(referredUserId, rawCode) {
+    const code = String(rawCode || '').trim().toUpperCase();
+    if (!/^[A-Z2-9]{6,16}$/.test(code)) return { ok: false, error: 'invalid_code' };
+    const referrerUserId = dbState.userByCode.get(code);
+    if (!referrerUserId) return { ok: false, error: 'invalid_code' };
+    if (referrerUserId === referredUserId) return { ok: false, error: 'self_referral' };
+    if (dbState.referralsByReferred.has(referredUserId)) return { ok: false, error: 'already_claimed' };
+    if (dbState.paidSubUsers.has(referredUserId)) return { ok: false, error: 'already_paid' };
+    dbState.referralsByReferred.set(referredUserId, {
+      referrerUserId,
+      referredUserId,
+      code,
+      status: 'attributed',
+      qualifiedEventId: null,
+      qualifiedPlanTier: null,
+    });
+    return { ok: true, claimed: true, code };
+  }
+
+  function applyBillingEvent({ eventId, kind, orderKind, planTier, userId }) {
+    if (dbState.seenEvents.has(eventId)) return 'duplicate';
+    dbState.seenEvents.add(eventId);
+    if (orderKind === 'topup') return 'applied';
+    if (kind === 'paid' && (planTier === 'pro' || planTier === 'max')) {
+      dbState.paidSubUsers.add(userId);
+      const ref = dbState.referralsByReferred.get(userId);
+      if (ref && ref.status === 'attributed' && ref.referrerUserId !== userId) {
+        ref.status = 'qualified';
+        ref.qualifiedEventId = eventId;
+        ref.qualifiedPlanTier = planTier;
+        let totalGrant = 0;
+        const baseKey = `ref_base:${userId}`;
+        if (!dbState.rewardsByKey.has(baseKey)) {
+          dbState.rewardsByKey.set(baseKey, {
+            referrerUserId: ref.referrerUserId,
+            referredUserId: userId,
+            rewardKind: 'pro_month',
+            creditsMicroKrw: 8_900_000_000,
+            sourceEventId: eventId,
+          });
+          totalGrant += 8_900_000_000;
+        }
+        let qCount = 0;
+        for (const r of dbState.referralsByReferred.values()) {
+          if (r.referrerUserId === ref.referrerUserId && r.status === 'qualified') qCount += 1;
+        }
+        if (qCount >= 5) {
+          const m5Key = `ref_milestone_5:${ref.referrerUserId}`;
+          if (!dbState.rewardsByKey.has(m5Key)) {
+            dbState.rewardsByKey.set(m5Key, {
+              referrerUserId: ref.referrerUserId,
+              referredUserId: userId,
+              rewardKind: 'max_month_milestone',
+              creditsMicroKrw: 18_900_000_000,
+              sourceEventId: eventId,
+            });
+            totalGrant += 18_900_000_000;
+          }
+        }
+        if (qCount >= 10) {
+          const m10Key = `ref_milestone_10:${ref.referrerUserId}`;
+          if (!dbState.rewardsByKey.has(m10Key)) {
+            dbState.rewardsByKey.set(m10Key, {
+              referrerUserId: ref.referrerUserId,
+              referredUserId: userId,
+              rewardKind: 'max_year_milestone',
+              creditsMicroKrw: 226_800_000_000,
+              sourceEventId: eventId,
+            });
+            totalGrant += 226_800_000_000;
+          }
+        }
+        if (totalGrant > 0) {
+          dbState.extraCreditMicroByUser.set(
+            ref.referrerUserId,
+            (dbState.extraCreditMicroByUser.get(ref.referrerUserId) || 0) + totalGrant
+          );
+        }
+      }
+    }
+    return 'applied';
+  }
+
+  const referrer = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const s0 = getOrCreateSummary(referrer);
+  assert.match(s0.code, /^[A-Z2-9]{8}$/);
+  assert.doesNotMatch(s0.code, /[0O1I]/);
+  assert.equal(s0.inviteUrl, `https://yogi-yogi.vercel.app/?ref=${s0.code}`);
+  assert.equal(getOrCreateSummary(referrer).code, s0.code, 'Code creation must be idempotent');
+  assert.deepEqual(s0.nextMilestone, { target: 5, rewardCredits: 18900, remaining: 5 });
+  assert.deepEqual(s0.milestones, { fiveReached: false, tenReached: false });
+
+  // Anti-abuse checks
+  assert.deepEqual(claimReferral(referrer, s0.code), { ok: false, error: 'self_referral' });
+  assert.deepEqual(claimReferral('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'NOPE9999'), { ok: false, error: 'invalid_code' });
+
+  const alreadyPaidUser = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+  applyBillingEvent({ eventId: 'evt_prepaid', kind: 'paid', orderKind: 'subscription', planTier: 'pro', userId: alreadyPaidUser });
+  assert.deepEqual(claimReferral(alreadyPaidUser, s0.code), { ok: false, error: 'already_paid' });
+
+  // Invite 12 unique friends
+  const friends = Array.from({ length: 12 }, (_, idx) => `00000000-0000-4000-8000-${String(idx + 1).padStart(12, '0')}`);
+  for (const f of friends) {
+    assert.deepEqual(claimReferral(f, s0.code), { ok: true, claimed: true, code: s0.code });
+  }
+  // Duplicate claim rejected
+  assert.deepEqual(claimReferral(friends[0], s0.code), { ok: false, error: 'already_claimed' });
+  assert.equal(getOrCreateSummary(referrer).pendingCount, 12);
+  assert.equal(getOrCreateSummary(referrer).qualifiedCount, 0);
+  assert.equal(dbState.extraCreditMicroByUser.get(referrer) || 0, 0);
+
+  // Non-qualifying events (top-up, refund, cancel) grant 0 credits
+  applyBillingEvent({ eventId: 'evt_topup_1', kind: 'paid', orderKind: 'topup', planTier: 'pro', userId: friends[0] });
+  applyBillingEvent({ eventId: 'evt_cancel_1', kind: 'cancel', orderKind: 'subscription', planTier: 'pro', userId: friends[0] });
+  assert.equal(dbState.extraCreditMicroByUser.get(referrer) || 0, 0);
+  assert.equal(getOrCreateSummary(referrer).qualifiedCount, 0);
+
+  // Friend 1 pays Pro (Groble) -> +8,900 credits; duplicate webhook & month-2 renewal MUST NOT double-credit
+  applyBillingEvent({ eventId: 'evt_f1_groble', kind: 'paid', orderKind: 'subscription', planTier: 'pro', userId: friends[0] });
+  assert.equal(dbState.extraCreditMicroByUser.get(referrer), 8_900_000_000);
+  applyBillingEvent({ eventId: 'evt_f1_groble', kind: 'paid', orderKind: 'subscription', planTier: 'pro', userId: friends[0] });
+  applyBillingEvent({ eventId: 'evt_f1_renewal', kind: 'paid', orderKind: 'subscription', planTier: 'pro', userId: friends[0] });
+  assert.equal(dbState.extraCreditMicroByUser.get(referrer), 8_900_000_000);
+
+  // Friends 2..4 pay (Polar & Groble Pro/Max) -> 4 * 8,900
+  for (let i = 1; i < 4; i++) {
+    applyBillingEvent({
+      eventId: `evt_f${i + 1}`,
+      kind: 'paid',
+      orderKind: 'subscription',
+      planTier: i % 2 === 0 ? 'max' : 'pro',
+      userId: friends[i],
+    });
+  }
+  let s4 = getOrCreateSummary(referrer);
+  assert.equal(s4.qualifiedCount, 4);
+  assert.equal(s4.totalEarnedCredits, 4 * 8900);
+  assert.deepEqual(s4.nextMilestone, { target: 5, rewardCredits: 18900, remaining: 1 });
+  assert.equal(s4.milestones.fiveReached, false);
+
+  // Friend 5 pays -> +8,900 base + 18,900 Max 1mo milestone!
+  applyBillingEvent({ eventId: 'evt_f5_polar', kind: 'paid', orderKind: 'subscription', planTier: 'pro', userId: friends[4] });
+  const s5 = getOrCreateSummary(referrer);
+  assert.equal(s5.qualifiedCount, 5);
+  assert.equal(s5.totalEarnedCredits, 5 * 8900 + 18900);
+  assert.equal(dbState.extraCreditMicroByUser.get(referrer), (5 * 8900 + 18900) * 1_000_000);
+  assert.deepEqual(s5.milestones, { fiveReached: true, tenReached: false });
+  assert.deepEqual(s5.nextMilestone, { target: 10, rewardCredits: 226800, remaining: 5 });
+
+  // Friends 6..9 pay -> +8,900 each (milestone 5 NOT re-awarded)
+  for (let i = 5; i < 9; i++) {
+    applyBillingEvent({ eventId: `evt_f${i + 1}`, kind: 'paid', orderKind: 'subscription', planTier: 'max', userId: friends[i] });
+  }
+  assert.equal(getOrCreateSummary(referrer).totalEarnedCredits, 9 * 8900 + 18900);
+
+  // Friend 10 pays -> +8,900 base + 226,800 Max 1yr milestone!
+  applyBillingEvent({ eventId: 'evt_f10', kind: 'paid', orderKind: 'subscription', planTier: 'pro', userId: friends[9] });
+  const s10 = getOrCreateSummary(referrer);
+  assert.equal(s10.qualifiedCount, 10);
+  assert.equal(s10.totalEarnedCredits, 10 * 8900 + 18900 + 226800);
+  assert.deepEqual(s10.milestones, { fiveReached: true, tenReached: true });
+  assert.equal(s10.nextMilestone, null);
+
+  // Friends 11 & 12 (unlimited) -> keep granting +8,900 each without re-awarding milestones
+  applyBillingEvent({ eventId: 'evt_f11', kind: 'paid', orderKind: 'subscription', planTier: 'pro', userId: friends[10] });
+  applyBillingEvent({ eventId: 'evt_f12', kind: 'paid', orderKind: 'subscription', planTier: 'max', userId: friends[11] });
+  const s12 = getOrCreateSummary(referrer);
+  assert.equal(s12.qualifiedCount, 12);
+  assert.equal(s12.pendingCount, 0);
+  assert.equal(s12.totalEarnedCredits, 12 * 8900 + 18900 + 226800);
+  assert.equal(dbState.extraCreditMicroByUser.get(referrer), (12 * 8900 + 18900 + 226800) * 1_000_000);
+});
+
+test('v2.9 API endpoints: GET/POST status clientVersion, GET /v1/referral, POST /v1/referral/claim & 402/429 quota metadata', async () => {
+  const claimRpcCalls = [];
+  let claimRpcResponse = { ok: true, claimed: true, code: 'ABCD2345' };
+  let reserveResponse = {
+    allowed: false,
+    reason: 'weekly_limit',
+    plan: 'pro',
+    usagePeriod: 'week',
+    resetsAt: '2026-12-14T00:00:00Z',
+    extraCredits: 0,
+    usage: { unit: 'credits', used: 2225, limit: 2225, weekly: { used: 2225, limit: 2225 }, monthly: { used: 2225, limit: 8900 } },
+  };
+
+  const makeApiHandler = (envOverrides = {}) => createHandler(makeEnv({
+    GROBLE_TOPUP_SMALL_PRODUCT_ID: 'tp_s',
+    GROBLE_TOPUP_SMALL_URL: 'https://www.groble.im/products/tp_s',
+    ...envOverrides,
+  }), async (url, init) => {
+    const href = String(url);
+    if (href.endsWith('/auth/v1/user')) {
+      return Response.json({ id: USER_ID, email: 'v29@example.com', identities: [{ provider: 'google' }] });
+    }
+    if (href.endsWith('/rest/v1/rpc/yogi_status')) {
+      return Response.json({
+        plan: 'pro',
+        isPaid: true,
+        trial: false,
+        trialEligible: false,
+        usagePeriod: 'week',
+        maxSteps: 256,
+        maxModelCalls: 515,
+        usage: { unit: 'credits', used: 100, limit: 2225, resetsAt: '2026-12-14T00:00:00Z' },
+      });
+    }
+    if (href.endsWith('/rest/v1/rpc/yogi_get_or_create_referral_summary')) {
+      return Response.json({
+        code: 'YOGI7K2M',
+        inviteUrl: 'https://yogi-yogi.vercel.app/?ref=YOGI7K2M',
+        qualifiedCount: 3,
+        pendingCount: 2,
+        totalEarnedCredits: 26700,
+        nextMilestone: { target: 5, rewardCredits: 18900, remaining: 2 },
+        milestones: { fiveReached: false, tenReached: false },
+        referredByCode: null,
+      });
+    }
+    if (href.endsWith('/rest/v1/rpc/yogi_claim_referral')) {
+      const args = JSON.parse(init.body);
+      claimRpcCalls.push(args);
+      return Response.json(claimRpcResponse);
+    }
+    if (href.endsWith('/rest/v1/rpc/yogi_reserve_step')) {
+      return Response.json(reserveResponse);
+    }
+    if (href.endsWith('/rest/v1/rpc/yogi_consume_feature_quota')) {
+      return Response.json({ allowed: false, plan: 'free', feature: 'image_generation', reason: 'pro_feature_required', used: 0, limit: 0 });
+    }
+    if (href.endsWith('/rest/v1/rpc/yogi_rollback_step')) {
+      return Response.json(true);
+    }
+    throw new Error('Unexpected fetch: ' + href);
+  });
+
+  // 1. GET /v1/status + POST { action: 'status' } include clientVersion.latest & Chrome Web Store updateUrl
+  const defaultHandler = makeApiHandler();
+  const getStatusRes = await defaultHandler(new Request('https://zozcmydtvlqinyvevigs.supabase.co/functions/v1/yogi-api/v1/status', {
+    method: 'GET',
+    headers: { origin: EXT_ORIGIN, authorization: 'Bearer valid.jwt' },
+  }));
+  assert.equal(getStatusRes.status, 200);
+  const getStatus = await getStatusRes.json();
+  assert.deepEqual(getStatus.clientVersion, {
+    latest: '2.9.0',
+    updateUrl: 'https://chromewebstore.google.com/detail/klhgppkgfeldolidgodhgfnchoakdbol',
+  });
+
+  const overrideHandler = makeApiHandler({ YOGI_LATEST_EXTENSION_VERSION: '2.9.4' });
+  const postStatusRes = await overrideHandler(new Request('https://zozcmydtvlqinyvevigs.supabase.co/functions/v1/yogi-api', {
+    method: 'POST',
+    headers: { origin: EXT_ORIGIN, authorization: 'Bearer valid.jwt', 'content-type': 'application/json' },
+    body: JSON.stringify({ action: 'status' }),
+  }));
+  assert.equal(postStatusRes.status, 200);
+  assert.equal((await postStatusRes.json()).clientVersion.latest, '2.9.4');
+
+  // 2. GET /v1/referral & POST { action: 'referral' } return live referral summary
+  const getRefRes = await defaultHandler(new Request('https://zozcmydtvlqinyvevigs.supabase.co/functions/v1/yogi-api/v1/referral', {
+    method: 'GET',
+    headers: { origin: EXT_ORIGIN, authorization: 'Bearer valid.jwt' },
+  }));
+  assert.equal(getRefRes.status, 200);
+  const refData = await getRefRes.json();
+  assert.equal(refData.code, 'YOGI7K2M');
+  assert.equal(refData.inviteUrl, 'https://yogi-yogi.vercel.app/?ref=YOGI7K2M');
+  assert.equal(refData.qualifiedCount, 3);
+  assert.equal(refData.pendingCount, 2);
+  assert.equal(refData.totalEarnedCredits, 26700);
+  assert.deepEqual(refData.nextMilestone, { target: 5, rewardCredits: 18900, remaining: 2 });
+  assert.deepEqual(refData.milestones, { fiveReached: false, tenReached: false });
+
+  // 3. POST /v1/referral/claim extracts ?ref= from full invite URL and normalizes uppercase
+  const claimUrlRes = await defaultHandler(new Request('https://zozcmydtvlqinyvevigs.supabase.co/functions/v1/yogi-api/v1/referral/claim', {
+    method: 'POST',
+    headers: { origin: EXT_ORIGIN, authorization: 'Bearer valid.jwt', 'content-type': 'application/json' },
+    body: JSON.stringify({ code: '  https://yogi-yogi.vercel.app/?ref=abcd2345&utm_source=friend  ' }),
+  }));
+  assert.equal(claimUrlRes.status, 200);
+  assert.deepEqual(await claimUrlRes.json(), { ok: true, claimed: true, code: 'ABCD2345' });
+  assert.deepEqual(claimRpcCalls.at(-1), { p_referred_user_id: USER_ID, p_code: 'ABCD2345' });
+
+  // 4. POST /v1/referral/claim rejects invalid format client-side (400) without hitting RPC
+  const prevCalls = claimRpcCalls.length;
+  for (const badCode of ['', '123', 'ABCD01IO', 'https://yogi-yogi.vercel.app/']) {
+    const badRes = await defaultHandler(new Request('https://zozcmydtvlqinyvevigs.supabase.co/functions/v1/yogi-api/v1/referral/claim', {
+      method: 'POST',
+      headers: { origin: EXT_ORIGIN, authorization: 'Bearer valid.jwt', 'content-type': 'application/json' },
+      body: JSON.stringify({ code: badCode }),
+    }));
+    assert.equal(badRes.status, 400);
+    const badBody = await badRes.json();
+    assert.equal(badBody.error, 'invalid_code');
+    assert.equal(badBody.code, 'invalid_code');
+  }
+  assert.equal(claimRpcCalls.length, prevCalls);
+
+  // 5. POST /v1/referral/claim maps RPC validation rejections cleanly (400/409 with { error, code })
+  for (const [rpcErr, expectedStatus] of [
+    ['invalid_code', 400],
+    ['self_referral', 400],
+    ['already_claimed', 409],
+    ['already_paid', 409],
+  ]) {
+    claimRpcResponse = { ok: false, error: rpcErr };
+    const rejRes = await defaultHandler(new Request('https://zozcmydtvlqinyvevigs.supabase.co/functions/v1/yogi-api/v1/referral/claim', {
+      method: 'POST',
+      headers: { origin: EXT_ORIGIN, authorization: 'Bearer valid.jwt', 'content-type': 'application/json' },
+      body: JSON.stringify({ code: 'WXYZ2345' }),
+    }));
+    assert.equal(rejRes.status, expectedStatus);
+    const rejBody = await rejRes.json();
+    assert.equal(rejBody.error, rpcErr);
+    assert.equal(rejBody.code, rpcErr);
+  }
+
+  // 6. 429 & 402 credit-exhaustion responses expose code, quotaState, plan, isPaid, trial, reason, zero raw won budget copy
+  const postStep = () => defaultHandler(new Request('https://zozcmydtvlqinyvevigs.supabase.co/functions/v1/yogi-api', {
+    method: 'POST',
+    headers: { origin: EXT_ORIGIN, authorization: 'Bearer valid.jwt', 'content-type': 'application/json' },
+    body: JSON.stringify({ action: 'agent_step', taskId: TASK_ID, observationId: OBS_ID, observation: { goal: 'test', locale: 'ko', mode: 'auto' } }),
+  }));
+
+  // Paid Pro weekly exhaustion
+  const proRes = await postStep();
+  assert.equal(proRes.status, 429);
+  const proErr = await proRes.json();
+  assert.equal(proErr.code, 'weekly_limit');
+  assert.equal(proErr.quotaState, 'insufficient_credits');
+  assert.equal(proErr.plan, 'pro');
+  assert.equal(proErr.isPaid, true);
+  assert.equal(proErr.trial, false);
+  assert.equal(proErr.reason, 'weekly_limit');
+  assert.doesNotMatch(proErr.message, /AI 예산|원/);
+
+  // Free monthly exhaustion
+  reserveResponse = {
+    allowed: false,
+    reason: 'monthly_limit',
+    plan: 'free',
+    usagePeriod: 'month',
+    resetsAt: '2027-01-01T00:00:00Z',
+    extraCredits: 0,
+    usage: { unit: 'tasks', used: 10, limit: 10 },
+  };
+  const freeErr = await (await postStep()).json();
+  assert.equal(freeErr.code, 'monthly_limit');
+  assert.equal(freeErr.quotaState, 'quota_exceeded');
+  assert.equal(freeErr.plan, 'free');
+  assert.equal(freeErr.isPaid, false);
+  assert.equal(freeErr.trial, false);
+  assert.equal(freeErr.reason, 'monthly_limit');
+
+  // Trial exhaustion
+  reserveResponse = {
+    allowed: false,
+    reason: 'monthly_limit',
+    plan: 'pro',
+    usagePeriod: 'trial',
+    resetsAt: '2026-12-13T00:00:00Z',
+    extraCredits: 0,
+    usage: { unit: 'tasks', used: 30, limit: 30, period: 'trial' },
+  };
+  const trialErr = await (await postStep()).json();
+  assert.equal(trialErr.quotaState, 'quota_exceeded');
+  assert.equal(trialErr.plan, 'pro');
+  assert.equal(trialErr.isPaid, false);
+  assert.equal(trialErr.trial, true);
+  assert.equal(trialErr.reason, 'monthly_limit');
+
+  // 402 feature gate includes quotaState, plan, isPaid, trial, reason
+  const gateRes = await defaultHandler(new Request('https://zozcmydtvlqinyvevigs.supabase.co/functions/v1/yogi-api', {
+    method: 'POST',
+    headers: { origin: EXT_ORIGIN, authorization: 'Bearer valid.jwt', 'content-type': 'application/json' },
+    body: JSON.stringify({ action: 'check_feature_quota', feature: 'image_generation' }),
+  }));
+  assert.equal(gateRes.status, 402);
+  const gateErr = await gateRes.json();
+  assert.equal(gateErr.code, 'paywall_required');
+  assert.equal(gateErr.quotaState, 'quota_exceeded');
+  assert.equal(gateErr.plan, 'free');
+  assert.equal(gateErr.isPaid, false);
+  assert.equal(gateErr.trial, false);
+  assert.equal(gateErr.reason, 'pro_feature_required');
+});
+
+test('v2.9 agent_step & web_search: preferredTool directive allowlist and pageQuote sanitization (1200-char cap) & forwarding', async () => {
+  // 1. preferredTool allowlist & directives
+  assert.deepEqual(PREFERRED_TOOLS, ['web_search', 'browser_auto', 'draw_annotate', 'create_file', 'generate_image']);
+  assert.equal(normalizePreferredTool('draw_annotate'), 'draw_annotate');
+  assert.equal(normalizePreferredTool('  create_file '), 'create_file');
+  assert.equal(normalizePreferredTool('shell_exec'), null);
+  assert.equal(normalizePreferredTool(null), null);
+
+  assert.match(buildAgentInstructions('ko', 'auto', null, { preferredTool: 'draw_annotate' }), /PREFERRED TOOL DIRECTIVE \(draw_annotate\)[\s\S]*annotate[\s\S]*draw_canvas/);
+  assert.match(buildAgentInstructions('en', 'auto', null, { preferredTool: 'create_file' }), /PREFERRED TOOL DIRECTIVE \(create_file\)[\s\S]*generate_rich_file[\s\S]*create_file/);
+  assert.match(buildAgentInstructions('ko', 'auto', null, { preferredTool: 'generate_image' }), /PREFERRED TOOL DIRECTIVE \(generate_image\)[\s\S]*generate_image/);
+  assert.match(buildAgentInstructions('en', 'auto', null, { preferredTool: 'browser_auto' }), /PREFERRED TOOL DIRECTIVE \(browser_auto\)[\s\S]*browser tabs/i);
+
+  // 2. pageQuote direct sanitization bounds text <= 1200, url <= 500, title <= 200
+  const longQuote = sanitizePageQuote({
+    text: 'Q'.repeat(1800) + '\u0007',
+    url: 'https://example.com/' + 'u'.repeat(700),
+    title: 'T'.repeat(300) + '\nTitle',
+  });
+  assert.equal(longQuote.text.length, 1200);
+  assert.equal(longQuote.url.length, 500);
+  assert.equal(longQuote.title.length, 200);
+  assert.equal(sanitizePageQuote({ text: '   ' }), null);
+
+  // 3. End-to-end handler forwarding in BOTH agent_step and web_search
+  const capturedBodies = [];
+  const handler = createHandler(makeEnv({ YOGI_SEARCH_MODEL: 'gpt-5.4-mini' }), async (url, init) => {
+    const href = String(url);
+    if (href.endsWith('/auth/v1/user')) {
+      return Response.json({ id: USER_ID, email: 'quote@example.com', identities: [{ provider: 'google' }] });
+    }
+    if (href.includes('/rest/v1/rpc/')) {
+      const fn = href.split('/rest/v1/rpc/')[1];
+      if (fn === 'yogi_reserve_step') {
+        return Response.json({
+          allowed: true,
+          plan: 'pro',
+          unit: 'credits',
+          windowKey: 'paid/m_1/w/0',
+          reservedMicroKrw: 4_500_000_000,
+          maxSteps: 256,
+          maxModelCalls: 515,
+        });
+      }
+      if (fn === 'yogi_bound_step') {
+        return Response.json({ allowed: true, reservedMicroKrw: JSON.parse(init.body).p_bound_micro_krw });
+      }
+      return Response.json(true);
+    }
+    if (href === 'https://api.openai.com/v1/responses') {
+      const body = JSON.parse(init.body);
+      capturedBodies.push(body);
+      if (body.tools?.some((t) => t.type === 'web_search')) {
+        return Response.json({
+          id: 'resp_ws_quote',
+          status: 'completed',
+          usage: { input_tokens: 900, input_tokens_details: { cached_tokens: 0 }, output_tokens: 100 },
+          output: [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: '인용 내용 설명이에요.', annotations: [] }] }],
+        });
+      }
+      return Response.json({
+        id: 'resp_step_quote',
+        status: 'completed',
+        usage: { input_tokens: 950, input_tokens_details: { cached_tokens: 0 }, output_tokens: 60 },
+        output: [{ type: 'function_call', call_id: 'call_ann_1', name: 'annotate', arguments: JSON.stringify({ style: 'circle', color: 'yogi', caption: '핵심 수식이에요', reason: '핵심 표시' }) }],
+      });
+    }
+    throw new Error('Unexpected fetch: ' + href);
+  });
+
+  // agent_step with preferredTool + oversized pageQuote
+  const stepRes = await handler(new Request('https://zozcmydtvlqinyvevigs.supabase.co/functions/v1/yogi-api', {
+    method: 'POST',
+    headers: { origin: EXT_ORIGIN, authorization: 'Bearer valid.jwt', 'content-type': 'application/json' },
+    body: JSON.stringify({
+      action: 'agent_step',
+      taskId: TASK_ID,
+      observationId: OBS_ID,
+      observation: {
+        goal: '이 문장 쉽게 설명하면서 화면에 표시해줘',
+        locale: 'ko',
+        mode: 'auto',
+        preferredTool: 'draw_annotate',
+        pageQuote: {
+          text: 'E=mc^2 ' + 'X'.repeat(1600),
+          url: 'https://en.wikipedia.org/wiki/' + 'a'.repeat(600),
+          title: 'Relativity ' + 'B'.repeat(250),
+        },
+        elements: [],
+      },
+    }),
+  }));
+  assert.equal(stepRes.status, 200);
+  const stepOpenAi = capturedBodies[0];
+  assert.match(stepOpenAi.instructions, /PREFERRED TOOL DIRECTIVE \(draw_annotate\)/);
+  const stepObs = JSON.parse(stepOpenAi.input[0].content[0].text);
+  assert.equal(stepObs.preferredTool, 'draw_annotate');
+  assert.equal(stepObs.pageQuote.text.length, 1200);
+  assert.equal(stepObs.pageQuote.url.length, 500);
+  assert.equal(stepObs.pageQuote.title.length, 200);
+  assert.ok(stepOpenAi.input[0].content.some((p) => p.type === 'input_text' && p.text.includes('User-highlighted webpage quote') && p.text.includes('E=mc^2')));
+
+  // Invalid preferredTool is dropped cleanly
+  const badToolRes = await handler(new Request('https://zozcmydtvlqinyvevigs.supabase.co/functions/v1/yogi-api', {
+    method: 'POST',
+    headers: { origin: EXT_ORIGIN, authorization: 'Bearer valid.jwt', 'content-type': 'application/json' },
+    body: JSON.stringify({
+      action: 'agent_step',
+      taskId: TASK_ID,
+      observationId: '99999999-9999-4999-8999-999999999999',
+      preferredTool: 'arbitrary_evil_tool',
+      observation: { goal: '확인', locale: 'en', mode: 'auto', elements: [] },
+    }),
+  }));
+  assert.equal(badToolRes.status, 200);
+  assert.doesNotMatch(capturedBodies[1].instructions, /PREFERRED TOOL DIRECTIVE/);
+
+  // web_search with pageQuote forwards sanitized quote and accounts for it in token estimate
+  const plainTok = estimateWebSearchInputTokens({ query: '이 문장 뜻 알려줘', locale: 'ko' });
+  const quotedTok = estimateWebSearchInputTokens({
+    query: '이 문장 뜻 알려줘',
+    locale: 'ko',
+    pageQuote: { text: 'Quantum entanglement allows correlated states. '.repeat(20), url: 'https://arxiv.org/abs/1234', title: 'ArXiv' },
+  });
+  assert.ok(quotedTok > plainTok, 'estimateWebSearchInputTokens must account for pageQuote tokens');
+
+  const wsRes = await handler(new Request('https://zozcmydtvlqinyvevigs.supabase.co/functions/v1/yogi-api', {
+    method: 'POST',
+    headers: { origin: EXT_ORIGIN, authorization: 'Bearer valid.jwt', 'content-type': 'application/json' },
+    body: JSON.stringify({
+      action: 'web_search',
+      taskId: TASK_ID,
+      observationId: '88888888-8888-4888-8888-888888888889',
+      goal: '인용된 문장 설명해줘',
+      query: '양자 얽힘 개념 설명',
+      locale: 'ko',
+      preferredTool: 'web_search',
+      pageQuote: {
+        text: 'HIGHLIGHTED_QUOTE_MARKER ' + 'Z'.repeat(1500),
+        url: 'https://physics.example.com/q',
+        title: 'Physics Notes',
+      },
+    }),
+  }));
+  assert.equal(wsRes.status, 200);
+  const wsBody = capturedBodies[2];
+  assert.ok(Array.isArray(wsBody.input), 'web_search with pageQuote must send structured input turns');
+  const quotePart = wsBody.input[0].content.find((p) => p.type === 'input_text' && p.text.includes('HIGHLIGHTED_QUOTE_MARKER'));
+  assert.ok(quotePart, 'web_search must include sanitized pageQuote block');
+  assert.ok(quotePart.text.length < 1350, 'web_search pageQuote text must remain capped <= 1200 chars');
+
+  // Plain buildWebSearchInput without quote/history/attachments still returns bare query string
+  assert.equal(buildWebSearchInput({ query: 'simple query' }), 'simple query');
+});
+
+test('v2.9 tools.mjs: expanded close_tab schema, minimal open_tab guidance, and yogi-default annotate color', () => {
+  const closeTab = AGENT_TOOLS.find((t) => t.name === 'close_tab');
+  assert.ok(closeTab, 'close_tab tool must exist');
+  assert.deepEqual(closeTab.parameters.required, ['reason'], 'tabId must be optional so Yogi can close current active tab');
+  assert.equal(closeTab.parameters.properties.tabId.type, 'integer');
+  assert.match(closeTab.description, /current active tab|이 탭 닫아줘|Close this tab/i);
+
+  const openTab = AGENT_TOOLS.find((t) => t.name === 'open_tab');
+  assert.ok(openTab, 'open_tab tool must exist');
+  assert.match(openTab.description, /ONLY when genuinely needed/i);
+  assert.match(openTab.description, /openTabs|web_search|current tab/i);
+
+  const annotate = AGENT_TOOLS.find((t) => t.name === 'annotate');
+  assert.ok(annotate, 'annotate tool must exist');
+  assert.equal(annotate.parameters.properties.color.enum[0], 'yogi');
+  assert.match(annotate.parameters.properties.color.description, /default:\s*'yogi'/i);
+
+  for (const locale of ['ko', 'en']) {
+    const prompt = buildAgentInstructions(locale, 'auto');
+    assert.match(prompt, /open_tab/);
+    assert.match(prompt, /close_tab/);
+    assert.match(prompt, /color="yogi"/);
+    assert.match(prompt, /pageQuote/);
+  }
 });
