@@ -207,12 +207,42 @@ class CDPClient {
     if (!this.listeners.has(method)) this.listeners.set(method, []);
     this.listeners.get(method).push(fn);
   }
-  send(method, params = {}) {
+  once(method, timeoutMs = 10000) {
+    return new Promise((resolve) => {
+      let done = false;
+      const timer = setTimeout(() => {
+        if (done) return;
+        done = true;
+        const arr = this.listeners.get(method);
+        if (arr) {
+          const idx = arr.indexOf(wrapper);
+          if (idx >= 0) arr.splice(idx, 1);
+        }
+        resolve(null);
+      }, timeoutMs);
+      const wrapper = (params) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        const arr = this.listeners.get(method);
+        if (arr) {
+          const idx = arr.indexOf(wrapper);
+          if (idx >= 0) arr.splice(idx, 1);
+        }
+        resolve(params);
+      };
+      this.on(method, wrapper);
+    });
+  }
+  async send(method, params = {}) {
+    const loadWait = method === 'Page.reload' ? this.once('Page.loadEventFired', 10000) : null;
     const id = this.id++;
-    return new Promise((resolve, reject) => {
+    const result = await new Promise((resolve, reject) => {
       this.pending.set(id, { resolve, reject });
       this.ws.send(JSON.stringify({ id, method, params }));
     });
+    if (loadWait) await loadWait;
+    return result;
   }
   async eval(expression) {
     const res = await this.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
@@ -2958,8 +2988,8 @@ async function main() {
       fileIn.files = dt.files;
       fileIn.dispatchEvent(new Event('change', { bubbles: true }));
       const bar = document.getElementById('spAttachmentBar') || document.getElementById('spActiveChips');
-      for (let w = 0; w < 16 && !(bar && bar.querySelectorAll('.sp-att-pill').length); w++) {
-        await new Promise((r) => setTimeout(r, 50));
+      for (let w = 0; w < 50 && !(bar && bar.querySelectorAll('.sp-att-pill').length); w++) {
+        await new Promise((r) => setTimeout(r, 80));
       }
       const pillCount = bar ? bar.querySelectorAll('.sp-att-pill').length : 0;
       const pillText = bar?.innerText || '';
@@ -2967,7 +2997,9 @@ async function main() {
       inputEl.value = '첨부한 강의 노트 핵심만 요약해줘';
       inputEl.dispatchEvent(new Event('input', { bubbles: true }));
       document.getElementById('spForm').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
-      await new Promise((r) => setTimeout(r, 150));
+      for (let w = 0; w < 25 && window.__j3StartTasks.length === 0; w++) {
+        await new Promise((r) => setTimeout(r, 80));
+      }
       return {
         pillCount,
         pillText,
