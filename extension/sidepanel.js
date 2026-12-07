@@ -972,10 +972,6 @@
 
   function syncRailCollapseState() {
     const list = getEffectiveTeammates();
-    if (list.length <= 1 && !tmCreatorOpen) {
-      railCollapsed = true;
-      return;
-    }
     if (railManualPref !== null) {
       railCollapsed = Boolean(railManualPref);
       return;
@@ -986,7 +982,7 @@
   function renderRailToggle() {
     syncRailCollapseState();
     const list = getEffectiveTeammates();
-    const hideToggle = list.length <= 1 && !tmCreatorOpen;
+    const hideToggle = list.length <= 1 && !tmCreatorOpen && railManualPref !== false;
     if (shellEl) {
       if (shellEl.dataset) shellEl.dataset.railCollapsed = String(railCollapsed);
       shellEl.setAttribute?.('data-rail-collapsed', String(railCollapsed));
@@ -2149,9 +2145,13 @@
         ...(Number.isInteger(activeTab?.id) ? { tabId: activeTab.id } : {}),
       });
       if (!resp) return;
-      const data = resp?.data && typeof resp.data === 'object' ? resp.data : resp;
+      const data = (resp?.selection && typeof resp.selection === 'object')
+        ? resp.selection
+        : (resp?.data && typeof resp.data === 'object' ? resp.data : resp);
       if (data && typeof data === 'object' && 'text' in data) {
         applyIncomingPageSelection(data);
+      } else if (resp?.selection === null) {
+        applyIncomingPageSelection({ text: '' });
       }
     } catch {}
   }
@@ -2405,6 +2405,9 @@
         onTopupStarted: () => {
           void refreshStatus();
         },
+        onClose: () => {
+          chrome.runtime?.sendMessage?.({ type: 'YOGI_DISMISS_QUOTA_EXHAUSTED' })?.catch?.(() => {});
+        },
       });
       return;
     }
@@ -2607,6 +2610,16 @@
         locale === 'en' ? 'Later' : '나중에',
       );
     }
+  }
+
+  async function checkPendingQuotaExhausted() {
+    try {
+      const resp = await chrome.runtime.sendMessage({ type: 'YOGI_GET_QUOTA_EXHAUSTED' });
+      const data = resp?.ok ? (resp.data || null) : null;
+      if (data && typeof data === 'object') {
+        openQuotaExhaustedPopup(data);
+      }
+    } catch {}
   }
 
   async function checkUpdateStatus() {
@@ -4713,5 +4726,6 @@
       refreshActivePageSelection(),
       checkUpdateStatus(),
     ]);
+    await checkPendingQuotaExhausted();
   })();
 })();

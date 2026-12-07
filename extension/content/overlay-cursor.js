@@ -637,8 +637,11 @@ globalThis.YogiContent.Overlay = (() => {
     const path = document.createElementNS(SVG_NS, 'path');
     path.setAttribute('d', d);
     path.setAttribute('class', 'yogi-sketch-path');
+    path.setAttribute('fill', 'none');
     path.setAttribute('stroke', strokeColor);
     path.setAttribute('stroke-width', String(strokeWidth));
+    path.setAttribute('stroke-linecap', 'round');
+    path.setAttribute('stroke-linejoin', 'round');
     path.style.setProperty('--sketch-len', String(Math.max(120, Math.round(approxLen))));
     annotationSvg.appendChild(path);
     return path;

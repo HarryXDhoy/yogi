@@ -101,35 +101,29 @@ test('v2.5.1 landing copy: no unfounded time numbers; every Korean ba-text has a
   const dict = sandbox.YogiSiteEnglish;
   assert.ok(dict && typeof dict === 'object', 'english.js must define globalThis.YogiSiteEnglish');
 
-  const baTexts = [...html.matchAll(/<div class="ba-text">([\s\S]*?)<\/div>/g)].map((m) => m[1].trim());
-  assert.ok(baTexts.length >= 6, `Expected >= 6 Before/After ba-text strings, got ${baTexts.length}`);
-  for (const ko of baTexts) {
-    assert.ok(Object.prototype.hasOwnProperty.call(dict, ko), `english.js is missing a translation for ba-text "${ko}"`);
-    assert.doesNotMatch(ko, /\d+\s*(분|초)/, `ba-text "${ko}" must not carry a time claim`);
-    assert.doesNotMatch(dict[ko], /\d+\s*(min|sec|minutes|seconds)\b/i, `English ba-text "${dict[ko]}" must not carry a time claim`);
+  const capTitles = [...html.matchAll(/<article class="cap-card"[\s\S]*?<h3>([\s\S]*?)<\/h3>/g)].map((m) => m[1].trim());
+  assert.ok(capTitles.length >= 3, `Expected >= 3 minimalist capability titles, got ${capTitles.length}`);
+  for (const ko of capTitles) {
+    assert.ok(Object.prototype.hasOwnProperty.call(dict, ko), `english.js is missing a translation for cap-title "${ko}"`);
+    assert.doesNotMatch(ko, /\d+\s*(분|초)/, `cap-title "${ko}" must not carry a time claim`);
+    assert.doesNotMatch(dict[ko], /\d+\s*(min|sec|minutes|seconds)\b/i, `English cap-title "${dict[ko]}" must not carry a time claim`);
   }
 });
 
-test('v2.5.1 landing mobile + studio preview: 480px breakpoint, preview has no working eyes/FX and uses the extension running keyframes', () => {
+test('v2.5.1 landing mobile + clean motion: 480px breakpoint and zero legacy working-eyes/FX', () => {
   const html = read('landing/index.html');
   assert.match(html, /@media\s*\(\s*max-width:\s*480px\s*\)/, 'landing/index.html must contain a @media (max-width: 480px) block');
 
-  assert.doesNotMatch(html, /data-yogi-working-eyes/, 'landing studio preview must not render working eyes');
-  assert.doesNotMatch(html, /data-yogi-work-fx/, 'landing studio preview must not render work-fx');
+  assert.doesNotMatch(html, /data-yogi-working-eyes/, 'landing must not render working eyes');
+  assert.doesNotMatch(html, /data-yogi-work-fx/, 'landing must not render work-fx');
   assert.doesNotMatch(html, /\bbrowMarkup\b/);
   assert.doesNotMatch(html, /\bworkFx\b/);
-
-  const running = animationFor(stripReducedMotionBlocks(read('extension/ui/motion.css')), 'running');
-  assert.match(
-    html,
-    new RegExp(`@keyframes\\s+${running.name}\\s*\\{`),
-    `landing inline CSS must reuse the extension running keyframes "${running.name}"`,
-  );
+  assert.match(html, /@media\s*\(\s*prefers-reduced-motion:\s*reduce\s*\)/);
 });
 
-test('manifest: version >= 2.5.1 (2.8.0) and zero alarms', () => {
+test('manifest: version >= 2.5.1 (2.9.0) and zero alarms', () => {
   const manifest = JSON.parse(read('extension/manifest.json'));
-  assert.equal(manifest.version, '2.8.0');
+  assert.equal(manifest.version, '2.9.0');
   assert.ok((manifest.permissions || []).includes('unlimitedStorage'));
   assert.ok(!(manifest.permissions || []).includes('alarms'));
   assert.ok(!(manifest.optional_permissions || []).includes('alarms'));

@@ -639,19 +639,19 @@ test('v2.6 UI & i18n: Settings #turboModeToggle, Side Panel #spTurboPill, and KO
   const koSrc = fs.readFileSync(path.join(rootDir, 'extension/i18n/ko.js'), 'utf8');
   const enSrc = fs.readFileSync(path.join(rootDir, 'extension/i18n/en.js'), 'utf8');
 
-  // Markup checks
+  // Markup checks (v2.9: Turbo lives in Settings #turboModeToggle + Side Panel + menu toggle & active chip)
   assert.match(settingsHtml, /id="turboModeToggle"/);
   assert.match(settingsHtml, /data-i18n="turboModeLabel"/);
   assert.match(settingsHtml, /data-i18n="turboModeHint"/);
-  assert.match(sidepanelHtml, /id="spTurboPill"[^>]*hidden/);
-  assert.match(sidepanelCss, /\.sp-turbo-pill\s*\{/);
-  assert.match(sidepanelCss, /\.sp-turbo-pill\[hidden\]\s*\{\s*display:\s*none;/);
+  assert.match(sidepanelHtml, /data-toggle="turbo"/);
+  assert.match(sidepanelHtml, /id="spActiveChips"[^>]*hidden/);
+  assert.match(sidepanelCss, /\.sp-active-chips\s*\{/);
 
   // Storage & event wiring checks
   assert.match(settingsJs, /getElementById\('turboModeToggle'\)/);
   assert.match(settingsJs, /chrome\.storage\.sync\.set\(\{\s*turboMode:/);
-  assert.match(sidepanelJs, /getElementById\('spTurboPill'\)/);
-  assert.match(sidepanelJs, /YOGI_OPEN_SETTINGS',\s*section:\s*'turbo'/);
+  assert.match(sidepanelJs, /turboMode/);
+  assert.match(sidepanelJs, /chrome\.storage\??\.sync\??\.set(?:\?\.)?\(\{\s*turboMode/);
 
   // Exact i18n strings
   const i18nCtx = { globalThis: {} };

@@ -12,10 +12,10 @@ function read(relPath) {
   return fs.readFileSync(path.join(rootDir, relPath), 'utf8');
 }
 
-test('v2.6.0 manifest: version 2.8.0, includes unlimitedStorage, zero alarms', () => {
+test('v2.6.0 manifest: version 2.9.0, includes unlimitedStorage, zero alarms', () => {
   const manifest = JSON.parse(read('extension/manifest.json'));
   assert.equal(manifest.manifest_version, 3);
-  assert.equal(manifest.version, '2.8.0');
+  assert.equal(manifest.version, '2.9.0');
   assert.ok(manifest.permissions.includes('unlimitedStorage'));
   assert.ok(!manifest.permissions.includes('alarms'));
   assert.ok(!(manifest.optional_permissions || []).includes('alarms'));

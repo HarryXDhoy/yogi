@@ -18,8 +18,8 @@ test('landing page uses Pickle soft-3D dark & light tokens, /study, #footerYogiF
   assert.ok(assets.includes('yogi-e2e-demo.mp4'));
   assert.ok(assets.includes('yogi-e2e-demo-poster.png'));
 
-  // Required preserved static files + /study playground
-  for (const keepFile of ['googlebf1fa18a6962d850.html', 'privacy.html', 'study.html', 'vercel.json', 'analytics.js', 'language.js', 'english.js']) {
+  // Required preserved static files + /study playground + /version.json
+  for (const keepFile of ['googlebf1fa18a6962d850.html', 'privacy.html', 'study.html', 'vercel.json', 'version.json', 'analytics.js', 'language.js', 'english.js']) {
     assert.ok(fs.existsSync(path.join(rootDir, 'landing', keepFile)), `Missing required landing file: ${keepFile}`);
   }
 
@@ -39,24 +39,21 @@ test('landing page uses Pickle soft-3D dark & light tokens, /study, #footerYogiF
   assert.match(html, /#1f1f23/i);
   assert.match(html, /#f2f2f6/i);
 
-  // Scroll choreography, interactive stage tabs, 8-pet parade, 6-shape studio, #footerYogiFriends, /study & real video
+  // Scroll choreography, v2.9 Radical Pickle Minimalism sections, referral banner, Monthly default + Annual highlight, #footerYogiFriends, /study & real video
   assert.match(html, /id="scrollProgress"/);
   assert.match(html, /data-reveal/);
-  assert.match(html, /리서치 요기/);
-  assert.match(html, /캔버스 요기/);
-  assert.match(html, /멀티탭 요기/);
-  assert.match(html, /음성 요기/);
-  assert.match(html, /Work with Yogi like a teammate/);
+  assert.match(html, /id="capabilities"/);
+  assert.match(html, /id="refBanner"/);
+  assert.match(html, /yogiRefCode/);
+  assert.match(html, /let pInt = 1;/);
+  assert.match(html, /seg-btn-annual-highlight/);
+  assert.match(html, /pk-discount-badge/);
+  assert.match(html, /id="pricingReferralCallout"/);
   assert.match(html, /assets\/yogi-e2e-demo\.mp4/);
   assert.match(html, /assets\/yogi-e2e-demo-poster\.png/);
   assert.match(html, /share-yogi-v28\.png/);
   assert.match(html, /id="footerYogiFriends"/);
   assert.match(html, /\/study|study\.html/);
-  assert.match(html, /id="landingCharPreview"/);
-  assert.match(html, /encyclopedia\.example/);
-  for (const shape of ['cursor', 'orb', 'clover', 'bean', 'squircle', 'dome']) {
-    assert.match(html, new RegExp(`data-l-shape="${shape}"`), `Landing studio missing shape: ${shape}`);
-  }
 
   // v2.2 Dual KRW / USD Free / Pro / Max pricing parity with 2-months-free annual discount
   assert.match(html, /0원/);
@@ -90,9 +87,8 @@ test('landing page uses Pickle soft-3D dark & light tokens, /study, #footerYogiF
   assert.doesNotMatch(html, /class="price-note"/);
   assert.doesNotMatch(html, /HD 1280×720/);
 
-  // v2.4 Polar checkout success banner, gaze glasses, promo caption, and fresh media assets
+  // v2.4 Polar checkout success banner and fresh media assets
   assert.match(html, /id="checkoutSuccessBanner"/);
-  assert.match(html, /data-yogi-gaze/);
   assert.match(html, /요기 프로모 필름/);
 
   const mp4Stat = fs.statSync(path.join(assetsDir, 'yogi-e2e-demo.mp4'));

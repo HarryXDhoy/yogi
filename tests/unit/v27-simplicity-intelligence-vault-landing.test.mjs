@@ -352,9 +352,9 @@ function createMiniDocument() {
 
 // ==================== R1: Onboarding, Manifest, Locale & General Hygiene ====================
 
-test('R1: manifest.json v2.8.0, landing host_permissions, onboarding launch, and hasTabOriginPermission', () => {
+test('R1: manifest.json v2.9.0, landing host_permissions, onboarding launch, and hasTabOriginPermission', () => {
   const manifest = JSON.parse(read('extension/manifest.json'));
-  assert.equal(manifest.version, '2.8.0');
+  assert.equal(manifest.version, '2.9.0');
   assert.ok((manifest.host_permissions || []).includes('https://yogi-yogi.vercel.app/*'));
   assert.ok((manifest.permissions || []).includes('unlimitedStorage'));
   assert.ok(!(manifest.permissions || []).includes('alarms'));
@@ -638,27 +638,9 @@ test('R2 & R3: Top-center draggable status pill clamps & persists yogiStatusPill
   });
   await new Promise((r) => setTimeout(r, 15));
 
+  // v2.9: draggable dark working status pill is completely removed from webpage overlay
   const pill = shadowRoot.querySelector('.yogi-takeover-pill');
-  assert.equal(pill.getAttribute('data-status-pill'), 'true');
-  const stopBtn = pill.querySelector('[data-action="stop"]');
-
-  // Button click inside pill must NOT start drag
-  pill.dispatchEvent({ type: 'pointerdown', pointerType: 'mouse', button: 0, pointerId: 1, clientX: 400, clientY: 20, target: stopBtn });
-  assert.notEqual(pill.dataset.dragging, 'true');
-
-  // Drag pill beyond right/bottom bounds -> clamped within [8, vw-w-8] and persisted to yogiStatusPillPos
-  pill.dispatchEvent({ type: 'pointerdown', pointerType: 'mouse', button: 0, pointerId: 1, clientX: 200, clientY: 20, target: pill });
-  pill.dispatchEvent({ type: 'pointermove', pointerId: 1, clientX: 2500, clientY: 2500 });
-  pill.dispatchEvent({ type: 'pointerup', pointerId: 1 });
-  assert.equal(pill.dataset.dragged, 'true');
-  assert.ok(parseInt(pill.style.left, 10) <= 1000 - 240 - 8);
-  assert.ok(parseInt(pill.style.top, 10) <= 800 - 36 - 8);
-  assert.ok(localStore.store.yogiStatusPillPos);
-  assert.ok(localStore.store.yogiStatusPillPos.xRatio >= 0 && localStore.store.yogiStatusPillPos.xRatio <= 1);
-
-  // Double-click resets position & clears yogiStatusPillPos
-  pill.dispatchEvent({ type: 'dblclick', target: pill });
-  assert.equal(pill.dataset.dragged, undefined);
+  assert.equal(pill, null, 'v2.9 must NOT mount draggable dark working status pill');
   assert.equal(localStore.store.yogiStatusPillPos, undefined);
 
   // HeyClicky cursor easeInOutCubic & distance-adaptive moveDur (500–920ms)
@@ -674,52 +656,12 @@ test('R2 & R3: Top-center draggable status pill clamps & persists yogiStatusPill
   assert.ok(dur >= 500 && dur <= 920, `Expected HeyClicky moveDur in 500..920ms, got ${dur}`);
   assert.equal(interrupted, 0);
 
-  // Regression: restoring yogiStatusPillPos while pillEl is visible must offset captionEl vertically without overlap
-  const localMid = createStorageArea({ yogiStatusPillPos: { xRatio: 0.4, yRatio: 0.25 } }, [], 'local');
-  const docMid = createMiniDocument();
-  const sbMid = {
-    ...sandbox,
-    document: docMid,
-    chrome: { storage: { local: localMid } },
-  };
-  sbMid.window = sbMid;
-  sbMid.globalThis = sbMid;
-  vm.runInNewContext(read('extension/content/overlay-cursor.js'), sbMid);
-  const srMid = docMid.createElement('div');
-  docMid.body.appendChild(srMid);
-  sbMid.YogiContent.Overlay.mount(srMid, { onInterrupt: () => {}, onStop: () => {} });
-  await new Promise((r) => setTimeout(r, 15));
-  sbMid.YogiContent.Overlay.setDriving(true, 'Driving');
-  sbMid.YogiContent.Overlay.showCaption('Status message', { isExplicitAnnotation: false });
-  const pillMid = srMid.querySelector('.yogi-takeover-pill');
-  const capMid = srMid.querySelector('.yogi-caption-pill');
-  const pillMidTop = parseInt(pillMid.style.top, 10);
-  const capMidTop = parseInt(capMid.style.top, 10);
-  assert.ok(Number.isFinite(pillMidTop) && Number.isFinite(capMidTop));
-  assert.ok(capMidTop >= pillMidTop + 40, `Expected captionEl below visible pillEl (capTop=${capMidTop}, pillTop=${pillMidTop})`);
-
-  // Near viewport bottom edge -> captionEl flips cleanly ABOVE pillEl rather than colliding
-  const localBot = createStorageArea({ yogiStatusPillPos: { xRatio: 0.4, yRatio: 0.99 } }, [], 'local');
-  const docBot = createMiniDocument();
-  const sbBot = {
-    ...sandbox,
-    document: docBot,
-    chrome: { storage: { local: localBot } },
-  };
-  sbBot.window = sbBot;
-  sbBot.globalThis = sbBot;
-  vm.runInNewContext(read('extension/content/overlay-cursor.js'), sbBot);
-  const srBot = docBot.createElement('div');
-  docBot.body.appendChild(srBot);
-  sbBot.YogiContent.Overlay.mount(srBot, { onInterrupt: () => {}, onStop: () => {} });
-  await new Promise((r) => setTimeout(r, 15));
-  sbBot.YogiContent.Overlay.setDriving(true, 'Driving');
-  sbBot.YogiContent.Overlay.showCaption('Bottom edge status', { isExplicitAnnotation: false });
-  const pillBot = srBot.querySelector('.yogi-takeover-pill');
-  const capBot = srBot.querySelector('.yogi-caption-pill');
-  const pillBotTop = parseInt(pillBot.style.top, 10);
-  const capBotTop = parseInt(capBot.style.top, 10);
-  assert.ok(capBotTop <= pillBotTop - 40, `Expected captionEl above bottom pillEl (capTop=${capBotTop}, pillTop=${pillBotTop})`);
+  // v2.9: setDriving & non-explicit status captions never show floating dark pills over the webpage
+  sandbox.YogiContent.Overlay.setDriving(true, 'Driving');
+  sandbox.YogiContent.Overlay.showCaption('Status message', { isExplicitAnnotation: false });
+  assert.equal(shadowRoot.querySelector('.yogi-takeover-pill'), null);
+  const capEl = shadowRoot.querySelector('.yogi-caption-pill');
+  assert.ok(!capEl || !capEl.classList?.contains?.('visible'), 'Non-explicit working status caption must stay hidden in v2.9');
 });
 
 // ==================== R3: Direct Search Fast-Path, Anti-Loop, Observer & Tab Grouping ====================

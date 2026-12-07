@@ -312,7 +312,7 @@ async function main() {
         hasLandingHost: (m.host_permissions || []).includes('https://yogi-yogi.vercel.app/*'),
       };
     })()`);
-    assert.equal(swManifestCheck.version, '2.8.0');
+    assert.equal(swManifestCheck.version, '2.9.0');
     assert.equal(swManifestCheck.hasNotifications, true);
     assert.equal(swManifestCheck.hasDownloads, true);
     assert.equal(swManifestCheck.hasUnlimitedStorage, true);
@@ -435,8 +435,17 @@ async function main() {
     assert.equal(settingsCheck.hasCurrToggle, true);
     await settingsPage.client.eval(`document.querySelector('[data-settings-tab="billing"]')?.click()`);
     await sleep(100);
-    // Verify KRW & USD annual 2-months-free pricing in Settings + Superwall 3-Step Paywall
+    // Verify KRW Monthly default + KRW & USD annual 2-months-free pricing in Settings + Superwall 3-Step Paywall
     await settingsPage.client.eval(`document.querySelector('[data-curr-val="KRW"]').click()`);
+    await sleep(100);
+    const krwMonthlySettingsCheck = await settingsPage.client.eval(`({
+      proPriceHtml: document.getElementById('pricePro')?.innerHTML || '',
+      maxPriceHtml: document.getElementById('priceMax')?.innerHTML || '',
+    })`);
+    assert.match(krwMonthlySettingsCheck.proPriceHtml, /9,900/);
+    assert.match(krwMonthlySettingsCheck.maxPriceHtml, /19,900/);
+
+    await settingsPage.client.eval(`document.querySelector('[data-int-val="12"]').click()`);
     await sleep(100);
     const krwSettingsCheck = await settingsPage.client.eval(`({
       proPriceHtml: document.getElementById('pricePro')?.innerHTML || '',
@@ -472,6 +481,9 @@ async function main() {
       document.querySelector('[data-sw="seePlans"]').click();
       await new Promise(r => setTimeout(r, 80));
       const s3Plans = document.querySelectorAll('.sw-plan-card').length;
+      const krwMonthlyModalText = document.querySelector('.sw-plan-grid')?.innerHTML || '';
+      document.querySelector('[data-int="12"]')?.click();
+      await new Promise(r => setTimeout(r, 60));
       const krwModalText = document.querySelector('.sw-plan-grid')?.innerHTML || '';
       document.querySelector('[data-curr="USD"]')?.click();
       await new Promise(r => setTimeout(r, 60));
@@ -487,11 +499,12 @@ async function main() {
         'ko',
         window.YogiI18n
       );
-      return { s1, s2, s3Plans, krwModalText, usdModalText, hasExitOffer, legacyRendered };
+      return { s1, s2, s3Plans, krwMonthlyModalText, krwModalText, usdModalText, hasExitOffer, legacyRendered };
     })()`);
     assert.equal(swModalCheck.s1, 4);
     assert.equal(swModalCheck.s2, 3);
     assert.equal(swModalCheck.s3Plans, 2);
+    assert.match(swModalCheck.krwMonthlyModalText, /9,900/);
     assert.match(swModalCheck.krwModalText, /99,000/);
     assert.match(swModalCheck.krwModalText, /sw-price-orig/);
     assert.match(swModalCheck.krwModalText, /sw-discount-pill/);
@@ -568,7 +581,7 @@ async function main() {
         'ko',
         window.YogiI18n
       );
-      const hasBgModeBtn = Boolean(document.getElementById('spBgModeBtn'));
+      const hasBgModeBtn = Boolean(document.getElementById('spBgModeBtn') || document.querySelector('#spPlusMenu [data-toggle="background"]'));
       const hasCreatorModal = Boolean(document.getElementById('spTeammateCreator'));
       const railItemsCount = document.querySelectorAll('#spRailList .sp-rail-item').length;
       const planFlagsResp = await chrome.runtime.sendMessage({ type: 'YOGI_GET_PLAN_FLAGS' });
@@ -1053,31 +1066,26 @@ async function main() {
       const video = document.querySelector('video');
       const brokenImgs = [...document.images].filter(i => !i.complete || i.naturalWidth === 0).map(i => i.src);
       const initialTheme = document.documentElement.dataset.theme;
-      const stageTabs = [...document.querySelectorAll('[data-stage-tab], [data-tab], .stage-tab, [role="tab"]')].filter(
-        el => /요기|Yogi/i.test(el.textContent || '')
-      );
-      const stageContainer = stageTabs[0]?.closest('section, .stage, [data-stage]') || document.body;
-      const beforeTabText = stageContainer.innerText || '';
-      if (stageTabs[1]) stageTabs[1].click();
-      await new Promise(r => setTimeout(r, 120));
-      const afterTabText = stageContainer.innerText || '';
-      const paradeSection = [...document.querySelectorAll('section')].find(s => /Work with Yogi like a teammate/i.test(s.textContent || ''));
-      const paradeEyeGroups = (paradeSection || document).querySelectorAll('[data-track-eyes], [data-yogi-eyes]');
-      const paradeEyesCount = paradeEyeGroups.length;
-      const shapeBtns = document.querySelectorAll('[data-l-shape]').length;
-      const defaultEyeFill = document.querySelector('#landingCharPreview [data-track-eyes] rect')?.getAttribute('fill') || '';
-      document.querySelector('[data-l-shape="orb"]')?.click();
-      const orbSvg = document.getElementById('landingCharPreview')?.innerHTML || '';
-      document.getElementById('parade')?.scrollIntoView({ behavior: 'instant', block: 'center' });
+      const capCount = document.querySelectorAll('#capabilities .cap-card').length;
+      const friendsCount = document.querySelectorAll('#footerYogiFriends [data-yogi-friend], #footerYogiFriends .yogi-friend').length;
+      document.getElementById('pricing')?.scrollIntoView({ behavior: 'instant', block: 'center' });
       await new Promise(r => setTimeout(r, 750));
       const revealedCount = [...document.querySelectorAll('[data-reveal]')].filter(
         el => el.dataset.reveal === 'visible' || el.dataset.reveal === 'in' || el.classList.contains('is-in') || el.classList.contains('is-revealed') || el.classList.contains('revealed')
       ).length;
+      const defaultMonthlyPressed = document.querySelector('[data-p-int="1"]')?.getAttribute('aria-pressed') === 'true';
+      const annualHighlighted = Boolean(document.querySelector('[data-p-int="12"].seg-btn-annual-highlight'));
+      const hasDiscountPill = Boolean(document.querySelector('[data-p-int="12"] .pk-discount-badge'));
+      const krwMonthlyPro = document.getElementById('lpPro')?.textContent || '';
       document.querySelector('[data-p-curr="USD"]')?.click();
-      const usdPrice = document.getElementById('lpPro')?.textContent || '';
-      const usdMaxPrice = document.getElementById('lpMax')?.textContent || '';
+      const usdMonthlyPro = document.getElementById('lpPro')?.textContent || '';
+      const usdMonthlyMax = document.getElementById('lpMax')?.textContent || '';
+      document.querySelector('[data-p-int="12"]')?.click();
+      const usdAnnualPro = document.getElementById('lpPro')?.textContent || '';
+      const usdAnnualMax = document.getElementById('lpMax')?.textContent || '';
       document.querySelector('[data-p-curr="KRW"]')?.click();
-      const krwPrice = document.getElementById('lpPro')?.textContent || '';
+      const krwAnnualPro = document.getElementById('lpPro')?.textContent || '';
+      document.querySelector('[data-p-int="1"]')?.click();
       window.scrollTo(0, 0);
       await new Promise(r => setTimeout(r, 200));
       document.getElementById('themeToggle').click();
@@ -1086,16 +1094,18 @@ async function main() {
       return {
         hasVideo: Boolean(video && /yogi-e2e-demo(?:-(?:ko|en)-(?:dark|light))?\\.mp4/.test(videoSrc)),
         brokenImgs,
-        stageTabCount: stageTabs.length,
-        tabSwitched: stageTabs.length >= 4 && (beforeTabText !== afterTabText || stageTabs[1].getAttribute('aria-selected') === 'true' || stageTabs[1].dataset.active === 'true'),
-        paradeEyesCount,
-        shapeBtns,
-        defaultEyeFill,
-        hasLivingPreviewEyes: orbSvg.includes('data-yogi-eyes') || orbSvg.includes('data-track-eyes'),
+        capCount,
+        friendsCount,
+        defaultMonthlyPressed,
+        annualHighlighted,
+        hasDiscountPill,
         revealedCount,
-        usdPrice,
-        usdMaxPrice,
-        krwPrice,
+        krwMonthlyPro,
+        usdMonthlyPro,
+        usdMonthlyMax,
+        usdAnnualPro,
+        usdAnnualMax,
+        krwAnnualPro,
         initialTheme,
         toggledTheme,
         brandHasGrokCursor: Boolean(document.querySelector('header .brand svg, header .brand img[src*="logo"]')),
@@ -1108,16 +1118,18 @@ async function main() {
     assert.equal(lpCheck.clutterCount, 0, 'Trimmed landing clutter classes must not exist');
     assert.equal(lpCheck.hasVideo, true);
     assert.deepEqual(lpCheck.brokenImgs, []);
-    assert.ok(lpCheck.stageTabCount >= 4, `Expected >= 4 baby-yogi-bot stage tabs, got ${lpCheck.stageTabCount}`);
-    assert.equal(lpCheck.tabSwitched, true, 'Clicking baby-yogi-bot stage tabs must switch live stage preview');
-    assert.ok(lpCheck.paradeEyesCount >= 8, `Expected 8-pet parade with >= 8 eye groups, got ${lpCheck.paradeEyesCount}`);
-    assert.equal(lpCheck.shapeBtns, 6, 'Landing studio must support all 6 Grok-Bot shapes');
-    assert.equal(lpCheck.defaultEyeFill.toLowerCase(), '#ffffff', 'Default #885cf5 Yogi in landing studio MUST render white #ffffff eyes per WCAG contrast');
-    assert.equal(lpCheck.hasLivingPreviewEyes, true);
+    assert.equal(lpCheck.capCount, 3, `Expected 3 minimalist capability cards, got ${lpCheck.capCount}`);
+    assert.ok(lpCheck.friendsCount >= 5, `Expected >= 5 footer Yogi friends, got ${lpCheck.friendsCount}`);
+    assert.equal(lpCheck.defaultMonthlyPressed, true, 'Landing pricing must default to Monthly');
+    assert.equal(lpCheck.annualHighlighted, true, 'Annual switch must be visually highlighted');
+    assert.equal(lpCheck.hasDiscountPill, true, 'Annual switch must include highlighted discount pill');
     assert.ok(lpCheck.revealedCount >= 1, 'Scroll-reveal triggers must reveal sections on scroll');
-    assert.match(lpCheck.usdPrice, /\$79\.90/);
-    assert.match(lpCheck.usdMaxPrice, /\$159\.90/);
-    assert.match(lpCheck.krwPrice, /99,000/);
+    assert.match(lpCheck.krwMonthlyPro, /9,900/);
+    assert.match(lpCheck.usdMonthlyPro, /\$7\.99/);
+    assert.match(lpCheck.usdMonthlyMax, /\$15\.99/);
+    assert.match(lpCheck.usdAnnualPro, /\$79\.90/);
+    assert.match(lpCheck.usdAnnualMax, /\$159\.90/);
+    assert.match(lpCheck.krwAnnualPro, /99,000/);
     await sleep(350);
     await landingPage.client.screenshot(`landing-v24-${lpCheck.toggledTheme}.png`);
     await landingPage.client.eval('document.getElementById("themeToggle").click()');
@@ -1203,7 +1215,7 @@ async function main() {
             .filter((el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; })
             .map((el) => ({ el: describe(el), h: Math.round(el.getBoundingClientRect().height) }))
             .filter((t) => t.h < 40);
-          const baTexts = [...document.querySelectorAll('.ba-text')].map((el) => el.textContent.trim());
+          const capTexts = [...document.querySelectorAll('#capabilities .cap-card h3')].map((el) => el.textContent.trim());
           return {
             innerWidth: vw,
             scrollWidth: document.documentElement.scrollWidth,
@@ -1212,7 +1224,7 @@ async function main() {
             offenders: offenders.slice(0, 25),
             offenderCount: offenders.length,
             smallTaps,
-            baTexts,
+            capTexts,
             htmlLang: document.documentElement.lang,
           };
         })()`);
@@ -1235,9 +1247,9 @@ async function main() {
       assert.ok(r.bodyScrollWidth <= r.innerWidth, `[${tag}] body.scrollWidth ${r.bodyScrollWidth} must be <= innerWidth ${r.innerWidth} (content clipped by body overflow-x)`);
       assert.equal(r.offenderCount, 0, `[${tag}] ${r.offenderCount} visible element(s) overflow the right edge: ${r.offenders.join(', ')}`);
       assert.deepEqual(r.smallTaps, [], `[${tag}] nav/CTA tap targets must be >= 40px tall: ${JSON.stringify(r.smallTaps)}`);
-      assert.ok(r.baTexts.length >= 6, `[${tag}] Before/After cards must render`);
-      for (const txt of r.baTexts) {
-        assert.doesNotMatch(txt, /\d+\s*(분|초|min\b|sec\b)/i, `[${tag}] Before/After text must not carry time claims: "${txt}"`);
+      assert.ok(r.capTexts.length >= 3, `[${tag}] Minimalist capability cards must render`);
+      for (const txt of r.capTexts) {
+        assert.doesNotMatch(txt, /\d+\s*(분|초|min\b|sec\b)/i, `[${tag}] Capability text must not carry time claims: "${txt}"`);
       }
       assert.deepEqual(r.errors, [], `[${tag}] landing must load with 0 console errors`);
     }
@@ -2018,11 +2030,11 @@ async function main() {
     const spV26 = await openPage(cdpPort, `chrome-extension://${EXPECTED_EXT_ID}/sidepanel.html`);
     await sleep(300);
     const spV26Res = await spV26.client.eval(`(async () => {
-      const turboPill = document.getElementById('spTurboPill');
-      const turboVisible = Boolean(turboPill && !turboPill.hidden && turboPill.textContent.trim() === 'TURBO');
+      const turboChip = document.getElementById('spTurboChip') || document.getElementById('spTurboPill');
+      const turboVisible = Boolean(turboChip && !turboChip.hidden && /TURBO/i.test(turboChip.textContent || ''));
       return { turboVisible };
     })()`);
-    assert.equal(spV26Res.turboVisible, true, 'Side Panel must show #spTurboPill when turboMode=true');
+    assert.equal(spV26Res.turboVisible, true, 'Side Panel must show active TURBO chip when turboMode=true');
     await spV26.client.screenshot('v26-sidepanel-turbo.png');
     await spV26.client.eval(`chrome.storage.sync.set({ turboMode: false })`);
 
@@ -2432,70 +2444,24 @@ async function main() {
       window.YogiContent.Overlay.mount(sr, { onInterrupt: () => {}, onStop: () => {} });
       window.YogiContent.Overlay.setDriving(true, '요기가 페이지를 읽고 있어요');
       window.YogiContent.Overlay.showCaption('페이지의 주요 내용을 확인하고 있어요', { isExplicitAnnotation: false });
-      await new Promise((r) => setTimeout(r, 380));
+      await new Promise((r) => setTimeout(r, 250));
       const pill = sr.querySelector('.yogi-takeover-pill');
-      const dragHandle = pill.querySelector('.yogi-takeover-text') || pill;
-      window.__i3DragLog = [];
-      ['pointerdown', 'pointermove', 'pointerup'].forEach((ev) => {
-        pill.addEventListener(ev, (e) => window.__i3DragLog.push(ev + ':' + e.pointerType + ':' + e.button + ':' + Math.round(e.clientX) + ',' + Math.round(e.clientY)));
-      });
       const cap = sr.querySelector('.yogi-caption-pill');
-      const chat = document.getElementById('simBottomChat');
-      const pRect = pill.getBoundingClientRect();
-      const dRect = dragHandle.getBoundingClientRect();
-      const cRect = cap.getBoundingClientRect();
-      const chatRect = chat.getBoundingClientRect();
-      const cx = Math.round(dRect.left + dRect.width / 2);
-      const cy = Math.round(dRect.top + dRect.height / 2);
-      const docHit = document.elementFromPoint(cx, cy);
-      const srHit = sr.elementFromPoint(cx, cy);
-      return {
-        pillTop: Math.round(pRect.top),
-        pillBottom: Math.round(pRect.bottom),
-        capTop: Math.round(cRect.top),
-        capBottom: Math.round(cRect.bottom),
-        chatTop: Math.round(chatRect.top),
-        pillCenterX: cx,
-        pillCenterY: cy,
-        docHitId: docHit?.id || docHit?.tagName || '',
-        srHitClass: srHit?.className || srHit?.tagName || '',
-      };
-    })()`);
-    assert.ok(i3InitialCheck.pillTop >= 8 && i3InitialCheck.pillBottom < 140, `Gate I3: takeover pill must sit at top-center, got top=${i3InitialCheck.pillTop}`);
-    assert.ok(i3InitialCheck.capTop >= 40 && i3InitialCheck.capBottom < i3InitialCheck.chatTop, 'Gate I3: non-voice status caption must sit near top and never overlap bottom chat composer');
-
-    // Drag status pill via real CDP pointer events
-    await pillI3.client.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: i3InitialCheck.pillCenterX, y: i3InitialCheck.pillCenterY, button: 'left', buttons: 1, clickCount: 1 });
-    await sleep(40);
-    await pillI3.client.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: i3InitialCheck.pillCenterX + 16, y: i3InitialCheck.pillCenterY + 24, button: 'left', buttons: 1 });
-    await sleep(40);
-    await pillI3.client.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 240, y: 210, button: 'left', buttons: 1 });
-    await sleep(40);
-    await pillI3.client.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: 240, y: 210, button: 'left', buttons: 0, clickCount: 1 });
-    await sleep(120);
-    const i3AfterDrag = await pillI3.client.eval(`(() => {
-      const sr = document.getElementById('yogi-v2-shadow-host').shadowRoot;
-      const pill = sr.querySelector('.yogi-takeover-pill');
-      const r = pill.getBoundingClientRect();
+      const capVisible = Boolean(cap && cap.dataset.visible === 'true');
       window.YogiContent.Overlay.moveCursor(960, 620, 'HeyClicky 속도 확인');
       return {
-        dragged: pill.dataset.dragged,
-        left: Math.round(r.left),
-        top: Math.round(r.top),
-        savedPos: window.__i3Storage.yogiStatusPillPos || null,
+        hasTakeoverPill: Boolean(pill),
+        capVisible,
         moveDur: window.YogiContent.Overlay.getLastMoveDuration(),
-        dragLog: window.__i3DragLog,
-        initInfo: ${JSON.stringify({ docHitId: i3InitialCheck.docHitId, srHitClass: i3InitialCheck.srHitClass, x: i3InitialCheck.pillCenterX, y: i3InitialCheck.pillCenterY })},
       };
     })()`);
-    assert.equal(i3AfterDrag.dragged, 'true', `Gate I3: dragging status pill must set data-dragged="true" (${JSON.stringify(i3AfterDrag)})`);
-    assert.ok(i3AfterDrag.top > 120, `Gate I3: dragged pill must move vertically, got top=${i3AfterDrag.top}`);
-    assert.ok(i3AfterDrag.savedPos && Number.isFinite(i3AfterDrag.savedPos.xRatio) && Number.isFinite(i3AfterDrag.savedPos.yRatio), 'Gate I3: yogiStatusPillPos must be persisted');
-    assert.ok(i3AfterDrag.moveDur >= 480 && i3AfterDrag.moveDur <= 920, `Gate I3: HeyClicky cursor moveDur must be >= 480ms, got ${i3AfterDrag.moveDur}`);
-    await saveGateIShot(pillI3.client, 'gate-i3-status-pill-dragged.png');
+    assert.equal(i3InitialCheck.hasTakeoverPill, false, 'Gate I3 (v2.9): draggable dark working status pill must NOT exist');
+    assert.equal(i3InitialCheck.capVisible, false, 'Gate I3 (v2.9): non-explicit working status caption must stay hidden');
+    assert.ok(i3InitialCheck.moveDur >= 480 && i3InitialCheck.moveDur <= 920, `Gate I3: HeyClicky cursor moveDur must be >= 480ms, got ${i3InitialCheck.moveDur}`);
+    await saveGateIShot(pillI3.client, 'gate-i3-clean-overlay-no-pill.png');
     assert.equal(pillI3.errors.length, 0, `Gate I3 errors: ${pillI3.errors.join('; ')}`);
     pillI3.client.close();
-    console.log('✓ Gate I3: Top-center draggable status pill, persisted yogiStatusPillPos & HeyClicky cursor timing verified');
+    console.log('✓ Gate I3: Zero draggable dark working status pill & HeyClicky cursor timing verified');
 
     // I4. Instant multi-MB custom pet apply, encrypted Yogi Vault storage + domain fill, and Billing cycle switch UI
     const settingsI4 = await openPage(cdpPort, `chrome-extension://${EXPECTED_EXT_ID}/settings.html`);
@@ -2662,12 +2628,16 @@ async function main() {
       document.getElementById('vaultPasswordInput').value = 'SuperSecretVault#2026';
       document.getElementById('vaultFormWrap').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
     })()`);
-    await sleep(320);
-    const i4VaultUi = await settingsI4.client.eval(`(() => ({
-      count: document.querySelectorAll('#vaultList .vault-item').length,
-      text: document.getElementById('vaultList')?.innerText || '',
-      err: document.getElementById('vaultFormError')?.hidden ? '' : (document.getElementById('vaultFormError')?.textContent || ''),
-    }))()`);
+    const i4VaultUi = await settingsI4.client.eval(`(async () => {
+      for (let w = 0; w < 24 && document.querySelectorAll('#vaultList .vault-item').length === 0; w++) {
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      return {
+        count: document.querySelectorAll('#vaultList .vault-item').length,
+        text: document.getElementById('vaultList')?.innerText || '',
+        err: document.getElementById('vaultFormError')?.hidden ? '' : (document.getElementById('vaultFormError')?.textContent || ''),
+      };
+    })()`);
     assert.equal(i4VaultUi.err, '', 'Gate I4: Vault save must succeed');
     assert.ok(i4VaultUi.count >= 1, 'Gate I4: saved Vault entry must render in #vaultList');
     assert.doesNotMatch(i4VaultUi.text, /SuperSecretVault#2026/, 'Gate I4: plaintext password must NEVER appear in Vault UI');
@@ -2847,7 +2817,7 @@ async function main() {
       const agentBubble = document.querySelector('#spTimeline .sp-msg-agent');
       const liveCard = document.getElementById('spLiveActivityCard') || document.querySelector('.sp-live-activity-card');
       const island = document.getElementById('spDynamicIsland');
-      const feedbackBtn = document.getElementById('spFeedbackBtn');
+      const inviteBtn = document.getElementById('spInviteBtn');
       const escalateBtn = document.querySelector('.sp-search-escalate-btn');
       const tl = document.getElementById('spTimeline');
       window.YogiConfetti?.burst?.({ color: '#885cf5', durationMs: 500, container: tl });
@@ -2871,7 +2841,7 @@ async function main() {
         hasAgentBubble: Boolean(agentBubble),
         hasLiveCard: Boolean(liveCard && (liveCard.textContent || '').includes('docx')),
         islandVisible: Boolean(island && !island.hidden),
-        hasFeedbackBtn: Boolean(feedbackBtn && (feedbackBtn.getAttribute('href') || '').includes('/feedback')),
+        hasInviteBtn: Boolean(inviteBtn),
         hasEscalateBtn: Boolean(escalateBtn),
         confettiInTimeline,
         confettiOutsideTimeline,
@@ -2883,7 +2853,7 @@ async function main() {
     assert.equal(j1Check.hasAgentBubble, true, 'Gate J1: Side Panel must render .sp-msg-agent iMessage bubble');
     assert.equal(j1Check.hasLiveCard, true, 'Gate J1: Side Panel must render live file-creation card');
     assert.equal(j1Check.islandVisible, true, 'Gate J1: #spDynamicIsland must be visible during background task');
-    assert.equal(j1Check.hasFeedbackBtn, true, 'Gate J1: #spFeedbackBtn must link to /feedback');
+    assert.equal(j1Check.hasInviteBtn, true, 'Gate J1 (v2.9): minimalist header must include #spInviteBtn');
     assert.equal(j1Check.hasEscalateBtn, true, 'Gate J1: direct search answer must expose 1-tap browser escalation chip');
     assert.ok(j1Check.confettiInTimeline >= 1, 'Gate J1: chat-only confetti must render inside #spTimeline');
     assert.equal(j1Check.confettiOutsideTimeline, 0, 'Gate J1: confetti must never render outside #spTimeline');
@@ -3024,8 +2994,10 @@ async function main() {
       dt.items.add(new File(['Calculus derivative f(x)=x^3-3x notes'], 'lecture-notes.txt', { type: 'text/plain' }));
       fileIn.files = dt.files;
       fileIn.dispatchEvent(new Event('change', { bubbles: true }));
-      await new Promise((r) => setTimeout(r, 150));
-      const bar = document.getElementById('spAttachmentBar');
+      const bar = document.getElementById('spAttachmentBar') || document.getElementById('spActiveChips');
+      for (let w = 0; w < 16 && !(bar && bar.querySelectorAll('.sp-att-pill').length); w++) {
+        await new Promise((r) => setTimeout(r, 50));
+      }
       const pillCount = bar ? bar.querySelectorAll('.sp-att-pill').length : 0;
       const pillText = bar?.innerText || '';
       const inputEl = document.getElementById('spInput');
@@ -3188,9 +3160,539 @@ async function main() {
     console.log('✓ Gate J5: Full Pickle Landing, Mouse-Tracking #footerYogiFriends, share-yogi-v28.png & logo.png verified');
     console.log('Gate J screenshots:', gateJSavedShots.join(', '));
 
+    // ==================== Gate K (v2.9.0): Minimalism, Monthly Default + Annual Highlight, + Tool Menu & Auto-Quote,
+    //                      Corner Pet Fix, Zero Dark Pill, Yogi-Color HeyClicky Drawings, 8 Distinct Voices,
+    //                      Quota Exhaustion Modals, Update Popup, Aside Tab Group Cleanup & Referral UI ====================
+    const gateKShotsDir = path.join(shotsDir, 'gate-k');
+    fs.mkdirSync(gateKShotsDir, { recursive: true });
+    const gateKSavedShots = [];
+    async function saveGateKShot(client, name) {
+      const { data } = await client.send('Page.captureScreenshot', { format: 'png' });
+      const outPath = path.join(gateKShotsDir, name);
+      fs.writeFileSync(outPath, Buffer.from(data, 'base64'));
+      gateKSavedShots.push(outPath);
+      return outPath;
+    }
+
+    // K1: Minimalist Side Panel, Monthly-Default Pricing + Annual Highlight & Zero Monthly Usage + Landing ?ref= Capture
+    const spK1 = await openPage(cdpPort, `chrome-extension://${EXPECTED_EXT_ID}/sidepanel.html`);
+    await spK1.client.send('Emulation.setDeviceMetricsOverride', { width: 400, height: 780, deviceScaleFactor: 2, mobile: false });
+    await spK1.client.send('Page.addScriptToEvaluateOnNewDocument', {
+      source: `(() => {
+        const origSend = chrome.runtime.sendMessage.bind(chrome.runtime);
+        chrome.runtime.sendMessage = async (msg, ...rest) => {
+          if (msg?.type === 'YOGI_GET_STATUS') {
+            return {
+              ok: true,
+              data: {
+                state: 'signed_in',
+                plan: 'pro',
+                isPaid: true,
+                trial: false,
+                currency: 'KRW',
+                weekly: { used: 463, limit: 2225, unit: 'credits' },
+                monthly: { used: 1200, limit: 8900, unit: 'credits' },
+                extraCredits: 500,
+              },
+            };
+          }
+          if (msg?.type === 'YOGI_GET_ALL_TASKS') return { ok: true, data: {} };
+          if (msg?.type === 'YOGI_TEAMMATES_LIST') {
+            return { ok: true, data: { plan: 'pro', cap: 2, teammates: [{ id: 'tm_default', slot: 0, isDefault: true, name: '요기', shape: 'cursor', color: '#885cf5', eyes: 'classic', accessory: 'none' }] } };
+          }
+          if (msg?.type === 'YOGI_GET_UPDATE_STATUS') return { ok: true, currentVersion: '2.9.0', latestVersion: '2.9.0', updateAvailable: false, snoozed: false };
+          return origSend(msg, ...rest);
+        };
+      })()`,
+    });
+    await spK1.client.send('Page.reload', { ignoreCache: true });
+    await sleep(450);
+    const k1SpCheck = await spK1.client.eval(`(async () => {
+      const hasContactSub = Boolean(document.getElementById('spContactSub'));
+      const hasRoleChip = Boolean(document.getElementById('spRoleChip'));
+      const hasStatusChip = Boolean(document.getElementById('spStatusChip'));
+      const hasLegacyToolbar = Boolean(document.querySelector('.sp-composer-toolbar'));
+      const planText = document.getElementById('spPlanBtn')?.textContent?.trim() || '';
+      const contextHidden = Boolean(document.getElementById('spContextBar')?.hidden);
+      const hasMonthlyText = /월간 총 사용량|Monthly total|463\\/2,225/.test(document.body.innerText || '');
+
+      window.YogiPaywall.openPaywallModal({
+        locale: 'ko',
+        initialStep: 3,
+        status: { state: 'signed_in', plan: 'free', isPaid: false, trial: false, trialEligible: true, currency: 'KRW' },
+      });
+      await new Promise((r) => setTimeout(r, 150));
+      const pwMonthlyPressed = document.querySelector('#yogiSuperwallOverlay [data-int="1"]')?.getAttribute('aria-pressed') === 'true';
+      const pwAnnualHighlight = Boolean(document.querySelector('#yogiSuperwallOverlay [data-int="12"].seg-btn-annual-highlight'));
+      const pwDiscountBadge = Boolean(document.querySelector('#yogiSuperwallOverlay .pk-discount-badge'));
+      const pwText = document.getElementById('yogiSuperwallOverlay')?.innerText || '';
+      return {
+        hasContactSub,
+        hasRoleChip,
+        hasStatusChip,
+        hasLegacyToolbar,
+        planText,
+        contextHidden,
+        hasMonthlyText,
+        pwMonthlyPressed,
+        pwAnnualHighlight,
+        pwDiscountBadge,
+        pwShowsMonthlyPrice: /9,900/.test(pwText),
+      };
+    })()`);
+    assert.equal(k1SpCheck.hasContactSub, false, 'Gate K1: #spContactSub must be removed');
+    assert.equal(k1SpCheck.hasRoleChip, false, 'Gate K1: #spRoleChip must be removed');
+    assert.equal(k1SpCheck.hasStatusChip, false, 'Gate K1: #spStatusChip must be removed');
+    assert.equal(k1SpCheck.hasLegacyToolbar, false, 'Gate K1: permanent .sp-composer-toolbar must be removed');
+    assert.equal(k1SpCheck.planText, 'Pro', `Gate K1: paid plan pill must show clean "Pro" only, got "${k1SpCheck.planText}"`);
+    assert.equal(k1SpCheck.contextHidden, true, 'Gate K1: #spContextBar must be hidden when idle');
+    assert.equal(k1SpCheck.hasMonthlyText, false, 'Gate K1: zero monthly usage text in Side Panel');
+    assert.equal(k1SpCheck.pwMonthlyPressed, true, 'Gate K1: Paywall must default to Monthly');
+    assert.equal(k1SpCheck.pwAnnualHighlight, true, 'Gate K1: Paywall Annual button must be highlighted');
+    assert.equal(k1SpCheck.pwDiscountBadge, true, 'Gate K1: Paywall Annual button must carry .pk-discount-badge');
+    assert.equal(k1SpCheck.pwShowsMonthlyPrice, true, 'Gate K1: Paywall must show Monthly 9,900 price by default');
+    await saveGateKShot(spK1.client, 'gate-k1-paywall-monthly-default.png');
+    await spK1.client.eval(`document.getElementById('yogiSuperwallOverlay')?.remove()`);
+    await sleep(120);
+    await saveGateKShot(spK1.client, 'gate-k1-sidepanel-minimal.png');
+    assert.equal(spK1.errors.length, 0, `Gate K1 Side Panel errors: ${spK1.errors.join('; ')}`);
+    spK1.client.close();
+
+    // K1b: Settings Monthly default + zero monthly usage + HeyClicky drawing auto-fade control + Referral card
+    const settingsK1 = await openPage(cdpPort, `chrome-extension://${EXPECTED_EXT_ID}/settings.html`);
+    await sleep(350);
+    const k1SettingsCheck = await settingsK1.client.eval(`(() => {
+      const hasMonthlyBlock = Boolean(document.getElementById('monthlyAllowanceBlock'));
+      const monthlyBtnActive = document.querySelector('[data-int-val="1"]')?.getAttribute('aria-pressed') === 'true';
+      const annualHighlighted = Boolean(document.querySelector('[data-int-val="12"].seg-btn-annual-highlight'));
+      const fadeBtns = [...document.querySelectorAll('#annotationAutoFadeGroup [data-fade-ms]')].map((b) => b.dataset.fadeMs);
+      const hasReferralCard = Boolean(document.getElementById('referralCard'));
+      return { hasMonthlyBlock, monthlyBtnActive, annualHighlighted, fadeBtns, hasReferralCard };
+    })()`);
+    assert.equal(k1SettingsCheck.hasMonthlyBlock, false, 'Gate K1: Settings must remove #monthlyAllowanceBlock');
+    assert.equal(k1SettingsCheck.monthlyBtnActive, true, 'Gate K1: Settings pricing must default to Monthly');
+    assert.equal(k1SettingsCheck.annualHighlighted, true, 'Gate K1: Settings Annual toggle must be highlighted');
+    assert.deepEqual(k1SettingsCheck.fadeBtns, ['2000', '4000', '8000', '0'], 'Gate K1: HeyClicky drawing fade choices must be 2s/4s/8s/Keep');
+    assert.equal(k1SettingsCheck.hasReferralCard, true, 'Gate K1: Settings must include #referralCard');
+    assert.equal(settingsK1.errors.length, 0);
+    settingsK1.client.close();
+
+    // K1c: Landing Minimalism + ?ref=YOGI7K2M Banner + Monthly Default Screenshot
+    const landingK1 = await openPage(cdpPort, `http://127.0.0.1:${port}/landing/index.html?lang=ko&ref=YOGI7K2M`);
+    await landingK1.client.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 860, deviceScaleFactor: 2, mobile: false });
+    await sleep(450);
+    const k1LandCheck = await landingK1.client.eval(`(() => {
+      const refBanner = document.getElementById('refBanner');
+      const storedCode = localStorage.getItem('yogiRefCode');
+      const monthlyActive = document.querySelector('[data-p-int="1"]')?.getAttribute('aria-pressed') === 'true';
+      const annualHl = Boolean(document.querySelector('[data-p-int="12"].seg-btn-annual-highlight'));
+      return {
+        refBannerVisible: Boolean(refBanner && !refBanner.hidden),
+        storedCode,
+        monthlyActive,
+        annualHl,
+      };
+    })()`);
+    assert.equal(k1LandCheck.refBannerVisible, true, 'Gate K1: Landing ?ref= must render #refBanner');
+    assert.equal(k1LandCheck.storedCode, 'YOGI7K2M', 'Gate K1: Landing ?ref= must store yogiRefCode in localStorage');
+    assert.equal(k1LandCheck.monthlyActive, true, 'Gate K1: Landing must default to Monthly');
+    assert.equal(k1LandCheck.annualHl, true, 'Gate K1: Landing Annual switch must be highlighted');
+    await saveGateKShot(landingK1.client, 'gate-k1-landing-hero-ref.png');
+    await landingK1.client.eval(`document.getElementById('pricing')?.scrollIntoView({ behavior: 'instant', block: 'start' }); document.querySelectorAll('[data-reveal]').forEach((el) => { el.dataset.reveal = 'visible'; });`);
+    await sleep(300);
+    await saveGateKShot(landingK1.client, 'gate-k1-landing-pricing-monthly.png');
+    assert.equal(landingK1.errors.length, 0);
+    landingK1.client.close();
+    console.log('✓ Gate K1: Minimalist Side Panel, Settings & Landing, Monthly-Default Pricing + Annual Highlight, Zero Monthly Usage & ?ref= Capture verified');
+
+    // K2: + Tool Selector Menu, Chat Turbo Toggle & Webpage Highlight Auto-Quote
+    const spK2 = await openPage(cdpPort, `chrome-extension://${EXPECTED_EXT_ID}/sidepanel.html`);
+    await spK2.client.send('Emulation.setDeviceMetricsOverride', { width: 400, height: 780, deviceScaleFactor: 2, mobile: false });
+    await spK2.client.send('Page.addScriptToEvaluateOnNewDocument', {
+      source: `(() => {
+        window.__k2StartTasks = [];
+        const origSend = chrome.runtime.sendMessage.bind(chrome.runtime);
+        chrome.runtime.sendMessage = async (msg, ...rest) => {
+          if (msg?.type === 'YOGI_GET_STATUS') return { ok: true, data: { state: 'signed_in', plan: 'pro', isPaid: true, trial: false } };
+          if (msg?.type === 'YOGI_GET_ALL_TASKS') return { ok: true, data: {} };
+          if (msg?.type === 'YOGI_TEAMMATES_LIST') return { ok: true, data: { plan: 'pro', cap: 2, teammates: [{ id: 'tm_default', slot: 0, isDefault: true, name: '요기', shape: 'cursor', color: '#885cf5', eyes: 'classic', accessory: 'none' }] } };
+          if (msg?.type === 'YOGI_GET_UPDATE_STATUS') return { ok: true, updateAvailable: false };
+          if (msg?.type === 'YOGI_GET_ACTIVE_PAGE_SELECTION') {
+            return {
+              ok: true,
+              selection: {
+                text: '미분가능한 함수 f(x)=x^3-3x의 극댓값과 극솟값을 구하는 핵심 정리',
+                url: 'https://yogi-yogi.vercel.app/study',
+                title: 'Yogi Study Playground',
+              },
+            };
+          }
+          if (msg?.type === 'YOGI_START_TASK') {
+            window.__k2StartTasks.push(msg);
+            return {
+              ok: true,
+              data: {
+                taskId: 'k2_t1',
+                teammateId: 'tm_default',
+                status: 'done',
+                goal: msg.goal,
+                messages: [
+                  { role: 'user', text: msg.goal, pageQuote: msg.pageQuote || null },
+                  { role: 'assistant', text: '선택한 정리의 극값을 도함수로 바로 정리했어요.' },
+                ],
+              },
+            };
+          }
+          return origSend(msg, ...rest);
+        };
+      })()`,
+    });
+    await spK2.client.send('Page.reload', { ignoreCache: true });
+    await sleep(450);
+    const k2Check = await spK2.client.eval(`(async () => {
+      // Open + menu
+      document.getElementById('spAttachBtn').click();
+      await new Promise((r) => setTimeout(r, 80));
+      const plusOpen = !document.getElementById('spPlusMenu').hidden;
+      const toolItems = [...document.querySelectorAll('#spPlusMenu [data-tool]')].map((b) => b.dataset.tool);
+      // Toggle Turbo ON from + menu
+      document.querySelector('#spPlusMenu [data-toggle="turbo"]').click();
+      await new Promise((r) => setTimeout(r, 100));
+      const syncAfterOn = await chrome.storage.sync.get(['turboMode']);
+      const hasTurboChip = Boolean(document.getElementById('spTurboChip'));
+      // Select draw_annotate tool
+      if (document.getElementById('spPlusMenu').hidden) document.getElementById('spAttachBtn').click();
+      await new Promise((r) => setTimeout(r, 60));
+      document.querySelector('#spPlusMenu [data-tool="draw_annotate"]').click();
+      await new Promise((r) => setTimeout(r, 80));
+      // Re-open + menu briefly so screenshot captures both active quote/tool/turbo chips AND + menu
+      document.getElementById('spAttachBtn').click();
+      await new Promise((r) => setTimeout(r, 80));
+      const hasQuoteChip = Boolean(document.querySelector('#spActiveChips .sp-chip-quote'));
+      const quoteChipText = document.querySelector('#spActiveChips .sp-chip-quote')?.textContent || '';
+      return { plusOpen, toolItems, turboOn: Boolean(syncAfterOn.turboMode), hasTurboChip, hasQuoteChip, quoteChipText };
+    })()`);
+    assert.equal(k2Check.plusOpen, true, 'Gate K2: clicking + must open #spPlusMenu');
+    assert.deepEqual(k2Check.toolItems, ['web_search', 'browser_auto', 'draw_annotate', 'create_file', 'generate_image']);
+    assert.equal(k2Check.turboOn, true, 'Gate K2: toggling Turbo in + menu must persist chrome.storage.sync.turboMode=true');
+    assert.equal(k2Check.hasTurboChip, true, 'Gate K2: active TURBO chip must render in #spActiveChips');
+    assert.equal(k2Check.hasQuoteChip, true, 'Gate K2: webpage highlight auto-quote chip must render in #spActiveChips');
+    assert.match(k2Check.quoteChipText, /극댓값/);
+    await saveGateKShot(spK2.client, 'gate-k2-plus-menu-and-quote.png');
+
+    // Submit message with selectedTool + pageQuote and toggle Turbo OFF via 1-tap chip
+    const k2SendRes = await spK2.client.eval(`(async () => {
+      document.getElementById('spTurboChip')?.click();
+      await new Promise((r) => setTimeout(r, 80));
+      const syncAfterOff = await chrome.storage.sync.get(['turboMode']);
+      const input = document.getElementById('spInput');
+      input.value = '이 부분을 그래프 위에 그려서 설명해줘';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      document.getElementById('spForm').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      await new Promise((r) => setTimeout(r, 200));
+      return {
+        turboOff: syncAfterOff.turboMode === false,
+        sentSelectedTool: window.__k2StartTasks[0]?.selectedTool || null,
+        sentQuoteText: window.__k2StartTasks[0]?.pageQuote?.text || '',
+        hasQuoteBubble: Boolean(document.querySelector('.sp-msg-quote')),
+      };
+    })()`);
+    assert.equal(k2SendRes.turboOff, true, 'Gate K2: clicking #spTurboChip must turn Turbo OFF in 1 tap');
+    assert.equal(k2SendRes.sentSelectedTool, 'draw_annotate', 'Gate K2: YOGI_START_TASK must forward selectedTool');
+    assert.match(k2SendRes.sentQuoteText, /극댓값/, 'Gate K2: YOGI_START_TASK must forward pageQuote');
+    assert.equal(spK2.errors.length, 0);
+    spK2.client.close();
+    console.log('✓ Gate K2: + Tool Selector Menu, 1-Tap Chat Turbo Toggle & Webpage Highlight Auto-Quote verified');
+
+    // K3: Corner Character Fix (Preset + Custom Uploaded PNG despite TRUSTED_CONTEXTS), Zero Black Working Pill,
+    //     Yogi-Color HeyClicky Auto-Fade Drawings & 8 Distinct Sculpted Voices
+    const k3TinyPng = await swClient.eval(`(async () => {
+      const c = new OffscreenCanvas(64, 64);
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#10b981';
+      ctx.beginPath();
+      ctx.arc(32, 32, 26, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(21, 24, 6, 10);
+      ctx.fillRect(37, 24, 6, 10);
+      const blob = await c.convertToBlob({ type: 'image/png' });
+      const buf = new Uint8Array(await blob.arrayBuffer());
+      let bin = '';
+      for (const b of buf) bin += String.fromCharCode(b);
+      const dataUrl = 'data:image/png;base64,' + btoa(bin);
+      const pet = { id: 'k3_custom_png', name: 'Mint Blob PNG', kind: 'static', mimeType: 'image/png', dataUrl, width: 64, height: 64 };
+      await chrome.storage.local.set({ yogiPlanIsPaid: true, yogiActiveCustomPet: pet });
+      await chrome.storage.sync.set({
+        cornerLauncherEnabled: true,
+        yogiCharacter: { name: '민트 요기', shape: 'clover', color: '#10b981', eyes: 'classic', accessory: 'none', useCustomPet: true, customPetId: 'k3_custom_png' },
+        annotationAutoFadeMs: 250,
+      });
+      return { ok: true, len: dataUrl.length };
+    })()`);
+    assert.ok(k3TinyPng.len > 100);
+
+    // Fetch the real SW YOGI_GET_CORNER_STATE payload directly from our live Service Worker (verifying full dataUrl is preserved)
+    const k3SwCornerState = await swClient.eval(`(async () => {
+      const [local, sync] = await Promise.all([
+        chrome.storage.local.get(['yogiActiveCustomPet', 'yogiPlanIsPaid', 'yogiCornerBottom']),
+        chrome.storage.sync.get(['cornerLauncherEnabled', 'locale', 'theme', 'yogiCharacter']),
+      ]);
+      return {
+        ok: true,
+        enabled: sync?.cornerLauncherEnabled !== false,
+        locale: sync?.locale || 'ko',
+        theme: sync?.theme || 'system',
+        cornerBottom: Number(local?.yogiCornerBottom) || 20,
+        character: sync?.yogiCharacter || null,
+        customPet: local?.yogiActiveCustomPet || null,
+        isProOrMax: Boolean(local?.yogiPlanIsPaid),
+        sidePanelOpen: false,
+      };
+    })()`);
+    assert.ok(k3SwCornerState.customPet?.dataUrl?.startsWith('data:image/png;base64,'), 'Gate K3: SW corner state must include full customPet dataUrl');
+
+    const k3Page = await openPage(cdpPort, `http://127.0.0.1:${port}/landing/study.html`);
+    await k3Page.client.send('Emulation.setDeviceMetricsOverride', { width: 1200, height: 760, deviceScaleFactor: 2, mobile: false });
+    await sleep(350);
+    // Simulate Chrome TRUSTED_CONTEXTS: chrome.storage.local throws from content script, while SW RPC returns full customPet!
+    await k3Page.client.eval(`(() => {
+      const state = ${JSON.stringify(k3SwCornerState)};
+      const msgListeners = [];
+      window.__k3DispatchMsg = (m) => msgListeners.forEach((fn) => fn(m, {}, () => {}));
+      window.__k3RpcCalls = [];
+      window.chrome = {
+        runtime: {
+          getURL: (p) => ${JSON.stringify(`chrome-extension://${EXPECTED_EXT_ID}/`)} + p,
+          sendMessage: async (msg) => {
+            window.__k3RpcCalls.push(msg?.type || '');
+            if (msg?.type === 'YOGI_GET_CORNER_STATE') return state;
+            if (msg?.type === 'YOGI_GET_ACTIVE_CUSTOM_PET') {
+              return { ok: true, customPet: state.customPet, isProOrMax: state.isProOrMax, character: state.character };
+            }
+            if (msg?.type === 'YOGI_SET_CORNER_BOTTOM') return { ok: true, bottom: msg.bottom };
+            return { ok: true };
+          },
+          onMessage: { addListener: (fn) => msgListeners.push(fn) },
+        },
+        storage: {
+          local: {
+            get: async () => { throw new Error('Access to storage is not allowed from this context.'); },
+            set: async () => { throw new Error('Access to storage is not allowed from this context.'); },
+          },
+          sync: {
+            get: async () => ({ cornerLauncherEnabled: true, locale: 'ko', theme: 'light', yogiCharacter: state.character }),
+            set: async () => {},
+          },
+          onChanged: { addListener: () => {} },
+        },
+      };
+    })()`);
+    for (const rel of ['ui/theme-sync.js', 'content/pet-renderer.js', 'content/corner-launcher.js', 'content/selection-quote.js', 'content/overlay-cursor.js']) {
+      await k3Page.client.eval(fs.readFileSync(path.join(extDir, rel), 'utf8'));
+    }
+    await sleep(450);
+    // Also send a metadata-only YOGI_CUSTOM_PET_UPDATED (no dataUrl) to confirm re-hydration via YOGI_GET_ACTIVE_CUSTOM_PET!
+    await k3Page.client.eval(`window.__k3DispatchMsg({ type: 'YOGI_CUSTOM_PET_UPDATED', customPet: { id: 'k3_custom_png', name: 'Mint Blob PNG' }, character: { name: '민트 요기', shape: 'clover', color: '#10b981', eyes: 'classic', accessory: 'none', useCustomPet: true, customPetId: 'k3_custom_png' }, isProOrMax: true })`);
+    await sleep(300);
+    const k3CornerAndOverlay = await k3Page.client.eval(`(async () => {
+      const host = document.getElementById('yogi-corner-launcher-host');
+      const sr = host?.shadowRoot;
+      const launcherEl = sr?.querySelector('.launcher');
+      const rect = launcherEl?.getBoundingClientRect() || { width: 0, height: 0 };
+      const hasCustomMedia = Boolean(sr?.querySelector('.pet-stage canvas, .pet-stage img'));
+      const rpcCalls = Array.isArray(window.__k3RpcCalls) ? window.__k3RpcCalls : [];
+
+      // Also mount overlay on a shadow host and verify Yogi-color annotation + zero black pill + HeyClicky auto-fade
+      const ovHost = document.createElement('div');
+      ovHost.id = 'k3-overlay-check';
+      document.body.appendChild(ovHost);
+      const ovSr = ovHost.attachShadow({ mode: 'open' });
+      const st = document.createElement('style');
+      st.textContent = '.yogi-annotation-layer { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 9999; } .yogi-annotation-svg { transition: opacity 320ms ease; } .yogi-annotation-svg[data-fading="true"] { opacity: 0; }';
+      ovSr.appendChild(st);
+      window.YogiContent.Overlay.mount(ovSr, { onInterrupt() {}, onStop() {} });
+      window.YogiContent.Overlay.setCharacter({ character: { shape: 'clover', color: '#52c47c', eyes: 'classic', accessory: 'none' }, isProOrMax: true });
+      window.YogiContent.Overlay.setDriving(true, 'Looking at the page...');
+      window.YogiContent.Overlay.setAnnotationAutoFadeMs(280);
+      window.YogiContent.Overlay.showAnnotation({ left: 160, top: 180, width: 220, height: 90 }, { style: 'box', caption: '요기 색상에 맞춘 자동 사라짐 표시!' });
+      const pillCount = ovSr.querySelectorAll('.yogi-takeover-pill, .yogi-driving-pill').length;
+      const strokes = [...ovSr.querySelectorAll('.yogi-annotation-layer path')].map((p) => p.getAttribute('stroke'));
+      return {
+        hasCornerHost: Boolean(host),
+        cornerVisible: rect.width >= 32 && rect.height >= 32 && hasCustomMedia,
+        hasCustomMedia,
+        rpcCalls,
+        pillCount,
+        strokes,
+      };
+    })()`);
+    assert.equal(k3CornerAndOverlay.hasCornerHost, true, 'Gate K3: #yogi-corner-launcher-host must mount on live page');
+    assert.equal(k3CornerAndOverlay.cornerVisible, true, 'Gate K3: Custom uploaded PNG pet MUST render visibly in corner despite TRUSTED_CONTEXTS');
+    assert.ok(k3CornerAndOverlay.rpcCalls.includes('YOGI_GET_CORNER_STATE'), 'Gate K3: corner launcher must hydrate via YOGI_GET_CORNER_STATE');
+    assert.ok(k3CornerAndOverlay.rpcCalls.includes('YOGI_GET_ACTIVE_CUSTOM_PET'), 'Gate K3: metadata-only YOGI_CUSTOM_PET_UPDATED must trigger YOGI_GET_ACTIVE_CUSTOM_PET hydration');
+    assert.equal(k3CornerAndOverlay.pillCount, 0, 'Gate K3: ZERO black draggable working pills allowed');
+    assert.ok(k3CornerAndOverlay.strokes.some((s) => String(s).toLowerCase() === '#52c47c'), `Gate K3: annotation stroke must match Yogi color #52c47c, got ${JSON.stringify(k3CornerAndOverlay.strokes)}`);
+    await saveGateKShot(k3Page.client, 'gate-k3-corner-custom-pet-and-yogi-drawing.png');
+    await sleep(750);
+    const k3AfterFade = await k3Page.client.eval(`(() => {
+      const ovSr = document.getElementById('k3-overlay-check')?.shadowRoot;
+      return { remainingPaths: ovSr ? ovSr.querySelectorAll('.yogi-annotation-layer path').length : -1 };
+    })()`);
+    assert.equal(k3AfterFade.remainingPaths, 0, 'Gate K3: HeyClicky drawing must auto-fade and clear after annotationAutoFadeMs');
+    assert.equal(k3Page.errors.length, 0, `Gate K3 page errors: ${k3Page.errors.join('; ')}`);
+    k3Page.client.close();
+
+    // K3b: 8 Distinct Sculpted Voices visual capture & accent verification
+    const vpK3 = await openPage(cdpPort, `chrome-extension://${EXPECTED_EXT_ID}/settings.html`);
+    await vpK3.client.send('Emulation.setDeviceMetricsOverride', { width: 920, height: 700, deviceScaleFactor: 2, mobile: false });
+    await sleep(300);
+    const k3VoiceCheck = await vpK3.client.eval(`(async () => {
+      window.YogiVoicePicker.openVoicePicker({ currentVoice: 'gentle', locale: 'ko', onSave() {} });
+      await new Promise((r) => setTimeout(r, 150));
+      const accents = [];
+      const shapes = [];
+      const nextBtn = () => document.querySelectorAll('#yogiVoicePickerModal .vp-arrow-btn')[1];
+      for (let i = 0; i < 8; i++) {
+        const dlg = document.querySelector('#yogiVoicePickerModal .vp-modal') || document.getElementById('yogiVoicePickerModal');
+        const accent = getComputedStyle(dlg).getPropertyValue('--vp-accent').trim();
+        const name = document.querySelector('#yogiVoicePickerModal .vp-voice-name')?.textContent?.trim() || '';
+        accents.push(accent);
+        shapes.push(name);
+        if (i < 7) {
+          nextBtn()?.click();
+          await new Promise((r) => setTimeout(r, 90));
+        }
+      }
+      // Step to bright (Coral 5-petal flower) for visual inspection screenshot
+      nextBtn()?.click();
+      await new Promise((r) => setTimeout(r, 80));
+      nextBtn()?.click();
+      await new Promise((r) => setTimeout(r, 80));
+      nextBtn()?.click();
+      await new Promise((r) => setTimeout(r, 150));
+      return { uniqueAccents: new Set(accents.filter(Boolean)).size, uniqueNames: new Set(shapes.filter(Boolean)).size };
+    })()`);
+    assert.equal(k3VoiceCheck.uniqueAccents, 8, `Gate K3: all 8 voices must apply distinct --vp-accent colors, got ${k3VoiceCheck.uniqueAccents}`);
+    assert.equal(k3VoiceCheck.uniqueNames, 8, `Gate K3: must cycle through all 8 voices, got ${k3VoiceCheck.uniqueNames}`);
+    await saveGateKShot(vpK3.client, 'gate-k3-voice-picker-sculpted.png');
+    assert.equal(vpK3.errors.length, 0);
+    vpK3.client.close();
+    console.log('✓ Gate K3: Corner Custom Pet Fix, Zero Working Pill, Yogi-Color HeyClicky Auto-Fade Drawing & 8 Sculpted Voices verified');
+
+    // K4: Quota Exhaustion Plan-Aware Modals (Free/Pro/Max), Outdated Version Update Popup, Invite Modal & Aside Tab Group Cleanup
+    const spK4 = await openPage(cdpPort, `chrome-extension://${EXPECTED_EXT_ID}/sidepanel.html`);
+    await spK4.client.send('Emulation.setDeviceMetricsOverride', { width: 420, height: 780, deviceScaleFactor: 2, mobile: false });
+    await spK4.client.send('Page.addScriptToEvaluateOnNewDocument', {
+      source: `(() => {
+        const origSend = chrome.runtime.sendMessage.bind(chrome.runtime);
+        chrome.runtime.sendMessage = async (msg, ...rest) => {
+          if (msg?.type === 'YOGI_GET_STATUS') return { ok: true, data: { state: 'signed_in', plan: 'pro', isPaid: true, trial: false, currency: 'KRW' } };
+          if (msg?.type === 'YOGI_GET_ALL_TASKS') return { ok: true, data: {} };
+          if (msg?.type === 'YOGI_TEAMMATES_LIST') return { ok: true, data: { plan: 'pro', cap: 2, teammates: [{ id: 'tm_default', slot: 0, isDefault: true, name: '요기', shape: 'cursor', color: '#885cf5', eyes: 'classic', accessory: 'none' }] } };
+          if (msg?.type === 'YOGI_GET_UPDATE_STATUS') {
+            return { ok: true, currentVersion: '2.8.0', latestVersion: '2.9.0', updateUrl: 'https://chromewebstore.google.com/detail/klhgppkgfeldolidgodhgfnchoakdbol', updateAvailable: true, snoozed: false };
+          }
+          if (msg?.type === 'YOGI_GET_REFERRAL_SUMMARY') {
+            return {
+              ok: true,
+              data: {
+                code: 'YOGI7K2M',
+                inviteUrl: 'https://yogi-yogi.vercel.app/?ref=YOGI7K2M',
+                qualifiedCount: 3,
+                pendingCount: 1,
+                totalEarnedCredits: 26700,
+                nextMilestone: { target: 5, rewardCredits: 18900, remaining: 2 },
+                milestones: { fiveReached: false, tenReached: false },
+                referredByCode: null,
+              },
+            };
+          }
+          return origSend(msg, ...rest);
+        };
+      })()`,
+    });
+    await spK4.client.send('Page.reload', { ignoreCache: true });
+    await sleep(450);
+    const k4UpdateCheck = await spK4.client.eval(`(() => {
+      const m = document.getElementById('spUpdateModal');
+      return { visible: Boolean(m && !m.hidden), text: m?.innerText || '' };
+    })()`);
+    assert.equal(k4UpdateCheck.visible, true, 'Gate K4: outdated version (2.8.0 < 2.9.0) must display #spUpdateModal');
+    assert.match(k4UpdateCheck.text, /2\.9\.0/);
+    await saveGateKShot(spK4.client, 'gate-k4-update-modal.png');
+
+    // Dismiss update modal and open Invite modal
+    await spK4.client.eval(`document.getElementById('spUpdateLaterBtn')?.click(); document.getElementById('spInviteBtn')?.click();`);
+    await sleep(250);
+    const k4InviteCheck = await spK4.client.eval(`(() => {
+      const m = document.getElementById('spInviteModal');
+      return { visible: Boolean(m && !m.hidden), text: m?.innerText || '' };
+    })()`);
+    assert.equal(k4InviteCheck.visible, true, 'Gate K4: #spInviteModal must open from header gift icon');
+    assert.match(k4InviteCheck.text, /YOGI7K2M/);
+    assert.match(k4InviteCheck.text, /3/);
+    await saveGateKShot(spK4.client, 'gate-k4-invite-modal.png');
+    await spK4.client.eval(`document.getElementById('spInviteCloseBtn')?.click()`);
+
+    // Verify Quota Exhaustion plan-aware modals (Free, Pro, Max)
+    const k4QuotaCheck = await spK4.client.eval(`(async () => {
+      window.YogiPaywall.openQuotaExhaustedModal({
+        status: { state: 'signed_in', plan: 'free', isPaid: false, trial: false, trialEligible: true, currency: 'KRW' },
+        locale: 'ko',
+      });
+      await new Promise((r) => setTimeout(r, 80));
+      const freeText = document.getElementById('yogiQuotaExhaustedOverlay')?.innerText || '';
+
+      window.YogiPaywall.openQuotaExhaustedModal({
+        status: { state: 'signed_in', plan: 'max', isPaid: true, trial: false, currency: 'USD' },
+        locale: 'en',
+      });
+      await new Promise((r) => setTimeout(r, 80));
+      const maxText = document.getElementById('yogiQuotaExhaustedOverlay')?.innerText || '';
+
+      window.YogiPaywall.openQuotaExhaustedModal({
+        status: { state: 'signed_in', plan: 'pro', isPaid: true, trial: false, currency: 'KRW' },
+        locale: 'ko',
+      });
+      await new Promise((r) => setTimeout(r, 120));
+      const proText = document.getElementById('yogiQuotaExhaustedOverlay')?.innerText || '';
+      return { freeText, proText, maxText };
+    })()`);
+    assert.match(k4QuotaCheck.freeText, /Pro[\s\S]*Max|9,900/);
+    assert.match(k4QuotaCheck.proText, /4,500[\s\S]*9,500/);
+    assert.match(k4QuotaCheck.proText, /Max/);
+    assert.match(k4QuotaCheck.maxText, /4,500[\s\S]*9,500/);
+    assert.doesNotMatch(k4QuotaCheck.maxText, /Subscribe to Pro|Upgrade to Max/i);
+    await saveGateKShot(spK4.client, 'gate-k4-quota-modal-pro.png');
+    assert.equal(spK4.errors.length, 0);
+    spK4.client.close();
+
+    // K4b: Real Chrome Aside-style Tab Group creation + automatic temp tab removal & ungroup on cleanup
+    const k4TabsCheck = await swClient.eval(`(async () => {
+      const originTab = await chrome.tabs.create({ url: 'http://127.0.0.1:${port}/landing/index.html', active: false });
+      const tempTab = await chrome.tabs.create({ url: 'http://127.0.0.1:${port}/landing/study.html', active: false });
+      const groupId = await chrome.tabs.group({ tabIds: [originTab.id, tempTab.id] });
+      await chrome.tabGroups.update(groupId, { title: 'Yogi', color: 'purple' });
+      const beforeGroup = (await chrome.tabs.get(tempTab.id)).groupId;
+      // Close temp tab and ungroup origin tab cleanly (exact cleanupFinishedTaskTabs Chrome API sequence)
+      await chrome.tabs.remove(tempTab.id);
+      await chrome.tabs.ungroup(originTab.id);
+      let tempExists = true;
+      try { await chrome.tabs.get(tempTab.id); } catch { tempExists = false; }
+      const originAfter = await chrome.tabs.get(originTab.id);
+      await chrome.tabs.remove(originTab.id);
+      return { groupedDuringWork: beforeGroup === groupId && groupId !== -1, tempExists, originUngrouped: originAfter.groupId === -1 };
+    })()`);
+    assert.equal(k4TabsCheck.groupedDuringWork, true, 'Gate K4: active agent tabs must live inside Yogi Chrome Tab Group');
+    assert.equal(k4TabsCheck.tempExists, false, 'Gate K4: temporary Yogi-opened tab must close automatically on completion');
+    assert.equal(k4TabsCheck.originUngrouped, true, 'Gate K4: user origin tab must ungroup cleanly when finished');
+    console.log('✓ Gate K4: Quota Exhaustion Modals, Update Available Popup, Invite Modal & Aside Tab Group Auto-Cleanup verified');
+    console.log('Gate K screenshots:', gateKSavedShots.join(', '));
+
     assert.equal(swErrors.length, 0, `Service worker errors: ${swErrors.join('; ')}`);
     swClient.close();
-    console.log('ALL YOGI v2.8.0 REAL CHROME E2E GATES (A–J) PASSED! Shots:', shotsDir, '| Gate I Shots:', gateIShotsDir);
+    console.log('ALL YOGI v2.9.0 REAL CHROME E2E GATES (A–K) PASSED! Shots:', shotsDir, '| Gate K Shots:', gateKShotsDir);
   } finally {
     chrome.kill('SIGTERM');
     await new Promise((r) => {

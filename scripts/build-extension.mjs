@@ -74,6 +74,7 @@ export function validateExtensionManifest(dir = extDir) {
     'content/companion-panel.js',
     'content/voice-client.js',
     'content/vault-capture.js',
+    'content/selection-quote.js',
     'offscreen/voice.html',
     'offscreen/voice-core.js',
     'offscreen/wakeword-core.js',

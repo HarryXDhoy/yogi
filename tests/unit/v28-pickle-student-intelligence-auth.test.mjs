@@ -507,9 +507,8 @@ test('v2.8 Side Panel, Settings & Chat-Only Confetti: Pickle iMessage UI, liveAc
   assert.match(spHtml, /id="spIslandStopBtn"/);
   assert.match(spHtml, /id="spAttachBtn"/);
   assert.match(spHtml, /id="spFileInput"/);
-  assert.match(spHtml, /id="spAttachmentBar"/);
-  assert.match(spHtml, /id="spFeedbackBtn"/);
-  assert.match(spHtml, /yogi-yogi\.vercel\.app\/feedback/);
+  assert.match(spHtml, /id="spActiveChips"/);
+  assert.match(spHtml, /id="spInviteBtn"/);
 
   const spCss = read('extension/sidepanel.css');
   assert.match(spCss, /\.sp-msg-user/);
@@ -1252,6 +1251,6 @@ test('v2.8 Landing /study, #footerYogiFriends, privacy.html, CWS overview & Stud
   assert.match(researchDoc, /에브리타임|Reddit/i);
 
   const manifest = JSON.parse(read('extension/manifest.json'));
-  assert.equal(manifest.version, '2.8.0');
+  assert.equal(manifest.version, '2.9.0');
   assert.ok(!(manifest.permissions || []).includes('alarms'));
 });

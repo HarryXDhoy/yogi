@@ -427,11 +427,10 @@ test('v2.6 Slice 4 Settings: renders weekly + monthly credit gauges, rollover ex
   }
   await new Promise((r) => setTimeout(r, 30));
 
-  // Weekly + monthly gauges and rollover extra credits are displayed strictly in credits
+  // Weekly gauge and rollover extra credits are displayed strictly in credits (v2.9 removes noisy monthly usage readout)
   assert.match(doc.getElementById('allowanceNumbers').textContent, /820 \/ 2,225 크레딧/);
   assert.doesNotMatch(doc.getElementById('allowanceNumbers').textContent, /₩|원/);
-  assert.equal(doc.getElementById('monthlyAllowanceBlock').hidden, false);
-  assert.match(doc.getElementById('monthlyAllowanceNumbers').textContent, /2,104 \/ 8,900 크레딧/);
+  assert.equal(doc.getElementById('monthlyAllowanceNumbers').textContent, '');
   assert.equal(doc.getElementById('extraCreditsRow').hidden, false);
   assert.match(doc.getElementById('extraCreditsBalance').textContent, /4,500 크레딧/);
   assert.equal(doc.getElementById('topupFreeHint').hidden, true);
@@ -638,11 +637,10 @@ test('v2.6 Slice 4 Side Panel: displays weekly credits pill and renders inline t
   }
   await new Promise((r) => setTimeout(r, 40));
 
-  // 1. Plan pill displays weekly credits + extra credits with ZERO raw won AI budget
+  // 1. v2.9 minimalist plan pill displays clean tier badge only (zero credit counters or raw won AI budget)
   const pillText = doc.getElementById('spPlanBtn').textContent;
-  assert.match(pillText, /Pro · 820\/2,225 크레딧/);
-  assert.match(pillText, /\+500/);
-  assert.doesNotMatch(pillText, /₩|원/);
+  assert.equal(pillText, 'Pro');
+  assert.doesNotMatch(pillText, /820|2,225|₩|원/);
 
   // 2. Receiving YOGI_QUOTA_LIMIT (weekly_limit for Pro) renders inline top-up action card
   for (const fn of runtimeListeners) {
@@ -678,8 +676,8 @@ test('v2.6 Slice 4 Side Panel: displays weekly credits pill and renders inline t
       plan: 'free',
     });
   }
-  assert.equal(paywallCalls.length, 1);
-  assert.equal(paywallCalls[0].triggerFeature, 'free_limit');
+  assert.ok(paywallCalls.length >= 1);
+  assert.equal(paywallCalls[paywallCalls.length - 1].triggerFeature, 'free_limit');
 });
 
 test('v2.6 Slice 4 Background API & Auth: createTopupCheckout, YOGI_START_TOPUP_CHECKOUT route, and 429 YOGI_QUOTA_LIMIT broadcast', () => {

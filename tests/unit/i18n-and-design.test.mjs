@@ -40,10 +40,10 @@ test('Pickle soft-3D design tokens include both light and dark modes and require
   assert.match(tokens, /--gb-ease:\s*cubic-bezier\(0\.22,\s*1,\s*0\.36,\s*1\)/);
 });
 
-test('manifest.json preserves stable public key, enables Side Panel, tabGroups, notifications, downloads & unlimitedStorage, excludes alarms, and points to clean v2.8 modules', () => {
+test('manifest.json preserves stable public key, enables Side Panel, tabGroups, notifications, downloads & unlimitedStorage, excludes alarms, and points to clean v2.9 modules', () => {
   const manifest = JSON.parse(fs.readFileSync(path.join(rootDir, 'extension/manifest.json'), 'utf8'));
   assert.equal(manifest.manifest_version, 3);
-  assert.equal(manifest.version, '2.8.0');
+  assert.equal(manifest.version, '2.9.0');
   assert.ok(manifest.key && manifest.key.length > 200);
   assert.ok(!manifest.permissions.includes('alarms'), 'Scheduled alarms permission must be removed');
   assert.ok(manifest.permissions.includes('unlimitedStorage'), 'unlimitedStorage permission must be present for custom pet packs');

@@ -1320,6 +1320,9 @@ html, body {
 
 .sp-composer textarea::placeholder {
   color: var(--gb-ink-tertiary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* Web Search Citations */
@@ -2138,19 +2141,19 @@ html, body {
   right: 11px;
   bottom: calc(100% + 4px);
   max-width: 310px;
-  max-height: min(420px, calc(100vh - 120px));
+  max-height: min(490px, calc(100vh - 135px));
   overflow-y: auto;
   z-index: 60;
-  padding: 7px;
+  padding: 6px;
   border-radius: 18px;
-  background: var(--pk-surface-strong, rgba(255, 255, 255, 0.94));
+  background: var(--gb-bg-card);
   backdrop-filter: var(--pk-blur, blur(24px) saturate(170%));
   -webkit-backdrop-filter: var(--pk-blur, blur(24px) saturate(170%));
   border: 0.5px solid var(--gb-border-default);
   box-shadow: var(--gb-shadow-window);
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 2px;
 }
 
 .sp-plus-group {
@@ -2177,8 +2180,8 @@ html, body {
   width: 100%;
   display: flex;
   align-items: center;
-  gap: 9px;
-  padding: 7px 9px;
+  gap: 8px;
+  padding: 6px 9px;
   border: 0;
   border-radius: 12px;
   background: transparent;
