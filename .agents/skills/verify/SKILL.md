@@ -38,7 +38,7 @@ node .agents/skills/verify/scripts/verify-yogi.mjs doctor
 ```
 
 It checks without mutating workspace state:
-- Node.js runtime (`>= 20`)
+- Node.js runtime (`>= 22`, required for native global `WebSocket` used by CDP)
 - Google Chrome binary (`$CHROME_BIN`, `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome`, or `google-chrome` on Linux) and version
 - `extension/manifest.json` validity, `manifest_version === 3`, and current `version`
 - Presence of `tests/chrome-e2e/verify-chrome.mjs`, `run-tests.sh`, and `landing/index.html`
