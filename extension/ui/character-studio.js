@@ -260,7 +260,10 @@
       }
       const previewName = containerEl.querySelector('[data-cs="previewName"]');
       if (previewName) {
-        previewName.textContent = character.name || t('brand');
+        const cleanName = typeof character.name === 'string' ? character.name.trim() : '';
+        previewName.textContent = cleanName
+          || R?.getDefaultNameForShape?.(character.shape || 'cursor', currentLocale)
+          || t('brand');
       }
     }
 
@@ -381,12 +384,12 @@
         return currentLocale === 'en' ? enFallback : koFallback;
       };
       const shapeItems = [
-        ['cursor', t('shapeCursor')],
-        ['orb', tFallback('shapeOrb', '오브', 'Orb')],
-        ['clover', tFallback('shapeClover', '클로버', 'Clover')],
-        ['bean', tFallback('shapeBean', '빈', 'Bean')],
-        ['squircle', t('shapeSquircle')],
-        ['dome', tFallback('shapeDome', '돔', 'Dome')],
+        ['cursor', `${t('shapeCursor')} (${R.getDefaultNameForShape('cursor', currentLocale)})`],
+        ['orb', `${tFallback('shapeOrb', '오브', 'Orb')} (${R.getDefaultNameForShape('orb', currentLocale)})`],
+        ['clover', `${tFallback('shapeClover', '클로버', 'Clover')} (${R.getDefaultNameForShape('clover', currentLocale)})`],
+        ['bean', `${tFallback('shapeBean', '빈', 'Bean')} (${R.getDefaultNameForShape('bean', currentLocale)})`],
+        ['squircle', `${t('shapeSquircle')} (${R.getDefaultNameForShape('squircle', currentLocale)})`],
+        ['dome', `${tFallback('shapeDome', '돔', 'Dome')} (${R.getDefaultNameForShape('dome', currentLocale)})`],
       ];
       const normalizedShape = character.shape === 'dot' ? 'orb' : (character.shape || 'cursor');
       for (const [id, lbl] of shapeItems) {
@@ -397,8 +400,12 @@
         b.dataset.selected = String(!character.useCustomPet && normalizedShape === id);
         b.textContent = lbl;
         b.addEventListener('click', () => {
+          const prevName = character.name || '';
           character.useCustomPet = false;
           character.shape = id;
+          if (typeof R.isDefaultShapeName === 'function' && R.isDefaultShapeName(prevName)) {
+            character.name = R.getDefaultNameForShape(id, currentLocale);
+          }
           saveCharacter({ broadcast: true, preserveLocalPet: true });
           render();
         });

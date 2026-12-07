@@ -26,6 +26,20 @@ const LEGACY_FREE_COLOR_MAP = Object.freeze({
 });
 const VALID_SHAPES = Object.freeze(['cursor', 'orb', 'clover', 'bean', 'squircle', 'dome']);
 const VALID_SHAPE_SET = new Set(VALID_SHAPES);
+export const DEFAULT_SHAPE_NAMES = Object.freeze({
+  cursor: Object.freeze({ ko: '요기', en: 'Yogi' }),
+  orb: Object.freeze({ ko: '여기', en: 'Yeogi' }),
+  clover: Object.freeze({ ko: '거기', en: 'Geogi' }),
+  bean: Object.freeze({ ko: '저기', en: 'Jeogi' }),
+  squircle: Object.freeze({ ko: '조기', en: 'Jogi' }),
+  dome: Object.freeze({ ko: '어디', en: 'Eodi' }),
+});
+
+export function getDefaultNameForShape(shape = 'cursor', locale = 'ko') {
+  const key = shape === 'dot' ? 'orb' : (VALID_SHAPE_SET.has(shape) ? shape : 'cursor');
+  const entry = DEFAULT_SHAPE_NAMES[key] || DEFAULT_SHAPE_NAMES.cursor;
+  return locale === 'en' ? entry.en : entry.ko;
+}
 const VALID_EYES = new Set(['classic', 'happy', 'wink', 'star', 'dot']);
 const FREE_ACCESSORIES = Object.freeze(['none', 'glasses', 'sprout', 'ribbon']);
 const PRO_ACCESSORIES = Object.freeze(['cap', 'sparkles', 'halo', 'crown', 'headphones', 'sunglasses', 'beret', 'flower', 'wizard']);

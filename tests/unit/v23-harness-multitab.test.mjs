@@ -458,7 +458,7 @@ test('v2.3 Unified Frameless Grok-Bot Brand Assets: crisp RGBA PNGs with transpa
     assert.equal(colorType, 6, `${rel} must be RGBA with transparency`);
   }
 
-  const canonicalPathFragment = 'M 6.2 5.0 C 5.2 4.6 4.4 5.4 4.8 6.4 L 11.4 26.2';
+  const canonicalPathFragment = 'M5.8 5.2C4.9 4.8 4.1 5.6 4.5 6.5L10.3 22.8';
   for (const htmlFile of [
     'extension/popup.html',
     'extension/welcome.html',
@@ -467,8 +467,8 @@ test('v2.3 Unified Frameless Grok-Bot Brand Assets: crisp RGBA PNGs with transpa
     'landing/privacy.html',
   ]) {
     const src = fs.readFileSync(path.join(rootDir, htmlFile), 'utf8');
-    assert.ok(src.includes('yogi-brand-mark'), `${htmlFile} must include unified soft-3D yogi-brand-mark class`);
-    assert.ok(src.includes(canonicalPathFragment), `${htmlFile} must use unified soft-3D Yogi brand SVG path`);
+    assert.ok(src.includes('yogi-brand-mark'), `${htmlFile} must include unified monochrome yogi-brand-mark class`);
+    assert.ok(src.includes(canonicalPathFragment), `${htmlFile} must use unified v2.10 monochrome Yogi brand SVG path`);
   }
 
   const sidepanelCss = fs.readFileSync(path.join(rootDir, 'extension/sidepanel.css'), 'utf8');

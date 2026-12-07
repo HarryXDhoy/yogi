@@ -427,8 +427,8 @@ test('v2.6 Slice 4 Settings: renders weekly + monthly credit gauges, rollover ex
   }
   await new Promise((r) => setTimeout(r, 30));
 
-  // Weekly gauge and rollover extra credits are displayed strictly in credits (v2.9 removes noisy monthly usage readout)
-  assert.match(doc.getElementById('allowanceNumbers').textContent, /820 \/ 2,225 크레딧/);
+  // Weekly % gauge and rollover extra credits (v2.10 shows quiet weekly % only, zero raw credit noise, zero monthly readout)
+  assert.match(doc.getElementById('allowanceNumbers').textContent, /주간 37% 사용/);
   assert.doesNotMatch(doc.getElementById('allowanceNumbers').textContent, /₩|원/);
   assert.equal(doc.getElementById('monthlyAllowanceNumbers').textContent, '');
   assert.equal(doc.getElementById('extraCreditsRow').hidden, false);
@@ -637,10 +637,9 @@ test('v2.6 Slice 4 Side Panel: displays weekly credits pill and renders inline t
   }
   await new Promise((r) => setTimeout(r, 40));
 
-  // 1. v2.9 minimalist plan pill displays clean tier badge only (zero credit counters or raw won AI budget)
-  const pillText = doc.getElementById('spPlanBtn').textContent;
-  assert.equal(pillText, 'Pro');
-  assert.doesNotMatch(pillText, /820|2,225|₩|원/);
+  // 1. v2.10 removes header credit/plan badge completely from Side Panel
+  assert.equal(doc.getElementById('spPlanBtn').hidden, true);
+  assert.equal(doc.getElementById('spPlanBtn').textContent, '');
 
   // 2. Receiving YOGI_QUOTA_LIMIT (weekly_limit for Pro) renders inline top-up action card
   for (const fn of runtimeListeners) {
@@ -648,6 +647,7 @@ test('v2.6 Slice 4 Side Panel: displays weekly credits pill and renders inline t
       type: 'YOGI_QUOTA_LIMIT',
       code: 'weekly_limit',
       reason: 'weekly_limit',
+      usagePeriod: 'week',
       plan: 'pro',
       resetsAt: '2026-12-13T00:00:00Z',
       topupPacks: proStatus.topupPacks,
@@ -655,7 +655,7 @@ test('v2.6 Slice 4 Side Panel: displays weekly credits pill and renders inline t
   }
   const topupCard = doc.getElementById('spTimeline').querySelector('.sp-topup-card');
   assert.ok(topupCard, 'Inline top-up card must render in timeline on Pro weekly_limit');
-  assert.match(topupCard.querySelector('.sp-topup-title').textContent, /이번 주 크레딧을 모두 사용했어요/);
+  assert.match(topupCard.querySelector('.sp-topup-title').textContent, /이번 주 사용량을 모두 사용했어요/);
   const smallBtn = topupCard.querySelector('[data-sp-topup="small"]');
   const largeBtn = topupCard.querySelector('[data-sp-topup="large"]');
   const maxBtn = topupCard.querySelector('[data-sp-upgrade-max="true"]');

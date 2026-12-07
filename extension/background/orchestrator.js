@@ -9,6 +9,7 @@
 // - Inline same-step CDP fallback + Hard Anti-Loop Breaker
 
 import {
+  claimOnboardingBonus,
   fetchAccountStatus,
   requestAgentStep,
   requestCheckFeatureQuota,
@@ -17,6 +18,10 @@ import {
   requestWebSearch,
   updateRemoteProfile,
 } from './api.js';
+import {
+  appendAccessLog,
+  extractAccessDomain,
+} from './access-log.js';
 import {
   buildActionFingerprint,
   buildDiagnosticRecoveryHint,
@@ -29,7 +34,7 @@ import {
 import { cdpClick, cdpDrag, cdpDrawStrokes, cdpHover, cdpPressKey, cdpTypeText } from './debugger-input.js';
 import { sanitizeAttachmentsForRequest, sanitizeAttachmentsForStorage } from './attachments.js';
 import { getConversationThread, saveConversationThread } from './history.js';
-import { evaluateActionSafety } from './safety.js';
+import { evaluateActionSafety, extractCheckoutSnapshot, isConsequentialElement } from './safety.js';
 import { distillTaskIntoSiteMemory, getSiteMemoryForUrl } from './site-memory.js';
 import { syncToolbarIcon } from './icon-sync.js';
 import {
@@ -38,7 +43,7 @@ import {
   syncPrimaryTeammateFromCharacter,
   updateTeammate,
 } from './teammates.js';
-import { decryptVaultEntryForDomain, getMatchingVaultMetadata } from './vault.js';
+import { decryptVaultEntryForDomain, getMatchingVaultMetadata, scrubSecretsFromText } from './vault.js';
 
 const STORE_KEY = 'yogiV21TasksStore';
 const NOTIFICATION_STORE_KEY = 'yogiNotificationTargets';
@@ -456,20 +461,145 @@ export function computeStepDelta(prevDigest, snapshot) {
   };
 }
 
+export const BROWSER_MUTATING_TOOLS = new Set([
+  'click',
+  'click_point',
+  'double_click',
+  'hover',
+  'type',
+  'navigate',
+  'open_tab',
+  'fill_form',
+  'select',
+  'drag',
+  'key',
+  'press_key',
+  'scroll',
+  'batch_actions',
+  'draw_canvas',
+  'annotate',
+  'fill_vault_credential',
+  'vault_fill',
+  'close_tab',
+]);
+
+export function classifyActivityKind(currentKind = 'read', toolName = '') {
+  if (currentKind === 'browser') return 'browser';
+  return BROWSER_MUTATING_TOOLS.has(String(toolName || '').trim()) ? 'browser' : 'read';
+}
+
+const VISUAL_INSPECT_GOAL_RE = /(?:이\s*화면|화면\s*(?:봐|보고|캡처|보여)|스크린샷|이미지\s*봐|그림\s*봐|차트\s*봐|그래프\s*봐|표시해|그려|밑줄|동그라미|화살표|look\s+at\s+(?:this\s+)?screen|see\s+this\s+page|visual|screenshot|chart|graph|canvas|annotate|draw)/i;
+const CASUAL_SPEECH_DIRECTIVE_RE = /(?:반말로\s*(?:말해|해|대답|바꿔|써|해줘)|반말\s*써|편하게\s*반말|speak\s+casually|casual\s+tone)/i;
+const POLITE_SPEECH_DIRECTIVE_RE = /(?:존댓말로\s*(?:말해|해|대답|바꿔|써|해줘)|존댓말\s*써|정중하게\s*말해|speak\s+politely|polite\s+tone)/i;
+const DELETE_ACTION_RE = /(?:삭제|영구\s*삭제|탈퇴|해지|delete|remove|trash|erase|unsubscribe|cancel\s*subscription)/i;
+
+export function detectSpeechStyleDirective(text) {
+  const s = String(text || '').trim();
+  if (!s) return null;
+  if (CASUAL_SPEECH_DIRECTIVE_RE.test(s)) return 'casual';
+  if (POLITE_SPEECH_DIRECTIVE_RE.test(s)) return 'polite';
+  return null;
+}
+
+// Ephemeral in-memory tracker for Vault secrets filled on tabs (NEVER persisted to disk).
+const activeTabSecrets = new Map(); // tabId -> { secrets: Set<string>, inFlight: boolean, updatedAt: number }
+const SECRET_TTL_MS = 5 * 60 * 1000;
+
+export function markVaultFillInFlight(tabId, active) {
+  if (!Number.isInteger(tabId)) return;
+  const entry = activeTabSecrets.get(tabId) || { secrets: new Set(), inFlight: false, updatedAt: Date.now() };
+  entry.inFlight = Boolean(active);
+  entry.updatedAt = Date.now();
+  activeTabSecrets.set(tabId, entry);
+}
+
+export function registerTabVaultSecret(tabId, secret) {
+  if (!Number.isInteger(tabId) || typeof secret !== 'string' || secret.length < 3) return;
+  const entry = activeTabSecrets.get(tabId) || { secrets: new Set(), inFlight: false, updatedAt: Date.now() };
+  entry.secrets.add(secret);
+  entry.updatedAt = Date.now();
+  activeTabSecrets.set(tabId, entry);
+}
+
+export function clearTabVaultSecrets(tabId) {
+  if (!Number.isInteger(tabId)) return;
+  activeTabSecrets.delete(tabId);
+}
+
+export function getActiveTabSecrets(tabId) {
+  const entry = activeTabSecrets.get(tabId);
+  if (!entry) return [];
+  if ((Date.now() - entry.updatedAt) > SECRET_TTL_MS && !entry.inFlight) {
+    activeTabSecrets.delete(tabId);
+    return [];
+  }
+  return [...entry.secrets];
+}
+
+export async function isSecretExposedOnTab(tabId) {
+  const entry = activeTabSecrets.get(tabId);
+  if (!entry) return false;
+  if (entry.inFlight) return true;
+  if ((Date.now() - entry.updatedAt) > SECRET_TTL_MS) {
+    activeTabSecrets.delete(tabId);
+    return false;
+  }
+  const secrets = [...entry.secrets];
+  if (secrets.length === 0) return false;
+  try {
+    const res = await chrome.tabs?.sendMessage?.(tabId, {
+      type: 'YOGI_CHECK_SECRET_EXPOSED',
+      secrets,
+    });
+    if (!res || typeof res.exposed !== 'boolean') {
+      // Fail closed when active secrets exist on this tab and page visibility cannot be confirmed
+      return true;
+    }
+    return res.exposed;
+  } catch {
+    // Fail closed on messaging/injection errors while Vault secrets are active on this tab
+    return true;
+  }
+}
+
 export function shouldCaptureSomForStep({
   restricted = false,
+  secretExposed = false,
+  interactiveCount = null,
+  hasCanvas = false,
+  activeModal = false,
+  recoveryHint = null,
+  selectedTool = null,
+  goal = '',
+  hasVisualAttachment = false,
   stepHistory = [],
   prevTool = null,
   stepDelta = null,
   forceHighDetailSom = false,
   pendingLoopWarning = null,
 } = {}) {
-  if (restricted) return false;
-  if (forceHighDetailSom || pendingLoopWarning) return true;
+  if (restricted || secretExposed) return false;
+  if (forceHighDetailSom || pendingLoopWarning || recoveryHint) return true;
+  if (hasCanvas || Boolean(activeModal)) return true;
+  if (selectedTool === 'draw_annotate' || hasVisualAttachment) return true;
+  if (typeof goal === 'string' && VISUAL_INSPECT_GOAL_RE.test(goal)) return true;
+
+  const lastStep = Array.isArray(stepHistory) && stepHistory.length > 0
+    ? stepHistory[stepHistory.length - 1]
+    : null;
+  if (lastStep && (lastStep.outcome === 'error' || lastStep.outcome === 'no_change' || lastStep.outcome === 'blocked_loop')) {
+    return true;
+  }
+
+  // v2.10 DOM-first adaptive vision: skip screenshots on clean DOM pages with healthy interactive coverage (>= 4)
+  if (Number.isFinite(interactiveCount)) {
+    if (interactiveCount >= 4) return false;
+    return true;
+  }
 
   const lastTool = typeof prevTool === 'string' && prevTool
     ? prevTool
-    : (Array.isArray(stepHistory) && stepHistory.length > 0 ? stepHistory[stepHistory.length - 1]?.tool : null);
+    : (lastStep?.tool || null);
 
   if (lastTool && NON_VISUAL_SKIP_TOOLS.has(lastTool) && stepDelta) {
     const unchanged = !stepDelta.urlChanged
@@ -611,7 +741,8 @@ export async function emitQuotaExhaustedEvent(err, { taskId = null } = {}) {
     : (Array.isArray(cachedAccountStatus.topupPacks) ? cachedAccountStatus.topupPacks : []);
   const reason = err?.reason || err?.quotaState || err?.code || 'insufficient_credits';
   const code = err?.code || 'insufficient_credits';
-  const resetsAt = err?.resetsAt || null;
+  const usagePeriod = err?.usagePeriod || err?.limitingBucket || (code === 'weekly_limit' || reason === 'weekly_limit' ? 'week' : null);
+  const resetsAt = err?.resetsAt || (usagePeriod === 'week' ? err?.weeklyResetsAt : err?.monthlyResetsAt) || null;
   const message = err?.message || '';
 
   const payload = {
@@ -624,6 +755,9 @@ export async function emitQuotaExhaustedEvent(err, { taskId = null } = {}) {
     currency,
     reason,
     code,
+    ...(usagePeriod ? { usagePeriod, limitingBucket: usagePeriod } : {}),
+    ...(err?.weeklyResetsAt ? { weeklyResetsAt: err.weeklyResetsAt } : {}),
+    ...(err?.monthlyResetsAt ? { monthlyResetsAt: err.monthlyResetsAt } : {}),
     message,
     topupPacks,
     resetsAt,
@@ -667,6 +801,9 @@ async function handleQuotaExhausted(taskId, err) {
       currency: quotaEvent.currency,
       reason: quotaEvent.reason,
       code: quotaEvent.code,
+      ...(quotaEvent.usagePeriod ? { usagePeriod: quotaEvent.usagePeriod, limitingBucket: quotaEvent.usagePeriod } : {}),
+      ...(quotaEvent.weeklyResetsAt ? { weeklyResetsAt: quotaEvent.weeklyResetsAt } : {}),
+      ...(quotaEvent.monthlyResetsAt ? { monthlyResetsAt: quotaEvent.monthlyResetsAt } : {}),
       topupPacks: quotaEvent.topupPacks,
       resetsAt: quotaEvent.resetsAt,
     };
@@ -1081,15 +1218,24 @@ export async function getPrefs() {
         'yogiCharacter',
         'turboMode',
         'annotationAutoFadeMs',
+        'speechStyle',
+        'chatBubbleColor',
+        'soundEffectsEnabled',
       ]),
       chrome.storage.local.get(['yogiActiveCustomPet']),
     ]);
     const uiLang = chrome.i18n?.getUILanguage?.() || 'en';
+    const speechStyle = sync?.speechStyle === 'casual' || sync?.speechStyle === 'polite'
+      ? sync.speechStyle
+      : (sync?.yogiCharacter?.persona === 'friendly_casual' ? 'casual' : 'polite');
     return {
       mode: ['auto', 'ask', 'guide'].includes(sync?.actionMode) ? sync.actionMode : 'auto',
       locale: sync?.locale === 'en' || sync?.locale === 'ko' ? sync.locale : (/^ko\b/i.test(uiLang) ? 'ko' : 'en'),
       theme: sync?.theme || 'system',
       voiceStyle: sync?.voiceStyle || 'gentle',
+      speechStyle,
+      chatBubbleColor: typeof sync?.chatBubbleColor === 'string' ? sync.chatBubbleColor : 'default',
+      soundEffectsEnabled: sync?.soundEffectsEnabled !== false,
       subtitlesEnabled: sync?.subtitlesEnabled !== false,
       character: sync?.yogiCharacter || null,
       turboMode: Boolean(sync?.turboMode),
@@ -1537,24 +1683,60 @@ export async function maybeTriggerTaskConfetti(state) {
 
 async function completeFirstUseGuideIfActive(state) {
   try {
-    const local = await chrome.storage?.local?.get?.(['yogiFirstUseGuide']).catch(() => ({}));
+    const [local, syncState] = await Promise.all([
+      chrome.storage?.local?.get?.(['yogiFirstUseGuide']).catch(() => ({})),
+      chrome.storage?.sync?.get?.(['firstUseGuideDone', 'firstUseGuideState', 'onboardingBonusClaimed', 'onboardingBonusPending']).catch(() => ({})),
+    ]);
     const guide = local?.yogiFirstUseGuide;
-    if (!guide || !guide.active) return null;
+    const isSyncGuidePending = syncState?.firstUseGuideDone !== true && syncState?.firstUseGuideState === 'first_task';
+    const isBonusRetryPending = syncState?.onboardingBonusPending === true && syncState?.onboardingBonusClaimed !== true;
+    if ((!guide || !guide.active) && !isSyncGuidePending && !isBonusRetryPending) return null;
+
+    let bonusResult = null;
+    let bonusSettled = syncState?.onboardingBonusClaimed === true;
+    if (!bonusSettled) {
+      try {
+        bonusResult = await claimOnboardingBonus();
+        if (bonusResult && (bonusResult.granted === true || bonusResult.alreadyClaimed === true)) {
+          bonusSettled = true;
+        }
+      } catch {
+        bonusResult = null;
+      }
+    }
+
     const nextGuide = {
-      ...guide,
+      ...(guide || {}),
       active: false,
       step: 4,
       completedAt: Date.now(),
     };
-    await chrome.storage?.local?.set?.({ yogiFirstUseGuide: nextGuide }).catch(() => {});
+    await Promise.all([
+      chrome.storage?.local?.set?.({ yogiFirstUseGuide: nextGuide }).catch(() => {}),
+      chrome.storage?.sync?.set?.({
+        firstUseGuideDone: true,
+        firstUseGuideState: 'complete',
+        onboardingBonusClaimed: bonusSettled,
+        onboardingBonusPending: !bonusSettled,
+      }).catch(() => {}),
+    ]);
+
     const prefs = await getPrefs();
     const syncPayload = {
       type: 'YOGI_FIRST_USE_GUIDE_SYNC',
       guide: nextGuide,
       locale: state?.locale || prefs.locale,
       character: prefs.character || null,
+      bonusGranted: Boolean(bonusResult?.granted),
+      bonusCredits: Number(bonusResult?.bonusCredits || 0),
     };
     chrome.runtime?.sendMessage?.(syncPayload).catch?.(() => {});
+    chrome.runtime?.sendMessage?.({
+      type: 'YOGI_ONBOARDING_COMPLETE',
+      bonusGranted: Boolean(bonusResult?.granted),
+      bonusCredits: Number(bonusResult?.bonusCredits || 0),
+      locale: state?.locale || prefs.locale,
+    }).catch?.(() => {});
 
     const targetTabId = state?.activeTabId || guide.targetTabId;
     if (targetTabId) {
@@ -1670,17 +1852,24 @@ function bytesToBase64(bytes) {
 
 // Captures crisp viewport JPEG with temporary Set-of-Marks badges (<80ms flicker-free, <=1280px, JPEG 68).
 // Only captures if tabId is currently active in its window (so background Pro/Max tabs never capture the wrong tab!).
-async function captureSomViewportScreenshot(tabId) {
+async function captureSomViewportScreenshot(tabId, { showSom = true } = {}) {
   try {
     const tab = await chrome.tabs.get(tabId);
     if (!tab || !tab.active || isRestrictedUrl(tab.url)) {
       return { screenshot: null, somActive: false };
     }
-    const somRes = await chrome.tabs.sendMessage(tabId, { type: 'YOGI_SOM_SHOW' }).catch(() => null);
+    // v2.10 Secret-Safe Screenshot Guard: refuse capture if Vault fill is in flight or secret is exposed
+    if (await isSecretExposedOnTab(tabId)) {
+      console.info('[Yogi security] screenshot_blocked_secret_exposed', { tabId });
+      return { screenshot: null, somActive: false, blockedReason: 'screenshot_blocked_secret_exposed' };
+    }
+    const somRes = showSom
+      ? await chrome.tabs.sendMessage(tabId, { type: 'YOGI_SOM_SHOW' }).catch(() => null)
+      : null;
     try {
       let dataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, {
         format: 'jpeg',
-        quality: 68,
+        quality: showSom ? 68 : 55,
       });
       if (
         typeof dataUrl === 'string' &&
@@ -1691,14 +1880,14 @@ async function captureSomViewportScreenshot(tabId) {
         try {
           const blob = await (await fetch(dataUrl)).blob();
           bmp = await createImageBitmap(blob);
-          const targetW = 1280;
+          const targetW = showSom ? 1280 : 640;
           if (bmp.width > targetW) {
             const targetH = Math.max(1, Math.round(bmp.height * (targetW / bmp.width)));
             const canvas = new OffscreenCanvas(targetW, targetH);
             const ctx = canvas.getContext('2d');
             if (ctx) {
               ctx.drawImage(bmp, 0, 0, targetW, targetH);
-              const outBlob = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.68 });
+              const outBlob = await canvas.convertToBlob({ type: 'image/jpeg', quality: showSom ? 0.68 : 0.56 });
               const buf = new Uint8Array(await outBlob.arrayBuffer());
               dataUrl = `data:image/jpeg;base64,${bytesToBase64(buf)}`;
             }
@@ -1714,10 +1903,14 @@ async function captureSomViewportScreenshot(tabId) {
       }
       return { screenshot: null, somActive: false };
     } finally {
-      await chrome.tabs.sendMessage(tabId, { type: 'YOGI_SOM_HIDE' }).catch(() => {});
+      if (showSom) {
+        await chrome.tabs.sendMessage(tabId, { type: 'YOGI_SOM_HIDE' }).catch(() => {});
+      }
     }
   } catch {
-    await chrome.tabs.sendMessage(tabId, { type: 'YOGI_SOM_HIDE' }).catch(() => {});
+    if (showSom) {
+      await chrome.tabs.sendMessage(tabId, { type: 'YOGI_SOM_HIDE' }).catch(() => {});
+    }
     return { screenshot: null, somActive: false };
   }
 }
@@ -1744,55 +1937,72 @@ async function executeVaultFillOnTab(state, args = {}) {
   const tabId = state.activeTabId;
   const tab = await chrome.tabs.get(tabId).catch(() => null);
   const tabUrl = tab?.url || state.tabUrl || '';
-  const cred = await decryptVaultEntryForDomain(args.vaultId, tabUrl);
-  const payload = {
-    usernameRef: args.usernameRef || null,
-    passwordRef: args.passwordRef || null,
-    username: cred.username,
-    password: cred.password,
-    submit: Boolean(args.submit),
-  };
-  let navigatedDuringExec = false;
-  let res = await chrome.tabs.sendMessage(tabId, {
-    type: 'YOGI_FILL_VAULT',
-    ...payload,
-  }).catch((err) => {
-    if (/message port closed|channel closed|receiving end does not exist/i.test(err?.message || '')) {
-      navigatedDuringExec = true;
-      return null;
-    }
-    return null;
+  const domain = extractAccessDomain(tabUrl);
+
+  // v2.10 Write-Before-Action Audit Log: MUST succeed before decrypting or autofilling Vault credentials
+  await appendAccessLog({
+    category: 'fill_send',
+    domain,
+    label: state.locale === 'en' ? `Filled saved login on ${domain}` : `${domain} 저장된 로그인 입력`,
+    rawAction: `fill_vault_credential:${String(args.vaultId || '').slice(0, 48)}`,
+    tabUrl,
   });
 
-  if (navigatedDuringExec) {
-    await waitForTabSettled(tabId, 6000);
-    await ensureMounted(tabId, { hidePanel: state.hideOnPagePanel !== false }).catch(() => {});
-    return { outcome: 'navigated', detail: `Filled Yogi Vault credential for ${cred.domain}` };
-  }
-
-  if (!res || res.ok === false || res.error === 'Unknown message type') {
-    res = await chrome.tabs.sendMessage(tabId, {
-      type: 'YOGI_EXECUTE_ACTION',
-      action: { tool: 'fill_vault_credential', args: payload },
+  markVaultFillInFlight(tabId, true);
+  try {
+    const cred = await decryptVaultEntryForDomain(args.vaultId, tabUrl);
+    if (cred.password) registerTabVaultSecret(tabId, cred.password);
+    const payload = {
+      usernameRef: args.usernameRef || null,
+      passwordRef: args.passwordRef || null,
+      username: cred.username,
+      password: cred.password,
+      submit: Boolean(args.submit),
+    };
+    let navigatedDuringExec = false;
+    let res = await chrome.tabs.sendMessage(tabId, {
+      type: 'YOGI_FILL_VAULT',
+      ...payload,
     }).catch((err) => {
       if (/message port closed|channel closed|receiving end does not exist/i.test(err?.message || '')) {
         navigatedDuringExec = true;
         return null;
       }
-      return { outcome: 'error', detail: 'tab_unreachable' };
+      return null;
     });
+
     if (navigatedDuringExec) {
       await waitForTabSettled(tabId, 6000);
       await ensureMounted(tabId, { hidePanel: state.hideOnPagePanel !== false }).catch(() => {});
       return { outcome: 'navigated', detail: `Filled Yogi Vault credential for ${cred.domain}` };
     }
-  }
 
-  const outcome = res?.outcome === 'error' || res?.outcome === 'no_change' ? res.outcome : 'changed';
-  return {
-    outcome,
-    detail: `Filled Yogi Vault credential for ${cred.domain}`,
-  };
+    if (!res || res.ok === false || res.error === 'Unknown message type') {
+      res = await chrome.tabs.sendMessage(tabId, {
+        type: 'YOGI_EXECUTE_ACTION',
+        action: { tool: 'fill_vault_credential', args: payload },
+      }).catch((err) => {
+        if (/message port closed|channel closed|receiving end does not exist/i.test(err?.message || '')) {
+          navigatedDuringExec = true;
+          return null;
+        }
+        return { outcome: 'error', detail: 'tab_unreachable' };
+      });
+      if (navigatedDuringExec) {
+        await waitForTabSettled(tabId, 6000);
+        await ensureMounted(tabId, { hidePanel: state.hideOnPagePanel !== false }).catch(() => {});
+        return { outcome: 'navigated', detail: `Filled Yogi Vault credential for ${cred.domain}` };
+      }
+    }
+
+    const outcome = res?.outcome === 'error' || res?.outcome === 'no_change' ? res.outcome : 'changed';
+    return {
+      outcome,
+      detail: `Filled Yogi Vault credential for ${cred.domain}`,
+    };
+  } finally {
+    markVaultFillInFlight(tabId, false);
+  }
 }
 
 async function executeActionOnTab(state, action, signal) {
@@ -1804,7 +2014,7 @@ async function executeActionOnTab(state, action, signal) {
   }
 
   if (tool === 'batch_actions' && Array.isArray(args.steps) && args.steps.some((s) => s?.tool === 'fill_vault_credential')) {
-    const steps = args.steps.slice(0, 5);
+    const steps = args.steps.slice(0, 6);
     const details = [];
     for (let i = 0; i < steps.length; i++) {
       const sub = steps[i];
@@ -2580,6 +2790,36 @@ async function runLoop(taskId) {
         }
       }
 
+      // v2.10 Security: Scrub Vault secrets from EVERY snapshot field BEFORE computeStepDelta,
+      // buildPerceptionDigest (persisted to chrome.storage.session), activeModal, or wireObservation.
+      const tabSecrets = getActiveTabSecrets(state.activeTabId);
+      if (tabSecrets.length > 0 && snapshot && typeof snapshot === 'object') {
+        if (typeof snapshot.ariaTree === 'string') snapshot.ariaTree = scrubSecretsFromText(snapshot.ariaTree, tabSecrets);
+        if (typeof snapshot.pageText === 'string') snapshot.pageText = scrubSecretsFromText(snapshot.pageText, tabSecrets);
+        if (typeof snapshot.title === 'string') snapshot.title = scrubSecretsFromText(snapshot.title, tabSecrets);
+        if (typeof snapshot.activeModal === 'string') {
+          snapshot.activeModal = scrubSecretsFromText(snapshot.activeModal, tabSecrets);
+        } else if (snapshot.activeModal && typeof snapshot.activeModal === 'object') {
+          const scrubbedModal = { ...snapshot.activeModal };
+          for (const k of Object.keys(scrubbedModal)) {
+            if (typeof scrubbedModal[k] === 'string') {
+              scrubbedModal[k] = scrubSecretsFromText(scrubbedModal[k], tabSecrets);
+            }
+          }
+          snapshot.activeModal = scrubbedModal;
+        }
+        if (Array.isArray(snapshot.elements)) {
+          snapshot.elements = snapshot.elements.map((el) => {
+            if (!el || typeof el !== 'object') return el;
+            const copy = { ...el };
+            for (const f of ['label', 'value', 'ariaLabel', 'placeholder', 'text', 'context', 'name']) {
+              if (typeof copy[f] === 'string') copy[f] = scrubSecretsFromText(copy[f], tabSecrets);
+            }
+            return copy;
+          });
+        }
+      }
+
       const computedDelta = computeStepDelta(state.lastPerceptionDigest, snapshot);
       const stepDelta = state.lastStepDeltaSummary
         ? {
@@ -2605,19 +2845,31 @@ async function runLoop(taskId) {
         || snapshot.elements?.find((e) => e && e.focused)?.ref
         || null;
 
+      const interactiveCount = Array.isArray(snapshot.elements) ? snapshot.elements.length : 0;
+
       if (!restricted && activeTab.active) {
-        const needsHighDetail = Boolean(
+        const secretExposed = await isSecretExposedOnTab(state.activeTabId);
+        const needsAutoDetail = Boolean(
           state.forceHighDetailSom ||
           state.pendingLoopWarning ||
           recoveryHint ||
           snapshot.hasCanvas ||
           Boolean(snapshot.activeModal) ||
-          viewportElementCount > 45 ||
-          (snapshot.elements?.length || 0) < 4
+          viewportElementCount > 30 ||
+          interactiveCount < 4
         );
-        screenshotDetail = needsHighDetail ? 'high' : 'low';
+        screenshotDetail = needsAutoDetail ? 'auto' : 'low';
+        const hasVisualAttachment = Array.isArray(state.attachments) && state.attachments.some((a) => a?.kind === 'image');
         const shouldCaptureSom = shouldCaptureSomForStep({
           restricted,
+          secretExposed,
+          interactiveCount,
+          hasCanvas: Boolean(snapshot.hasCanvas),
+          activeModal: Boolean(snapshot.activeModal),
+          recoveryHint,
+          selectedTool: state.selectedTool || null,
+          goal: state.goal || '',
+          hasVisualAttachment,
           stepHistory: state.stepHistory,
           stepDelta,
           forceHighDetailSom: state.forceHighDetailSom,
@@ -2656,6 +2908,7 @@ async function runLoop(taskId) {
         ? {
             name: activeTeammate.name || currentPrefs.character?.name || '',
             persona: activeTeammate.persona || currentPrefs.character?.persona || 'warm_polite',
+            speechStyle: currentPrefs.speechStyle || 'polite',
             role: activeTeammate.role || '',
             instructions: activeTeammate.instructions || '',
             customBio: activeTeammate.instructions || currentPrefs.character?.customBio || '',
@@ -2664,9 +2917,10 @@ async function runLoop(taskId) {
           ? {
               name: currentPrefs.character.name || '',
               persona: currentPrefs.character.persona || 'warm_polite',
+              speechStyle: currentPrefs.speechStyle || 'polite',
               customBio: currentPrefs.character.customBio || '',
             }
-          : null);
+          : { name: '', persona: 'warm_polite', speechStyle: currentPrefs.speechStyle || 'polite', customBio: '' });
 
       const vaultMatches = !restricted && snapshot.url
         ? await getMatchingVaultMetadata(snapshot.url).catch(() => [])
@@ -2692,6 +2946,7 @@ async function runLoop(taskId) {
         goal: state.goal,
         locale: state.locale,
         mode: state.mode,
+        speechStyle: currentPrefs.speechStyle || 'polite',
         executionMode: state.executionMode || 'foreground',
         stepNumber: state.stepsUsed + 1,
         url: snapshot.url,
@@ -2708,6 +2963,7 @@ async function runLoop(taskId) {
         activeModal: snapshot.activeModal,
         focusedRef,
         viewportElementCount,
+        interactiveCount,
         ariaTree: typeof snapshot.ariaTree === 'string' ? snapshot.ariaTree : '',
         stepDelta,
         pageText: snapshot.pageText,
@@ -2717,7 +2973,7 @@ async function runLoop(taskId) {
         ...(stepAttachments.length ? { attachments: stepAttachments } : {}),
         openTabs,
         plan: state.plan || null,
-        extractedData: state.lastExtractedData || null,
+        extractedData: state.lastExtractedData ? scrubSecretsFromText(state.lastExtractedData, tabSecrets) : null,
         stepHistory: boundedStepHistory,
         userAnswers: state.userAnswers.slice(-6),
         ...(conversationHistory.length ? { conversationHistory } : {}),
@@ -2728,10 +2984,19 @@ async function runLoop(taskId) {
         loopWarning: state.pendingLoopWarning || null,
       };
 
+      // v2.10 Slim Wire Payload: keep snapshot.elements strictly local for safety.js/executor.js;
+      // omit redundant 140-object elements array when ariaTree is present.
+      const wireObservation = observation.ariaTree
+        ? (() => {
+            const { elements: _localOnly, ...slim } = observation;
+            return slim;
+          })()
+        : observation;
+
       const stepResp = await requestAgentStep({
         taskId: state.taskId,
         observationId: crypto.randomUUID(),
-        observation,
+        observation: wireObservation,
         screenshot,
         turboMode: effectiveTurboMode,
         preferredTool: state.selectedTool || null,
@@ -2797,6 +3062,10 @@ async function runLoop(taskId) {
       // Hard Anti-Loop Breaker (Strike 2): block identical duplicate failing call locally!
       const dupCheck = checkDuplicateBeforeExecute(state.stepHistory, snapshot.url, action, state.locale);
       if (dupCheck.blocked) {
+        const priorFailedStep = (state.stepHistory || []).findLast(
+          (s) => s && s.fingerprint === dupCheck.fingerprint && (s.outcome === 'error' || s.outcome === 'no_change')
+        );
+        const carryErrorCode = priorFailedStep?.outcome === 'error' ? (priorFailedStep.errorCode || priorFailedStep.detail || 'error') : null;
         state = await mutateStore((store) => {
           const s = store.tasksById[taskId];
           if (!s) return null;
@@ -2807,9 +3076,11 @@ async function runLoop(taskId) {
             url: snapshot.url,
             tool: action.tool,
             ref: action.args?.ref || null,
+            refLabel: priorFailedStep?.refLabel || null,
             fingerprint: dupCheck.fingerprint,
-            outcome: 'blocked_loop',
-            detail: 'duplicate_blocked_locally',
+            outcome: carryErrorCode ? 'error' : 'blocked_loop',
+            ...(carryErrorCode ? { errorCode: carryErrorCode } : {}),
+            detail: carryErrorCode ? (priorFailedStep?.detail || carryErrorCode) : 'duplicate_blocked_locally',
           });
           s.updatedAt = Date.now();
           return s;
@@ -2821,13 +3092,15 @@ async function runLoop(taskId) {
             const s = store.tasksById[taskId];
             if (!s) return null;
             s.status = 'awaiting_approval';
+            s.needsUserHandoff = true;
             s.pendingApproval = {
               kind: 'handoff',
+              reasonCode: breaker.reason || 'duplicate_fingerprint',
               question: breaker.pauseQuestion,
               options: null,
               pendingAction: null,
             };
-            s.liveStatus = s.locale === 'en' ? 'Needs your hint' : '도움이 필요해요';
+            s.liveStatus = s.locale === 'en' ? 'Needs your handoff' : '직접 진행이 필요해요';
             s.liveActivity = buildLiveActivity(s, {
               kind: 'awaiting_approval',
               label: s.liveStatus,
@@ -2854,9 +3127,15 @@ async function runLoop(taskId) {
       const bypassConsequential = Boolean(
         !effectiveTurboMode && (state.approvalBypassNextConsequential || matchedIntent)
       );
+      const approvedCheckoutMeta = (
+        matchedIntent && Array.isArray(state.approvedIntents)
+          ? state.approvedIntents[matchedIntent.index]?.checkoutMeta
+          : null
+      ) || state.lastApprovedCheckoutMeta || null;
       const safety = evaluateActionSafety(action, observation, state.mode, state.locale, {
         turboMode: effectiveTurboMode,
         bypassConsequential,
+        approvedCheckoutMeta,
       });
       if (safety.rewrittenAction) action = safety.rewrittenAction;
 
@@ -2902,6 +3181,8 @@ async function runLoop(taskId) {
             question: safety.question,
             options: null,
             pendingAction: action,
+            checkoutMeta: safety.checkoutMeta || null,
+            priceIncrease: safety.priceIncrease || null,
           };
           s.liveStatus = s.locale === 'en' ? 'Needs your OK' : '확인이 필요해요';
           s.liveActivity = buildLiveActivity(s, {
@@ -3008,6 +3289,7 @@ async function runLoop(taskId) {
             continue;
           }
         }
+        const askCheckoutMeta = isApprovalAsk ? extractCheckoutSnapshot(observation) : null;
         state = await mutateStore((store) => {
           const s = store.tasksById[taskId];
           if (!s) return null;
@@ -3018,6 +3300,7 @@ async function runLoop(taskId) {
             question: action.args.question,
             options: Array.isArray(action.args.options) ? action.args.options : null,
             pendingAction: null,
+            checkoutMeta: askCheckoutMeta?.totalAmount ? askCheckoutMeta : null,
           };
           s.liveStatus = s.locale === 'en' ? 'Needs your OK' : '확인이 필요해요';
           s.liveActivity = buildLiveActivity(s, {
@@ -3081,19 +3364,123 @@ async function runLoop(taskId) {
       }
 
       // Execute verified action on tab
+      const nextActivityKind = classifyActivityKind(state.activityKind || 'read', action.tool);
+      const becameBrowserTier = nextActivityKind === 'browser' && state.activityKind !== 'browser';
+      const actionDomain = extractAccessDomain(action.args?.url || snapshot.url || state.tabUrl || '');
+      const traceId = `tr_${Date.now()}_${state.stepsUsed + 1}`;
+
+      // Local Access Log (Write-Before-Action): fail-closed for consequential delete / fill_send actions!
+      const actionTargetEl = action.args?.ref && Array.isArray(snapshot.elements)
+        ? snapshot.elements.find((e) => e && e.ref === action.args.ref)
+        : null;
+      const isDeleteAct = DELETE_ACTION_RE.test(action.args?.reason || '') || DELETE_ACTION_RE.test(actionTargetEl?.label || '');
+      const isConsequentialFillSend = action.tool !== 'fill_vault_credential' && (
+        isConsequentialElement(actionTargetEl) ||
+        (action.tool === 'type' && Boolean(action.args?.submit)) ||
+        (action.tool === 'key' && /^(?:enter|return)$/i.test(String(action.args?.combo || action.args?.key || '').trim()) && isConsequentialElement(actionTargetEl))
+      );
+      if (action.tool === 'extract_content' || action.tool === 'find_in_page') {
+        await appendAccessLog({
+          category: 'read',
+          domain: actionDomain,
+          label: action.args?.reason || (state.locale === 'en' ? `Read content on ${actionDomain}` : `${actionDomain} 내용 확인`),
+          rawAction: `${action.tool}:${action.args?.scope || action.args?.query || ''}`,
+          tabUrl: snapshot.url || state.tabUrl || '',
+        }).catch(() => {});
+      } else if (isDeleteAct || isConsequentialFillSend) {
+        try {
+          await appendAccessLog({
+            category: isDeleteAct ? 'delete' : 'fill_send',
+            domain: actionDomain,
+            label: action.args?.reason || actionTargetEl?.label || (isDeleteAct
+              ? (state.locale === 'en' ? `Delete action on ${actionDomain}` : `${actionDomain} 삭제 작업`)
+              : (state.locale === 'en' ? `Submit action on ${actionDomain}` : `${actionDomain} 입력·전송 작업`)),
+            rawAction: `${action.tool}:${action.args?.ref || ''}`,
+            tabUrl: snapshot.url || state.tabUrl || '',
+          });
+        } catch (logErr) {
+          const failMsg = state.locale === 'en'
+            ? 'Paused because the local security activity log could not be written before this action.'
+            : '작업 전 보안 사용 기록을 저장하지 못해 안전을 위해 실행을 멈췄어요.';
+          state = await mutateStore((store) => {
+            const s = store.tasksById[taskId];
+            if (!s) return null;
+            s.status = 'error';
+            s.error = failMsg;
+            s.liveActivity = null;
+            s.liveStatus = s.locale === 'en' ? 'Stopped safely' : '안전 중지';
+            s.updatedAt = Date.now();
+            return s;
+          });
+          await pushStateToTab(state);
+          break;
+        }
+      }
+
       state = await mutateStore((store) => {
         const s = store.tasksById[taskId];
         if (!s) return null;
+        s.activityKind = nextActivityKind;
+        s.needsUserHandoff = false;
         s.liveActivity = buildActionLiveActivity(s, action);
         s.liveStatus = s.liveActivity.label;
+        if (!Array.isArray(s.traceSteps)) s.traceSteps = [];
+        s.traceSteps = [
+          ...s.traceSteps.slice(-39),
+          {
+            id: traceId,
+            ts: Date.now(),
+            kind: nextActivityKind,
+            tool: action.tool,
+            label: s.liveActivity.label,
+            detail: action.args?.reason || action.args?.query || action.args?.url || '',
+            url: action.args?.url || snapshot.url || s.tabUrl || '',
+            domain: actionDomain,
+            status: 'running',
+          },
+        ];
         s.updatedAt = Date.now();
         return s;
       });
+      if ((becameBrowserTier || nextActivityKind === 'browser') && !state.tabGroupId) {
+        await syncYogiTabGroup({
+          taskId,
+          tabId: state.activeTabId,
+          plan: cachedConcurrencyCap.plan,
+          locale: state.locale,
+          teammate: state.teammate,
+          goal: state.goal,
+          force: state.executionMode === 'background',
+        }).catch(() => {});
+      }
       await pushStateToTab(state);
 
       const execRes = await executeActionOnTab(state, action, signal);
       state = await getTask(taskId);
       if (!state || state.status !== 'running') break;
+
+      const postSecrets = getActiveTabSecrets(state.activeTabId);
+      if (postSecrets.length > 0) {
+        if (typeof execRes.extractedData === 'string') {
+          execRes.extractedData = scrubSecretsFromText(execRes.extractedData, postSecrets);
+        }
+        if (typeof execRes.detail === 'string') {
+          execRes.detail = scrubSecretsFromText(execRes.detail, postSecrets);
+        }
+      }
+
+      // Throttled secret-safe viewport thumbnail for Tier B Live Browser Card
+      let freshBrowserThumb = null;
+      if (
+        (state.activityKind === 'browser') &&
+        !restricted &&
+        (!state.lastBrowserThumbAt || (Date.now() - state.lastBrowserThumbAt) >= 2500)
+      ) {
+        const thumbCap = await captureSomViewportScreenshot(state.activeTabId, { showSom: false }).catch(() => null);
+        if (thumbCap?.screenshot) {
+          freshBrowserThumb = thumbCap.screenshot;
+        }
+      }
 
       const targetEl = action.args?.ref ? snapshot.elements?.find((e) => e.ref === action.args.ref) : null;
       const fp = buildActionFingerprint(snapshot.url, action);
@@ -3103,6 +3490,14 @@ async function runLoop(taskId) {
         if (!s) return null;
         s.stepsUsed += 1;
         s.updatedAt = Date.now();
+        if (freshBrowserThumb) {
+          s.lastBrowserThumb = freshBrowserThumb;
+          s.lastBrowserThumbAt = Date.now();
+        }
+        if (Array.isArray(s.traceSteps)) {
+          const tr = s.traceSteps.find((item) => item.id === traceId);
+          if (tr) tr.status = execRes.outcome === 'error' ? 'error' : 'done';
+        }
         if (execRes.extractedData) {
           s.lastExtractedData = String(execRes.extractedData).slice(0, 5800);
         }
@@ -3131,24 +3526,27 @@ async function runLoop(taskId) {
           reason: action.args?.reason || action.args?.caption || action.args?.note || '',
           outcome: execRes.outcome || 'changed',
           detail: execRes.detail || '',
+          errorCode: execRes.errorCode || (execRes.outcome === 'error' ? String(execRes.detail || 'error').slice(0, 48) : ''),
         });
         return s;
       });
 
-      // Global 3-step no-progress circuit breaker
+      // Global circuit breaker (includes v2.10 identical-error 2-retry immediate handoff)
       const breaker = evaluateCircuitBreaker(state.stepHistory, snapshot.url, state.locale);
       if (breaker.circuitOpen) {
         state = await mutateStore((store) => {
           const s = store.tasksById[taskId];
           if (!s) return null;
           s.status = 'awaiting_approval';
+          s.needsUserHandoff = true;
           s.pendingApproval = {
             kind: 'handoff',
+            reasonCode: breaker.reason || 'circuit_breaker',
             question: breaker.pauseQuestion,
             options: null,
             pendingAction: null,
           };
-          s.liveStatus = s.locale === 'en' ? 'Needs your hint' : '도움이 필요해요';
+          s.liveStatus = s.locale === 'en' ? 'Needs your help' : '직접 진행이 필요한 단계예요';
           s.liveActivity = buildLiveActivity(s, {
             kind: 'awaiting_approval',
             label: s.liveStatus,
@@ -3722,6 +4120,13 @@ export async function startTask({
     pageQuote: cleanPageQuote,
     stopReason: null,
     quotaExhausted: null,
+    activityKind: spawnedBackgroundTab ? 'browser' : 'read',
+    traceSteps: [],
+    startedAt: Date.now(),
+    lastBrowserThumb: null,
+    lastBrowserThumbAt: 0,
+    needsUserHandoff: false,
+    lastApprovedCheckoutMeta: null,
     lastStepDeltaSummary: null,
     liveStatus: initialLiveStatus,
     liveActivity: needsSitePermission
@@ -3798,15 +4203,24 @@ export async function startTask({
     return state;
   }
 
-  await syncYogiTabGroup({
-    taskId,
-    tabId: targetTabId,
-    plan: tierCap.plan,
-    locale: prefs.locale,
-    teammate,
-    goal: cleanGoal,
-    force: resolvedExecutionMode === 'background',
-  });
+  // Detect explicit in-chat speech style switch ("반말로 말해줘" / "존댓말로 해줘")
+  const speechDirective = detectSpeechStyleDirective(cleanGoal);
+  if (speechDirective) {
+    await chrome.storage?.sync?.set?.({ speechStyle: speechDirective }).catch(() => {});
+  }
+
+  // v2.10 Two-tier Tab Group Rule: do NOT create Chrome Tab Group for pure read/search tasks until a browser tab tool runs
+  if (state.activityKind === 'browser') {
+    await syncYogiTabGroup({
+      taskId,
+      tabId: targetTabId,
+      plan: tierCap.plan,
+      locale: prefs.locale,
+      teammate,
+      goal: cleanGoal,
+      force: resolvedExecutionMode === 'background',
+    });
+  }
 
   if (spawnedBackgroundTab) {
     await waitForTabSettled(targetTabId, 3500).catch(() => {});
@@ -3910,6 +4324,13 @@ export async function reopenConversation({ conversationId, tabId } = {}) {
     pageQuote: null,
     stopReason: null,
     quotaExhausted: null,
+    activityKind: thread.activityKind === 'browser' ? 'browser' : 'read',
+    traceSteps: [],
+    startedAt: thread.updatedAt || Date.now(),
+    lastBrowserThumb: null,
+    lastBrowserThumbAt: 0,
+    needsUserHandoff: false,
+    lastApprovedCheckoutMeta: null,
     lastStepDeltaSummary: null,
     liveStatus: prefs.locale === 'en' ? 'Loaded conversation' : '이전 대화 불러옴',
     liveActivity: null,
@@ -4200,6 +4621,22 @@ export async function resolveApproval({ taskId, tabId, decision, option } = {}) 
     await pushStateToTab(state);
     let execRes;
     try {
+      // Write-before-action fail-closed Access Log for approved consequential actions (Vault fills log inside executeVaultFillOnTab)
+      if (pending.pendingAction.tool !== 'fill_vault_credential') {
+        const approvedUrl = state.lastPerceptionDigest?.url || state.tabUrl || '';
+        const approvedDomain = extractAccessDomain(pending.pendingAction.args?.url || approvedUrl);
+        const approvedText = `${pending.pendingAction.args?.reason || ''} ${pending.question || ''}`;
+        const isDel = DELETE_ACTION_RE.test(approvedText);
+        await appendAccessLog({
+          category: isDel ? 'delete' : 'fill_send',
+          domain: approvedDomain,
+          label: pending.pendingAction.args?.reason || pending.question || (isDel
+            ? (state.locale === 'en' ? `Delete action on ${approvedDomain}` : `${approvedDomain} 삭제 작업`)
+            : (state.locale === 'en' ? `Approved action on ${approvedDomain}` : `${approvedDomain} 확인된 작업`)),
+          rawAction: `${pending.pendingAction.tool}:${pending.pendingAction.args?.ref || ''}`,
+          tabUrl: approvedUrl,
+        });
+      }
       execRes = await executeActionOnTab(state, pending.pendingAction, new AbortController().signal);
     } catch (err) {
       if (isQuotaExhaustedError(err) && !isPureFeatureGateError(err)) {
@@ -4285,10 +4722,15 @@ export async function resolveApproval({ taskId, tabId, decision, option } = {}) 
         tool: String(pending.pendingAction.tool || '').trim().toLowerCase() || null,
         ref: String(pending.pendingAction.args?.ref || '').trim().toLowerCase() || null,
         reason: safeReason,
+        checkoutMeta: pending.checkoutMeta || null,
         approvedStep: s.stepsUsed,
         followUpBudget: pending.reasonCode === 'consequential_action' ? 1 : 0,
         approvedAt: Date.now(),
       };
+      if (pending.checkoutMeta) {
+        s.lastApprovedCheckoutMeta = pending.checkoutMeta;
+      }
+      s.needsUserHandoff = false;
       s.approvedIntents = [
         ...(Array.isArray(s.approvedIntents) ? s.approvedIntents : []).slice(-11),
         approvedEntry,
@@ -4323,6 +4765,9 @@ export async function resolveApproval({ taskId, tabId, decision, option } = {}) 
         const actionUrl = s.lastPerceptionDigest?.url || s.tabUrl || '';
         s.approvalBypassNextConsequential = true;
         s.approvedStepQuota = 3;
+        if (pending.checkoutMeta?.totalAmount) {
+          s.lastApprovedCheckoutMeta = pending.checkoutMeta;
+        }
         s.approvedIntents = [
           ...(Array.isArray(s.approvedIntents) ? s.approvedIntents : []).slice(-11),
           {
@@ -4333,6 +4778,7 @@ export async function resolveApproval({ taskId, tabId, decision, option } = {}) 
             origin: safeUrlOrigin(actionUrl),
             tool: null,
             ref: null,
+            checkoutMeta: pending.checkoutMeta || null,
             approvedStep: s.stepsUsed,
             followUpBudget: 0,
             approvedAt: Date.now(),

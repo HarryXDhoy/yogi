@@ -1,4 +1,4 @@
-/* Pickle / GPT Dots Soft-3D Translucent Design Tokens for Yogi v2.8 (Light + Dark).
+/* Yogi v2.10 Minimal Pure-White + Selective Frosted Glass Design Tokens (Light + Dark).
  * Strictly applies to onboarding, side panel, popup, floating companion, overlays, voice UI, and settings.
  * Never imported by landing/. */
 
@@ -7,56 +7,63 @@
 [data-theme="light"] {
   color-scheme: light;
 
-  /* Pickle Soft-3D Translucent Tokens (--pk-*) */
-  --pk-bg-canvas: #fbfbf9;
+  /* Pure-White Base Canvas + Selective Frosted Glass (--pk-* & --yogi-glass-*) */
+  --pk-bg-canvas: #ffffff;
   --pk-surface: rgba(255, 255, 255, 0.78);
-  --pk-surface-strong: rgba(255, 255, 255, 0.90);
+  --pk-surface-strong: rgba(255, 255, 255, 0.92);
   --pk-surface-solid: #ffffff;
-  --pk-surface-subtle: rgba(242, 241, 237, 0.85);
-  --pk-ink-primary: #1f1f23;
-  --pk-ink-secondary: #666670;
-  --pk-shadow-card: 0 10px 30px -8px rgba(31, 31, 35, 0.08), 0 2px 6px rgba(31, 31, 35, 0.04), inset 0 1px 0 rgba(255, 255, 255, 0.85);
-  --pk-shadow-pill: 0 4px 14px -4px rgba(31, 31, 35, 0.09), 0 1px 3px rgba(31, 31, 35, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.9);
-  --pk-blur: blur(22px) saturate(165%);
+  --pk-surface-subtle: #f5f5f7;
+  --pk-ink-primary: #111113;
+  --pk-ink-secondary: #6e6e73;
+  --pk-shadow-card: 0 8px 26px -8px rgba(17, 17, 19, 0.08), 0 1px 4px rgba(17, 17, 19, 0.04);
+  --pk-shadow-pill: 0 4px 14px -4px rgba(17, 17, 19, 0.08), 0 1px 3px rgba(17, 17, 19, 0.04);
+  --pk-blur: blur(18px) saturate(165%);
   --pk-radius-card: 22px;
   --pk-radius-pill: 999px;
   --pk-presence-green: #34c759;
 
+  /* Selective Frosted Glass (floating/sticky chrome only — never static chat bubbles) */
+  --yogi-glass-bg: rgba(255, 255, 255, 0.78);
+  --yogi-glass-blur: blur(18px) saturate(165%);
+  --yogi-glass-border: rgba(17, 17, 19, 0.08);
+  --yogi-glass-shadow: 0 12px 32px rgba(17, 17, 19, 0.08);
+
   /* Semantic Aliases (--gb-*) */
   --gb-bg-canvas: var(--pk-bg-canvas);
-  --gb-bg-ivory: #f6f5f1;
-  --gb-bg-muted: #f2f1ed;
-  --gb-bg-editor: #fbfbf9;
-  --gb-bg-chrome: rgba(251, 251, 249, 0.86);
+  --gb-bg-ivory: #f8f8fa;
+  --gb-bg-muted: #f2f2f7;
+  --gb-bg-editor: #ffffff;
+  --gb-bg-chrome: var(--yogi-glass-bg);
   --gb-bg-elevated: var(--pk-surface-solid);
-  --gb-bg-glass: var(--pk-surface);
+  --gb-bg-glass: var(--yogi-glass-bg);
   --gb-bg-glass-strong: var(--pk-surface-strong);
   --gb-bg-card-subtle: var(--pk-surface-subtle);
-  --gb-bg-hover: rgba(31, 31, 35, 0.05);
+  --gb-bg-hover: rgba(17, 17, 19, 0.05);
 
   /* Ink / Text */
   --gb-ink-primary: var(--pk-ink-primary);
-  --gb-ink-body: #34343c;
+  --gb-ink-body: #2c2c30;
   --gb-ink-secondary: var(--pk-ink-secondary);
-  --gb-ink-tertiary: #9595a0;
+  --gb-ink-tertiary: #8e8e93;
   --gb-ink-inverse: #ffffff;
 
   /* Borders & Hairlines */
-  --gb-border-hairline: rgba(31, 31, 35, 0.07);
-  --gb-border-default: rgba(31, 31, 35, 0.10);
-  --gb-border-control: rgba(31, 31, 35, 0.14);
-  --gb-border-strong: rgba(31, 31, 35, 0.18);
-  --gb-ring-card: rgba(31, 31, 35, 0.09);
+  --gb-border-hairline: rgba(17, 17, 19, 0.07);
+  --gb-border-default: rgba(17, 17, 19, 0.10);
+  --gb-border-control: rgba(17, 17, 19, 0.14);
+  --gb-border-strong: rgba(17, 17, 19, 0.18);
+  --gb-ring-card: rgba(17, 17, 19, 0.09);
   --gb-border: var(--gb-border-default);
 
-  /* Interactive & Chat Bubbles */
-  --gb-btn-primary-bg: #1f1f23;
+  /* Interactive & iMessage Chat Bubbles */
+  --gb-btn-primary-bg: #111113;
   --gb-btn-primary-fg: #ffffff;
-  --gb-btn-primary-hover: #323239;
-  --gb-bubble-user-bg: color-mix(in srgb, var(--gb-accent-yogi) 18%, var(--pk-surface-solid));
-  --gb-bubble-user-fg: var(--pk-ink-primary);
-  --gb-bubble-agent-bg: #efeff4;
-  --gb-bubble-agent-fg: var(--pk-ink-primary);
+  --gb-btn-primary-hover: #27272a;
+  --gb-bubble-user-bg: #ede9fe;
+  --gb-bubble-user-fg: #111113;
+  --gb-bubble-user-border: rgba(136, 92, 245, 0.18);
+  --gb-bubble-agent-bg: #f2f2f7;
+  --gb-bubble-agent-fg: #111113;
 
   /* Brand & Semantic Accents */
   --gb-accent-blue: #1084fe;
@@ -104,48 +111,54 @@
 :host([data-theme="dark"]) {
   color-scheme: dark;
 
-  --pk-bg-canvas: #161619;
-  --pk-surface: rgba(34, 34, 40, 0.78);
-  --pk-surface-strong: rgba(34, 34, 40, 0.92);
-  --pk-surface-solid: #222228;
-  --pk-surface-subtle: rgba(46, 46, 54, 0.75);
-  --pk-ink-primary: #f2f2f6;
-  --pk-ink-secondary: #a0a0ae;
-  --pk-shadow-card: 0 14px 36px -10px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.08);
-  --pk-shadow-pill: 0 8px 22px -6px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.09);
-  --pk-blur: blur(22px) saturate(160%);
+  --pk-bg-canvas: #111113;
+  --pk-surface: rgba(24, 24, 27, 0.76);
+  --pk-surface-strong: rgba(24, 24, 27, 0.92);
+  --pk-surface-solid: #1a1a1e;
+  --pk-surface-subtle: #232327;
+  --pk-ink-primary: #f5f5f7;
+  --pk-ink-secondary: #a1a1aa;
+  --pk-shadow-card: 0 14px 36px -10px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --pk-shadow-pill: 0 8px 22px -6px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  --pk-blur: blur(18px) saturate(160%);
+
+  --yogi-glass-bg: rgba(24, 24, 27, 0.76);
+  --yogi-glass-blur: blur(18px) saturate(160%);
+  --yogi-glass-border: rgba(255, 255, 255, 0.09);
+  --yogi-glass-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
 
   --gb-bg-canvas: var(--pk-bg-canvas);
-  --gb-bg-ivory: #1c1c21;
-  --gb-bg-muted: #222228;
-  --gb-bg-editor: #1b1b20;
-  --gb-bg-chrome: rgba(24, 24, 28, 0.86);
+  --gb-bg-ivory: #18181b;
+  --gb-bg-muted: #232327;
+  --gb-bg-editor: #161619;
+  --gb-bg-chrome: var(--yogi-glass-bg);
   --gb-bg-elevated: var(--pk-surface-solid);
-  --gb-bg-glass: var(--pk-surface);
+  --gb-bg-glass: var(--yogi-glass-bg);
   --gb-bg-glass-strong: var(--pk-surface-strong);
   --gb-bg-card-subtle: var(--pk-surface-subtle);
   --gb-bg-hover: rgba(255, 255, 255, 0.07);
 
   --gb-ink-primary: var(--pk-ink-primary);
-  --gb-ink-body: #dcdce4;
+  --gb-ink-body: #e4e4e7;
   --gb-ink-secondary: var(--pk-ink-secondary);
-  --gb-ink-tertiary: #727280;
-  --gb-ink-inverse: #161619;
+  --gb-ink-tertiary: #71717a;
+  --gb-ink-inverse: #111113;
 
   --gb-border-hairline: rgba(255, 255, 255, 0.08);
-  --gb-border-default: rgba(255, 255, 255, 0.11);
-  --gb-border-control: rgba(255, 255, 255, 0.16);
+  --gb-border-default: rgba(255, 255, 255, 0.10);
+  --gb-border-control: rgba(255, 255, 255, 0.15);
   --gb-border-strong: rgba(255, 255, 255, 0.20);
   --gb-ring-card: rgba(255, 255, 255, 0.12);
   --gb-border: var(--gb-border-default);
 
-  --gb-btn-primary-bg: #f2f2f6;
-  --gb-btn-primary-fg: #161619;
+  --gb-btn-primary-bg: #f5f5f7;
+  --gb-btn-primary-fg: #111113;
   --gb-btn-primary-hover: #ffffff;
-  --gb-bubble-user-bg: color-mix(in srgb, var(--gb-accent-yogi) 26%, var(--pk-surface-solid));
-  --gb-bubble-user-fg: var(--pk-ink-primary);
-  --gb-bubble-agent-bg: rgba(46, 46, 54, 0.85);
-  --gb-bubble-agent-fg: var(--pk-ink-primary);
+  --gb-bubble-user-bg: rgba(169, 139, 255, 0.22);
+  --gb-bubble-user-fg: #f5f5f7;
+  --gb-bubble-user-border: rgba(169, 139, 255, 0.34);
+  --gb-bubble-agent-bg: #232327;
+  --gb-bubble-agent-fg: #f5f5f7;
 
   --gb-accent-blue: #64b5ff;
   --gb-accent-blue-hover: #8ac8ff;
@@ -174,48 +187,54 @@
   :host([data-theme="system"]) {
     color-scheme: dark;
 
-    --pk-bg-canvas: #161619;
-    --pk-surface: rgba(34, 34, 40, 0.78);
-    --pk-surface-strong: rgba(34, 34, 40, 0.92);
-    --pk-surface-solid: #222228;
-    --pk-surface-subtle: rgba(46, 46, 54, 0.75);
-    --pk-ink-primary: #f2f2f6;
-    --pk-ink-secondary: #a0a0ae;
-    --pk-shadow-card: 0 14px 36px -10px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.08);
-    --pk-shadow-pill: 0 8px 22px -6px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.09);
-    --pk-blur: blur(22px) saturate(160%);
+    --pk-bg-canvas: #111113;
+    --pk-surface: rgba(24, 24, 27, 0.76);
+    --pk-surface-strong: rgba(24, 24, 27, 0.92);
+    --pk-surface-solid: #1a1a1e;
+    --pk-surface-subtle: #232327;
+    --pk-ink-primary: #f5f5f7;
+    --pk-ink-secondary: #a1a1aa;
+    --pk-shadow-card: 0 14px 36px -10px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    --pk-shadow-pill: 0 8px 22px -6px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    --pk-blur: blur(18px) saturate(160%);
+
+    --yogi-glass-bg: rgba(24, 24, 27, 0.76);
+    --yogi-glass-blur: blur(18px) saturate(160%);
+    --yogi-glass-border: rgba(255, 255, 255, 0.09);
+    --yogi-glass-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
 
     --gb-bg-canvas: var(--pk-bg-canvas);
-    --gb-bg-ivory: #1c1c21;
-    --gb-bg-muted: #222228;
-    --gb-bg-editor: #1b1b20;
-    --gb-bg-chrome: rgba(24, 24, 28, 0.86);
+    --gb-bg-ivory: #18181b;
+    --gb-bg-muted: #232327;
+    --gb-bg-editor: #161619;
+    --gb-bg-chrome: var(--yogi-glass-bg);
     --gb-bg-elevated: var(--pk-surface-solid);
-    --gb-bg-glass: var(--pk-surface);
+    --gb-bg-glass: var(--yogi-glass-bg);
     --gb-bg-glass-strong: var(--pk-surface-strong);
     --gb-bg-card-subtle: var(--pk-surface-subtle);
     --gb-bg-hover: rgba(255, 255, 255, 0.07);
 
     --gb-ink-primary: var(--pk-ink-primary);
-    --gb-ink-body: #dcdce4;
+    --gb-ink-body: #e4e4e7;
     --gb-ink-secondary: var(--pk-ink-secondary);
-    --gb-ink-tertiary: #727280;
-    --gb-ink-inverse: #161619;
+    --gb-ink-tertiary: #71717a;
+    --gb-ink-inverse: #111113;
 
     --gb-border-hairline: rgba(255, 255, 255, 0.08);
-    --gb-border-default: rgba(255, 255, 255, 0.11);
-    --gb-border-control: rgba(255, 255, 255, 0.16);
+    --gb-border-default: rgba(255, 255, 255, 0.10);
+    --gb-border-control: rgba(255, 255, 255, 0.15);
     --gb-border-strong: rgba(255, 255, 255, 0.20);
     --gb-ring-card: rgba(255, 255, 255, 0.12);
     --gb-border: var(--gb-border-default);
 
-    --gb-btn-primary-bg: #f2f2f6;
-    --gb-btn-primary-fg: #161619;
+    --gb-btn-primary-bg: #f5f5f7;
+    --gb-btn-primary-fg: #111113;
     --gb-btn-primary-hover: #ffffff;
-    --gb-bubble-user-bg: color-mix(in srgb, var(--gb-accent-yogi) 26%, var(--pk-surface-solid));
+    --gb-bubble-user-bg: color-mix(in srgb, var(--gb-accent-yogi) 14%, var(--pk-surface-solid));
     --gb-bubble-user-fg: var(--pk-ink-primary);
-    --gb-bubble-agent-bg: rgba(46, 46, 54, 0.85);
-    --gb-bubble-agent-fg: var(--pk-ink-primary);
+    --gb-bubble-user-border: color-mix(in srgb, var(--gb-accent-yogi) 24%, transparent);
+    --gb-bubble-agent-bg: #232327;
+    --gb-bubble-agent-fg: #f5f5f7;
 
     --gb-accent-blue: #64b5ff;
     --gb-accent-blue-hover: #8ac8ff;
@@ -233,5 +252,101 @@
     --gb-shadow-card: var(--pk-shadow-card);
     --gb-shadow-composer: 0 8px 24px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.08);
     --gb-blur-glass: var(--pk-blur);
+  }
+}
+
+/* Customizable iMessage User Bubble Presets (v2.10) */
+:root[data-bubble-color="default"],
+[data-bubble-color="default"] {
+  --gb-bubble-user-bg: color-mix(in srgb, var(--gb-accent-yogi) 14%, var(--pk-surface-solid));
+  --gb-bubble-user-fg: var(--pk-ink-primary);
+  --gb-bubble-user-border: color-mix(in srgb, var(--gb-accent-yogi) 24%, transparent);
+}
+:root[data-bubble-color="black"],
+[data-bubble-color="black"] {
+  --gb-bubble-user-bg: #111113;
+  --gb-bubble-user-fg: #ffffff;
+  --gb-bubble-user-border: rgba(17, 17, 19, 0.24);
+}
+:root[data-bubble-color="cream"],
+[data-bubble-color="cream"] {
+  --gb-bubble-user-bg: #f6efe2;
+  --gb-bubble-user-fg: #2b2418;
+  --gb-bubble-user-border: rgba(145, 115, 65, 0.18);
+}
+:root[data-bubble-color="lavender"],
+[data-bubble-color="lavender"] {
+  --gb-bubble-user-bg: #ede9fe;
+  --gb-bubble-user-fg: #221a40;
+  --gb-bubble-user-border: rgba(136, 92, 245, 0.22);
+}
+:root[data-bubble-color="teal"],
+[data-bubble-color="teal"] {
+  --gb-bubble-user-bg: #dff6f0;
+  --gb-bubble-user-fg: #10322c;
+  --gb-bubble-user-border: rgba(20, 140, 116, 0.22);
+}
+
+:root[data-theme="dark"][data-bubble-color="default"],
+[data-theme="dark"][data-bubble-color="default"] {
+  --gb-bubble-user-bg: color-mix(in srgb, var(--gb-accent-yogi) 14%, var(--pk-surface-solid));
+  --gb-bubble-user-fg: var(--pk-ink-primary);
+  --gb-bubble-user-border: color-mix(in srgb, var(--gb-accent-yogi) 24%, transparent);
+}
+:root[data-theme="dark"][data-bubble-color="black"],
+[data-theme="dark"][data-bubble-color="black"] {
+  --gb-bubble-user-bg: #f5f5f7;
+  --gb-bubble-user-fg: #111113;
+  --gb-bubble-user-border: rgba(255, 255, 255, 0.18);
+}
+:root[data-theme="dark"][data-bubble-color="cream"],
+[data-theme="dark"][data-bubble-color="cream"] {
+  --gb-bubble-user-bg: #352e22;
+  --gb-bubble-user-fg: #faf2e3;
+  --gb-bubble-user-border: rgba(246, 239, 226, 0.18);
+}
+:root[data-theme="dark"][data-bubble-color="lavender"],
+[data-theme="dark"][data-bubble-color="lavender"] {
+  --gb-bubble-user-bg: #2e254a;
+  --gb-bubble-user-fg: #f3efff;
+  --gb-bubble-user-border: rgba(169, 139, 255, 0.30);
+}
+:root[data-theme="dark"][data-bubble-color="teal"],
+[data-theme="dark"][data-bubble-color="teal"] {
+  --gb-bubble-user-bg: #173732;
+  --gb-bubble-user-fg: #dffaf4;
+  --gb-bubble-user-border: rgba(79, 187, 168, 0.30);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="system"][data-bubble-color="default"],
+  [data-theme="system"][data-bubble-color="default"] {
+    --gb-bubble-user-bg: color-mix(in srgb, var(--gb-accent-yogi) 14%, var(--pk-surface-solid));
+    --gb-bubble-user-fg: var(--pk-ink-primary);
+    --gb-bubble-user-border: color-mix(in srgb, var(--gb-accent-yogi) 24%, transparent);
+  }
+  :root[data-theme="system"][data-bubble-color="black"],
+  [data-theme="system"][data-bubble-color="black"] {
+    --gb-bubble-user-bg: #f5f5f7;
+    --gb-bubble-user-fg: #111113;
+    --gb-bubble-user-border: rgba(255, 255, 255, 0.18);
+  }
+  :root[data-theme="system"][data-bubble-color="cream"],
+  [data-theme="system"][data-bubble-color="cream"] {
+    --gb-bubble-user-bg: #352e22;
+    --gb-bubble-user-fg: #faf2e3;
+    --gb-bubble-user-border: rgba(246, 239, 226, 0.18);
+  }
+  :root[data-theme="system"][data-bubble-color="lavender"],
+  [data-theme="system"][data-bubble-color="lavender"] {
+    --gb-bubble-user-bg: #2e254a;
+    --gb-bubble-user-fg: #f3efff;
+    --gb-bubble-user-border: rgba(169, 139, 255, 0.30);
+  }
+  :root[data-theme="system"][data-bubble-color="teal"],
+  [data-theme="system"][data-bubble-color="teal"] {
+    --gb-bubble-user-bg: #173732;
+    --gb-bubble-user-fg: #dffaf4;
+    --gb-bubble-user-border: rgba(79, 187, 168, 0.30);
   }
 }

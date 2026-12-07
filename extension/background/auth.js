@@ -326,9 +326,13 @@ export async function authenticatedPost(path, body, { signal, timeout = 30_000 }
     if (result.data?.requiresUpgrade !== undefined) err.requiresUpgrade = Boolean(result.data.requiresUpgrade);
     if (result.data?.plan) err.plan = result.data.plan;
     if (result.data?.reason) err.reason = result.data.reason;
+    if (result.data?.usagePeriod !== undefined) err.usagePeriod = result.data.usagePeriod;
+    if (result.data?.limitingBucket !== undefined) err.limitingBucket = result.data.limitingBucket;
     if (result.data?.used !== undefined) err.used = result.data.used;
     if (result.data?.limit !== undefined) err.limit = result.data.limit;
     if (result.data?.resetsAt !== undefined) err.resetsAt = result.data.resetsAt;
+    if (result.data?.weeklyResetsAt !== undefined) err.weeklyResetsAt = result.data.weeklyResetsAt;
+    if (result.data?.monthlyResetsAt !== undefined) err.monthlyResetsAt = result.data.monthlyResetsAt;
     if (result.data?.weekly !== undefined) err.weekly = result.data.weekly;
     if (result.data?.monthly !== undefined) err.monthly = result.data.monthly;
     if (result.data?.extraCredits !== undefined) err.extraCredits = result.data.extraCredits;
@@ -340,10 +344,14 @@ export async function authenticatedPost(path, body, { signal, timeout = 30_000 }
           type: 'YOGI_QUOTA_LIMIT',
           code,
           reason: result.data?.reason || code,
+          usagePeriod: result.data?.usagePeriod || (code === 'weekly_limit' ? 'week' : 'month'),
+          limitingBucket: result.data?.limitingBucket || (code === 'weekly_limit' ? 'week' : 'month'),
           plan: result.data?.plan || null,
           quotaState: result.data?.quotaState || null,
           message,
           resetsAt: result.data?.resetsAt || null,
+          weeklyResetsAt: result.data?.weeklyResetsAt || null,
+          monthlyResetsAt: result.data?.monthlyResetsAt || null,
           weekly: result.data?.weekly || null,
           monthly: result.data?.monthly || null,
           extraCredits: result.data?.extraCredits ?? 0,

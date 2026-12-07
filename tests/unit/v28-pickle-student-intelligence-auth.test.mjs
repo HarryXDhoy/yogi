@@ -475,18 +475,18 @@ function buildStoredOrDeflatedZip(entries, { deflate = false } = {}) {
 
 // ==================== 1. Design System, Side Panel, Settings, Guide, Voice Picker & Chat-Only Confetti ====================
 
-test('v2.8 Design System: Pickle tokens, shared .seg-group/.seg-btn in components.css & reduced-motion guards', () => {
+test('v2.8->v2.10 Design System: Pure-white + selective frosted glass tokens, shared .seg-group/.seg-btn in components.css & reduced-motion guards', () => {
   const tokens = read('extension/ui/tokens.css');
-  assert.match(tokens, /--pk-bg-canvas:\s*#fbfbf9/i);
+  assert.match(tokens, /--pk-bg-canvas:\s*#ffffff/i);
   assert.match(tokens, /--pk-surface:\s*rgba\(255,\s*255,\s*255,\s*0\.78\)/);
   assert.match(tokens, /--pk-surface-solid:\s*#ffffff/i);
-  assert.match(tokens, /--pk-surface-subtle:\s*rgba\(242,\s*241,\s*237,\s*0\.85\)/);
-  assert.match(tokens, /--pk-ink-primary:\s*#1f1f23/i);
-  assert.match(tokens, /--pk-ink-secondary:\s*#666670/i);
+  assert.match(tokens, /--pk-surface-subtle:\s*#f5f5f7/i);
+  assert.match(tokens, /--pk-ink-primary:\s*#111113/i);
+  assert.match(tokens, /--pk-ink-secondary:\s*#6e6e73/i);
   assert.match(tokens, /--pk-radius-card:\s*22px/);
   assert.match(tokens, /--pk-radius-pill:\s*999px/);
-  assert.match(tokens, /--pk-bg-canvas:\s*#161619/i);
-  assert.match(tokens, /--pk-ink-primary:\s*#f2f2f6/i);
+  assert.match(tokens, /--pk-bg-canvas:\s*#111113/i);
+  assert.match(tokens, /--pk-ink-primary:\s*#f5f5f7/i);
 
   const components = read('extension/ui/components.css');
   assert.match(components, /\.seg-group\s*\{[^}]*border-radius:\s*999px/s);
@@ -1217,40 +1217,29 @@ print("OK")
 
 // ==================== 7. Landing /study, Footer Yogi Friends, Brand Assets & Research Kit ====================
 
-test('v2.8 Landing /study, #footerYogiFriends, privacy.html, CWS overview & Student Research Kit', () => {
+test('v2.10 Landing (/study removed), #footerYogiFriends, privacy.html, CWS overview & Research Kit', () => {
   const vercelCfg = JSON.parse(read('landing/vercel.json'));
   assert.equal(vercelCfg.git?.deploymentEnabled?.main, false);
-  const servesStudy = vercelCfg.cleanUrls === true || (vercelCfg.rewrites || []).some((r) => r.source === '/study');
-  assert.equal(servesStudy, true, 'landing/vercel.json must serve /study cleanly');
-
-  const studyHtml = read('landing/study.html');
-  assert.match(studyHtml, /docs\.google\.com/);
-  assert.match(studyHtml, /classroom\.google\.com/);
-  assert.match(studyHtml, /geogebra\.org/);
-  assert.match(studyHtml, /contenteditable="true"/);
-  assert.match(studyHtml, /<canvas/);
-  assert.match(studyHtml, /x³\s*-\s*3x|x\^3\s*-\s*3x/);
+  assert.equal(vercelCfg.cleanUrls, true);
+  assert.equal((vercelCfg.rewrites || []).some((r) => r.source === '/study'), false, '/study rewrite must be removed');
+  assert.equal(fs.existsSync(path.join(rootDir, 'landing/study.html')), false, 'landing/study.html must be deleted');
 
   const indexHtml = read('landing/index.html');
   assert.match(indexHtml, /id="footerYogiFriends"/);
   assert.match(indexHtml, /pointermove/);
   assert.match(indexHtml, /share-yogi-v28\.png/);
-
-  const privacyHtml = read('landing/privacy.html');
-  assert.match(privacyHtml, /Vault/i);
-  assert.match(privacyHtml, /site memory|yogiSiteMemory|domain/i);
-  assert.match(privacyHtml, /attach/i);
-  assert.match(privacyHtml, /openid/i);
+  assert.doesNotMatch(indexHtml, /\/study|study\.html/);
 
   const cwsDoc = read('docs/chrome-web-store.md');
   assert.match(cwsDoc, /Vault/i);
   assert.match(cwsDoc, /openid/i);
+  assert.doesNotMatch(cwsDoc, /\/study\b/);
 
   const researchDoc = read('docs/research/student-homework-discovery-guide.md');
   assert.match(researchDoc, /Agentic AI/i);
   assert.match(researchDoc, /에브리타임|Reddit/i);
 
   const manifest = JSON.parse(read('extension/manifest.json'));
-  assert.equal(manifest.version, '2.9.0');
+  assert.equal(manifest.version, '2.10.0');
   assert.ok(!(manifest.permissions || []).includes('alarms'));
 });

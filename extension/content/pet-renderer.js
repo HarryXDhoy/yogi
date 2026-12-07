@@ -12,6 +12,29 @@
   const FREE_ACCESSORIES = Object.freeze(['none', 'glasses', 'sprout', 'ribbon']);
   const PRO_ACCESSORIES = Object.freeze(['cap', 'sparkles', 'halo', 'crown', 'headphones', 'sunglasses', 'beret', 'flower', 'wizard']);
   const VALID_SHAPES = new Set(['cursor', 'orb', 'clover', 'bean', 'squircle', 'dome']);
+  const DEFAULT_SHAPE_NAMES = Object.freeze({
+    cursor: Object.freeze({ ko: '요기', en: 'Yogi' }),
+    orb: Object.freeze({ ko: '여기', en: 'Yeogi' }),
+    clover: Object.freeze({ ko: '거기', en: 'Geogi' }),
+    bean: Object.freeze({ ko: '저기', en: 'Jeogi' }),
+    squircle: Object.freeze({ ko: '조기', en: 'Jogi' }),
+    dome: Object.freeze({ ko: '어디', en: 'Eodi' }),
+  });
+  const ALL_DEFAULT_SHAPE_NAME_SET = new Set(
+    Object.values(DEFAULT_SHAPE_NAMES).flatMap((v) => [v.ko.toLowerCase(), v.en.toLowerCase()])
+  );
+
+  function getDefaultNameForShape(shape = 'cursor', locale = 'ko') {
+    const key = normalizeShape(shape);
+    const entry = DEFAULT_SHAPE_NAMES[key] || DEFAULT_SHAPE_NAMES.cursor;
+    return locale === 'en' ? entry.en : entry.ko;
+  }
+
+  function isDefaultShapeName(name) {
+    const clean = String(name || '').trim().toLowerCase();
+    if (!clean) return true;
+    return ALL_DEFAULT_SHAPE_NAME_SET.has(clean);
+  }
   const VALID_EYES = new Set(['classic', 'happy', 'wink', 'star', 'dot']);
   const VALID_PERSONAS = new Set(['warm_polite', 'friendly_casual', 'concise_pro', 'energetic_coach']);
   const HEX_RE = /^#[0-9a-f]{6}$/i;
@@ -110,7 +133,7 @@
     return { cxL: 12.6, cxR: 19.4, cy: 16.0 };
   }
 
-  function renderEyesMarkup(eyes, shape, state, eyeFill) {
+  function renderEyesMarkup(eyes, shape, state, eyeFill, catchlightFill = '#ffffff') {
     const { cxL, cxR, cy } = getEyeAnchor(shape);
     let inner = '';
 
@@ -121,7 +144,8 @@
       `;
     } else if (eyes === 'wink') {
       inner = `
-        <rect x="${cxL - 1.1}" y="${cy - 2.2}" width="2.2" height="4.4" rx="1.1" fill="${eyeFill}"/>
+        <ellipse cx="${cxL}" cy="${cy}" rx="1.2" ry="2.2" fill="${eyeFill}"/>
+        <ellipse cx="${(cxL + 0.42).toFixed(2)}" cy="${(cy - 0.78).toFixed(2)}" rx="0.52" ry="0.52" fill="${catchlightFill}"/>
         <path d="M ${cxR - 2} ${cy + 0.3} Q ${cxR} ${cy - 1.8} ${cxR + 2} ${cy + 0.3}" stroke="${eyeFill}" stroke-width="1.9" stroke-linecap="round" fill="none"/>
       `;
     } else if (eyes === 'star') {
@@ -131,13 +155,18 @@
       `;
     } else if (eyes === 'dot') {
       inner = `
-        <circle cx="${cxL}" cy="${cy}" r="1.5" fill="${eyeFill}"/>
-        <circle cx="${cxR}" cy="${cy}" r="1.5" fill="${eyeFill}"/>
+        <ellipse cx="${cxL}" cy="${cy}" rx="1.5" ry="1.5" fill="${eyeFill}"/>
+        <ellipse cx="${(cxL + 0.4).toFixed(2)}" cy="${(cy - 0.45).toFixed(2)}" rx="0.45" ry="0.45" fill="${catchlightFill}"/>
+        <ellipse cx="${cxR}" cy="${cy}" rx="1.5" ry="1.5" fill="${eyeFill}"/>
+        <ellipse cx="${(cxR + 0.4).toFixed(2)}" cy="${(cy - 0.45).toFixed(2)}" rx="0.45" ry="0.45" fill="${catchlightFill}"/>
       `;
     } else {
+      // Matte soft-clay signature eyes: deep matte-black vertical ovals with one crisp circular top-right catchlight
       inner = `
-        <rect x="${cxL - 1.15}" y="${cy - 2.3}" width="2.3" height="4.6" rx="1.15" fill="${eyeFill}"/>
-        <rect x="${cxR - 1.15}" y="${cy - 2.3}" width="2.3" height="4.6" rx="1.15" fill="${eyeFill}"/>
+        <ellipse cx="${cxL}" cy="${cy}" rx="1.22" ry="2.24" fill="${eyeFill}"/>
+        <ellipse cx="${(cxL + 0.44).toFixed(2)}" cy="${(cy - 0.78).toFixed(2)}" rx="0.54" ry="0.54" fill="${catchlightFill}"/>
+        <ellipse cx="${cxR}" cy="${cy}" rx="1.22" ry="2.24" fill="${eyeFill}"/>
+        <ellipse cx="${(cxR + 0.44).toFixed(2)}" cy="${(cy - 0.78).toFixed(2)}" rx="0.54" ry="0.54" fill="${catchlightFill}"/>
       `;
     }
 
@@ -263,29 +292,46 @@
     return '';
   }
 
-  function buildBodyMarkup(shape, color, gradId, sheenId) {
-    const topCol = mixHex(color, '#ffffff', 0.16);
-    const botCol = mixHex(color, '#000000', 0.14);
+  function buildBodyMarkup(shape, color, gradId, sheenId, filterId) {
+    // v2.10 Ceramic Matte Soft-Clay 3D shading (Option A+B): warm diffused top-left highlight,
+    // velvety midtone, deep ambient-occlusion edge, subtle bottom rim bounce, and soft floor shadow.
+    const isCharcoal = hexLuminance(color) < 0.06;
+    const baseCol = isCharcoal ? '#303038' : color;
+    const topCol = mixHex(baseCol, '#fff8f0', isCharcoal ? 0.22 : 0.19);
+    const botCol = mixHex(baseCol, '#09080f', isCharcoal ? 0.42 : 0.25);
+    const bounceCol = mixHex(baseCol, '#ffffff', 0.08);
     const defs = `
       <defs>
-        <linearGradient id="${gradId}" x1="15%" y1="10%" x2="85%" y2="92%">
+        <radialGradient id="${gradId}" cx="32%" cy="24%" r="74%" fx="28%" fy="20%">
           <stop offset="0%" stop-color="${topCol}"/>
-          <stop offset="55%" stop-color="${color}"/>
-          <stop offset="100%" stop-color="${botCol}"/>
-        </linearGradient>
-        <radialGradient id="${sheenId}" cx="32%" cy="24%" r="54%">
-          <stop offset="0%" stop-color="#ffffff" stop-opacity="0.30"/>
+          <stop offset="56%" stop-color="${baseCol}"/>
+          <stop offset="92%" stop-color="${botCol}"/>
+          <stop offset="100%" stop-color="${bounceCol}"/>
+        </radialGradient>
+        <radialGradient id="${sheenId}" cx="78%" cy="84%" r="48%">
+          <stop offset="0%" stop-color="#ffffff" stop-opacity="0.14"/>
           <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
         </radialGradient>
+        <filter id="${filterId}" x="-18%" y="-18%" width="136%" height="136%">
+          <feGaussianBlur in="SourceAlpha" stdDeviation="1.9" result="clayBlur"/>
+          <feOffset dx="-0.8" dy="-1.6" in="clayBlur" result="clayOff"/>
+          <feComposite in="SourceAlpha" in2="clayOff" operator="out" result="clayInnerMask"/>
+          <feFlood flood-color="#09080f" flood-opacity="0.22" result="clayAoColor"/>
+          <feComposite in="clayAoColor" in2="clayInnerMask" operator="in" result="clayInnerAo"/>
+          <feMerge>
+            <feMergeNode in="SourceGraphic"/>
+            <feMergeNode in="clayInnerAo"/>
+          </feMerge>
+        </filter>
       </defs>
     `;
 
+    const floorShadow = '<ellipse cx="16" cy="29.4" rx="8.6" ry="1.8" fill="#111113" opacity="0.14"/>';
     let shapePath = '';
     if (shape === 'orb') {
       shapePath = `
-        <circle cx="16" cy="16" r="13.5" fill="${color}" opacity="0.14"/>
-        <circle cx="16" cy="16" r="11.2" fill="url(#${gradId})"/>
-        <circle cx="16" cy="16" r="11.2" fill="url(#${sheenId})"/>
+        <circle cx="16" cy="16" r="11.4" fill="url(#${gradId})"/>
+        <circle cx="16" cy="16" r="11.4" fill="url(#${sheenId})"/>
       `;
     } else if (shape === 'clover') {
       const d = 'M 16 4.2 C 19.8 4.2 21.8 7.6 20.6 10.6 C 23.8 9.6 27.8 11.4 27.8 15.6 C 27.8 19.6 24.6 21.8 21.4 20.8 C 22.6 24.0 20.4 27.8 16 27.8 C 11.6 27.8 9.4 24.0 10.6 20.8 C 7.4 21.8 4.2 19.6 4.2 15.6 C 4.2 11.4 8.2 9.6 11.4 10.6 C 10.2 7.6 12.2 4.2 16 4.2 Z';
@@ -311,7 +357,6 @@
         <path d="${d}" fill="url(#${sheenId})"/>
       `;
     } else {
-      // Organic rounded Grok-Bot cursor silhouette (no harsh black border)
       const d = 'M 6.2 5.0 C 5.2 4.6 4.4 5.4 4.8 6.4 L 11.4 26.2 C 11.9 27.5 13.7 27.6 14.4 26.4 L 17.6 19.8 C 18.0 19.0 18.7 18.4 19.6 18.0 L 26.4 14.9 C 27.7 14.3 27.6 12.4 26.3 11.9 Z';
       shapePath = `
         <path d="${d}" fill="url(#${gradId})"/>
@@ -319,16 +364,19 @@
       `;
     }
 
-    return `${defs}${shapePath}`;
+    return `${defs}${floorShadow}<g data-yogi-clay="matte" filter="url(#${filterId})">${shapePath}</g>`;
   }
 
   function buildCharacterSvg(character = {}, { size = 32, state = 'idle' } = {}) {
     const ch = normalizeCharacter(character, { isProOrMax: true });
     const gradId = `yg_${++svgGradSeq}`;
     const sheenId = `ys_${svgGradSeq}`;
-    const eyeFill = hexLuminance(ch.color) >= 0.25 ? '#131211' : '#ffffff';
-    const body = buildBodyMarkup(ch.shape, ch.color, gradId, sheenId);
-    const eyesMarkup = renderEyesMarkup(ch.eyes, ch.shape, state, eyeFill);
+    const filterId = `yf_${svgGradSeq}`;
+    const isVeryDark = hexLuminance(ch.color) < 0.08;
+    const eyeFill = isVeryDark ? '#ffffff' : '#131211';
+    const catchlightFill = isVeryDark ? '#131211' : '#ffffff';
+    const body = buildBodyMarkup(ch.shape, ch.color, gradId, sheenId, filterId);
+    const eyesMarkup = renderEyesMarkup(ch.eyes, ch.shape, state, eyeFill, catchlightFill);
     const isGazeAcc = ch.accessory === 'glasses' || ch.accessory === 'sunglasses';
     const gazeAccMarkup = isGazeAcc ? renderAccessoryMarkup(ch.accessory, ch.shape, ch.color) : '';
     const accMarkup = isGazeAcc ? '' : renderAccessoryMarkup(ch.accessory, ch.shape, ch.color);
@@ -1112,12 +1160,15 @@
 
   global.YogiPetRenderer = Object.freeze({
     DEFAULT_CHARACTER,
+    DEFAULT_SHAPE_NAMES,
     DEFAULT_SPRITE_STATES,
     FREE_COLORS,
     PRO_COLORS,
     FREE_ACCESSORIES,
     PRO_ACCESSORIES,
     VALID_SHAPES,
+    getDefaultNameForShape,
+    isDefaultShapeName,
     normalizeCharacter,
     mapYogiStateToPetState,
     buildCharacterSvg,

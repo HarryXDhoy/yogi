@@ -46,6 +46,7 @@
   let character = null;
   let step4Closed = false;
   let step4Timer = null;
+  let lastRenderedStep = null;
 
   function resolveLocale() {
     if (locale === 'en' || locale === 'ko') return locale;
@@ -340,6 +341,14 @@
     }
 
     const activeStep = showStep1 ? 1 : (showStep3 ? 3 : 4);
+    if (lastRenderedStep !== activeStep) {
+      lastRenderedStep = activeStep;
+      if (activeStep === 4) {
+        globalThis.YogiSoundEffects?.playConfettiCelebrate?.();
+      } else {
+        globalThis.YogiSoundEffects?.playGuideStep?.();
+      }
+    }
     const titleKey = activeStep === 1 ? 'guideStep1Title' : (activeStep === 3 ? 'guideStep3Title' : 'guideStep4Title');
     const bodyKey = activeStep === 1 ? 'guideStep1Body' : (activeStep === 3 ? 'guideStep3Body' : 'guideStep4Body');
 

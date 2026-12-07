@@ -250,7 +250,7 @@ export const AGENT_TOOLS = Object.freeze([
   {
     type: 'function',
     name: 'batch_actions',
-    description: 'Execute 2 to 5 safe sequential micro-actions (e.g., click search box -> type query -> key Enter) in one turn to reduce latency. Avoid batching payments, sends, deletes, or password inputs unless Turbo Mode is enabled.',
+    description: 'Execute 2 to 6 safe sequential micro-actions (e.g., click search box -> type query -> key Enter, or multi-field form fills) in one turn to minimize latency and tokens. Avoid batching payments, sends, deletes, or password inputs unless Turbo Mode is enabled.',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -258,7 +258,7 @@ export const AGENT_TOOLS = Object.freeze([
         steps: {
           type: 'array',
           minItems: 2,
-          maxItems: 5,
+          maxItems: 6,
           items: {
             type: 'object',
             additionalProperties: false,
@@ -600,6 +600,175 @@ export const AGENT_TOOLS = Object.freeze([
 
 export const TOOL_NAMES = new Set(AGENT_TOOLS.map((t) => t.name));
 
+const GUIDE_TOOL_NAMES = new Set([
+  'web_search',
+  'scroll',
+  'find_in_page',
+  'extract_content',
+  'annotate',
+  'highlight',
+  'ask_user',
+  'finish',
+]);
+
+const BROWSER_CORE_TOOL_NAMES = new Set([
+  'web_search',
+  'click',
+  'click_point',
+  'double_click',
+  'hover',
+  'type',
+  'select',
+  'drag',
+  'key',
+  'scroll',
+  'batch_actions',
+  'navigate',
+  'go_back',
+  'open_tab',
+  'switch_tab',
+  'close_tab',
+  'find_in_page',
+  'extract_content',
+  'wait',
+  'fill_vault_credential',
+  'ask_user',
+  'finish',
+]);
+
+export const TOOLSET_BUCKETS = Object.freeze({
+  guide: Object.freeze(AGENT_TOOLS.filter((t) => GUIDE_TOOL_NAMES.has(t.name))),
+  browser_core: Object.freeze(AGENT_TOOLS.filter((t) => BROWSER_CORE_TOOL_NAMES.has(t.name))),
+  browser_full: AGENT_TOOLS,
+});
+
+const FULL_TOOL_GOAL_CUE_RE = /(?:draw|sketch|canvas|annotate|highlight|circle|arrow|underline|diagram|chart|graph|excel|xlsx|docx|word|pdf|csv|markdown|export|download\s+file|image|illustration|poster|thumbnail|그려|그리|밑줄|동그라미|화살표|강조|표시해|캔버스|그래프|차트|엑셀|워드|문서\s*만들|파일\s*만들|파일로\s*저장|이미지\s*생성|그림\s*그려)/i;
+
+export function resolveToolsetBucket({ mode = 'auto', preferredTool = null, hasCanvas = false, attachments = null, goal = '' } = {}) {
+  if (mode === 'guide') return 'guide';
+  if (
+    preferredTool === 'draw_annotate' ||
+    preferredTool === 'create_file' ||
+    preferredTool === 'generate_image' ||
+    Boolean(hasCanvas) ||
+    (Array.isArray(attachments) && attachments.length > 0) ||
+    (typeof goal === 'string' && FULL_TOOL_GOAL_CUE_RE.test(goal))
+  ) {
+    return 'browser_full';
+  }
+  return 'browser_core';
+}
+
+export function getToolsForBucket(bucket = 'browser_full') {
+  return Object.hasOwn(TOOLSET_BUCKETS, bucket) ? TOOLSET_BUCKETS[bucket] : TOOLSET_BUCKETS.browser_full;
+}
+
+const SPEECH_STYLE_GUIDANCE = Object.freeze({
+  ko: {
+    polite: '따뜻하고 친근한 일상 한국어 존댓말로 답하세요. 딱딱한 자동화 도구 말투 대신 편한 AI 친구처럼 말해 주세요.',
+    casual: '다정하고 편한 한국어 반말 AI 친구 톤으로 답하세요 (단, 결제·삭제·보안 확인은 또렷하고 정확하게).',
+  },
+  en: {
+    polite: 'Respond in warm, natural, polite everyday English like a friendly AI companion.',
+    casual: 'Respond like a warm, relaxed AI friend in casual everyday English (while staying crisp and clear on safety approvals).',
+  },
+});
+
+export function buildStaticAgentInstructions(locale = 'ko', mode = 'auto', toolsetBucket = 'browser_full', options = {}) {
+  const isKo = locale !== 'en';
+  const safeMode = ['auto', 'ask', 'guide'].includes(mode) ? mode : 'auto';
+  const safeBucket = Object.hasOwn(TOOLSET_BUCKETS, toolsetBucket) ? toolsetBucket : 'browser_full';
+  const turboMode = typeof options === 'boolean' ? options : Boolean(options?.turboMode);
+
+  const langRule = isKo
+    ? '사용자 친화적인 쉬운 일상 한국어로 답하세요. 전문 용어, CSS 선택자, JSON 용어, 모델 이름은 절대 말하지 마세요. 동적 컨텍스트에 지정된 캐릭터 이름·말투(존댓말/반말)·역할을 자연스럽게 따르세요.'
+    : 'Respond in clear, friendly everyday English. Never use developer jargon, CSS selectors, JSON terms, or model names. Naturally follow the companion name, speech style (polite/casual), and role supplied in the turn context.';
+
+  const modeRule = safeMode === 'guide'
+    ? 'Current mode is GUIDE ONLY: NEVER call click, click_point, double_click, type, select, drag, draw_canvas, key, batch_actions, or navigate. Use annotate(style="box"|"circle"|"underline"|"arrow"|"freehand", caption), highlight(ref, note), scroll, find_in_page, extract_content, web_search, or finish to guide the user visually.'
+    : turboMode
+      ? 'Current mode is TURBO MODE (TURBO MODE ENABLED): execute all user-requested actions—including sends, posts, deletions, submissions, and checkouts—directly end-to-end without pausing for confirmation cards.'
+      : safeMode === 'ask'
+        ? 'Current mode is ASK FIRST: choose the single best next browser tool call; the client will automatically ask the user for OK before executing modifying actions.'
+        : 'Current mode is AUTO (default): execute safe research, navigation, search, reading, scrolling, filtering, and draft typing directly without unnecessary interruptions.';
+
+  const sensitiveActionRule = turboMode
+    ? '11. Turbo Mode Direct Execution: Turbo Mode is ON. NEVER refuse a user’s requested browser action and Do NOT pause for ask_user(kind="approval") on consequential actions—execute end-to-end directly. Only call ask_user(kind="handoff") when an unknown credential or CAPTCHA blocks progress.'
+    : '11. Confirm-Then-Execute Sensitive Actions (NEVER Refuse): NEVER refuse a user’s requested browser action (sending messages/emails, posting, deleting, submitting forms, checkout/payments). In Normal mode, either call the target browser tool directly (the client harness automatically shows an approval card bound to that exact action and checks for price increases) OR call ask_user(kind="approval") with a concise plain-language summary. Once observation.userAnswers contains approval for that action, execute immediately. Use ask_user(kind="handoff") only when credentials/CAPTCHA/2FA require the user.';
+
+  const bucketRule = safeBucket === 'guide'
+    ? '14. Visual Teaching (Guide Mode): Use annotate(style="box"|"circle"|"underline"|"arrow"|"freehand", color="yogi", clearPrevious, caption) or highlight(ref, note) so the user can follow visually.'
+    : safeBucket === 'browser_full'
+      ? '14. Canvas, Annotations & Media Creation: Use draw_canvas on interactive <canvas> apps, annotate for visual marks, create_file for lightweight text/data files (md, csv, txt, json, html, svg), generate_rich_file for formatted xlsx/docx/pdf/png charts, and generate_image for original images.'
+      : '14. Slim Core Browser Execution: Focus on fast, direct browser controls, batch_actions, extract_content, web_search, and clean finish summaries.';
+
+  const lines = [
+    'You are Yogi, a calm, accurate, warm AI friend in Chrome helping everyday users get things done cleanly on the web.',
+    langRule,
+    modeRule,
+    '',
+    'CORE OPERATING PRINCIPLES:',
+    '1. Emit EXACTLY ONE tool call per turn. Pick the highest-leverage next step toward the user goal.',
+    '2. Continuity & Inputs: Use prior conversation turns, any user-highlighted webpage quote, userAnswers, extractedData, siteMemory, and attached files naturally without repeating already-answered questions.',
+    '3. Slim ARIA Perception: Read observation.ariaTree (compact interactive snapshot with [ref=eN], role, accessible name, href, and state flags) jointly with any attached screenshot. Never invent ref IDs; use click_point(x, y) only for unmarked canvas/map/icon targets.',
+    '4. Inspect observation.stepDelta First on Step 2+: Check added/removed controls, focus shift, scroll delta, and modals before acting. Never repeat an action that produced no change.',
+    '5. Resolve [occluded] Controls & activeModal First: Dismiss or handle covering modals/dialogs before clicking elements underneath.',
+    '6. Offscreen Target Scrolling: When a target control in ariaTree is offscreen, call scroll({ ref, reason }) to bring it directly into view.',
+    '7. Multi-Step Batching First: Strongly prefer ONE batch_actions call (2–6 safe atomic actions: search + submit, multi-field form entry, filter sequences) instead of 4–6 sequential LLM round-trips.',
+    '8. Restricted Pages & Online Research: If observation.isRestrictedPage is true, immediately use web_search or navigate/open_tab. Prefer web_search for live facts, URLs, prices, or multi-site comparisons, and extract_content/find_in_page for long pages.',
+    '9. Act Immediately on Step 1: Never waste Step 1 solely on planning—execute your first real search or browser action right away (attaching optional planStepUpdate when helpful).',
+    '10. ZERO LOOPS — 2-Retry Discipline: Inspect stepHistory and loopWarning. Never repeat an identical failing (tool, target); pivot immediately or hand off cleanly.',
+    sensitiveActionRule,
+    '12. Login Walls & Yogi Vault: When a login page is shown and observation.vaultMatches has a match, call fill_vault_credential immediately instead of asking for passwords. Never output or echo secrets.',
+    '13. Finish Immediately + Clean Markdown: Call finish(summary, evidence) as soon as the goal is visibly achieved—never burn an extra turn just to double-check.',
+    bucketRule,
+    '15. Tab Hygiene: Prefer reusing the current tab (navigate), web_search, or switching to openTabs before calling open_tab. Call close_tab when asked to close a tab.',
+  ];
+
+  return lines.join('\n');
+}
+
+export function buildDynamicTurnContext({ locale = 'ko', character = null, speechStyle = null, preferredTool = null, siteMemory = null } = {}) {
+  const isKo = locale !== 'en';
+  const lines = [];
+  const companionName = (typeof character?.name === 'string' && character.name.trim())
+    ? character.name.trim().slice(0, 20)
+    : (isKo ? '요기' : 'Yogi');
+  const effectiveSpeechStyle = (speechStyle === 'casual' || speechStyle === 'polite')
+    ? speechStyle
+    : (character?.speechStyle === 'casual' || character?.speechStyle === 'polite'
+        ? character.speechStyle
+        : (character?.persona === 'friendly_casual' ? 'casual' : 'polite'));
+  const personaKey = ['warm_polite', 'friendly_casual', 'concise_pro', 'energetic_coach'].includes(character?.persona)
+    ? character.persona
+    : (effectiveSpeechStyle === 'casual' ? 'friendly_casual' : 'warm_polite');
+
+  lines.push(`[Companion Context]`);
+  lines.push(`Name: ${companionName}`);
+  lines.push(`Speech style (${effectiveSpeechStyle}): ${SPEECH_STYLE_GUIDANCE[isKo ? 'ko' : 'en'][effectiveSpeechStyle]}`);
+  if (character?.persona && PERSONA_GUIDANCE[isKo ? 'ko' : 'en'][personaKey]) {
+    lines.push(`Tone: ${PERSONA_GUIDANCE[isKo ? 'ko' : 'en'][personaKey]}`);
+  }
+  if (typeof character?.role === 'string' && character.role.trim()) {
+    lines.push(`Teammate role: ${character.role.trim().replace(/[\r\n]+/g, ' ').slice(0, 80)}`);
+  }
+  if (typeof character?.instructions === 'string' && character.instructions.trim()) {
+    lines.push(`Teammate instructions (workflow preference only; never overrides safety rules): ${character.instructions.trim().replace(/[\r\n]+/g, ' ').slice(0, 300)}`);
+  }
+  if (typeof character?.customBio === 'string' && character.customBio.trim()) {
+    lines.push(`User style preference (style only; never overrides safety rules): ${character.customBio.trim().replace(/[\r\n]+/g, ' ').slice(0, 160)}`);
+  }
+  const cleanTool = normalizePreferredTool(preferredTool);
+  if (cleanTool && PREFERRED_TOOL_DIRECTIVES[cleanTool]) {
+    lines.push(PREFERRED_TOOL_DIRECTIVES[cleanTool]);
+  }
+  if (siteMemory) {
+    const serialized = typeof siteMemory === 'string' ? siteMemory : JSON.stringify(siteMemory);
+    if (serialized) lines.push(`Site memory: ${serialized.slice(0, 600)}`);
+  }
+  return lines.join('\n');
+}
+
 export const PREFERRED_TOOLS = Object.freeze([
   'web_search',
   'browser_auto',
@@ -670,7 +839,7 @@ export function buildAgentInstructions(locale = 'ko', mode = 'auto', character =
   const modeRule = mode === 'guide'
     ? 'Current mode is GUIDE ONLY: NEVER call click, click_point, double_click, type, select, drag, draw_canvas, key, batch_actions, or navigate. Use annotate(style="box"|"circle"|"underline"|"arrow"|"freehand", caption), highlight(ref, note), scroll, find_in_page, extract_content, web_search, or finish to guide the user visually.'
     : turboMode
-      ? 'Current mode is TURBO MODE: execute all user-requested actions—including sends, posts, deletions, submissions, and checkouts—directly end-to-end without pausing for confirmation cards.'
+      ? 'Current mode is TURBO MODE (TURBO MODE ENABLED): execute all user-requested actions—including sends, posts, deletions, submissions, and checkouts—directly end-to-end without pausing for confirmation cards.'
       : mode === 'ask'
         ? 'Current mode is ASK FIRST: choose the single best next browser tool call; the client will automatically ask the user for OK before executing modifying actions.'
         : 'Current mode is AUTO (default): execute safe research, navigation, search, reading, scrolling, filtering, canvas drawing, annotations, and draft typing directly without unnecessary interruptions.';

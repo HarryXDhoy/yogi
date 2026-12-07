@@ -1,0 +1,749 @@
+<!doctype html>
+<html lang="ko" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>요기 도움말 · 자주 묻는 질문</title>
+  <meta name="description" content="요기 시작하기, 실시간 음성, 반말·존댓말, 브라우저 작업, 주간 사용량과 요금제, 비밀번호 금고 보안까지 쉬운 말로 바로 찾아보세요.">
+  <meta property="og:title" content="요기 도움말 · 자주 묻는 질문">
+  <meta property="og:description" content="요기 사용법, 음성 대화, 요금제, 보안에 대해 자주 묻는 질문을 검색해 보세요.">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="ko_KR">
+  <link rel="icon" type="image/png" href="assets/logo.png">
+  <link rel="stylesheet" href="site.css">
+  <script>
+    (() => {
+      const root = document.documentElement;
+      try {
+        const savedTheme = localStorage.getItem('yogi.theme');
+        if (savedTheme === 'dark' || savedTheme === 'light') root.dataset.theme = savedTheme;
+      } catch {}
+      let lang = 'ko';
+      try {
+        const q = new URLSearchParams(location.search).get('lang');
+        if (q === 'en' || q === 'ko') {
+          lang = q;
+          try { localStorage.setItem('yogi.language', lang); } catch {}
+        } else {
+          const savedLang = localStorage.getItem('yogi.language');
+          if (savedLang === 'en' || savedLang === 'ko') {
+            lang = savedLang;
+          } else {
+            const navLang = (Array.isArray(navigator.languages) && navigator.languages[0]) || navigator.language || '';
+            if (navLang && !String(navLang).toLowerCase().startsWith('ko')) lang = 'en';
+          }
+        }
+      } catch {}
+      root.lang = lang;
+    })();
+  </script>
+  <style>
+    html[lang="ko"] [data-lang="en"],
+    html[lang="en"] [data-lang="ko"] {
+      display: none !important;
+    }
+
+    .doc-mobile-nav {
+      display: none;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin: 0 0 24px;
+    }
+
+    .doc-mobile-nav a {
+      display: inline-flex;
+      align-items: center;
+      height: 32px;
+      padding: 0 11px;
+      border-radius: var(--radius-pill);
+      border: 1px solid var(--border);
+      background: var(--bg-card);
+      color: var(--ink-muted);
+      font-size: 12.5px;
+      font-weight: 600;
+    }
+
+    .doc-mobile-nav a[aria-current="page"] {
+      background: var(--btn-bg);
+      color: var(--btn-fg);
+      border-color: transparent;
+    }
+
+    .help-meta-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin: -10px 0 16px;
+      font-size: 13px;
+      color: var(--ink-muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .qa-item[hidden] {
+      display: none;
+    }
+
+    .qa-answer p {
+      margin: 0 0 10px;
+    }
+
+    .qa-answer p:last-child {
+      margin-bottom: 0;
+    }
+
+    .qa-cat-tag {
+      display: inline-block;
+      margin-top: 8px;
+      padding: 2px 9px;
+      border-radius: var(--radius-pill);
+      background: var(--bg-subtle);
+      border: 1px solid var(--border);
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--ink-muted);
+    }
+
+    .help-empty {
+      text-align: center;
+      padding: 40px 20px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-card);
+      background: var(--bg-subtle);
+    }
+
+    .help-empty[hidden] {
+      display: none;
+    }
+
+    .help-empty p {
+      margin: 0 0 16px;
+      color: var(--ink-muted);
+      font-size: 15px;
+    }
+
+    .help-empty-actions {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 10px;
+    }
+
+    .doc-cta-card {
+      margin-top: 44px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    .doc-cta-copy h2 {
+      margin: 0 0 4px;
+      font-size: 18px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+
+    .doc-cta-copy p {
+      margin: 0;
+      font-size: 14px;
+      color: var(--ink-muted);
+    }
+
+    .doc-cta-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .doc-link {
+      color: var(--ink);
+      text-decoration: underline;
+      text-underline-offset: 3px;
+      text-decoration-color: var(--border-strong);
+    }
+
+    .doc-link:hover {
+      text-decoration-color: var(--ink);
+    }
+
+    .num-tabular {
+      font-variant-numeric: tabular-nums;
+    }
+
+    @media (max-width: 720px) {
+      .doc-mobile-nav {
+        display: flex;
+      }
+      .help-cat-btn {
+        min-height: 40px;
+        padding: 0 15px;
+      }
+    }
+
+    @media (max-width: 420px) {
+      .site-nav {
+        padding: 10px 12px;
+        gap: 6px;
+      }
+      .site-nav-tools {
+        gap: 6px;
+      }
+      .site-nav-tools .pill-btn {
+        padding: 0 11px;
+        font-size: 12.5px;
+      }
+      .lang-toggle {
+        padding: 0 9px;
+        font-size: 12px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="site-nav-wrap">
+    <header class="site-nav">
+      <a class="site-brand" href="/">
+        <svg class="yogi-brand-mark" width="22" height="22" viewBox="0 0 28 28" fill="none" role="img" aria-label="Yogi">
+          <path d="M5.8 5.2C4.9 4.8 4.1 5.6 4.5 6.5L10.3 22.8C10.8 24.0 12.5 24.1 13.2 22.9L16.1 17.4C16.5 16.7 17.1 16.1 17.9 15.8L23.4 13.1C24.6 12.5 24.5 10.8 23.3 10.3L5.8 5.2Z" stroke="currentColor" stroke-width="2.7" stroke-linejoin="round"/>
+          <circle cx="12.2" cy="12.1" r="1.45" fill="currentColor"/>
+        </svg>
+        <span>Yogi</span>
+      </a>
+      <nav class="site-nav-links" aria-label="Primary navigation">
+        <a class="site-nav-link" href="/"><span data-lang="ko">홈</span><span data-lang="en">Home</span></a>
+        <a class="site-nav-link" href="/privacy"><span data-lang="ko">보안</span><span data-lang="en">Privacy</span></a>
+        <a class="site-nav-link" href="/help" aria-current="page"><span data-lang="ko">도움말</span><span data-lang="en">Help</span></a>
+        <a class="site-nav-link" href="/docs"><span data-lang="ko">기술 문서</span><span data-lang="en">Docs</span></a>
+        <a class="site-nav-link" href="/terms"><span data-lang="ko">이용약관</span><span data-lang="en">Terms</span></a>
+      </nav>
+      <div class="site-nav-tools">
+        <button type="button" class="lang-toggle" id="langToggle">English</button>
+        <button type="button" class="icon-toggle" id="themeToggle" aria-label="테마 전환" data-aria-ko="테마 전환" data-aria-en="Toggle theme" title="테마 전환">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l1.41 1.41"/></svg>
+        </button>
+        <a class="pill-btn pill-btn-primary" href="https://chromewebstore.google.com/detail/klhgppkgfeldolidgodhgfnchoakdbol" target="_blank" rel="noopener noreferrer">
+          <span data-lang="ko">Chrome에 추가</span>
+          <span data-lang="en">Add to Chrome</span>
+        </a>
+      </div>
+    </header>
+  </div>
+
+  <main class="doc-container">
+    <nav class="doc-mobile-nav" aria-label="Documentation links">
+      <a href="/"><span data-lang="ko">홈</span><span data-lang="en">Home</span></a>
+      <a href="/privacy"><span data-lang="ko">보안</span><span data-lang="en">Privacy</span></a>
+      <a href="/help" aria-current="page"><span data-lang="ko">도움말</span><span data-lang="en">Help</span></a>
+      <a href="/docs"><span data-lang="ko">기술 문서</span><span data-lang="en">Docs</span></a>
+      <a href="/terms"><span data-lang="ko">이용약관</span><span data-lang="en">Terms</span></a>
+    </nav>
+
+    <div class="doc-kicker">
+      <span data-lang="ko">도움말 · 자주 묻는 질문</span>
+      <span data-lang="en">Help Center · Frequently Asked Questions</span>
+    </div>
+
+    <h1 class="doc-h1">
+      <span data-lang="ko">무엇이 궁금하세요?</span>
+      <span data-lang="en">How can we help?</span>
+    </h1>
+    <p class="doc-lead">
+      <span data-lang="ko">설치부터 실시간 음성, 브라우저 작업, 요금제, 비밀번호 금고까지 쉬운 말로 바로 찾아보세요.</span>
+      <span data-lang="en">Plain, quick answers on getting started, live voice, browser tasks, plans, and keeping your passwords safe.</span>
+    </p>
+
+    <!-- Live Search Input -->
+    <div class="help-search-wrap">
+      <input
+        type="search"
+        id="helpSearchInput"
+        class="help-search-input"
+        autocomplete="off"
+        placeholder="궁금한 내용을 검색해 보세요 (예: 음성, 반말, 요금, 금고)"
+        data-placeholder-ko="궁금한 내용을 검색해 보세요 (예: 음성, 반말, 요금, 금고)"
+        data-placeholder-en="Search help topics (e.g., voice, plans, vault, shortcuts)"
+        aria-label="도움말 검색"
+        data-aria-ko="도움말 검색"
+        data-aria-en="Search help questions"
+      >
+    </div>
+
+    <!-- Category Filter Pills -->
+    <div class="help-cat-pills" role="group" aria-label="카테고리 필터" data-aria-ko="카테고리 필터" data-aria-en="Category filter">
+      <button type="button" class="help-cat-btn" data-cat="all" aria-pressed="true">
+        <span data-lang="ko">전체</span>
+        <span data-lang="en">All</span>
+      </button>
+      <button type="button" class="help-cat-btn" data-cat="start" aria-pressed="false">
+        <span data-lang="ko">시작하기</span>
+        <span data-lang="en">Getting Started</span>
+      </button>
+      <button type="button" class="help-cat-btn" data-cat="chat" aria-pressed="false">
+        <span data-lang="ko">채팅과 음성</span>
+        <span data-lang="en">Chat &amp; Voice</span>
+      </button>
+      <button type="button" class="help-cat-btn" data-cat="tasks" aria-pressed="false">
+        <span data-lang="ko">브라우저 작업</span>
+        <span data-lang="en">Browser Tasks</span>
+      </button>
+      <button type="button" class="help-cat-btn" data-cat="billing" aria-pressed="false">
+        <span data-lang="ko">사용량과 요금제</span>
+        <span data-lang="en">Usage &amp; Plans</span>
+      </button>
+      <button type="button" class="help-cat-btn" data-cat="security" aria-pressed="false">
+        <span data-lang="ko">보안과 금고</span>
+        <span data-lang="en">Security &amp; Vault</span>
+      </button>
+    </div>
+
+    <div class="help-meta-row">
+      <span id="helpCount" aria-live="polite"></span>
+    </div>
+
+    <!-- 20 Plain-Language Q&A Accordions -->
+    <div class="qa-list" id="qaList">
+      <!-- Getting Started (4) -->
+      <details class="qa-item" data-cat="start" data-keywords-ko="설치 시작 사이드 패널 코너 아이콘 로그인 단축키" data-keywords-en="install start side panel corner icon google sign in shortcut">
+        <summary>
+          <span data-lang="ko">Chrome에 설치한 뒤 바로 어떻게 쓰나요?</span>
+          <span data-lang="en">How do I start right after installing Yogi in Chrome?</span>
+        </summary>
+        <div class="qa-answer">
+          <p data-lang="ko">Chrome 웹 스토어에서 요기를 추가하면 평소 보는 웹사이트 오른쪽 아래에 요기 코너 아이콘이 바로 나타나요. 아이콘을 누르거나 크롬 상단 툴바의 요기 버튼(단축키 <span class="inline-code">Alt+Shift+Y</span>)을 눌러 사이드 패널을 열고, Google로 한 번만 로그인하면 바로 채팅이나 실시간 음성으로 아무 일이나 부탁할 수 있어요.</p>
+          <p data-lang="en">Once you add Yogi from the Chrome Web Store, a small Yogi corner icon appears on regular websites right away. Click it—or use the toolbar icon or <span class="inline-code">Alt+Shift+Y</span>—to open the side panel, sign in with Google in one click, and ask Yogi to help by text or voice.</p>
+        </div>
+      </details>
+
+      <details class="qa-item" data-cat="start" data-keywords-ko="새 탭 페이지 변경 기본 화면 유지" data-keywords-en="new tab page override unchanged chrome default">
+        <summary>
+          <span data-lang="ko">요기를 설치하면 내 크롬 새 탭 페이지가 바뀌나요?</span>
+          <span data-lang="en">Does installing Yogi change my Chrome New Tab page?</span>
+        </summary>
+        <div class="qa-answer">
+          <p data-lang="ko">아니요, 전혀 바뀌지 않아요. 원래 쓰시던 Chrome 기본 새 탭과 북마크는 그대로 유지됩니다. 요기는 사이드 패널과 일반 웹사이트의 코너 아이콘으로만 조용히 자리 잡으며, 원하시면 설정에서 코너 아이콘도 숨길 수 있어요.</p>
+          <p data-lang="en">No—your Chrome New Tab page stays completely untouched. Yogi only appears in the Chrome side panel and as a subtle corner icon on normal websites, which you can hide anytime in Settings.</p>
+        </div>
+      </details>
+
+      <details class="qa-item" data-cat="start" data-keywords-ko="캐릭터 친구 6종 요기 여기 거기 저기 조기 어디 이름 변경 커스텀 펫" data-keywords-en="characters friends six yogi yeogi geogi jeogi jogi eodi rename custom pet avatar">
+        <summary>
+          <span data-lang="ko">6가지 친구(요기·여기·거기·저기·조기·어디)와 이름 바꾸기는 어떻게 하나요?</span>
+          <span data-lang="en">How do the 6 Yogi friends and custom names work?</span>
+        </summary>
+        <div class="qa-answer">
+          <p data-lang="ko">설정 또는 캐릭터 스튜디오에서 <strong>요기·여기·거기·저기·조기·어디</strong> 6가지 부드러운 클레이 친구 중 마음에 드는 모양과 색을 고를 수 있어요. 모양을 바꾸면 각 친구의 기본 이름이 자동으로 제안되고, 이름 칸을 눌러 내가 원하는 어떤 이름(최대 20자)으로든 언제든 바꿀 수 있습니다. Pro·Max에서는 나만의 이미지나 펫을 직접 올릴 수도 있어요.</p>
+          <p data-lang="en">In Settings or Character Studio, you can choose among 6 matte-clay friends—<strong>Yogi, Yeogi, Geogi, Jeogi, Jogi, and Eodi</strong>. Switching shapes previews that friend's default name automatically, and you can type any custom name (up to 20 characters) anytime. Pro and Max users can also upload their own custom pet image.</p>
+        </div>
+      </details>
+
+      <details class="qa-item" data-cat="start" data-keywords-ko="환영 보너스 첫 작업 무료 크레딧 300 축하 꽃가루" data-keywords-en="welcome bonus first task free credits 300 confetti onboarding">
+        <summary>
+          <span data-lang="ko">첫 작업 환영 보너스는 어떻게 받나요?</span>
+          <span data-lang="en">How do I get the first-task welcome bonus?</span>
+        </summary>
+        <div class="qa-answer">
+          <p data-lang="ko">로그인 후 채팅, 실시간 음성, 안내만 모드 중 무엇으로든 첫 번째 작업을 한 번 끝내면 축하 효과와 함께 <strong>환영 보너스(<span class="num-tabular">+300</span> 크레딧)</strong>가 계정에 자동으로 1회 적립돼요. 카드 등록 없이 바로 쓸 수 있고, 남은 크레딧은 기간 제한 없이 이월됩니다.</p>
+          <p data-lang="en">After signing in, finish your very first task—whether by text chat, live voice, or Guide-Only mode—and Yogi celebrates with confetti and automatically adds a one-time <strong>welcome bonus (<span class="num-tabular">+300</span> credits)</strong> to your account. No card is needed, and bonus credits never expire.</p>
+        </div>
+      </details>
+
+      <!-- Chat & Voice (5) -->
+      <details class="qa-item" data-cat="chat" data-keywords-ko="실시간 음성 통화 빈 입력창 마이크 바로 시작 단축키" data-keywords-en="live voice empty input start call mic shortcut">
+        <summary>
+          <span data-lang="ko">빈 입력창에서 실시간 음성을 바로 시작할 수 있나요?</span>
+          <span data-lang="en">Can I start a live voice call straight from an empty input box?</span>
+        </summary>
+        <div class="qa-answer">
+          <p data-lang="ko">네! 입력창이 비어 있을 때는 오른쪽 메인 버튼이 실시간 음성 버튼으로 보여서 한 번만 누르면 바로 대화가 시작돼요(단축키 <span class="inline-code">Alt+Shift+V</span>). 글자를 입력하거나 파일을 첨부하는 순간 자연스럽게 전송 버튼으로 바뀝니다.</p>
+          <p data-lang="en">Yes! Whenever the chat input is empty, the main button on the right becomes the Live Voice button—just tap it once (or press <span class="inline-code">Alt+Shift+V</span>) to start talking. The moment you type a message or attach a file, it smoothly turns into the Send button.</p>
+        </div>
+      </details>
+
+      <details class="qa-item" data-cat="chat" data-keywords-ko="통화 배너 접기 최소화 음성 채팅 함께 보기 녹음" data-keywords-en="collapse voice banner minimize call pill transcript recording">
+        <summary>
+          <span data-lang="ko">음성 통화 중에도 배너를 접고 채팅 화면을 볼 수 있나요?</span>
+          <span data-lang="en">Can I collapse the voice call banner while viewing chat?</span>
+        </summary>
+        <div class="qa-answer">
+          <p data-lang="ko">물론이에요. 상단 통화 배너의 접기 버튼을 누르면 작은 알약 모양으로 깔끔하게 접혀서, 통화를 유지한 채로 채팅 내역을 보거나 라이브 브라우저 카드를 확인할 수 있어요. 음성으로 나눈 대화 내용은 같은 채팅창에 글로 이어지며, 음성 녹음 파일은 저장하지 않습니다.</p>
+          <p data-lang="en">Yes! Tap the minimize button on the top call banner to shrink it into a compact floating pill while keeping your call active—so you can scroll your chat or watch live browser cards in the exact same thread. Voice transcripts appear inline in chat, and raw audio is never stored.</p>
+        </div>
+      </details>
+
+      <details class="qa-item" data-cat="chat" data-keywords-ko="안내만 모드 guide only 실시간 음성 화면 표시 동그라미" data-keywords-en="guide only mode live voice highlight show me without clicking">
+        <summary>
+          <span data-lang="ko">안내만(Guide-Only) 모드에서도 실시간 음성을 쓸 수 있나요?</span>
+          <span data-lang="en">Does live voice work in Guide-Only mode too?</span>
+        </summary>
+        <div class="qa-answer">
+          <p data-lang="ko">네, 자동 모드와 안내만 모드 모두에서 똑같이 실시간 음성을 쓸 수 있어요. 안내만 모드에서는 요기가 대신 클릭하지 않고, 말로 설명하면서 현재 웹페이지 위에서 어디를 누르면 되는지 부드러운 표시로 짚어줍니다.</p>
+          <p data-lang="en">Yes—live voice works identically in both Auto mode and Guide-Only mode. In Guide-Only mode, Yogi talks with you live and gently highlights where to click on the webpage without ever clicking on your behalf.</p>
+        </div>
+      </details>
+
+      <details class="qa-item" data-cat="chat" data-keywords-ko="반말 존댓말 말투 변경 설정 채팅" data-keywords-en="casual polite speech style tone switch chat settings">
+        <summary>
+          <span data-lang="ko">채팅 도중에 반말과 존댓말을 바꿀 수 있나요?</span>
+          <span data-lang="en">Can I switch between casual and polite speech during chat?</span>
+        </summary>
+        <div class="qa-answer">
+          <p data-lang="ko">네! 대화 중에 “반말로 말해줘” 또는 “존댓말로 바꿔줘”라고 말하면 바로 맞춰서 대답해요. 설정의 <strong>말투</strong> 메뉴에서도 미리보기 말풍선을 보며 존댓말·반말을 언제든 바꿀 수 있습니다.</p>
+          <p data-lang="en">Yes! Just say it right in chat (like “speak casually” or “반말로 말해줘” / “존댓말로 해줘”), and Yogi switches right away. You can also toggle Speech Style anytime in Settings with a live bubble preview.</p>
+        </div>
+      </details>
+
+      <details class="qa-item" data-cat="chat" data-keywords-ko="말풍선 색상 효과음 소리 끄기 음소거 테마" data-keywords-en="bubble color sound effects mute audio chime theme">
+        <summary>
+          <span data-lang="ko">말풍선 색상을 바꾸거나 효과음을 끌 수 있나요?</span>
+          <span data-lang="en">How do I change chat bubble colors or turn off sound effects?</span>
+        </summary>
+        <div class="qa-answer">
+          <p data-lang="ko">설정에서 내 말풍선 색상을 기본·블랙·크림·라벤더·틸 5가지 중에서 고를 수 있어요. 또 요기의 가벼운 효과음은 온보딩, 첫 사용 안내, 작업 완료 축하 순간에만 조용히 울리며, 설정의 <strong>효과음</strong> 스위치로 언제든 끌 수 있습니다.</p>
+          <p data-lang="en">In Settings, choose from 5 user bubble colors (Default, Black, Cream, Lavender, and Teal). Subtle sound chimes only play during onboarding, first-use guide steps, and task-completion confetti—and you can mute them anytime with the <strong>Sound effects</strong> toggle in Settings.</p>
+        </div>
+      </details>
+
+      <!-- Browser Tasks (3) -->
+      <details class="qa-item" data-cat="tasks" data-keywords-ko="단순 검색 1줄 진행 브라우저 조작 라이브 카드 탭 그룹 자동 정리" data-keywords-en="simple search single line live browser card tab group cleanup">
+        <summary>
+          <span data-lang="ko">단순 검색과 브라우저 조작은 화면에 어떻게 다르게 보이나요?</span>
+          <span data-lang="en">How do simple searches look different from browser tasks?</span>
+        </summary>
+        <div class="qa-answer">
+          <p data-lang="ko">가벼운 질문이나 웹 검색은 내 메시지 아래에 <strong>1줄 진행 표시</strong>(예: “정보 확인 중 · 12초 &gt;”)만 조용히 나타나며, 크롬 탭 그룹을 만들지 않아요. 눌러서 살펴본 출처를 확인할 수 있습니다. 반대로 요기가 직접 페이지를 열고 클릭·입력할 때는 실시간 화면 미리보기가 담긴 <strong>라이브 브라우저 카드</strong>로 전환되고, 임시로 연 탭은 크롬 탭 그룹으로 깔끔하게 묶었다가 작업이 끝나면 자동으로 정리해요.</p>
+          <p data-lang="en">Quick answers and web searches show a quiet <strong>single-line progress row</strong> (like “Checking details · 12s &gt;”) that you can click to view sources, without creating Chrome tab groups. When Yogi actively clicks, types, or opens pages, it displays a <strong>Live Browser Card</strong> with a live preview and groups temporary tabs neatly—cleaning them up automatically once the task finishes.</p>
+        </div>
+      </details>
+
+      <details class="qa-item" data-cat="tasks" data-keywords-ko="직접 하기 멈추기 중지 Esc 일시정지 다 했어요 이어하기" data-keywords-en="take over stop pause esc handoff i am done resume">
+        <summary>
+          <span data-lang="ko">작업하는 중에 직접 조작하거나 바로 멈출 수 있나요?</span>
+          <span data-lang="en">How do I take over or stop Yogi while it is working?</span>
+        </summary>
+        <div class="qa-answer">
+          <p data-lang="ko">언제든 바로 멈출 수 있어요. 키보드 <span class="inline-code">Esc</span> 키를 누르거나, 라이브 브라우저 카드에서 <strong>직접 하기</strong>를 누르거나, 해당 웹페이지에서 직접 클릭·입력하면 요기가 즉시 멈춥니다. 보안 인증이나 본인 확인처럼 직접 해야 하는 단계를 끝낸 뒤 <strong>다 했어요</strong>를 누르면 이어서 작업해요.</p>
+          <p data-lang="en">You can stop Yogi at any instant—press <span class="inline-code">Esc</span>, click <strong>Take Over</strong> on the browser card, or interact with the webpage directly. After you finish a manual step like a CAPTCHA or bank check, tap <strong>I'm done</strong> and Yogi picks up cleanly from the updated page.</p>
+        </div>
+      </details>
+
+      <details class="qa-item" data-cat="tasks" data-keywords-ko="기억 수정 삭제 메모 초기화 설정" data-keywords-en="memory edit delete clear notes settings">
+        <summary>
+          <span data-lang="ko">요기가 기억해 둔 내용을 보거나 수정·삭제할 수 있나요?</span>
+          <span data-lang="en">Can I inspect, edit, or delete Yogi's saved memories?</span>
+        </summary>
+        <div class="qa-answer">
+          <p data-lang="ko">네! 설정 → <strong>기억</strong> 화면에서 요기가 내 크롬에 기억해 둔 취향이나 사이트 메모를 모두 확인할 수 있어요. 각 항목을 바로 고치거나 개별 삭제할 수 있고, <strong>모두 지우기</strong>로 한 번에 비울 수도 있습니다.</p>
+          <p data-lang="en">Yes! Open Settings → <strong>Memory</strong> to view every preference and site note saved locally on your Chrome. You can edit any item inline, remove individual notes, or wipe everything in one click with <strong>Clear all</strong>.</p>
+        </div>
+      </details>
+
+      <!-- Usage & Plans (4) -->
+      <details class="qa-item" data-cat="billing" data-keywords-ko="주간 사용량 퍼센트 초기화 언제 확인 설정" data-keywords-en="weekly usage percentage reset when settings">
+        <summary>
+          <span data-lang="ko">주간 사용량(%)은 어디서 보고 언제 초기화되나요?</span>
+          <span data-lang="en">Where do I check my weekly usage percentage, and when does it reset?</span>
+        </summary>
+        <div class="qa-answer">
+          <p data-lang="ko">채팅창에 집중하실 수 있도록 사이드 패널 상단에는 복잡한 숫자나 게이지를 두지 않았어요. 설정 맨 위 카드에서 현재 플랜, <strong>주간 사용량(%)</strong>, 그리고 정확한 다음 초기화 날짜·시간(7일 주기)을 한눈에 보실 수 있습니다.</p>
+          <p data-lang="en">To keep chat calm and uncluttered, there are no noisy counters in the side panel header. Instead, the top card in Settings shows your current plan, a single <strong>weekly usage percentage</strong>, and the exact date and time your 7-day window resets.</p>
+        </div>
+      </details>
+
+      <details class="qa-item" data-cat="billing" data-keywords-ko="자동 초과 요금 추가 과금 100% 한도 멈춤" data-keywords-en="overage charges extra fees 100 percent limit pause">
+        <summary>
+          <span data-lang="ko">사용량이 100%가 되면 자동으로 추가 요금이 결제되나요?</span>
+          <span data-lang="en">Will I ever be billed automatically for overages if I reach 100%?</span>
+        </summary>
+        <div class="qa-answer">
+          <p data-lang="ko">절대 아닙니다. 요기는 <strong>자동 초과 요금 없음</strong>을 원칙으로 해요. 주간 또는 이용권 한도에 도달하면 추가 과금 없이 깔끔하게 멈추며, 다음 초기화 시간까지 기다리시거나 원할 때만 1회성 추가 크레딧 팩이나 플랜 업그레이드를 선택하실 수 있습니다.</p>
+          <p data-lang="en">Never. Yogi enforces a strict <strong>zero-overage guarantee</strong>. When you hit your weekly or plan limit, Yogi pauses cleanly without charging a cent extra. You can simply wait for the reset time or optionally add a one-time credit pack.</p>
+        </div>
+      </details>
+
+      <details class="qa-item" data-cat="billing" data-keywords-ko="월간 연간 2개월 무료 17% 할인 요금제 가격 Pro Max 환불 해지" data-keywords-en="monthly annual 2 months free 17 off pricing pro max cancel refund">
+        <summary>
+          <span data-lang="ko">월간과 연간 요금제(2개월 무료 · 17% 할인)는 어떻게 전환하나요?</span>
+          <span data-lang="en">How do Monthly and Annual billing (2 months free · 17% off) work?</span>
+        </summary>
+        <div class="qa-answer">
+          <p data-lang="ko">모든 요금 화면은 부담 없는 <strong>월간 결제</strong>(<span class="num-tabular">Pro ₩9,900/월 · $7.99/mo</span>, <span class="num-tabular">Max ₩19,900/월 · $15.99/mo</span>)가 기본으로 선택되어 있어요. 길게 쓰실 계획이라면 연간 스위치로 전환해 <strong>2개월 무료(17% 할인:</strong> <span class="num-tabular">Pro ₩99,000/년 · $79.90/yr</span>, <span class="num-tabular">Max ₩199,000/년 · $159.90/yr</span>) 혜택을 받으실 수 있습니다. 구독 변경과 해지는 설정에서 언제든 가능해요.</p>
+          <p data-lang="en">Every pricing view defaults to flexible <strong>Monthly billing</strong> (<span class="num-tabular">Pro $7.99/mo · ₩9,900/mo</span>, <span class="num-tabular">Max $15.99/mo · ₩19,900/mo</span>). Switch to Annual anytime for <strong>2 months free (17% off:</strong> <span class="num-tabular">Pro $79.90/yr · ₩99,000/yr</span>, <span class="num-tabular">Max $159.90/yr · ₩199,000/yr</span>). You can switch or cancel anytime from Settings.</p>
+        </div>
+      </details>
+
+      <details class="qa-item" data-cat="billing" data-keywords-ko="추가 크레딧 팩 이월 친구 초대 보너스 추천 리퍼럴" data-keywords-en="extra credit pack rollover referral friend invite bonus">
+        <summary>
+          <span data-lang="ko">추가 크레딧 팩과 친구 초대 보너스는 다음 달로 이월되나요?</span>
+          <span data-lang="en">Do Extra Credit Packs and friend referral bonuses roll over?</span>
+        </summary>
+        <div class="qa-answer">
+          <p data-lang="ko">네, 모두 유효기간 없이 그대로 이월돼요! 필요할 때 충전한 1회성 <strong>추가 크레딧 팩</strong>, <strong>첫 작업 환영 보너스</strong>, 그리고 내 초대 링크로 유료 구독을 시작한 친구 1명당 드리는 <strong>친구 초대 보너스(Pro 1달치 크레딧)</strong>는 사라지지 않고 주간 한도를 다 썼을 때 자동으로 이어서 사용됩니다.</p>
+          <p data-lang="en">Yes—they never expire and automatically roll over! One-time <strong>Extra Credit Packs</strong>, your <strong>first-task welcome bonus</strong>, and <strong>Friend Invite rewards</strong> (equivalent to 1 month of Pro credits per friend who starts a paid plan) stay in your account and kick in automatically whenever you need extra headroom.</p>
+        </div>
+      </details>
+
+      <!-- Security & Vault (4) -->
+      <details class="qa-item" data-cat="security" data-keywords-ko="비밀번호 금고 로컬 보관 암호화 서버 전송 안함" data-keywords-en="password vault local storage encrypted never leaves device">
+        <summary>
+          <span data-lang="ko">금고에 저장한 비밀번호는 어디에 보관되나요?</span>
+          <span data-lang="en">Where are my Vault passwords stored?</span>
+        </summary>
+        <div class="qa-answer">
+          <p data-lang="ko">비밀번호 금고에 저장한 로그인 정보는 내 컴퓨터의 크롬 안에서만 잠겨 보관돼요. 요기 서버나 AI(OpenAI)로 절대 전송되지 않고, 채팅 기록에도 남지 않아요. 또 저장된 원래 사이트 주소가 정확히 일치할 때만 자동 입력됩니다.</p>
+          <p data-lang="en">Every login you save in Yogi Vault stays encrypted strictly inside your Chrome on your own device. Passwords are never sent to Yogi's servers, OpenAI, or chat history, and can only autofill on the exact website they belong to.</p>
+        </div>
+      </details>
+
+      <details class="qa-item" data-cat="security" data-keywords-ko="비밀번호 보일 때 스크린샷 화면 캡처 차단 보호" data-keywords-en="password visible screenshot capture blocked privacy protection">
+        <summary>
+          <span data-lang="ko">화면에 비밀번호가 보일 때 요기가 스크린샷을 찍나요?</span>
+          <span data-lang="en">Does Yogi take screenshots when a password is visible on screen?</span>
+        </summary>
+        <div class="qa-answer">
+          <p data-lang="ko">아니요, 자동으로 차단됩니다. 요기가 금고 비밀번호를 입력하는 순간이나 웹페이지 입력칸에 비밀번호가 눈 모양 버튼 등으로 그대로 표시되어 있을 때는, AI 분석용 화면 촬영과 브라우저 카드 미리보기 캡처를 모두 자동으로 막아요.</p>
+          <p data-lang="en">Never. Whenever Yogi is actively filling a saved password—or if a revealed password is visible in a text input on the page—Yogi automatically blocks all screenshots for both AI vision and live browser card previews.</p>
+        </div>
+      </details>
+
+      <details class="qa-item" data-cat="security" data-keywords-ko="사용 기록 확인 금고 자동 잠금 즉시 잠금 설정 1일 7일 14일 30일" data-keywords-en="activity access log auto lock instant lock 1 7 14 30 days">
+        <summary>
+          <span data-lang="ko">요기의 사용 기록을 보거나 금고를 바로 잠글 수 있나요?</span>
+          <span data-lang="en">How do I view my activity log or lock the Vault?</span>
+        </summary>
+        <div class="qa-answer">
+          <p data-lang="ko">설정 → <strong>보안 및 사용 기록</strong>에서 최근 7일 요약(읽음·입력·전송·삭제)과 날짜별 상세 내역을 바로 확인하고 지울 수 있어요. 같은 화면에서 <strong>금고 접근 유지 기간</strong>(1일·7일·14일·30일, 기본 7일)을 고르거나 <strong>지금 금고 잠그기</strong> 버튼으로 한 번에 자동 입력을 잠글 수 있습니다.</p>
+          <p data-lang="en">Open Settings → <strong>Security &amp; Activity</strong> to inspect your local 7-day summary (Read, Fill/Send, Delete) and day-by-day timeline, or clear it anytime. Right above it, set how long the Vault stays unlocked (1, 7, 14, or 30 days; default 7 days) or lock it immediately with <strong>Turn off Vault access</strong>.</p>
+        </div>
+      </details>
+
+      <details class="qa-item" data-cat="security" data-keywords-ko="결제 금액 인상 배송비 세금 다시 확인 재확인 승인" data-keywords-en="checkout price increase shipping tax reconfirmation approval">
+        <summary>
+          <span data-lang="ko">결제 도중 배송비나 세금으로 금액이 올라가면 어떻게 되나요?</span>
+          <span data-lang="en">What happens if the checkout price goes up before paying?</span>
+        </summary>
+        <div class="qa-answer">
+          <p data-lang="ko">결제·예약·전송·삭제 전에는 요기가 언제나 먼저 승인 카드로 확인을 받아요. 이미 승인했더라도 최종 결제 버튼을 누르기 직전에 화면 금액을 한 번 더 확인해서, 배송비·세금·팁 등으로 금액이 조금이라도 올라갔다면 이전 금액과 최종 금액 차이(예: <span class="num-tabular">₩25,000 → ₩31,000</span>)를 보여주며 다시 한 번 물어봅니다.</p>
+          <p data-lang="en">Yogi always pauses for your approval before payments, bookings, sends, or deletions. Even after you approve once, Yogi checks the final total right before checkout—if shipping, tax, or tips increase the amount by any margin, Yogi stops and asks again showing the exact before-and-after difference.</p>
+        </div>
+      </details>
+    </div>
+
+    <!-- Empty State -->
+    <div class="help-empty" id="helpEmpty" hidden>
+      <p>
+        <span data-lang="ko">검색어와 일치하는 도움말을 찾지 못했어요. 다른 단어로 검색하거나 직접 문의해 주세요.</span>
+        <span data-lang="en">No help topics matched your search. Try another word or send us your question directly.</span>
+      </p>
+      <div class="help-empty-actions">
+        <button type="button" class="pill-btn pill-btn-secondary" id="clearSearchBtn">
+          <span data-lang="ko">검색어 지우기</span>
+          <span data-lang="en">Clear search</span>
+        </button>
+        <a class="pill-btn pill-btn-primary" href="/feedback">
+          <span data-lang="ko">의견 보내기</span>
+          <span data-lang="en">Send Feedback</span>
+        </a>
+      </div>
+    </div>
+
+    <!-- Related Links -->
+    <section class="bento-card doc-cta-card">
+      <div class="doc-cta-copy">
+        <h2>
+          <span data-lang="ko">더 깊은 내용이 필요하신가요?</span>
+          <span data-lang="en">Looking for deeper details?</span>
+        </h2>
+        <p>
+          <span data-lang="ko">개인정보 보호 약속, 개발자용 보안 기술 문서를 확인하거나 요기 팀에 바로 의견을 남길 수 있어요.</span>
+          <span data-lang="en">Explore our plain-language privacy essay, developer security docs, or send us feedback directly.</span>
+        </p>
+      </div>
+      <div class="doc-cta-actions">
+        <a class="pill-btn pill-btn-secondary" href="/privacy">
+          <span data-lang="ko">개인정보 보호</span>
+          <span data-lang="en">Privacy Guide</span>
+        </a>
+        <a class="pill-btn pill-btn-secondary" href="/docs">
+          <span data-lang="ko">기술 문서</span>
+          <span data-lang="en">Technical Docs</span>
+        </a>
+        <a class="pill-btn pill-btn-primary" href="/feedback">
+          <span data-lang="ko">의견 보내기</span>
+          <span data-lang="en">Feedback</span>
+        </a>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="site-footer-inner">
+      <div class="site-footer-row">
+        <a class="site-brand" href="/">
+          <svg class="yogi-brand-mark" width="20" height="20" viewBox="0 0 28 28" fill="none" role="img" aria-label="Yogi">
+            <path d="M5.8 5.2C4.9 4.8 4.1 5.6 4.5 6.5L10.3 22.8C10.8 24.0 12.5 24.1 13.2 22.9L16.1 17.4C16.5 16.7 17.1 16.1 17.9 15.8L23.4 13.1C24.6 12.5 24.5 10.8 23.3 10.3L5.8 5.2Z" stroke="currentColor" stroke-width="2.7" stroke-linejoin="round"/>
+            <circle cx="12.2" cy="12.1" r="1.45" fill="currentColor"/>
+          </svg>
+          <span>Yogi</span>
+        </a>
+        <nav class="site-footer-links" aria-label="Footer navigation">
+          <a href="/"><span data-lang="ko">홈</span><span data-lang="en">Home</span></a>
+          <a href="/help"><span data-lang="ko">도움말</span><span data-lang="en">Help</span></a>
+          <a href="/privacy"><span data-lang="ko">개인정보 보호</span><span data-lang="en">Privacy</span></a>
+          <a href="/docs"><span data-lang="ko">기술 문서</span><span data-lang="en">Technical Docs</span></a>
+          <a href="/terms"><span data-lang="ko">이용약관</span><span data-lang="en">Terms</span></a>
+          <a href="/feedback"><span data-lang="ko">의견 보내기</span><span data-lang="en">Feedback</span></a>
+        </nav>
+      </div>
+      <div class="site-footer-copy">
+        <span data-lang="ko">© Yogi · 내 크롬에 사는 AI 친구</span>
+        <span data-lang="en">© Yogi · Your personal AI friend in Chrome</span>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    (() => {
+      const root = document.documentElement;
+      const TITLES = {
+        ko: '요기 도움말 · 자주 묻는 질문',
+        en: 'Yogi Help Center · Frequently Asked Questions',
+      };
+      const DESCS = {
+        ko: '요기 시작하기, 실시간 음성, 반말·존댓말, 브라우저 작업, 주간 사용량과 요금제, 비밀번호 금고 보안까지 쉬운 말로 바로 찾아보세요.',
+        en: 'Search plain-language answers on getting started with Yogi, live voice, browser tasks, plans, and local Vault security.',
+      };
+      const langBtn = document.getElementById('langToggle');
+      const themeBtn = document.getElementById('themeToggle');
+      const searchInput = document.getElementById('helpSearchInput');
+      const catButtons = Array.from(document.querySelectorAll('.help-cat-btn'));
+      const qaItems = Array.from(document.querySelectorAll('.qa-item'));
+      const helpCount = document.getElementById('helpCount');
+      const helpEmpty = document.getElementById('helpEmpty');
+      const clearSearchBtn = document.getElementById('clearSearchBtn');
+
+      let activeCat = 'all';
+
+      function syncThemeIcon() {
+        if (!themeBtn) return;
+        const isDark = root.dataset.theme === 'dark';
+        themeBtn.setAttribute('aria-pressed', String(isDark));
+        themeBtn.innerHTML = isDark
+          ? '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>'
+          : '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l1.41 1.41"/></svg>';
+      }
+
+      function filterQa() {
+        const lang = root.lang === 'en' ? 'en' : 'ko';
+        const query = (searchInput?.value || '').trim().toLowerCase();
+        const terms = query ? query.split(/\s+/).filter(Boolean) : [];
+        let visible = 0;
+
+        for (const item of qaItems) {
+          const catOk = activeCat === 'all' || item.dataset.cat === activeCat;
+          let textOk = true;
+          if (terms.length > 0) {
+            const visibleNodes = item.querySelectorAll(`[data-lang="${lang}"]`);
+            const bodyText = Array.from(visibleNodes).map((n) => n.textContent || '').join(' ');
+            const kw = lang === 'en' ? (item.dataset.keywordsEn || '') : (item.dataset.keywordsKo || '');
+            const haystack = `${bodyText} ${kw}`.toLowerCase();
+            textOk = terms.every((t) => haystack.includes(t));
+          }
+          const show = catOk && textOk;
+          item.hidden = !show;
+          if (show) visible += 1;
+        }
+
+        if (helpCount) {
+          helpCount.textContent = lang === 'en'
+            ? `${visible} ${visible === 1 ? 'topic' : 'topics'}`
+            : `총 ${visible}개의 도움말`;
+        }
+        if (helpEmpty) {
+          helpEmpty.hidden = visible > 0;
+        }
+      }
+
+      function applyLang(lang, { persist = false, updateUrl = false } = {}) {
+        const safe = lang === 'en' ? 'en' : 'ko';
+        root.lang = safe;
+        if (persist) {
+          try { localStorage.setItem('yogi.language', safe); } catch {}
+        }
+        if (updateUrl) {
+          try {
+            const u = new URL(location.href);
+            u.searchParams.set('lang', safe);
+            history.replaceState(null, '', u.pathname + u.search + u.hash);
+          } catch {}
+        }
+        document.title = TITLES[safe];
+        const descMeta = document.querySelector('meta[name="description"]');
+        if (descMeta) descMeta.setAttribute('content', DESCS[safe]);
+        const ogLocale = document.querySelector('meta[property="og:locale"]');
+        if (ogLocale) ogLocale.setAttribute('content', safe === 'en' ? 'en_US' : 'ko_KR');
+
+        document.querySelectorAll('[data-lang]').forEach((el) => {
+          el.hidden = el.dataset.lang !== safe;
+        });
+        document.querySelectorAll('[data-aria-ko]').forEach((el) => {
+          const val = safe === 'en' ? el.dataset.ariaEn : el.dataset.ariaKo;
+          if (val) {
+            el.setAttribute('aria-label', val);
+            if (el.hasAttribute('title')) el.setAttribute('title', val);
+          }
+        });
+        document.querySelectorAll('[data-placeholder-ko]').forEach((el) => {
+          const val = safe === 'en' ? el.dataset.placeholderEn : el.dataset.placeholderKo;
+          if (val) el.setAttribute('placeholder', val);
+        });
+        if (langBtn) {
+          langBtn.textContent = safe === 'en' ? '한국어' : 'English';
+          langBtn.setAttribute('aria-label', safe === 'en' ? '한국어로 전환' : 'Switch to English');
+        }
+        filterQa();
+      }
+
+      catButtons.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          activeCat = btn.dataset.cat || 'all';
+          catButtons.forEach((b) => {
+            b.setAttribute('aria-pressed', String(b === btn));
+          });
+          filterQa();
+        });
+      });
+
+      searchInput?.addEventListener('input', filterQa);
+
+      clearSearchBtn?.addEventListener('click', () => {
+        if (searchInput) searchInput.value = '';
+        activeCat = 'all';
+        catButtons.forEach((b) => {
+          b.setAttribute('aria-pressed', String(b.dataset.cat === 'all'));
+        });
+        filterQa();
+        searchInput?.focus();
+      });
+
+      themeBtn?.addEventListener('click', () => {
+        const next = root.dataset.theme === 'dark' ? 'light' : 'dark';
+        root.dataset.theme = next;
+        try { localStorage.setItem('yogi.theme', next); } catch {}
+        syncThemeIcon();
+      });
+
+      langBtn?.addEventListener('click', () => {
+        const next = root.lang === 'en' ? 'ko' : 'en';
+        applyLang(next, { persist: true, updateUrl: true });
+      });
+
+      syncThemeIcon();
+      applyLang(root.lang === 'en' ? 'en' : 'ko');
+    })();
+  </script>
+  <script src="analytics.js" defer></script>
+</body>
+</html>

@@ -72,7 +72,7 @@ globalThis.YogiContent.Observer = (() => {
   const MAX_POOL_HARD = 1200;
   const MAX_ELEMENTS = 140;
   const MAX_SOM_ITEMS = 90;
-  const MAX_ARIA_CHARS = 9000;
+  const MAX_ARIA_CHARS = 6500;
   const MAX_WALK_NODES = 6500;
   const MAX_EMIT_DEPTH = 10;
 
@@ -856,11 +856,112 @@ globalThis.YogiContent.Observer = (() => {
     }
     if (item.focused) parts.push('[focused]');
     if (item.disabled) parts.push('[disabled]');
+    if (item.required) parts.push('[required]');
     if (item.expanded === true) parts.push('[expanded]');
     if (item.selected) parts.push('[selected]');
     if (item.checked) parts.push('[checked]');
     if (item.occluded) parts.push('[occluded]');
     return parts.join(' ');
+  }
+
+  function hasExposedSecretField(secrets = []) {
+    const secretList = Array.isArray(secrets)
+      ? secrets.filter((s) => typeof s === 'string' && s.length >= 3)
+      : [];
+    if (secretList.length === 0) return false;
+
+    const containsSecret = (str) => {
+      if (typeof str !== 'string' || !str) return false;
+      for (const sec of secretList) {
+        if (str.includes(sec)) return true;
+      }
+      return false;
+    };
+
+    const isElementRendered = (el) => {
+      if (!el) return false;
+      try {
+        if (el.hidden) return false;
+        const cs = typeof getComputedStyle === 'function' ? getComputedStyle(el) : null;
+        if (cs && (cs.display === 'none' || cs.visibility === 'hidden' || cs.opacity === '0')) return false;
+        if (typeof el.getBoundingClientRect === 'function') {
+          const rect = el.getBoundingClientRect();
+          if (rect.width <= 0 || rect.height <= 0) return false;
+        }
+      } catch {}
+      return true;
+    };
+
+    const visitedRoots = new Set();
+    const scanRoot = (root, depth = 0) => {
+      if (!root || visitedRoots.has(root) || depth > 6) return false;
+      visitedRoots.add(root);
+      try {
+        if (root.body && containsSecret(root.body.innerText)) return true;
+      } catch {}
+      let nodes = [];
+      try {
+        nodes = root.querySelectorAll ? [...root.querySelectorAll('*')] : [];
+      } catch {
+        return false;
+      }
+      for (const el of nodes) {
+        if (!el) continue;
+        const tag = String(el.tagName || '').toLowerCase();
+        if (tag === 'script' || tag === 'style' || tag === 'noscript' || tag === 'template') continue;
+
+        // Recurse into open Shadow DOM
+        if (el.shadowRoot && scanRoot(el.shadowRoot, depth + 1)) return true;
+
+        // Recurse into same-origin iframes (cross-origin throws SecurityError and is safely ignored)
+        if (tag === 'iframe' || tag === 'frame') {
+          try {
+            if (el.contentDocument && scanRoot(el.contentDocument, depth + 1)) return true;
+          } catch {}
+          continue;
+        }
+
+        if (!isElementRendered(el)) continue;
+
+        // Check non-password inputs, textareas, and any contenteditable (including boolean contenteditable="")
+        if (tag === 'input' || tag === 'textarea') {
+          const type = tag === 'input'
+            ? String(el.type || (typeof el.getAttribute === 'function' ? el.getAttribute('type') : '') || 'text').toLowerCase()
+            : 'text';
+          if (tag === 'input' && type === 'password') continue;
+          if (containsSecret(typeof el.value === 'string' ? el.value : '')) return true;
+          continue;
+        }
+
+        const ceAttr = typeof el.getAttribute === 'function' ? el.getAttribute('contenteditable') : null;
+        const isEditable = Boolean(
+          el.isContentEditable ||
+          (ceAttr !== null && String(ceAttr).toLowerCase() !== 'false')
+        );
+        if (isEditable) {
+          if (containsSecret(String(el.textContent || ''))) return true;
+          continue;
+        }
+
+        // Check visible direct text nodes echoing the secret (e.g., <span>, <div>, modal confirmation text)
+        if (el.childNodes && el.childNodes.length > 0) {
+          for (const ch of el.childNodes) {
+            if (ch && ch.nodeType === 3 && containsSecret(ch.nodeValue || ch.textContent || '')) {
+              return true;
+            }
+          }
+        } else if (containsSecret(String(el.textContent || ''))) {
+          return true;
+        }
+      }
+      return false;
+    };
+
+    try {
+      return scanRoot(document, 0);
+    } catch {
+      return true;
+    }
   }
 
   function pruneAndCompactTree(node, selectedElSet) {
@@ -1936,5 +2037,6 @@ globalThis.YogiContent.Observer = (() => {
     findTextRect,
     findInPage,
     extractContent,
+    hasExposedSecretField,
   });
 })();

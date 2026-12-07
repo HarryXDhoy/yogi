@@ -4,76 +4,54 @@
 
 ## 스토어 등록정보
 
-**이름** 요기 (Yogi)  
-**언어** 한국어, English  
-**프로모션 동영상 (YouTube)** `https://www.youtube.com/watch?v=RZz1PscBh-s` (`harryjaewon@gmail.com`, Public)  
-**카테고리** 워크플로 및 계획(Workflow & Planning)  
-**가격** 무료 설치, 선택형 유료 구독 포함  
-**단일 목적** 사용자가 요청한 웹 작업을 현재 화면에서 안내하거나, 허용된 클릭·입력·페이지 이동을 수행합니다.
+- 이름: 요기 (Yogi)
+- 항목 ID: `klhgppkgfeldolidgodhgfnchoakdbol`
+- 언어: 한국어, English
+- 프로모션 동영상 (YouTube): `https://www.youtube.com/watch?v=RZz1PscBh-s`
+- 카테고리: 워크플로 및 계획 (Workflow & Planning)
+- 가격: 무료 설치, 선택형 유료 구독 포함
+- 단일 목적: 사용자가 요청한 웹 작업을 현재 화면에서 안내하거나, 허용된 클릭·입력·페이지 이동을 수행합니다.
 
-### 상세 설명 (한국어 · ~135단어)
+## Chrome 웹 스토어 설명 (한국어 · 정확히 2줄, 마크다운 없음)
 
-크롬에서 해야 할 모든 것, 이제 **요기**에게 말만 하세요. 과제·공부·자료 조사·문서 작성부터 반복적인 웹 작업까지, 크롬 사이드 패널에서 다정한 AI 친구 요기가 직접 찾아보고 깔끔하게 끝내드립니다.
+```text
+크롬에서 함께 대화하고 웹 작업까지 도와주는 나만의 AI 친구, 요기.
+말로 부탁하면 대신 클릭·입력·정리해 주고, 중요한 결제나 전송 전엔 꼭 먼저 물어봐요.
+```
 
-• **대화하듯 파일 첨부와 이어 질문하기** — 강의 PDF·문서·이미지를 채팅창에 바로 올려 요약·비교하고, 그래프나 `<canvas>` 위에 도함수 곡선과 핵심 포인트를 직접 작도할 수 있어요.
-• **안내만·자동 실행·실시간 음성까지 한 번에** — 화면 위에 박스·화살표로 위치를 짚어주거나 직접 클릭·입력을 대신 수행하고, `"요기야"` 또는 `Alt+Shift+V`로 8가지 목소리와 자연스럽게 대화하세요.
-• **로컬 암호화 Vault와 안전한 확인** — 기기 내부 WebCrypto(AES-GCM)로 비밀번호를 안전하게 보관·자동 저장 제안하며, 결제·전송·삭제 앞에서는 항상 멈춰 확인을 기다립니다.
+## Chrome Web Store Description (English · Strictly 2 Lines, Plain Text Only)
 
-Google 로그인으로 매달 무료 10건과 7일 무료 Pro 체험을 바로 시작할 수 있으며, Pro·Max에서는 동시 2~6탭 실행과 커스텀 펫 업로드를 지원합니다(추가 초과 요금 없음).
+```text
+Your personal AI friend in Chrome for chat and web tasks.
+Ask by text or voice—always asks first before paying or sending.
+```
 
----
+## Single Purpose & Reviewer Check
 
-### English Listing (~145 words)
+- Single purpose: Help users complete a requested task on a webpage by answering questions, pointing to relevant controls, or operating webpage controls with the user's permission.
+- Reviewer's typing check: Sign in with Google, open `https://www.wikipedia.org/`, click Yogi in the bottom-right corner or open the Side Panel, select automatic browser control, and enter `"Type otter in the search box and stop there."` Verify that the search field contains `otter` and the page remains on the Wikipedia home screen. A free account is sufficient.
 
-**Item** `klhgppkgfeldolidgodhgfnchoakdbol` · **Language** English · **Name** Yogi · **Category** Workflow & Planning
-
-**Short description from the uploaded package**
-
-Your AI friend in Chrome that handles study, assignments, research, writing, and any web task for you.
-
-**Detailed description**
-
-Whatever you need done in Chrome, just tell **Yogi**. Open the Side Panel on any tab and chat naturally—Yogi handles study, assignments, research, document drafting, and everyday web tasks right on your screen.
-
-• **Drop Files in Chat & Plot Live on Canvas** — Attach lecture PDFs, docs, or images directly in chat for instant summaries, follow-up research, or live curves and annotations sketched onto `<canvas>` graphs.
-• **Guide, Automate, or Speak Hands-Free** — Follow clear visual hints on screen, let Yogi click and type across 1–6 tabs, or press `Alt+Shift+V` (or say *"Hey Yogi"*) to talk with 8 distinct voices.
-• **Private Local Vault & Always-On Safety** — Passwords stay encrypted locally on your device via WebCrypto (AES-GCM), and Yogi always pauses for your confirmation before payments, sends, or deletions.
-
-Sign in with Google to start with 10 free tasks/month and a 7-day free Pro trial—zero surprise overage charges on any plan.
-
----
-
-**Single purpose**
-
-Help users complete a requested task on a webpage by pointing to relevant controls, answering with attached files/context, or operating controls with the user's permission.
-
-**Reviewer's typing check**
-
-Sign in with Google, open www.wikipedia.org, open Yogi, select automatic browser control, and enter “Type otter in the search box and stop there.” Check that the search field contains `otter` and the page stays on the Wikipedia home screen. A free account is sufficient.
-
-**Privacy practices — permission justifications**
+## Privacy Practices — Permission Justifications
 
 | Field | English explanation |
 | --- | --- |
-| activeTab | When a user opens Yogi from the toolbar or shortcut, Yogi reads visible controls on that tab to answer questions, draw visual guidance, or carry out the requested task. |
+| activeTab | When a user invokes Yogi from the toolbar or keyboard shortcut, Yogi reads visible controls on the active tab to answer questions, draw visual guidance, or carry out the requested task. |
 | debugger | During automatic or approval-based tasks, Yogi attaches Chrome's debugger only as a trusted input fallback (click, text entry, keyboard) when custom web controls ignore standard DOM events, detaching immediately once the action completes. |
-| Host permission | The Supabase host handles Google sign-in, plan and credit checks, synced conversation history, Groble (KRW) and Polar.sh (USD) checkout setup, and server-side AI step requests. The OpenAI host is used solely by the offscreen WebRTC voice document for SDP exchange using a short-lived server-minted token when live voice is enabled. The `yogi-yogi.vercel.app` host enables Yogi's interactive student playground (`/study`) and onboarding guide without extra permission prompts. Optional HTTP/HTTPS site access lets Yogi run tasks across tabs and offer local-only Vault save prompts when enabled. |
+| Host permission (`https://*/*`, `http://*/*`, Supabase, OpenAI) | Default `https://*/*` and `http://*/*` host permissions mount Yogi's lightweight corner launcher icon on ordinary websites immediately upon install without overriding Chrome's New Tab page, allow Yogi to run user-requested tasks across tabs without repetitive permission prompts, and support opt-in local-only Vault autofill. The Supabase host handles Google sign-in, plan and credit checks, synced conversation history, Groble (KRW) and Polar.sh (USD) checkout setup, and server-side AI requests. The OpenAI host is used solely by the offscreen WebRTC voice document for SDP exchange using a short-lived server-minted token when live voice is enabled. |
 | identity | Yogi signs in via Google OpenID Connect (`openid email profile`) or Supabase Auth PKCE fallback using Chrome's identity API (`launchWebAuthFlow`) to connect the user to their account and allowance. |
 | offscreen | Only while live voice mode is active, an offscreen document acquires the microphone and maintains a WebRTC connection to OpenAI's Realtime API, releasing the microphone immediately when stopped. |
-| scripting | Yogi injects its packaged Shadow DOM scripts into permitted task pages to read pre-click control metadata, render the soft-3D cursor/annotations/Vault save card, and execute requested actions. |
-| sidePanel | Yogi provides a first-class Chrome Side Panel on any tab—including New Tab and internal pages—featuring Apple Messages-style chat, live activity cards, file attachments, and Dynamic-Island background controls. |
-| storage (`unlimitedStorage`) | Stores the sign-in session (restricted to trusted extension contexts), preferences, WebCrypto AES-GCM encrypted local Vault (`yogiVaultEntries`, `yogiVaultExcludedDomains`—never transmitted to servers/AI), local non-PII domain layout memory (`yogiSiteMemory`), custom pets, and local conversation history. |
-| tabs | With this optional permission, Yogi locates matching destination tabs or follows newly opened tabs during multi-step tasks. |
-| webNavigation | Detects navigation completions and SPA updates on active task tabs and preserves post-login local Vault save offers across immediate redirects without tracking unrelated browsing. |
+| scripting | Yogi injects its packaged Shadow DOM scripts into permitted task pages to mount the corner icon, read pre-click control metadata, render the soft-3D cursor/annotations/Vault save card, and execute requested actions. |
+| sidePanel | Yogi provides a first-class Chrome Side Panel on any tab featuring iMessage-style chat, live progress cards, file attachments, and collapsible live voice controls. Chrome's built-in New Tab page is never overridden. |
+| storage (`unlimitedStorage`) | Stores the sign-in session (restricted to trusted extension contexts), user preferences, WebCrypto AES-GCM 256-bit encrypted local Vault (`yogiVaultEntries`, `yogiVaultExcludedDomains`, `yogiVaultLockState`—never transmitted to servers/AI), local Access Log (`yogiAccessLog`—rolling 365-day local audit trail), local editable memories (`yogiSiteMemory`, `yogiUserMemoryNotes`), custom pets, and local conversation history. |
+| tabGroups | Organizes tabs opened or mutated by Yogi during multi-step browser automation into a clean colored Chrome Tab Group and automatically ungroups/closes temporary tabs upon completion. |
+| tabs | Locates matching destination tabs or follows newly opened tabs during user-requested multi-step tasks and mounts the corner icon cleanly on normal web tabs. |
+| webNavigation | Detects navigation completions and SPA updates on active task tabs, mounts the corner icon cleanly, and preserves post-login local Vault save offers across immediate redirects without tracking unrelated browsing. |
 
-**Privacy policy** [Yogi privacy policy in English](https://yogi-yogi.vercel.app/privacy.html)  
-**Support** [Yogi support](https://github.com/HarryXDhoy/yogi/issues)
+## Links
 
-### 개인정보 및 권한 요약 (한국어)
-
-개인정보 처리방침 URL은 [공개 처리방침](https://yogi-yogi.vercel.app/privacy.html)이며, 지원 URL은 [요기 사용 문의](https://github.com/HarryXDhoy/yogi/issues)입니다.
-
-- **로컬 전용 암호화 Vault**: 로그인 자격 증명(`yogiVaultEntries`)과 제외 사이트(`yogiVaultExcludedDomains`)는 기기 내부 WebCrypto AES-GCM으로만 암호화 저장되며 요기 서버·AI 모델·로그로 절대 전송되지 않습니다.
-- **로컬 비개인정보 사이트 메모리(`yogiSiteMemory`)**: 이메일·비밀번호·토큰·쿼리 값을 제거한 일반 내비게이션 구조만 기기 로컬(최대 60개 호스트)에 캐시합니다.
-- **채팅 파일 첨부 직접 처리**: 첨부한 텍스트·DOCX·이미지는 브라우저에서 로컬 파싱/리사이즈되고, PDF는 본문 추출 또는 크기 제한 내 모델 전달에만 쓰이며 서버 DB에 첨부 원본을 보관하지 않습니다.
-- **Google 로그인**: 비민감 OpenID Connect 범위(`openid email profile`)와 Supabase PKCE 폴백만 사용하며, `chrome.alarms` 권한은 사용하지 않습니다.
+- Homepage: https://yogi-yogi.vercel.app/
+- Privacy Policy (Plain Language): https://yogi-yogi.vercel.app/privacy
+- Help & Q&A: https://yogi-yogi.vercel.app/help
+- Technical & Security Documentation: https://yogi-yogi.vercel.app/docs
+- Terms of Service: https://yogi-yogi.vercel.app/terms
+- Support & Feedback: https://yogi-yogi.vercel.app/feedback

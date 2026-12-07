@@ -1,7 +1,8 @@
-// Local-only WebCrypto AES-GCM Encrypted Yogi Vault (v2.7.0).
+// Local-only WebCrypto AES-GCM Encrypted Yogi Vault (v2.10.0).
 // Encrypts credentials on-device with a 256-bit AES-GCM key stored in IndexedDB
 // (with a local JWK fallback only when IndexedDB is unavailable, e.g. Node VM tests).
 // Plaintext passwords and full usernames NEVER leave the device or enter LLM payloads/logs.
+import { getVaultLockState, isVaultCurrentlyLocked } from './access-log.js';
 
 export const VAULT_STORAGE_KEY = 'yogiVaultEntries';
 export const VAULT_EXCLUDED_KEY = 'yogiVaultExcludedDomains';
@@ -384,10 +385,20 @@ export async function matchVaultEntriesForUrl(url) {
   return getMatchingVaultMetadata(url);
 }
 
-export async function decryptVaultEntryForDomain(id, tabUrl) {
+export async function decryptVaultEntryForDomain(id, tabUrl, { now = Date.now() } = {}) {
   const targetId = typeof id === 'string' ? id.trim() : '';
   if (!targetId) {
     throw createVaultError('not_found', 'Vault entry ID is required.');
+  }
+  const lockState = await getVaultLockState(now);
+  const lockCheck = isVaultCurrentlyLocked(lockState, now);
+  if (lockCheck.locked) {
+    throw createVaultError(
+      'vault_locked',
+      lockCheck.reason === 'manual_locked'
+        ? 'Vault access is turned off. Re-enable Vault access in Settings to autofill.'
+        : 'Vault auto-lock expired after inactivity. Open Yogi Settings to unlock.'
+    );
   }
   const entries = await readRawEntries();
   const entry = entries.find((e) => e.id === targetId);
@@ -407,10 +418,35 @@ export async function decryptVaultEntryForDomain(id, tabUrl) {
   };
 }
 
-export async function getVaultEntryForEdit(id) {
+export function scrubSecretsFromText(rawText, secrets) {
+  if (typeof rawText !== 'string' || !rawText) return rawText;
+  const list = Array.isArray(secrets)
+    ? secrets
+    : (secrets instanceof Set ? [...secrets] : []);
+  let out = rawText;
+  for (const s of list) {
+    if (typeof s !== 'string' || s.length < 3) continue;
+    if (out.includes(s)) {
+      out = out.split(s).join('[vault-secret-redacted]');
+    }
+  }
+  return out;
+}
+
+export async function getVaultEntryForEdit(id, { now = Date.now() } = {}) {
   const targetId = typeof id === 'string' ? id.trim() : '';
   if (!targetId) {
     throw createVaultError('not_found', 'Vault entry ID is required.');
+  }
+  const lockState = await getVaultLockState(now);
+  const lockCheck = isVaultCurrentlyLocked(lockState, now);
+  if (lockCheck.locked) {
+    throw createVaultError(
+      'vault_locked',
+      lockCheck.reason === 'manual_locked'
+        ? 'Vault access is turned off. Re-enable Vault access in Settings to edit credentials.'
+        : 'Vault is locked. Unlock Vault in Settings first.'
+    );
   }
   const entries = await readRawEntries();
   const entry = entries.find((e) => e.id === targetId);

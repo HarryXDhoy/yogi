@@ -5,8 +5,20 @@
 // - File Creation & OpenAI Media Tools (downloads, rich files, image generation)
 // - Dynamic persistent registration of Always-On Corner Launcher (with Dots / Custom Pet renderer)
 // - Chrome Tab Groups, Favicon Character Badges, Context Suggestions, Dual KRW/USD checkout, 7-day Pro trial, Synced History, OpenAI Realtime Voice.
+import {
+  clearAccessLog,
+  getVaultLockState,
+  groupAccessLogByDay,
+  isVaultCurrentlyLocked,
+  listAccessLog,
+  setVaultAutoLockDays,
+  setVaultManualLocked,
+  summarizeAccessLog7d,
+  touchVaultOpened,
+} from './access-log.js';
 import { isRestrictedUrl } from './anti-loop.js';
 import {
+  claimOnboardingBonus,
   claimReferral,
   createTopupCheckout,
   fetchAccountStatus,
@@ -19,6 +31,14 @@ import {
   requestWakeWordCheck,
   updateRemoteProfile,
 } from './api.js';
+import {
+  clearAllMemories,
+  clearSiteMemory,
+  deleteUserMemoryNote,
+  listAllMemories,
+  updateSiteMemoryNote,
+  upsertUserMemoryNote,
+} from './site-memory.js';
 import { signInWithGoogle, signOut, hasSignedInSession } from './auth.js';
 import {
   deleteConversationThread,
@@ -406,6 +426,18 @@ async function broadcastSidePanelStateToWindow(windowId, open) {
 chrome.runtime.onConnect?.addListener((port) => {
   if (!port || port.name !== 'yogi-sidepanel') return;
   let trackedWindowId = null;
+  // v2.10: Refresh Vault auto-lock idle timer whenever Yogi opens, and advance Step 1 ('open_yogi') automatically
+  void touchVaultOpened().catch(() => {});
+  void (async () => {
+    try {
+      const sync = await chrome.storage?.sync?.get?.(['firstUseGuideDone', 'firstUseGuideState']).catch(() => ({}));
+      if (sync?.firstUseGuideDone !== true && (!sync?.firstUseGuideState || sync.firstUseGuideState === 'open_yogi')) {
+        const signedIn = await hasSignedInSession().catch(() => false);
+        const nextState = signedIn ? 'first_task' : 'sign_in';
+        await chrome.storage?.sync?.set?.({ firstUseGuideState: nextState }).catch(() => {});
+      }
+    } catch {}
+  })();
 
   const registerWindow = (rawWinId) => {
     const winId = Number(rawWinId);
@@ -537,15 +569,18 @@ function configureSidePanelBehavior() {
 }
 
 async function resolveGrantedOriginSchemes() {
-  if (typeof chrome.permissions?.contains !== 'function') return [];
+  // v2.10: https://*/* and http://*/* are default host_permissions in manifest.json.
+  if (typeof chrome.permissions?.contains !== 'function') {
+    return ['https://*/*', 'http://*/*'];
+  }
   const [hasHttps, hasHttp] = await Promise.all([
-    chrome.permissions.contains({ origins: ['https://*/*'] }).catch(() => false),
-    chrome.permissions.contains({ origins: ['http://*/*'] }).catch(() => false),
+    chrome.permissions.contains({ origins: ['https://*/*'] }).catch(() => true),
+    chrome.permissions.contains({ origins: ['http://*/*'] }).catch(() => true),
   ]);
   const matches = [];
   if (hasHttps) matches.push('https://*/*');
   if (hasHttp) matches.push('http://*/*');
-  return matches;
+  return matches.length > 0 ? matches : ['https://*/*', 'http://*/*'];
 }
 
 function tabMatchesGrantedSchemes(rawUrl, grantedSchemes) {
@@ -554,6 +589,38 @@ function tabMatchesGrantedSchemes(rawUrl, grantedSchemes) {
   if (rawUrl.startsWith('http://')) return grantedSchemes.includes('http://*/*');
   return false;
 }
+
+const CORNER_LAUNCHER_FILES = [
+  'ui/theme-sync.js',
+  'content/pet-renderer.js',
+  'content/corner-launcher.js',
+  'content/selection-quote.js',
+];
+
+async function injectCornerLauncherIntoTab(tabId, url) {
+  if (!Number.isInteger(tabId) || typeof url !== 'string' || isRestrictedUrl(url)) return;
+  if (!/^https?:\/\//i.test(url)) return;
+  try {
+    const syncPrefs = await chrome.storage?.sync?.get?.(['cornerLauncherEnabled']).catch(() => ({}));
+    if (syncPrefs?.cornerLauncherEnabled === false) return;
+    await chrome.scripting?.executeScript?.({
+      target: { tabId },
+      files: CORNER_LAUNCHER_FILES,
+    }).catch(() => {});
+  } catch {}
+}
+
+chrome.tabs?.onUpdated?.addListener((tabId, changeInfo, tab) => {
+  if (changeInfo?.status === 'complete' && tab?.url && /^https?:\/\//i.test(tab.url) && !isRestrictedUrl(tab.url)) {
+    void injectCornerLauncherIntoTab(tabId, tab.url);
+  }
+});
+
+chrome.webNavigation?.onCompleted?.addListener((details) => {
+  if (details && details.frameId === 0 && Number.isInteger(details.tabId) && typeof details.url === 'string') {
+    void injectCornerLauncherIntoTab(details.tabId, details.url);
+  }
+});
 
 // Dynamically register/unregister the unobtrusive corner Yogi launcher + selection quote detector on http(s):// pages
 async function syncCornerLauncherRegistration() {
@@ -782,6 +849,11 @@ chrome.runtime.onInstalled.addListener((details) => {
   void refreshPlanFlagAndIcon().catch(() => {});
   void maybeAutoStartWakeWord().catch(() => {});
   if (details.reason === 'install') {
+    chrome.storage?.sync?.set?.({
+      firstUseGuideDone: false,
+      firstUseGuideState: 'open_yogi',
+      soundEffectsEnabled: true,
+    }).catch(() => {});
     chrome.tabs.create({ url: chrome.runtime.getURL('welcome.html') });
   }
 });
@@ -1136,7 +1208,7 @@ async function syncFirstUseGuide(guide, { tabIdOverride = null, injectIfNeeded =
     if (hasOriginPerm && chrome.scripting?.executeScript) {
       await chrome.scripting.executeScript({
         target: { tabId: targetTabId },
-        files: ['ui/theme-sync.js', 'content/first-use-guide.js'],
+        files: ['ui/theme-sync.js', 'ui/sound-effects.js', 'content/first-use-guide.js'],
       }).catch(() => {});
       await chrome.tabs.sendMessage(targetTabId, payload).catch(() => {});
     }
@@ -1187,7 +1259,7 @@ function waitForTabComplete(tabId, timeoutMs = 8000) {
 async function resolveGuideTargetTab({ tabId, url, locale, openNewTab = false } = {}) {
   const defaultLandingUrl = typeof url === 'string' && /^https?:\/\//i.test(url)
     ? url
-    : (locale === 'en' ? 'https://yogi-yogi.vercel.app/study?lang=en' : 'https://yogi-yogi.vercel.app/study?lang=ko');
+    : (locale === 'en' ? 'https://yogi-yogi.vercel.app/?lang=en' : 'https://yogi-yogi.vercel.app/?lang=ko');
 
   if (openNewTab === true) {
     const focusedWin = await chrome.windows?.getLastFocused?.({ windowTypes: ['normal'] }).catch(() => null);
@@ -1216,7 +1288,7 @@ async function resolveGuideTargetTab({ tabId, url, locale, openNewTab = false } 
         }).catch(() => {});
         await chrome.scripting.executeScript({
           target: { tabId: created.id },
-          files: ['ui/theme-sync.js', 'content/first-use-guide.js'],
+          files: ['ui/theme-sync.js', 'ui/sound-effects.js', 'content/first-use-guide.js'],
         }).catch(() => {});
       }
       return refreshed;
@@ -2507,6 +2579,140 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         return { ok: true, domains };
       }
 
+      case 'YOGI_ACCESS_LOG_LIST': {
+        if (typeof sender?.url !== 'string' || !sender.url.startsWith('chrome-extension://')) {
+          return { ok: false, code: 'forbidden', error: 'Unauthorized sender' };
+        }
+        const entries = await listAccessLog({ days: msg.days || 365, limit: msg.limit || 500 });
+        const locale = msg.locale === 'en' ? 'en' : 'ko';
+        const lockState = await getVaultLockState();
+        const lockCheck = isVaultCurrentlyLocked(lockState);
+        const summary7d = summarizeAccessLog7d(entries);
+        const grouped = groupAccessLogByDay(entries, locale);
+        return {
+          ok: true,
+          entries,
+          summary7d,
+          grouped,
+          lockState: { ...lockState, locked: lockCheck.locked, reason: lockCheck.reason },
+          data: {
+            entries,
+            summary7d,
+            days: grouped,
+            grouped,
+            lockState: { ...lockState, locked: lockCheck.locked, reason: lockCheck.reason },
+          },
+        };
+      }
+
+      case 'YOGI_ACCESS_LOG_CLEAR': {
+        if (typeof sender?.url !== 'string' || !sender.url.startsWith('chrome-extension://')) {
+          return { ok: false, code: 'forbidden', error: 'Unauthorized sender' };
+        }
+        await clearAccessLog();
+        return { ok: true };
+      }
+
+      case 'YOGI_VAULT_LOCK_GET': {
+        if (typeof sender?.url !== 'string' || !sender.url.startsWith('chrome-extension://')) {
+          return { ok: false, code: 'forbidden', error: 'Unauthorized sender' };
+        }
+        const lockState = await getVaultLockState();
+        const lockCheck = isVaultCurrentlyLocked(lockState);
+        const payload = { ...lockState, locked: lockCheck.locked, reason: lockCheck.reason };
+        return { ok: true, lockState: payload, data: payload };
+      }
+
+      case 'YOGI_VAULT_LOCK_SET_DAYS': {
+        if (typeof sender?.url !== 'string' || !sender.url.startsWith('chrome-extension://')) {
+          return { ok: false, code: 'forbidden', error: 'Unauthorized sender' };
+        }
+        const lockState = await setVaultAutoLockDays(msg.days);
+        const lockCheck = isVaultCurrentlyLocked(lockState);
+        const payload = { ...lockState, locked: lockCheck.locked, reason: lockCheck.reason };
+        return { ok: true, lockState: payload, data: payload };
+      }
+
+      case 'YOGI_VAULT_LOCK_SET_MANUAL': {
+        if (typeof sender?.url !== 'string' || !sender.url.startsWith('chrome-extension://')) {
+          return { ok: false, code: 'forbidden', error: 'Unauthorized sender' };
+        }
+        const lockState = await setVaultManualLocked(Boolean(msg.locked));
+        const lockCheck = isVaultCurrentlyLocked(lockState);
+        const payload = { ...lockState, locked: lockCheck.locked, reason: lockCheck.reason };
+        return { ok: true, lockState: payload, data: payload };
+      }
+
+      case 'YOGI_MEMORY_LIST': {
+        if (typeof sender?.url !== 'string' || !sender.url.startsWith('chrome-extension://')) {
+          return { ok: false, code: 'forbidden', error: 'Unauthorized sender' };
+        }
+        const raw = await listAllMemories();
+        const notes = Array.isArray(raw?.notes) ? raw.notes : [];
+        const sites = Array.isArray(raw?.sites) ? raw.sites : [];
+        return {
+          ok: true,
+          notes,
+          sites,
+          data: { userNotes: notes, notes, siteMemories: sites, sites },
+        };
+      }
+
+      case 'YOGI_MEMORY_UPSERT':
+      case 'YOGI_MEMORY_UPSERT_NOTE': {
+        if (typeof sender?.url !== 'string' || !sender.url.startsWith('chrome-extension://')) {
+          return { ok: false, code: 'forbidden', error: 'Unauthorized sender' };
+        }
+        const note = await upsertUserMemoryNote({ id: msg.id || null, text: msg.text || '', category: msg.category || 'preference' });
+        return { ok: Boolean(note), note };
+      }
+
+      case 'YOGI_MEMORY_DELETE':
+      case 'YOGI_MEMORY_DELETE_NOTE': {
+        if (typeof sender?.url !== 'string' || !sender.url.startsWith('chrome-extension://')) {
+          return { ok: false, code: 'forbidden', error: 'Unauthorized sender' };
+        }
+        const removed = await deleteUserMemoryNote(msg.id);
+        return { ok: true, removed };
+      }
+
+      case 'YOGI_MEMORY_UPDATE_SITE': {
+        if (typeof sender?.url !== 'string' || !sender.url.startsWith('chrome-extension://')) {
+          return { ok: false, code: 'forbidden', error: 'Unauthorized sender' };
+        }
+        const record = await updateSiteMemoryNote(msg.host || msg.domain, msg.summary || msg.notes);
+        return { ok: Boolean(record), record };
+      }
+
+      case 'YOGI_MEMORY_SITE_DELETE':
+      case 'YOGI_MEMORY_DELETE_SITE': {
+        if (typeof sender?.url !== 'string' || !sender.url.startsWith('chrome-extension://')) {
+          return { ok: false, code: 'forbidden', error: 'Unauthorized sender' };
+        }
+        const removed = await clearSiteMemory(msg.host || msg.domain);
+        return { ok: true, removed };
+      }
+
+      case 'YOGI_MEMORY_CLEAR_ALL': {
+        if (typeof sender?.url !== 'string' || !sender.url.startsWith('chrome-extension://')) {
+          return { ok: false, code: 'forbidden', error: 'Unauthorized sender' };
+        }
+        await clearAllMemories();
+        return { ok: true };
+      }
+
+      case 'YOGI_CLAIM_ONBOARDING_BONUS': {
+        if (typeof sender?.url !== 'string' || !sender.url.startsWith('chrome-extension://')) {
+          return { ok: false, code: 'forbidden', error: 'Unauthorized sender' };
+        }
+        try {
+          const bonus = await claimOnboardingBonus();
+          return { ok: true, ...bonus };
+        } catch (err) {
+          return { ok: false, error: err?.message || 'bonus_failed' };
+        }
+      }
+
       case 'YOGI_START_FIRST_USE_GUIDE': {
         const locale = await resolveLocalePref();
         const targetTab = await resolveGuideTargetTab({
@@ -2690,11 +2896,15 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       ...(Number.isInteger(err?.status) ? { status: err.status } : {}),
       ...(err?.quotaState !== undefined ? { quotaState: err.quotaState } : {}),
       ...(err?.reason !== undefined ? { reason: err.reason } : {}),
+      ...(err?.usagePeriod !== undefined ? { usagePeriod: err.usagePeriod } : {}),
+      ...(err?.limitingBucket !== undefined ? { limitingBucket: err.limitingBucket } : {}),
       ...(err?.feature !== undefined ? { feature: err.feature } : {}),
       ...(err?.plan !== undefined ? { plan: err.plan } : {}),
       ...(err?.isPaid !== undefined ? { isPaid: Boolean(err.isPaid) } : {}),
       ...(err?.trial !== undefined ? { trial: Boolean(err.trial) } : {}),
       ...(err?.resetsAt !== undefined ? { resetsAt: err.resetsAt } : {}),
+      ...(err?.weeklyResetsAt !== undefined ? { weeklyResetsAt: err.weeklyResetsAt } : {}),
+      ...(err?.monthlyResetsAt !== undefined ? { monthlyResetsAt: err.monthlyResetsAt } : {}),
       ...(Array.isArray(err?.topupPacks) ? { topupPacks: err.topupPacks } : {}),
       ...(err?.cap !== undefined ? { cap: err.cap } : {}),
       ...(err?.used !== undefined ? { used: err.used } : {}),

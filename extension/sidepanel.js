@@ -57,6 +57,11 @@
   let railManualPref = null; // null = auto-hide at <=1 teammate; boolean = explicit user/stored override
   let wakeWordState = { enabled: false, state: 'off', error: '' };
   let confettiEnabled = true;
+  let soundEffectsEnabled = true;
+  let chatBubbleColor = 'default';
+  let voiceBarMinimized = false;
+  let onboardingToastTimer = null;
+  const expandedTraceTasks = new Set();
   let turboMode = false;
   let firstUseGuide = null;
   let tmRowsBuiltKey = '';
@@ -110,6 +115,7 @@
   const presenceDot = document.getElementById('spPresenceDot');
   const signInOrb = document.getElementById('spSignInOrb');
   const brandTitle = document.getElementById('spBrandTitle');
+  const liveSublineEl = document.getElementById('spLiveSubline');
   const contactSub = document.getElementById('spContactSub');
   const roleChip = document.getElementById('spRoleChip');
   const statusChip = document.getElementById('spStatusChip');
@@ -145,6 +151,8 @@
   const voiceBarEl = document.getElementById('spVoiceBar');
   const voiceWaveEl = document.getElementById('spVoiceWave');
   const voiceBarTextEl = document.getElementById('spVoiceBarText');
+  const voiceMinimizeBtn = document.getElementById('spVoiceMinimizeBtn');
+  const onboardingToastEl = document.getElementById('spOnboardingToast');
   const muteVoiceBtn = document.getElementById('spMuteVoiceBtn');
   const stopVoiceBtn = document.getElementById('spStopVoiceBtn');
   const formEl = document.getElementById('spForm');
@@ -611,19 +619,28 @@
     }).catch(() => chrome.tabs.update(tabId, { active: true }).catch(() => {}));
   }
 
+  function resolveShapeDefaultName(shape) {
+    return globalThis.YogiPetRenderer?.getDefaultNameForShape?.(shape || 'cursor', locale) || t('brand');
+  }
+
   function getEffectiveTeammates() {
+    const primaryShape = character?.shape || 'cursor';
     const primaryName = (typeof character?.name === 'string' && character.name.trim())
       ? character.name.trim()
-      : t('brand');
+      : resolveShapeDefaultName(primaryShape);
     if (Array.isArray(teammates) && teammates.length > 0) {
       return teammates.map((tm) => {
         if (!tm?.isDefault) return tm;
+        const effShape = character?.shape || tm.shape || 'cursor';
+        const charName = typeof character?.name === 'string' ? character.name.trim() : '';
+        const tmName = typeof tm.name === 'string' ? tm.name.trim() : '';
+        const tmIsDefaultShapeName = Boolean(tmName && globalThis.YogiPetRenderer?.isDefaultShapeName?.(tmName));
+        const resolvedName = charName
+          || (tmName && !tmIsDefaultShapeName ? tmName : resolveShapeDefaultName(effShape));
         return {
           ...tm,
-          name: (typeof character?.name === 'string' && character.name.trim())
-            ? character.name.trim()
-            : (tm.name || t('brand')),
-          shape: character?.shape || tm.shape || 'cursor',
+          name: resolvedName,
+          shape: effShape,
           color: character?.color || tm.color || '#885cf5',
           eyes: character?.eyes || tm.eyes || 'classic',
           accessory: character?.accessory !== undefined ? character.accessory : (tm.accessory || 'none'),
@@ -636,7 +653,7 @@
       name: primaryName,
       role: '',
       instructions: '',
-      shape: character?.shape || 'cursor',
+      shape: primaryShape,
       color: character?.color || '#885cf5',
       eyes: character?.eyes || 'classic',
       accessory: character?.accessory || 'none',
@@ -721,7 +738,7 @@
   function renderHeaderCharacter(status = 'idle') {
     const selectedTm = getSelectedTeammate();
     const { charObj, petObj, isProOrMax } = buildTeammateRenderSpec(selectedTm);
-    if (brandTitle) brandTitle.textContent = selectedTm.name || t('brand');
+    if (brandTitle) brandTitle.textContent = (selectedTm.name && selectedTm.name.trim()) ? selectedTm.name.trim() : resolveShapeDefaultName(selectedTm.shape);
     if (roleChip) {
       const roleText = String(selectedTm.role || '').trim();
       roleChip.textContent = roleText;
@@ -869,38 +886,33 @@
     renderActiveChips();
   }
 
+  function applyChatBubbleColor(preset = chatBubbleColor) {
+    const allowed = new Set(['default', 'black', 'cream', 'lavender', 'teal']);
+    const clean = allowed.has(preset) ? preset : 'default';
+    chatBubbleColor = clean;
+    if (document.documentElement?.dataset) {
+      document.documentElement.dataset.bubbleColor = clean;
+    }
+    document.documentElement?.setAttribute?.('data-bubble-color', clean);
+  }
+
+  function showOnboardingToast(text) {
+    if (!onboardingToastEl || !text) return;
+    onboardingToastEl.textContent = text;
+    onboardingToastEl.hidden = false;
+    if (onboardingToastTimer) clearTimeout(onboardingToastTimer);
+    onboardingToastTimer = setTimeout(() => {
+      if (onboardingToastEl) onboardingToastEl.hidden = true;
+    }, 5200);
+  }
+
   function renderPlanPill() {
     if (!planBtn) return;
-    if (!accountStatus || accountStatus.state !== 'signed_in') {
-      planBtn.hidden = true;
-      planBtn.dataset.tier = 'free';
-      planBtn.textContent = '';
-      planBtn.title = '';
-      return;
-    }
-    planBtn.hidden = false;
-    if (accountStatus.trial) {
-      planBtn.dataset.tier = 'pro';
-      const label = tSafe('planBadgeTrial', locale === 'en' ? 'Pro Trial' : 'Pro 체험');
-      planBtn.textContent = label;
-      planBtn.title = label;
-      return;
-    }
-    if (accountStatus.plan === 'max') {
-      planBtn.dataset.tier = 'max';
-      planBtn.textContent = tSafe('planBadgeMax', 'Max');
-      planBtn.title = 'Yogi Max';
-      return;
-    }
-    if (accountStatus.plan === 'pro') {
-      planBtn.dataset.tier = 'pro';
-      planBtn.textContent = tSafe('planBadgePro', 'Pro');
-      planBtn.title = 'Yogi Pro';
-      return;
-    }
-    planBtn.dataset.tier = 'free';
-    planBtn.textContent = tSafe('planBadgeUpgrade', locale === 'en' ? 'Upgrade' : '업그레이드');
-    planBtn.title = tSafe('planBadgeFree', locale === 'en' ? 'Free' : '무료');
+    // v2.10: Zero credit counters, progress bars, or upgrade pills in the Side Panel header.
+    planBtn.hidden = true;
+    planBtn.textContent = '';
+    planBtn.title = '';
+    planBtn.setAttribute?.('aria-hidden', 'true');
   }
 
   async function triggerInlineTopupCheckout(packSize, btnEl) {
@@ -1032,11 +1044,12 @@
   function renderGuideBanner() {
     if (!guideBannerEl) return;
     const isSignedIn = accountStatus?.state === 'signed_in';
+    const guideStep = Number(firstUseGuide?.step);
     const shouldShow = Boolean(
       isSignedIn &&
       firstUseGuide?.active &&
       !firstUseGuide?.dismissed &&
-      Number(firstUseGuide?.step) === 2
+      (guideStep === 2 || guideStep === 3 || firstUseGuide?.state === 'first_task')
     );
     guideBannerEl.hidden = !shouldShow;
     if (!shouldShow) return;
@@ -1044,37 +1057,57 @@
     if (guideTitleEl) {
       guideTitleEl.textContent = tSafe(
         'guideStep2Title',
-        locale === 'en' ? '2/3 · Ask Yogi anything!' : '2/3 · 직접 부탁해 보세요!'
+        locale === 'en' ? 'Try asking Yogi anything!' : '이제 아무 일이나 한 번 시켜보세요!'
       );
     }
     if (guideBodyEl) {
       guideBodyEl.textContent = tSafe(
         'guideStep2Body',
         locale === 'en'
-          ? 'Type or speak what you want Yogi to do on this page.'
-          : '이 페이지에서 해보고 싶은 일을 아래 입력칸에 적거나 마이크로 말해보세요.'
+          ? 'Tap a starter below or start Live Voice — works in Auto and Guide-Only modes.'
+          : '아래 예시를 누르거나 실시간 음성으로 말을 걸어 보세요. 첫 작업을 마치면 환영 보너스를 드려요.'
       );
     }
     if (guideSkipBtn) {
-      guideSkipBtn.textContent = tSafe('guideSkipBtn', locale === 'en' ? 'Skip guide' : '건너뛰기');
+      guideSkipBtn.textContent = tSafe('guideSkipBtn', locale === 'en' ? 'Skip' : '건너뛰기');
     }
     if (guideChipsEl) {
       guideChipsEl.innerHTML = '';
-      const suggs = buildContextSuggestions(pageContext, activeTab, locale).slice(0, 3);
-      for (const s of suggs) {
+      const starterChips = locale === 'en'
+        ? [
+            { label: 'Summarize this page in 3 bullets', prompt: 'Summarize this page in 3 short bullets.' },
+            { label: 'Check today’s weather in Seoul', prompt: 'What is the weather in Seoul today?' },
+            { label: 'Point out the search box here', prompt: 'Highlight where the search box is on this page.' },
+          ]
+        : [
+            { label: '이 페이지 3줄로 정리해 줘', prompt: '이 페이지 3줄로 정리해 줘' },
+            { label: '오늘 서울 날씨 알려줘', prompt: '오늘 서울 날씨 알려줘' },
+            { label: '여기서 검색창 위치 짚어줘', prompt: '여기서 검색창 위치 짚어줘' },
+          ];
+      for (const s of starterChips) {
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'sp-guide-chip';
         btn.textContent = s.label;
         btn.title = s.prompt;
         btn.addEventListener('click', () => {
-          if (inputEl) {
-            inputEl.value = s.prompt;
-            inputEl.focus?.();
-          }
+          globalThis.YogiSoundEffects?.playGuideStep?.();
+          void submitGoal(s.prompt);
         });
         guideChipsEl.append(btn);
       }
+      const voiceRow = document.createElement('div');
+      voiceRow.className = 'sp-guide-voice-row';
+      const voiceCta = document.createElement('button');
+      voiceCta.type = 'button';
+      voiceCta.id = 'spGuideVoiceBtn';
+      voiceCta.className = 'sp-guide-voice-btn';
+      voiceCta.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4"/></svg><span>${locale === 'en' ? 'Try Live Voice' : '실시간 음성으로 말해보기'}</span>`;
+      voiceCta.addEventListener('click', () => {
+        void toggleLiveVoiceSession({ fromOnboarding: true });
+      });
+      voiceRow.appendChild(voiceCta);
+      guideChipsEl.append(voiceRow);
     }
   }
 
@@ -1316,7 +1349,7 @@
   }
 
   function renderTeammatePreview() {
-    if (tmPreviewName) tmPreviewName.textContent = tmDraft.name.trim() || t('brand');
+    if (tmPreviewName) tmPreviewName.textContent = tmDraft.name.trim() || resolveShapeDefaultName(tmDraft.shape);
     if (tmPreviewRole) tmPreviewRole.textContent = tmDraft.role.trim();
     if (globalThis.YogiPetRenderer && tmPreviewOrb) {
       tmPreviewCtrl?.destroy?.();
@@ -1436,7 +1469,17 @@
         b.setAttribute?.('data-selected', String(tmDraft.shape === id));
         b.textContent = label;
         b.addEventListener('click', () => {
+          const prevShape = tmDraft.shape;
           tmDraft.shape = id;
+          const R = globalThis.YogiPetRenderer;
+          const curName = String(tmDraft.name || '').trim();
+          const isDefaultish = !curName
+            || Boolean(R?.isDefaultShapeName?.(curName))
+            || curName === R?.getDefaultNameForShape?.(prevShape, locale);
+          if (isDefaultish) {
+            tmDraft.name = resolveShapeDefaultName(id);
+            if (tmNameInput) tmNameInput.value = tmDraft.name;
+          }
           syncTeammateCreatorSelections();
           renderTeammatePreview();
         });
@@ -2016,17 +2059,97 @@
     return `${mins}:${secs}`;
   }
 
+  function formatElapsedSeconds(startedAt, endedAt = null) {
+    const startMs = Number(startedAt);
+    const endMs = Number.isFinite(Number(endedAt)) && Number(endedAt) > 0 ? Number(endedAt) : Date.now();
+    const diffSec = Number.isFinite(startMs) && startMs > 0
+      ? Math.max(0, Math.floor((endMs - startMs) / 1000))
+      : 0;
+    return `${diffSec}s`;
+  }
+
   function updatePresenceAndContactHeader(task) {
-    const isWorking = task?.status === 'running' || ['connecting', 'listening', 'speaking'].includes(voiceState.state);
+    const voiceActive = ['connecting', 'listening', 'speaking'].includes(voiceState.state);
+    const isWorking = task?.status === 'running' || voiceActive;
     if (presenceDot) {
       if (presenceDot.dataset) presenceDot.dataset.live = String(Boolean(isWorking));
       presenceDot.setAttribute?.('data-live', String(Boolean(isWorking)));
+    }
+    if (liveSublineEl) {
+      if (isWorking) {
+        liveSublineEl.textContent = voiceActive
+          ? (voiceState.state === 'speaking' ? t('statusSpeaking') : t('statusListening'))
+          : (task?.liveActivity?.label || task?.liveStatus || t('statusActing'));
+        liveSublineEl.hidden = false;
+      } else {
+        liveSublineEl.textContent = '';
+        liveSublineEl.hidden = true;
+      }
     }
     if (contactSub) {
       contactSub.textContent = isWorking
         ? tSafe('spStatusWorking', locale === 'en' ? 'Yogi · Working' : '요기 · 작업 중')
         : tSafe('spStatusReady', locale === 'en' ? 'Yogi · Ready' : '요기 · 대기 중');
     }
+  }
+
+  function updateSendButtonMode(task = getSelectedTask()) {
+    if (!sendBtn) return;
+    const isRunning = task?.status === 'running';
+    const hasText = Boolean(String(inputEl?.value || '').trim());
+    const hasQuote = Boolean(activePageQuote && activePageQuote.text && activePageQuote.text.length >= 2);
+    const hasInput = hasText || pendingAttachments.length > 0 || hasQuote;
+    const voiceActive = ['connecting', 'listening', 'speaking'].includes(voiceState.state);
+
+    if (isRunning) {
+      sendBtn.dataset.mode = 'stop';
+      sendBtn.setAttribute?.('data-mode', 'stop');
+      sendBtn.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2.5"/></svg>';
+      sendBtn.setAttribute('aria-label', t('stop'));
+      return;
+    }
+
+    if (!hasInput) {
+      sendBtn.dataset.mode = 'voice';
+      sendBtn.setAttribute?.('data-mode', 'voice');
+      sendBtn.innerHTML = voiceActive
+        ? '<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2.5"/></svg>'
+        : '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4"/></svg>';
+      sendBtn.setAttribute('aria-label', voiceActive ? t('voiceStop') : t('voiceStart'));
+      return;
+    }
+
+    sendBtn.dataset.mode = 'send';
+    sendBtn.setAttribute?.('data-mode', 'send');
+    sendBtn.innerHTML = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>';
+    sendBtn.setAttribute('aria-label', t('send'));
+  }
+
+  async function toggleLiveVoiceSession({ fromOnboarding = false } = {}) {
+    if (['connecting', 'listening', 'speaking'].includes(voiceState.state)) {
+      voiceState = { state: 'idle', transcript: '', userTranscript: '', error: '', muted: false, micLevel: 0 };
+      voiceBarMinimized = false;
+      render();
+      chrome.runtime.sendMessage({ type: 'YOGI_VOICE_STOP' }).catch(() => {});
+      return;
+    }
+    if (!activeTab?.id) await refreshActiveTab();
+    if (fromOnboarding) {
+      globalThis.YogiSoundEffects?.playOnboardingVoice?.();
+    }
+    voiceBarMinimized = false;
+    voiceState = { state: 'connecting', transcript: '', userTranscript: '', error: '', muted: false, micLevel: 0 };
+    render();
+    const resp = await chrome.runtime.sendMessage({
+      type: 'YOGI_VOICE_START',
+      tabId: activeTab?.id,
+    }).catch((err) => ({ ok: false, error: err?.message }));
+    if (!resp?.ok) {
+      voiceState = { state: 'error', transcript: '', userTranscript: '', error: resp?.error || t('voiceUnavailable'), muted: false, micLevel: 0 };
+    } else if (voiceState.state === 'connecting') {
+      voiceState = { state: 'listening', transcript: '', userTranscript: '', error: '', muted: false, micLevel: 0 };
+    }
+    render();
   }
 
   function renderDynamicIsland(task) {
@@ -2351,6 +2474,7 @@
         attachmentBarEl.appendChild(buildAttachmentPillElement(att));
       }
     }
+    updateSendButtonMode();
   }
 
   function renderAttachmentBar() {
@@ -2387,6 +2511,11 @@
         status: mergedStatus,
         reason,
         code,
+        usagePeriod: payload?.usagePeriod || '',
+        limitingBucket: payload?.limitingBucket || '',
+        resetsAt: payload?.resetsAt || '',
+        weeklyResetsAt: payload?.weeklyResetsAt || '',
+        monthlyResetsAt: payload?.monthlyResetsAt || '',
         message,
         locale,
         i18n,
@@ -2423,17 +2552,41 @@
     for (const tk of candidates) {
       if (!tk || typeof tk !== 'object') continue;
       if (tk.stopReason === 'quota_exhausted' && tk.taskId && !seenQuotaTaskIds.has(tk.taskId)) {
+        const qe = tk.quotaExhausted && typeof tk.quotaExhausted === 'object' ? tk.quotaExhausted : {};
+        const resolvedReason = qe.reason || tk.quotaReason || qe.code || tk.quotaCode || tk.stopReason;
+        const resolvedCode = qe.code || tk.quotaCode || resolvedReason || 'quota_exhausted';
+        const resolvedPeriod = qe.usagePeriod || (resolvedReason === 'weekly_limit' ? 'week' : (resolvedReason === 'monthly_limit' ? 'month' : ''));
+        const resolvedResetsAt = qe.resetsAt || qe.weeklyResetsAt || qe.monthlyResetsAt || accountStatus?.usage?.weekly?.resetsAt || accountStatus?.usage?.resetsAt || '';
+        const resolvedPlan = qe.plan || tk.quotaPlan || accountStatus?.plan;
         triggerQuotaExhaustedModal({
           taskId: tk.taskId,
-          reason: tk.quotaReason || tk.stopReason,
-          code: tk.quotaCode || 'quota_exhausted',
-          message: tk.error || '',
-          plan: tk.quotaPlan || accountStatus?.plan,
-          isPaid: tk.quotaIsPaid !== undefined ? tk.quotaIsPaid : accountStatus?.isPaid,
-          trial: tk.quotaTrial !== undefined ? tk.quotaTrial : accountStatus?.trial,
-          trialEligible: tk.quotaTrialEligible !== undefined ? tk.quotaTrialEligible : accountStatus?.trialEligible,
-          currency: tk.quotaCurrency || accountStatus?.currency,
+          reason: resolvedReason,
+          code: resolvedCode,
+          usagePeriod: resolvedPeriod,
+          resetsAt: resolvedResetsAt,
+          weeklyResetsAt: qe.weeklyResetsAt || '',
+          monthlyResetsAt: qe.monthlyResetsAt || '',
+          message: qe.message || tk.error || '',
+          plan: resolvedPlan,
+          isPaid: qe.isPaid !== undefined ? qe.isPaid : (tk.quotaIsPaid !== undefined ? tk.quotaIsPaid : accountStatus?.isPaid),
+          trial: qe.trial !== undefined ? qe.trial : (tk.quotaTrial !== undefined ? tk.quotaTrial : accountStatus?.trial),
+          trialEligible: qe.trialEligible !== undefined ? qe.trialEligible : (tk.quotaTrialEligible !== undefined ? tk.quotaTrialEligible : accountStatus?.trialEligible),
+          currency: qe.currency || tk.quotaCurrency || accountStatus?.currency,
+          topupPacks: Array.isArray(qe.topupPacks) ? qe.topupPacks : accountStatus?.topupPacks,
         });
+        if (resolvedPlan === 'pro' || resolvedPlan === 'max') {
+          quotaLimitNotice = {
+            code: resolvedCode,
+            reason: resolvedReason,
+            usagePeriod: resolvedPeriod,
+            plan: resolvedPlan,
+            message: qe.message || tk.error || '',
+            resetsAt: resolvedResetsAt || null,
+            weeklyResetsAt: qe.weeklyResetsAt || null,
+            monthlyResetsAt: qe.monthlyResetsAt || null,
+            topupPacks: Array.isArray(qe.topupPacks) ? qe.topupPacks : accountStatus?.topupPacks,
+          };
+        }
         break;
       }
     }
@@ -2617,7 +2770,7 @@
       const resp = await chrome.runtime.sendMessage({ type: 'YOGI_GET_QUOTA_EXHAUSTED' });
       const data = resp?.ok ? (resp.data || null) : null;
       if (data && typeof data === 'object') {
-        openQuotaExhaustedPopup(data);
+        triggerQuotaExhaustedModal(data);
       }
     } catch {}
   }
@@ -2663,9 +2816,11 @@
   }
 
   function autoGrowComposer() {
-    if (!inputEl || inputEl.tagName !== 'TEXTAREA' || !inputEl.style) return;
-    inputEl.style.height = 'auto';
-    inputEl.style.height = `${Math.min(112, Math.max(28, Number(inputEl.scrollHeight) || 28))}px`;
+    if (inputEl && inputEl.tagName === 'TEXTAREA' && inputEl.style) {
+      inputEl.style.height = 'auto';
+      inputEl.style.height = `${Math.min(112, Math.max(28, Number(inputEl.scrollHeight) || 28))}px`;
+    }
+    updateSendButtonMode();
   }
 
   function updateVoiceBarOnly() {
@@ -2675,9 +2830,21 @@
     if (statusChip) statusChip.dataset.state = badge.state;
     if (statusText) statusText.textContent = badge.text;
     updatePresenceAndContactHeader(task);
+    updateSendButtonMode(task);
 
     if (voiceBtn) voiceBtn.dataset.active = String(voiceActive);
-    if (voiceBarEl) voiceBarEl.hidden = !voiceActive;
+    if (voiceBarEl) {
+      voiceBarEl.hidden = !voiceActive;
+      if (voiceBarEl.dataset) voiceBarEl.dataset.minimized = String(voiceBarMinimized);
+      voiceBarEl.setAttribute?.('data-minimized', String(voiceBarMinimized));
+    }
+    if (voiceMinimizeBtn) {
+      const label = voiceBarMinimized
+        ? (locale === 'en' ? 'Expand' : '펼치기')
+        : (locale === 'en' ? 'Minimize' : '접기');
+      voiceMinimizeBtn.textContent = label;
+      voiceMinimizeBtn.setAttribute('aria-label', label);
+    }
     if (voiceActive) {
       const level = Math.max(0.15, Math.min(1, Number(voiceState.micLevel) || 0.2));
       if (voiceWaveEl) {
@@ -2691,9 +2858,11 @@
       }
       if (muteVoiceBtn) muteVoiceBtn.textContent = voiceState.muted ? t('voiceUnmute') : t('voiceMute');
       if (voiceBarTextEl) {
-        voiceBarTextEl.textContent = voiceState.transcript
-          || (voiceState.userTranscript ? `${t('voiceYouSaid')}: ${voiceState.userTranscript}` : '')
-          || (voiceState.state === 'connecting' ? t('voiceConnecting') : t('voiceListening'));
+        voiceBarTextEl.textContent = voiceBarMinimized
+          ? (voiceState.state === 'speaking' ? t('statusSpeaking') : t('statusListening'))
+          : (voiceState.transcript
+            || (voiceState.userTranscript ? `${t('voiceYouSaid')}: ${voiceState.userTranscript}` : '')
+            || (voiceState.state === 'connecting' ? t('voiceConnecting') : t('voiceListening')));
       }
     }
   }
@@ -2754,12 +2923,7 @@
     updateVoiceBarOnly();
 
     const isRunning = task?.status === 'running';
-    if (sendBtn) {
-      sendBtn.innerHTML = isRunning
-        ? '<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2.5"/></svg>'
-        : '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>';
-      sendBtn.setAttribute('aria-label', isRunning ? t('stop') : t('send'));
-    }
+    updateSendButtonMode(task);
 
     if (!timelineEl) return;
 
@@ -2774,6 +2938,110 @@
     const restricted = isRestrictedUrl(activeTab?.url);
     const { charObj: emptyCharObj, petObj: emptyPetObj, isProOrMax: emptyIsPaid } = buildTeammateRenderSpec(selectedTm);
     const isEmpty = !messages.length && !task?.error && !concurrencyNotice && !quotaLimitNotice && !voiceState.error;
+
+    // v2.10 Two-Tier Progress UI classification (computed before messages loop so Tier A sits cleanly under the user message)
+    const liveTaskId = task?.taskId || null;
+    const alreadyMountedLive = Boolean(liveTaskId && mountedLiveTaskIds.has(liveTaskId));
+    const markNoReenter = (el) => {
+      if (!el || !alreadyMountedLive) return;
+      if (el.dataset) el.dataset.noReenter = 'true';
+      el.setAttribute?.('data-no-reenter', 'true');
+    };
+    const traceSteps = Array.isArray(task?.traceSteps) ? task.traceSteps : [];
+    const hasProgressSurface = Boolean(
+      task && (isRunning || traceSteps.length > 0 || task.needsUserHandoff || task.lastBrowserThumb)
+    );
+    const isBrowserTier = Boolean(
+      task && (
+        task.activityKind === 'browser'
+        || Boolean(task.needsUserHandoff)
+        || Boolean(task.lastBrowserThumb)
+      )
+    );
+    let tierAInserted = false;
+    const buildTierAElement = () => {
+      const taskKey = task.taskId || 'current';
+      const isExpanded = expandedTraceTasks.has(taskKey);
+      const startedAt = Number(task.startedAt || task.liveActivity?.startedAt || task.createdAt) || Date.now();
+      const endedAt = isRunning ? null : (Number(task.updatedAt) || Date.now());
+      const liveLabel = task.liveActivity?.label
+        || task.liveStatus
+        || traceSteps[traceSteps.length - 1]?.label
+        || (isRunning ? t('statusThinking') : t('statusDone'));
+
+      const tierA = document.createElement('div');
+      tierA.className = alreadyMountedLive ? 'sp-tier-a' : 'sp-tier-a gb-enter';
+      if (isRunning) tierA.id = 'spLiveActivityCard';
+      tierA.dataset.tier = 'a';
+      tierA.dataset.running = String(isRunning);
+      tierA.dataset.expanded = String(isExpanded);
+      tierA.setAttribute?.('data-tier', 'a');
+      tierA.setAttribute?.('data-running', String(isRunning));
+      tierA.setAttribute?.('data-expanded', String(isExpanded));
+      if (liveTaskId && tierA.dataset) tierA.dataset.taskId = liveTaskId;
+      markNoReenter(tierA);
+
+      const toggleBtn = document.createElement('button');
+      toggleBtn.type = 'button';
+      toggleBtn.className = 'sp-tier-a-btn';
+      toggleBtn.setAttribute('aria-expanded', String(isExpanded));
+
+      const dot = document.createElement('span');
+      dot.className = 'sp-tier-a-dot';
+      dot.setAttribute('aria-hidden', 'true');
+
+      const lbl = document.createElement('span');
+      lbl.className = 'sp-tier-a-label';
+      lbl.textContent = liveLabel;
+
+      const elapsedEl = document.createElement('span');
+      elapsedEl.className = 'sp-tier-a-elapsed';
+      if (isRunning) elapsedEl.id = 'spLiveTimer';
+      elapsedEl.textContent = formatElapsedSeconds(startedAt, endedAt);
+
+      const chev = document.createElement('span');
+      chev.className = 'sp-tier-a-chev';
+      chev.textContent = '›';
+      chev.setAttribute('aria-hidden', 'true');
+
+      toggleBtn.append(dot, lbl, elapsedEl, chev);
+      toggleBtn.addEventListener('click', () => {
+        if (expandedTraceTasks.has(taskKey)) expandedTraceTasks.delete(taskKey);
+        else expandedTraceTasks.add(taskKey);
+        render();
+      });
+      tierA.appendChild(toggleBtn);
+
+      if (isExpanded) {
+        const logBox = document.createElement('div');
+        logBox.className = 'sp-tier-a-log';
+        const items = traceSteps.length
+          ? traceSteps
+          : [{ label: liveLabel, ts: startedAt, detail: task.liveActivity?.detail || '' }];
+        for (const st of items) {
+          const row = document.createElement('div');
+          row.className = 'sp-tier-a-step';
+          const main = document.createElement('span');
+          main.className = 'sp-tier-a-step-main';
+          main.textContent = st.detail ? `${st.label} · ${st.detail}` : (st.label || '');
+          const tm = document.createElement('span');
+          tm.className = 'sp-tier-a-step-time';
+          const stepSec = Math.max(0, Math.floor(((Number(st.ts) || startedAt) - startedAt) / 1000));
+          tm.textContent = `${stepSec}s`;
+          row.append(main, tm);
+          logBox.appendChild(row);
+        }
+        tierA.appendChild(logBox);
+      }
+
+      if (isRunning && typeof setInterval === 'function') {
+        liveTimerInterval = setInterval(() => {
+          elapsedEl.textContent = formatElapsedSeconds(startedAt);
+        }, 1000);
+        liveTimerInterval?.unref?.();
+      }
+      return tierA;
+    };
 
     if (isEmpty) {
       const suggs = buildContextSuggestions(pageContext, activeTab, locale);
@@ -2843,6 +3111,13 @@
       delete timelineEl.dataset.emptySuggKey;
       timelineEl.innerHTML = '';
       const lastUserGoal = [...messages].reverse().find((m) => m.role === 'user')?.text || '';
+      let lastUserMsgIdx = -1;
+      for (let i = messages.length - 1; i >= 0; i -= 1) {
+        if (messages[i]?.role === 'user') {
+          lastUserMsgIdx = i;
+          break;
+        }
+      }
       messages.forEach((msg, idx) => {
         const hasText = typeof msg.text === 'string' && msg.text.trim().length > 0;
         const hasAtts = Array.isArray(msg.attachments) && msg.attachments.length > 0;
@@ -2928,6 +3203,10 @@
           }
 
           timelineEl.append(b);
+          if (idx === lastUserMsgIdx && hasProgressSurface && !isBrowserTier && !tierAInserted) {
+            timelineEl.append(buildTierAElement());
+            tierAInserted = true;
+          }
         }
 
         if (Array.isArray(msg.artifacts) && msg.artifacts.length) {
@@ -2982,154 +3261,203 @@
     }
 
     // Grok Bot Live Plan Card + Live Execution Cards (suppress re-enter animation for same taskId)
-    const liveTaskId = task?.taskId || null;
-    const alreadyMountedLive = Boolean(liveTaskId && mountedLiveTaskIds.has(liveTaskId));
-    const markNoReenter = (el) => {
-      if (!el || !alreadyMountedLive) return;
-      if (el.dataset) el.dataset.noReenter = 'true';
-      el.setAttribute?.('data-no-reenter', 'true');
-    };
-
     const planCard = renderPlanCard(task?.plan, alreadyMountedLive);
     if (planCard) {
       if (liveTaskId && planCard.dataset) planCard.dataset.taskId = liveTaskId;
       timelineEl.append(planCard);
     }
 
-    // Inline Pickle Live Activity Card (when liveActivity is present) or Legacy Background/Step Cards
-    if (isRunning && task?.liveActivity) {
-      const la = task.liveActivity;
-      const liveCard = document.createElement('div');
-      liveCard.id = 'spLiveActivityCard';
-      liveCard.className = alreadyMountedLive ? 'sp-live-activity-card' : 'sp-live-activity-card gb-enter';
-      if (liveTaskId && liveCard.dataset) liveCard.dataset.taskId = liveTaskId;
-      if (la.kind && liveCard.dataset) liveCard.dataset.liveKind = la.kind;
-      markNoReenter(liveCard);
+    // v2.10 Two-Tier Progress UI:
+    // - Tier A ('read'): Single-line muted expandable disclosure (`{label} · 18s ›`)
+    // - Tier B ('browser'): Pickle-style rounded Live Browser Card with avatar, viewport thumb, domain pill, Open Tab / Take Over / Handoff
+    if (hasProgressSurface) {
+      const taskKey = task.taskId || 'current';
+      const isExpanded = expandedTraceTasks.has(taskKey);
+      const startedAt = Number(task.startedAt || task.liveActivity?.startedAt || task.createdAt) || Date.now();
+      const endedAt = isRunning ? null : (Number(task.updatedAt) || Date.now());
+      const isHandoff = Boolean(task.needsUserHandoff || task.pendingApproval?.kind === 'handoff');
+      const liveLabel = task.liveActivity?.label
+        || task.liveStatus
+        || traceSteps[traceSteps.length - 1]?.label
+        || (isRunning ? t('statusThinking') : t('statusDone'));
 
-      const startedAt = Number(la.startedAt) || Number(task.createdAt) || Date.now();
-      const head = document.createElement('div');
-      head.className = 'sp-live-head';
-
-      const orbEl = document.createElement('div');
-      orbEl.className = 'sp-live-orb';
-      if (globalThis.YogiPetRenderer) {
-        const { charObj, petObj, isProOrMax } = buildTeammateRenderSpec(selectedTm);
-        liveOrbCtrl = globalThis.YogiPetRenderer.mountAvatar(orbEl, {
-          character: charObj,
-          customPet: petObj,
-          size: 22,
-          state: 'running',
-          isProOrMax,
-          interactive: false,
-        });
+      if (!isBrowserTier) {
+        if (!tierAInserted) {
+          timelineEl.append(buildTierAElement());
+          tierAInserted = true;
+        }
       } else {
-        orbEl.innerHTML = '<span class="pk-live-dot" data-live="true"></span>';
+        const tierB = document.createElement('div');
+        tierB.className = alreadyMountedLive ? 'sp-tier-b' : 'sp-tier-b gb-enter';
+        if (isRunning) tierB.id = 'spLiveActivityCard';
+        tierB.dataset.tier = 'b';
+        tierB.dataset.handoff = String(isHandoff);
+        tierB.dataset.running = String(isRunning);
+        tierB.setAttribute?.('data-tier', 'b');
+        tierB.setAttribute?.('data-handoff', String(isHandoff));
+        if (liveTaskId && tierB.dataset) tierB.dataset.taskId = liveTaskId;
+        markNoReenter(tierB);
+
+        const head = document.createElement('div');
+        head.className = 'sp-tier-b-head';
+
+        const av = document.createElement('div');
+        av.className = 'sp-tier-b-avatar';
+        if (globalThis.YogiPetRenderer) {
+          const { charObj, petObj, isProOrMax } = buildTeammateRenderSpec(selectedTm);
+          liveOrbCtrl = globalThis.YogiPetRenderer.mountAvatar(av, {
+            character: charObj,
+            customPet: petObj,
+            size: 22,
+            state: isRunning ? 'running' : 'done',
+            isProOrMax,
+            interactive: false,
+          });
+        } else {
+          av.innerHTML = '<span class="pk-live-dot" data-live="true"></span>';
+        }
+
+        const meta = document.createElement('div');
+        meta.className = 'sp-tier-b-meta';
+        const titleEl = document.createElement('div');
+        titleEl.className = 'sp-tier-b-title';
+        const charName = selectedTm?.name || character?.name || t('brand');
+        titleEl.textContent = locale === 'en' ? `${charName}'s browser` : `${charName}의 브라우저`;
+
+        const subEl = document.createElement('div');
+        subEl.className = 'sp-tier-b-sub';
+        if (isRunning) subEl.id = 'spLiveTimer';
+        const renderTierBSub = () => `${liveLabel} · ${formatElapsedTime(startedAt)}`;
+        subEl.textContent = isRunning ? renderTierBSub() : `${liveLabel} · ${formatElapsedSeconds(startedAt, endedAt)}`;
+        meta.append(titleEl, subEl);
+
+        const detailToggle = document.createElement('button');
+        detailToggle.type = 'button';
+        detailToggle.className = 'sp-tier-b-toggle';
+        detailToggle.setAttribute('aria-expanded', String(isExpanded));
+        detailToggle.textContent = isExpanded
+          ? (locale === 'en' ? 'Hide' : '접기')
+          : (locale === 'en' ? 'Details ›' : '자세히 ›');
+        detailToggle.addEventListener('click', () => {
+          if (expandedTraceTasks.has(taskKey)) expandedTraceTasks.delete(taskKey);
+          else expandedTraceTasks.add(taskKey);
+          render();
+        });
+
+        head.append(av, meta, detailToggle);
+        tierB.appendChild(head);
+
+        if (isHandoff) {
+          const handoffBanner = document.createElement('div');
+          handoffBanner.className = 'sp-tier-b-handoff';
+          handoffBanner.textContent = locale === 'en'
+            ? 'Your turn — please finish this step in the tab.'
+            : '직접 진행이 필요한 단계예요';
+          tierB.appendChild(handoffBanner);
+        }
+
+        const domainText = extractHost(task.tabUrl) || task.tabTitle || '';
+        if (task.lastBrowserThumb && /^data:image\/(jpeg|png|webp);base64,/i.test(task.lastBrowserThumb)) {
+          const prevWrap = document.createElement('div');
+          prevWrap.className = 'sp-tier-b-preview';
+          const img = document.createElement('img');
+          img.className = 'sp-tier-b-thumb';
+          img.src = task.lastBrowserThumb;
+          img.alt = domainText || titleEl.textContent;
+          prevWrap.appendChild(img);
+          if (domainText) {
+            const domPill = document.createElement('span');
+            domPill.className = 'sp-tier-b-domain-pill';
+            domPill.textContent = domainText;
+            domPill.title = task.tabUrl || domainText;
+            prevWrap.appendChild(domPill);
+          }
+          tierB.appendChild(prevWrap);
+        } else if (domainText) {
+          const domBar = document.createElement('div');
+          domBar.className = 'sp-tier-b-domain-bar';
+          const domSpan = document.createElement('span');
+          domSpan.className = 'sp-tier-b-domain-text';
+          domSpan.textContent = domainText;
+          domSpan.title = task.tabUrl || domainText;
+          domBar.appendChild(domSpan);
+          tierB.appendChild(domBar);
+        }
+
+        const actionsRow = document.createElement('div');
+        actionsRow.className = 'sp-tier-b-actions';
+        if (Number.isInteger(task.activeTabId)) {
+          const openTabBtn = document.createElement('button');
+          openTabBtn.type = 'button';
+          openTabBtn.className = 'gb-btn gb-btn-sm gb-btn-primary';
+          openTabBtn.dataset.tierBAction = 'open_tab';
+          openTabBtn.textContent = locale === 'en' ? 'Open Tab' : '탭 열기';
+          openTabBtn.addEventListener('click', () => focusTab(task.activeTabId, task.windowId));
+          actionsRow.appendChild(openTabBtn);
+        }
+        if (isHandoff) {
+          const doneBtn = document.createElement('button');
+          doneBtn.type = 'button';
+          doneBtn.className = 'gb-btn gb-btn-sm gb-btn-secondary';
+          doneBtn.dataset.tierBAction = 'handoff_done';
+          doneBtn.textContent = locale === 'en' ? "I'm done" : '다 했어요';
+          doneBtn.addEventListener('click', () => {
+            if (task.status === 'awaiting_approval' && task.pendingApproval) {
+              chrome.runtime.sendMessage({
+                type: 'YOGI_RESOLVE_APPROVAL',
+                taskId: task.taskId,
+                decision: 'approve',
+              }).catch(() => {});
+            } else {
+              chrome.runtime.sendMessage({
+                type: 'YOGI_RESUME_TASK',
+                taskId: task.taskId,
+              }).catch(() => {});
+            }
+          });
+          actionsRow.appendChild(doneBtn);
+        } else if (isRunning) {
+          const takeOverBtn = document.createElement('button');
+          takeOverBtn.type = 'button';
+          takeOverBtn.className = 'gb-btn gb-btn-sm gb-btn-secondary';
+          takeOverBtn.dataset.tierBAction = 'take_over';
+          takeOverBtn.textContent = locale === 'en' ? 'Take Over' : '직접 하기';
+          takeOverBtn.addEventListener('click', () => {
+            chrome.runtime.sendMessage({ type: 'YOGI_PAUSE_TASK', taskId: task.taskId }).catch(() => {});
+          });
+          actionsRow.appendChild(takeOverBtn);
+        }
+        if (actionsRow.children.length > 0) {
+          tierB.appendChild(actionsRow);
+        }
+
+        if (isExpanded && traceSteps.length > 0) {
+          const logBox = document.createElement('div');
+          logBox.className = 'sp-tier-b-log';
+          for (const st of traceSteps) {
+            const row = document.createElement('div');
+            row.className = 'sp-tier-a-step';
+            const main = document.createElement('span');
+            main.className = 'sp-tier-a-step-main';
+            main.textContent = st.detail ? `${st.label} · ${st.detail}` : (st.label || '');
+            const tm = document.createElement('span');
+            tm.className = 'sp-tier-a-step-time';
+            const stepSec = Math.max(0, Math.floor(((Number(st.ts) || startedAt) - startedAt) / 1000));
+            tm.textContent = `${stepSec}s`;
+            row.append(main, tm);
+            logBox.appendChild(row);
+          }
+          tierB.appendChild(logBox);
+        }
+
+        timelineEl.append(tierB);
+        if (isRunning && typeof setInterval === 'function') {
+          liveTimerInterval = setInterval(() => {
+            subEl.textContent = renderTierBSub();
+          }, 1000);
+          liveTimerInterval?.unref?.();
+        }
       }
-
-      const metaEl = document.createElement('div');
-      metaEl.className = 'sp-live-meta';
-
-      const titleRow = document.createElement('div');
-      titleRow.className = 'sp-live-title-row';
-
-      const labelEl = document.createElement('span');
-      labelEl.className = 'sp-live-label';
-      labelEl.textContent = la.label || task.liveStatus || t('statusActing');
-      titleRow.appendChild(labelEl);
-
-      if (la.format) {
-        const fmtBadge = document.createElement('span');
-        fmtBadge.className = 'sp-live-format-badge';
-        const cleanFmt = String(la.format).replace(/^\./, '').toUpperCase().slice(0, 6);
-        fmtBadge.textContent = `.${cleanFmt}`;
-        titleRow.appendChild(fmtBadge);
-      }
-
-      metaEl.appendChild(titleRow);
-
-      if (la.detail) {
-        const detailEl = document.createElement('div');
-        detailEl.className = 'sp-live-detail';
-        detailEl.textContent = la.detail;
-        metaEl.appendChild(detailEl);
-      }
-
-      const rightEl = document.createElement('div');
-      rightEl.className = 'sp-live-right';
-
-      const timerEl = document.createElement('span');
-      timerEl.id = 'spLiveTimer';
-      timerEl.className = 'sp-live-timer';
-      timerEl.textContent = formatElapsedTime(startedAt);
-      rightEl.appendChild(timerEl);
-
-      const stopLiveBtn = document.createElement('button');
-      stopLiveBtn.type = 'button';
-      stopLiveBtn.className = 'sp-live-stop-btn';
-      stopLiveBtn.textContent = tSafe('liveActivityStop', locale === 'en' ? 'Stop' : '중지');
-      stopLiveBtn.addEventListener('click', () => {
-        chrome.runtime.sendMessage({ type: 'YOGI_STOP_TASK', taskId: task.taskId }).catch(() => {});
-      });
-      rightEl.appendChild(stopLiveBtn);
-
-      head.append(orbEl, metaEl, rightEl);
-      const shimmerEl = document.createElement('div');
-      shimmerEl.className = 'pk-shimmer';
-
-      liveCard.append(head, shimmerEl);
-      timelineEl.append(liveCard);
-
-      if (typeof setInterval === 'function') {
-        liveTimerInterval = setInterval(() => {
-          timerEl.textContent = formatElapsedTime(startedAt);
-        }, 1000);
-        liveTimerInterval?.unref?.();
-      }
-    } else if (task?.executionMode === 'background' && (isRunning || (task.status === 'done' && Number.isInteger(task.activeTabId)))) {
-      const bgCard = document.createElement('div');
-      bgCard.className = alreadyMountedLive ? 'sp-bg-live-card' : 'sp-bg-live-card gb-enter';
-      bgCard.dataset.done = String(!isRunning);
-      if (liveTaskId) bgCard.dataset.taskId = liveTaskId;
-      markNoReenter(bgCard);
-      bgCard.innerHTML = `
-        <div class="sp-bg-live-left">
-          <span class="sp-bg-live-dot" aria-hidden="true"></span>
-          <div class="sp-bg-live-text">
-            <span class="sp-bg-live-title"></span>
-            <span class="sp-bg-live-sub"></span>
-          </div>
-        </div>
-      `;
-      const bgTitle = bgCard.querySelector('.sp-bg-live-title');
-      if (bgTitle) bgTitle.textContent = isRunning ? t('bgModeRunningChip') : t('bgModeDoneChip');
-      const bgSub = bgCard.querySelector('.sp-bg-live-sub');
-      const subText = isRunning
-        ? (task.liveStatus || t('statusThinking'))
-        : (task.tabTitle || extractHost(task.tabUrl) || '');
-      if (bgSub) {
-        bgSub.textContent = subText;
-        bgSub.hidden = !subText;
-      }
-
-      if (Number.isInteger(task.activeTabId)) {
-        const viewBtn = document.createElement('button');
-        viewBtn.type = 'button';
-        viewBtn.className = 'gb-btn gb-btn-sm gb-btn-secondary';
-        viewBtn.textContent = t('bgViewTabBtn');
-        viewBtn.addEventListener('click', () => focusTab(task.activeTabId, task.windowId));
-        bgCard.append(viewBtn);
-      }
-      timelineEl.append(bgCard);
-    } else if (isRunning) {
-      // Live activity shimmer for foreground execution
-      const live = document.createElement('div');
-      live.className = alreadyMountedLive ? 'yogi-step-live' : 'yogi-step-live gb-enter';
-      if (liveTaskId && live.dataset) live.dataset.taskId = liveTaskId;
-      markNoReenter(live);
-      live.innerHTML = `<span class="gb-dots"><i></i><i></i><i></i></span><span class="gb-shimmer-text"></span>`;
-      const shimmerTextEl = live.querySelector('.gb-shimmer-text');
-      if (shimmerTextEl) shimmerTextEl.textContent = task.liveStatus || t('statusThinking');
-      timelineEl.append(live);
     }
 
     // 1-Click Site-Control Permission Card (awaiting_permission)
@@ -3228,9 +3556,12 @@
         card.setAttribute?.('data-reason', pa.reasonCode);
       }
       markNoReenter(card);
+      const isPriceIncrease = pa.reasonCode === 'checkout_price_increased';
       const badgeLabel = isVaultApproval
         ? tSafe('vaultApprovalBadge', locale === 'en' ? 'Yogi Vault Sign-In' : '요기 Vault 로그인')
-        : (pa.kind === 'handoff' ? t('handoffBadge') : (pa.kind === 'choice' ? t('choiceBadge') : t('needsYourOk')));
+        : (isPriceIncrease
+          ? (locale === 'en' ? 'Price increased · Re-confirm' : '결제 금액 변동 · 다시 확인')
+          : (pa.kind === 'handoff' ? t('handoffBadge') : (pa.kind === 'choice' ? t('choiceBadge') : t('needsYourOk'))));
       card.innerHTML = `
         <div class="yogi-approval-badge">● ${badgeLabel}</div>
         <div class="yogi-approval-question"></div>
@@ -3242,6 +3573,12 @@
         qEl.appendChild(globalThis.YogiMarkdown.render(questionText, { copyLabel: t('copyBtn'), copiedLabel: t('copiedBtn') }));
       } else {
         qEl.textContent = questionText;
+      }
+      if (isPriceIncrease && pa.checkoutDiff) {
+        const diffPill = document.createElement('div');
+        diffPill.className = 'sp-price-diff-pill';
+        diffPill.textContent = pa.checkoutDiff;
+        qEl.appendChild(diffPill);
       }
       const actBox = card.querySelector('.yogi-approval-actions');
 
@@ -3383,15 +3720,35 @@
     if (quotaLimitNotice && (quotaLimitNotice.plan === 'pro' || quotaLimitNotice.plan === 'max' || isPaidMultiTabPlan())) {
       const card = document.createElement('div');
       card.className = 'sp-topup-card gb-enter';
-      card.dataset.limitReason = quotaLimitNotice.reason || 'weekly_limit';
-      card.setAttribute?.('data-limit-reason', quotaLimitNotice.reason || 'weekly_limit');
 
-      const isMonthly = quotaLimitNotice.reason === 'monthly_limit';
+      const classified = typeof globalThis.YogiPaywall?.classifyQuotaPeriod === 'function'
+        ? globalThis.YogiPaywall.classifyQuotaPeriod(quotaLimitNotice)
+        : (() => {
+            const r = String(quotaLimitNotice.reason || '').toLowerCase();
+            const c = String(quotaLimitNotice.code || '').toLowerCase();
+            const p = String(quotaLimitNotice.usagePeriod || '').toLowerCase();
+            const b = String(quotaLimitNotice.limitingBucket || '').toLowerCase();
+            const m = r === 'monthly_limit' || c === 'monthly_limit' || p === 'month' || b === 'month';
+            const w = !m && (r === 'weekly_limit' || c === 'weekly_limit' || p === 'week' || b === 'week');
+            return {
+              isMonthlyLimit: m,
+              isWeeklyLimit: w,
+              effectiveReason: m ? 'monthly_limit' : (w ? 'weekly_limit' : (quotaLimitNotice.reason || quotaLimitNotice.code || 'weekly_limit')),
+            };
+          })();
+      const isMonthly = classified.isMonthlyLimit;
+      const effectiveReason = classified.effectiveReason;
+      card.dataset.limitReason = effectiveReason;
+      card.setAttribute?.('data-limit-reason', effectiveReason);
+
       const titleText = isMonthly
-        ? tSafe('monthlyLimitTitle', locale === 'en' ? 'You’ve used this month’s credits' : '이번 달 크레딧을 모두 사용했어요')
-        : tSafe('weeklyLimitTitle', locale === 'en' ? 'You’ve used this week’s credits' : '이번 주 크레딧을 모두 사용했어요');
-      const resetFormatted = quotaLimitNotice.resetsAt
-        ? (i18n?.formatResetDate?.(quotaLimitNotice.resetsAt, locale) || '')
+        ? tSafe('monthlyLimitTitle', locale === 'en' ? "You've reached this month's usage limit" : '이번 달 사용량을 모두 사용했어요')
+        : tSafe('weeklyLimitTitle', locale === 'en' ? "You've reached this week's usage limit" : '이번 주 사용량을 모두 사용했어요');
+      const effectiveReset = isMonthly
+        ? (quotaLimitNotice.monthlyResetsAt || quotaLimitNotice.resetsAt)
+        : (quotaLimitNotice.weeklyResetsAt || quotaLimitNotice.resetsAt);
+      const resetFormatted = effectiveReset
+        ? (i18n?.formatResetDate?.(effectiveReset, locale) || '')
         : '';
       const resetText = resetFormatted
         ? tSafe('limitResetHint', locale === 'en' ? 'Next reset: {date} · No automatic overage' : '다음 초기화: {date} · 자동 초과 과금 없음', { date: resetFormatted })
@@ -3676,6 +4033,10 @@
         triggerQuotaExhaustedModal({
           reason: resp.reason || resp.code,
           code: resp.code || resp.reason,
+          usagePeriod: resp.usagePeriod || '',
+          resetsAt: resp.resetsAt || '',
+          weeklyResetsAt: resp.weeklyResetsAt || '',
+          monthlyResetsAt: resp.monthlyResetsAt || '',
           message: resp.error || '',
           plan: limitPlan,
           isPaid: resp.isPaid !== undefined ? resp.isPaid : accountStatus?.isPaid,
@@ -3688,9 +4049,12 @@
           quotaLimitNotice = {
             code: resp.code,
             reason: resp.reason || resp.code,
+            usagePeriod: resp.usagePeriod || '',
             plan: limitPlan,
             message: resp.error || '',
-            resetsAt: resp.resetsAt || accountStatus?.usage?.resetsAt || null,
+            resetsAt: resp.resetsAt || accountStatus?.usage?.weekly?.resetsAt || accountStatus?.usage?.resetsAt || null,
+            weeklyResetsAt: resp.weeklyResetsAt || accountStatus?.usage?.weekly?.resetsAt || null,
+            monthlyResetsAt: resp.monthlyResetsAt || null,
             weekly: resp.weekly || accountStatus?.usage?.weekly || null,
             extraCredits: resp.extraCredits ?? accountStatus?.extraCredits ?? 0,
             topupPacks: Array.isArray(resp.topupPacks) ? resp.topupPacks : accountStatus?.topupPacks,
@@ -4332,7 +4696,13 @@
     }
     const goal = String(inputEl?.value || '').trim();
     const hasQuote = Boolean(activePageQuote && activePageQuote.text && activePageQuote.text.length >= 2);
-    if (!goal && pendingAttachments.length === 0 && !hasQuote) return;
+    if (!goal && pendingAttachments.length === 0 && !hasQuote) {
+      // Empty-input primary button click triggers Live Voice directly!
+      if (e?.type === 'submit' && sendBtn?.dataset?.mode === 'voice') {
+        void toggleLiveVoiceSession();
+      }
+      return;
+    }
     const effectiveGoal = goal
       || (pendingAttachments.length > 0
         ? (locale === 'en' ? 'Please read and help with the attached file(s).' : '첨부한 파일을 읽고 도와줘.')
@@ -4368,26 +4738,13 @@
     }
   });
 
-  voiceBtn?.addEventListener('click', async () => {
-    if (['connecting', 'listening', 'speaking'].includes(voiceState.state)) {
-      voiceState = { state: 'idle', transcript: '', userTranscript: '', error: '', muted: false, micLevel: 0 };
-      render();
-      chrome.runtime.sendMessage({ type: 'YOGI_VOICE_STOP' }).catch(() => {});
-      return;
-    }
-    if (!activeTab?.id) await refreshActiveTab();
-    voiceState = { state: 'connecting', transcript: '', userTranscript: '', error: '', muted: false, micLevel: 0 };
-    render();
-    const resp = await chrome.runtime.sendMessage({
-      type: 'YOGI_VOICE_START',
-      tabId: activeTab?.id,
-    }).catch((err) => ({ ok: false, error: err?.message }));
-    if (!resp?.ok) {
-      voiceState = { state: 'error', transcript: '', userTranscript: '', error: resp?.error || t('voiceUnavailable'), muted: false, micLevel: 0 };
-    } else if (voiceState.state === 'connecting') {
-      voiceState = { state: 'listening', transcript: '', userTranscript: '', error: '', muted: false, micLevel: 0 };
-    }
-    render();
+  voiceBtn?.addEventListener('click', () => {
+    void toggleLiveVoiceSession();
+  });
+
+  voiceMinimizeBtn?.addEventListener('click', () => {
+    voiceBarMinimized = !voiceBarMinimized;
+    updateVoiceBarOnly();
   });
 
   muteVoiceBtn?.addEventListener('click', async () => {
@@ -4422,6 +4779,11 @@
         taskId: msg.taskId || '',
         reason: msg.reason || msg.code || 'weekly_limit',
         code: msg.code || msg.reason || 'weekly_limit',
+        usagePeriod: msg.usagePeriod || '',
+        limitingBucket: msg.limitingBucket || '',
+        resetsAt: msg.resetsAt || '',
+        weeklyResetsAt: msg.weeklyResetsAt || '',
+        monthlyResetsAt: msg.monthlyResetsAt || '',
         message: msg.message || '',
         plan: limitPlan,
         isPaid: msg.isPaid !== undefined ? msg.isPaid : accountStatus?.isPaid,
@@ -4434,9 +4796,13 @@
         quotaLimitNotice = {
           code: msg.code || msg.reason || 'weekly_limit',
           reason: msg.reason || msg.code || 'weekly_limit',
+          usagePeriod: msg.usagePeriod || '',
+          limitingBucket: msg.limitingBucket || '',
           plan: limitPlan,
           message: msg.message || '',
-          resetsAt: msg.resetsAt || accountStatus?.usage?.resetsAt || null,
+          resetsAt: msg.resetsAt || accountStatus?.usage?.weekly?.resetsAt || accountStatus?.usage?.resetsAt || null,
+          weeklyResetsAt: msg.weeklyResetsAt || accountStatus?.usage?.weekly?.resetsAt || null,
+          monthlyResetsAt: msg.monthlyResetsAt || null,
           weekly: msg.weekly || accountStatus?.usage?.weekly || null,
           extraCredits: msg.extraCredits ?? accountStatus?.extraCredits ?? 0,
           topupPacks: Array.isArray(msg.topupPacks) ? msg.topupPacks : accountStatus?.topupPacks,
@@ -4550,6 +4916,25 @@
           container: timelineEl || undefined,
         });
       }
+      if (confettiEnabled !== false && soundEffectsEnabled !== false) {
+        globalThis.YogiSoundEffects?.playConfettiCelebrate?.();
+      }
+      return;
+    }
+    if (msg.type === 'YOGI_ONBOARDING_COMPLETE') {
+      if (confettiEnabled !== false && typeof globalThis.YogiConfetti?.burst === 'function') {
+        globalThis.YogiConfetti.burst({
+          container: timelineEl || undefined,
+        });
+      }
+      if (confettiEnabled !== false && soundEffectsEnabled !== false) {
+        globalThis.YogiSoundEffects?.playConfettiCelebrate?.();
+      }
+      const bonusMsg = Boolean(msg.bonusGranted ?? msg.granted)
+        ? (locale === 'en' ? 'First task done! Welcome bonus added 🎉' : '첫 작업 완료! 환영 보너스를 드렸어요 🎉')
+        : (locale === 'en' ? 'First task complete! 🎉' : '첫 작업을 멋지게 마쳤어요! 🎉');
+      showOnboardingToast(bonusMsg);
+      void refreshStatus();
       return;
     }
     if (msg.type === 'YOGI_CUSTOM_PET_UPDATED') {
@@ -4610,6 +4995,12 @@
       }
       if (changes.confettiEnabled) {
         confettiEnabled = changes.confettiEnabled.newValue !== false;
+      }
+      if (changes.soundEffectsEnabled) {
+        soundEffectsEnabled = changes.soundEffectsEnabled.newValue !== false;
+      }
+      if (changes.chatBubbleColor?.newValue) {
+        applyChatBubbleColor(changes.chatBubbleColor.newValue);
       }
       if (changes.wakeWordEnabled) {
         refreshWakeWordState();
@@ -4687,7 +5078,7 @@
     locale = i18n ? await i18n.getLocale() : 'ko';
     try {
       const [sync, local] = await Promise.all([
-        chrome.storage.sync.get(['theme', 'yogiCharacter', 'confettiEnabled', 'wakeWordEnabled', 'turboMode']),
+        chrome.storage.sync.get(['theme', 'yogiCharacter', 'confettiEnabled', 'soundEffectsEnabled', 'chatBubbleColor', 'wakeWordEnabled', 'turboMode']),
         chrome.storage.local.get([
           'yogiActiveCustomPet',
           'yogiLegacyProBannerDismissed',
@@ -4701,6 +5092,8 @@
       }
       character = sync?.yogiCharacter || null;
       confettiEnabled = sync?.confettiEnabled !== false;
+      soundEffectsEnabled = sync?.soundEffectsEnabled !== false;
+      applyChatBubbleColor(sync?.chatBubbleColor || 'default');
       wakeWordState.enabled = Boolean(sync?.wakeWordEnabled);
       turboMode = Boolean(sync?.turboMode);
       customPet = local?.yogiActiveCustomPet || null;

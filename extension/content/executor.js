@@ -804,7 +804,7 @@ globalThis.YogiContent.Executor = (() => {
 
   async function execute(action) {
     if (action?.tool === 'batch_actions' && Array.isArray(action.args?.steps)) {
-      const steps = action.args.steps.slice(0, 5);
+      const steps = action.args.steps.slice(0, 6);
       const details = [];
       for (let i = 0; i < steps.length; i++) {
         const sub = steps[i];

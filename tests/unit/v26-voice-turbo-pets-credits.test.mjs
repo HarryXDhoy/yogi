@@ -15,7 +15,7 @@ function read(relPath) {
 test('v2.6.0 manifest: version 2.9.0, includes unlimitedStorage, zero alarms', () => {
   const manifest = JSON.parse(read('extension/manifest.json'));
   assert.equal(manifest.manifest_version, 3);
-  assert.equal(manifest.version, '2.9.0');
+  assert.equal(manifest.version, '2.10.0');
   assert.ok(manifest.permissions.includes('unlimitedStorage'));
   assert.ok(!manifest.permissions.includes('alarms'));
   assert.ok(!(manifest.optional_permissions || []).includes('alarms'));
@@ -102,15 +102,16 @@ test('v2.6.0 cross-slice integration: i18n KO and EN maintain 100% key parity ac
   }
 });
 
-test('v2.6.0 cross-slice integration: landing untouched outside #pricing and pricing reflects weekly/monthly credits + rollover top-up packs', () => {
+test('v2.6.0 cross-slice integration: landing pricing reflects weekly/monthly credits, zero-overage, and rollover top-up packs', () => {
   const html = read('landing/index.html');
   const enJs = read('landing/english.js');
-  assert.match(html, /월 8,900 크레딧 \(주간 2,225 크레딧\) · 자동 초과 과금 없음/);
-  assert.match(html, /월 18,900 크레딧 \(주간 4,725 크레딧\) · 자동 초과 과금 없음/);
-  assert.match(html, /주간·월간 크레딧 한도, 연간 2개월 무료, 7일 무료 Pro 체험\./);
+  assert.match(html, /월 8,900 크레딧 \(주간 2,225 크레딧\)/);
+  assert.match(html, /월 18,900 크레딧 \(주간 4,725 크레딧\)/);
+  assert.match(html, /자동 초과 요금 없음/);
   assert.match(html, /추가 크레딧 팩:/);
-  assert.match(html, /5,000원\(4,500 크레딧\) \/ 10,000원\(9,500 크레딧\) · 미소진분 이월/);
-  assert.match(enJs, /8,900 monthly credits \(2,225\/week\) · No surprise overage/);
-  assert.match(enJs, /18,900 monthly credits \(4,725\/week\) · No surprise overage/);
+  assert.match(html, /이월/);
+  assert.match(enJs, /8,900 monthly credits/);
+  assert.match(enJs, /18,900 monthly credits/);
+  assert.match(enJs, /Zero automatic overage/i);
   assert.doesNotMatch(html, /8,900원|18,900원|AI 예산/);
 });

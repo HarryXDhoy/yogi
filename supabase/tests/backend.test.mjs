@@ -13,6 +13,7 @@ import {
   V24_MEDIA_PRICING,
   V26_TOPUP_PACKS,
   actualCostMicro,
+  buildCreditLimitProblem,
   buildOfferCatalog,
   getTopupPacksCatalog,
   pricingSchedule,
@@ -26,10 +27,13 @@ import {
 import { createHandler } from '../functions/yogi-api/handler.mjs';
 import {
   MAX_CONTAINER_FILE_BYTES,
+  buildPromptCacheKey,
+  buildResponsesInput,
   buildWebSearchInput,
   estimateInputTokensLocal,
   estimateWebSearchInputTokens,
   resolveReasoningEffort,
+  resolveStepModel,
   resolveVisionDetail,
   runCodeInterpreter,
   runImageGeneration,
@@ -46,8 +50,13 @@ import {
 import {
   AGENT_TOOLS,
   PREFERRED_TOOLS,
+  TOOLSET_BUCKETS,
   buildAgentInstructions,
+  buildDynamicTurnContext,
+  buildStaticAgentInstructions,
+  getToolsForBucket,
   normalizePreferredTool,
+  resolveToolsetBucket,
 } from '../functions/yogi-api/tools.mjs';
 import { createWebhook } from '../functions/groble-webhook/webhook.mjs';
 import { createPolarWebhook } from '../functions/polar-webhook/webhook.mjs';
@@ -375,7 +384,7 @@ test('yogi-api adaptive v2.3 reasoning/vision, 5-step batch_actions, and inline 
   };
 
   const batchTool = AGENT_TOOLS.find((t) => t.name === 'batch_actions');
-  assert.equal(batchTool.parameters.properties.steps.maxItems, 5);
+  assert.equal(batchTool.parameters.properties.steps.maxItems, 6);
   const clickTool = AGENT_TOOLS.find((t) => t.name === 'click');
   assert.ok(clickTool.parameters.properties.planStepUpdate, 'Action tools must accept optional planStepUpdate');
 
@@ -387,7 +396,7 @@ test('yogi-api adaptive v2.3 reasoning/vision, 5-step batch_actions, and inline 
     { ref: 'e4', role: 'link', label: '문의' },
   ];
 
-  // Step 1 with >= 4 elements & !hasCanvas -> reasoning.effort = 'medium', default input_image.detail = 'auto'
+  // Step 1 with >= 4 elements & !hasCanvas -> reasoning.effort = 'medium', v2.10 default input_image.detail = 'low'
   const step1Res = await handler(new Request('https://zozcmydtvlqinyvevigs.supabase.co/functions/v1/yogi-api', {
     method: 'POST',
     headers: { origin: EXT_ORIGIN, authorization: 'Bearer valid.jwt', 'content-type': 'application/json' },
@@ -413,9 +422,9 @@ test('yogi-api adaptive v2.3 reasoning/vision, 5-step batch_actions, and inline 
   assert.equal(step1Data.action.args.planStepUpdate, undefined, 'planStepUpdate must be stripped from tool args');
   assert.equal(step1Data.action.planStepUpdate.steps.length, 2);
   assert.equal(capturedBodies[0].reasoning.effort, 'medium');
-  assert.equal(capturedBodies[0].input[0].content.find((p) => p.type === 'input_image')?.detail, 'auto');
+  assert.equal(capturedBodies[0].input[0].content.find((p) => p.type === 'input_image')?.detail, 'low');
 
-  // Step 2 regular follow-up -> reasoning.effort = 'low', default input_image.detail = 'auto'
+  // Step 2 regular follow-up -> reasoning.effort = 'low', default input_image.detail = 'low'
   const step2Res = await handler(new Request('https://zozcmydtvlqinyvevigs.supabase.co/functions/v1/yogi-api', {
     method: 'POST',
     headers: { origin: EXT_ORIGIN, authorization: 'Bearer valid.jwt', 'content-type': 'application/json' },
@@ -438,9 +447,9 @@ test('yogi-api adaptive v2.3 reasoning/vision, 5-step batch_actions, and inline 
   }));
   assert.equal(step2Res.status, 200);
   assert.equal(capturedBodies[1].reasoning.effort, 'low');
-  assert.equal(capturedBodies[1].input[0].content.find((p) => p.type === 'input_image')?.detail, 'auto');
+  assert.equal(capturedBodies[1].input[0].content.find((p) => p.type === 'input_image')?.detail, 'low');
 
-  // Canvas step -> escalates to reasoning.effort = 'medium', input_image.detail = 'high'
+  // Canvas step -> escalates to reasoning.effort = 'medium', v2.10 input_image.detail = 'auto'
   const canvasRes = await handler(new Request('https://zozcmydtvlqinyvevigs.supabase.co/functions/v1/yogi-api', {
     method: 'POST',
     headers: { origin: EXT_ORIGIN, authorization: 'Bearer valid.jwt', 'content-type': 'application/json' },
@@ -462,7 +471,7 @@ test('yogi-api adaptive v2.3 reasoning/vision, 5-step batch_actions, and inline 
   }));
   assert.equal(canvasRes.status, 200);
   assert.equal(capturedBodies[2].reasoning.effort, 'medium');
-  assert.equal(capturedBodies[2].input[0].content.find((p) => p.type === 'input_image')?.detail, 'high');
+  assert.equal(capturedBodies[2].input[0].content.find((p) => p.type === 'input_image')?.detail, 'auto');
 });
 
 test('yogi-api agent_step rolls back reservation on verified OpenAI 5xx error', async () => {
@@ -1263,7 +1272,8 @@ test('v2.3 agent_step validates and forwards ariaTree, stepDelta, focusedRef, vi
   assert.equal(data1.action.args.ref, 'e19');
 
   const forwardedObs1 = JSON.parse(capturedBodies[0].input[0].content[0].text);
-  assert.equal(forwardedObs1.ariaTree.length, 9000);
+  assert.equal(forwardedObs1.ariaTree.length, 6500);
+  assert.equal(forwardedObs1.elements, undefined, 'v2.10 must omit redundant elements array from OpenAI wire payload');
   assert.ok(forwardedObs1.ariaTree.startsWith('- banner:\n  - link "YouTube 홈" [ref=e1]'));
   assert.ok(!forwardedObs1.ariaTree.includes('\u0000'));
   assert.deepEqual(forwardedObs1.stepDelta, {
@@ -1329,36 +1339,36 @@ test('v2.3 adaptive resolveVisionDetail and resolveReasoningEffort escalation ma
     elements: fourElements,
   };
 
-  // Step 1 -> medium reasoning + default 'auto' vision detail
+  // Step 1 -> medium reasoning + v2.10 default 'low' vision detail
   assert.equal(resolveReasoningEffort({ stepNumber: 1, stepHistory: [], viewportElementCount: 16, elements: fourElements }), 'medium');
   assert.equal(resolveReasoningEffort({ elements: fourElements }), 'medium');
-  assert.equal(resolveVisionDetail({ stepNumber: 1, viewportElementCount: 16, elements: fourElements }), 'auto');
+  assert.equal(resolveVisionDetail({ stepNumber: 1, viewportElementCount: 16, elements: fourElements }), 'low');
 
-  // Step 2 regular follow-up -> low reasoning + default 'auto' vision detail
+  // Step 2 regular follow-up -> low reasoning + v2.10 default 'low' vision detail
   assert.equal(resolveReasoningEffort(step2Base), 'low');
-  assert.equal(resolveVisionDetail(step2Base), 'auto');
+  assert.equal(resolveVisionDetail(step2Base), 'low');
   assert.equal(resolveReasoningEffort({ stepNumber: 2, elements: fourElements }), 'low');
 
-  // Modal escalation -> high vision + medium reasoning
+  // Modal escalation -> 'auto' vision + medium reasoning
   const modalObs = { ...step2Base, activeModal: '쿠키 설정' };
-  assert.equal(resolveVisionDetail(modalObs), 'high');
+  assert.equal(resolveVisionDetail(modalObs), 'auto');
   assert.equal(resolveReasoningEffort(modalObs), 'medium');
 
-  // Dense UI (viewportElementCount > 30) -> high vision; Step 1 dense UI gets medium reasoning, Step 2 dense UI stays low reasoning
-  assert.equal(resolveVisionDetail({ ...step2Base, viewportElementCount: 30 }), 'auto');
-  assert.equal(resolveVisionDetail({ ...step2Base, viewportElementCount: 31 }), 'high');
+  // Dense UI (viewportElementCount > 30) -> 'auto' vision; Step 1 dense UI gets medium reasoning, Step 2 dense UI stays low reasoning
+  assert.equal(resolveVisionDetail({ ...step2Base, viewportElementCount: 30 }), 'low');
+  assert.equal(resolveVisionDetail({ ...step2Base, viewportElementCount: 31 }), 'auto');
   assert.equal(resolveReasoningEffort({ ...step2Base, viewportElementCount: 31 }), 'low');
-  assert.equal(resolveVisionDetail({ stepNumber: 1, viewportElementCount: 35, elements: fourElements }), 'high');
+  assert.equal(resolveVisionDetail({ stepNumber: 1, viewportElementCount: 35, elements: fourElements }), 'auto');
   assert.equal(resolveReasoningEffort({ stepNumber: 1, viewportElementCount: 35, elements: fourElements }), 'medium');
 
-  // Canvas, recoveryHint, loopWarning, sparse DOM -> high vision + medium reasoning
+  // Canvas, recoveryHint, loopWarning, sparse DOM -> 'auto' vision + medium reasoning
   for (const escalated of [
     { ...step2Base, hasCanvas: true },
     { ...step2Base, recoveryHint: '이전 클릭 변화 없음' },
     { ...step2Base, loopWarning: '반복 방지 경고' },
     { ...step2Base, elements: fourElements.slice(0, 3) },
   ]) {
-    assert.equal(resolveVisionDetail(escalated), 'high');
+    assert.equal(resolveVisionDetail(escalated), 'auto');
     assert.equal(resolveReasoningEffort(escalated), 'medium');
   }
 
@@ -1422,11 +1432,11 @@ test('v2.3 adaptive resolveVisionDetail and resolveReasoningEffort escalation ma
   assert.equal((await runStep({ ...step2Base, viewportElementCount: 42 })).status, 200);
   assert.equal((await runStep({ ...step2Base, recoveryHint: '다른 버튼 시도' })).status, 200);
 
-  assert.equal(capturedBodies[0].input[0].content.find((p) => p.type === 'input_image')?.detail, 'high');
+  assert.equal(capturedBodies[0].input[0].content.find((p) => p.type === 'input_image')?.detail, 'auto');
   assert.equal(capturedBodies[0].reasoning.effort, 'medium');
-  assert.equal(capturedBodies[1].input[0].content.find((p) => p.type === 'input_image')?.detail, 'high');
+  assert.equal(capturedBodies[1].input[0].content.find((p) => p.type === 'input_image')?.detail, 'auto');
   assert.equal(capturedBodies[1].reasoning.effort, 'low');
-  assert.equal(capturedBodies[2].input[0].content.find((p) => p.type === 'input_image')?.detail, 'high');
+  assert.equal(capturedBodies[2].input[0].content.find((p) => p.type === 'input_image')?.detail, 'auto');
   assert.equal(capturedBodies[2].reasoning.effort, 'medium');
 });
 
@@ -2240,8 +2250,11 @@ test('v2.4 tools.mjs defines create_file, generate_rich_file, generate_image sch
   assert.equal(forwardedObs.character.role.length, 80);
   assert.equal(forwardedObs.character.instructions.length, 300);
   assert.ok(!forwardedObs.character.instructions.includes('\n'));
-  assert.match(capturedRequest.instructions, /Teammate role: 웹 리서치 전문가/);
-  assert.match(capturedRequest.instructions, /Teammate instructions/);
+  // v2.10: Teammate role & instructions live in dynamic turn context AFTER the static cached prefix
+  const dynamicBlock = capturedRequest.input[0].content[1]?.text || '';
+  assert.match(dynamicBlock, /Teammate role: 웹 리서치 전문가/);
+  assert.match(dynamicBlock, /Teammate instructions/);
+  assert.doesNotMatch(capturedRequest.instructions, /Teammate role:/, 'Static instructions prefix must stay character-agnostic for prompt caching');
 });
 
 test('v2.4 migration 0004 & Polar webhook edge cases (discounted renewal metadata, uncanceled, checkout success_url)', async () => {
@@ -3790,6 +3803,9 @@ test('v2.8 agent_step: structured 16-turn conversationHistory, siteMemory/attach
       if (fn === 'yogi_bound_step') return Response.json({ allowed: true, reservedMicroKrw: args.p_bound_micro_krw });
       return Response.json(true);
     }
+    if (href === 'https://api.openai.com/v1/responses/input_tokens') {
+      return Response.json({ object: 'response.input_tokens', input_tokens: 4200 });
+    }
     if (href === 'https://api.openai.com/v1/responses') {
       capturedPayload = JSON.parse(init.body);
       return Response.json({
@@ -4494,7 +4510,7 @@ test('v2.9 API endpoints: GET/POST status clientVersion, GET /v1/referral, POST 
   assert.equal(getStatusRes.status, 200);
   const getStatus = await getStatusRes.json();
   assert.deepEqual(getStatus.clientVersion, {
-    latest: '2.9.0',
+    latest: '2.10.0',
     updateUrl: 'https://chromewebstore.google.com/detail/klhgppkgfeldolidgodhgfnchoakdbol',
   });
 
@@ -4730,7 +4746,10 @@ test('v2.9 agent_step & web_search: preferredTool directive allowlist and pageQu
   }));
   assert.equal(stepRes.status, 200);
   const stepOpenAi = capturedBodies[0];
-  assert.match(stepOpenAi.instructions, /PREFERRED TOOL DIRECTIVE \(draw_annotate\)/);
+  // v2.10: preferredTool directive lives in dynamic turn context after the static cached prefix
+  const stepDynamicBlock = stepOpenAi.input[0].content[1]?.text || '';
+  assert.match(stepDynamicBlock, /PREFERRED TOOL DIRECTIVE \(draw_annotate\)/);
+  assert.doesNotMatch(stepOpenAi.instructions, /PREFERRED TOOL DIRECTIVE/, 'Static prefix must never embed dynamic preferredTool');
   const stepObs = JSON.parse(stepOpenAi.input[0].content[0].text);
   assert.equal(stepObs.preferredTool, 'draw_annotate');
   assert.equal(stepObs.pageQuote.text.length, 1200);
@@ -4752,6 +4771,7 @@ test('v2.9 agent_step & web_search: preferredTool directive allowlist and pageQu
   }));
   assert.equal(badToolRes.status, 200);
   assert.doesNotMatch(capturedBodies[1].instructions, /PREFERRED TOOL DIRECTIVE/);
+  assert.doesNotMatch(capturedBodies[1].input[0].content[1]?.text || '', /PREFERRED TOOL DIRECTIVE/);
 
   // web_search with pageQuote forwards sanitized quote and accounts for it in token estimate
   const plainTok = estimateWebSearchInputTokens({ query: '이 문장 뜻 알려줘', locale: 'ko' });
@@ -4815,4 +4835,379 @@ test('v2.9 tools.mjs: expanded close_tab schema, minimal open_tab guidance, and 
     assert.match(prompt, /color="yogi"/);
     assert.match(prompt, /pageQuote/);
   }
+});
+
+
+test('v2.10 migration 0008 defines limitingBucket weekly/monthly reservation, yogi_bound_step weekly_limit, and idempotent onboarding bonus', () => {
+  const sql8 = fs.readFileSync(
+    path.join(__dirname, '../migrations/202612070008_yogi_v2_10_weekly_limit_and_welcome_bonus.sql'),
+    'utf8'
+  );
+  assert.match(sql8, /create table if not exists yogi\.onboarding_bonuses/i);
+  assert.match(sql8, /public\.yogi_claim_onboarding_bonus/i);
+  assert.match(sql8, /300000000/);
+  assert.match(sql8, /on conflict \(user_id\) do nothing/i);
+  assert.match(sql8, /'limitingBucket'/);
+  assert.match(sql8, /'weeklyResetsAt'/);
+  assert.match(sql8, /'monthlyResetsAt'/);
+  assert.match(sql8, /'weeklyRemainingMicroKrw'/);
+  assert.match(sql8, /'monthlyRemainingMicroKrw'/);
+  assert.match(sql8, /public\.yogi_bound_step/i);
+  assert.match(sql8, /'weekly_limit'/);
+  assert.match(sql8, /grant execute on function public\.yogi_claim_onboarding_bonus\(uuid\) to service_role/i);
+});
+
+test('v2.10 weekly-vs-monthly 429 classification across all throw sites (countAndBoundStep, yogi_bound_step, web_search) + POST /v1/onboarding/bonus', async () => {
+  const weekReset = '2026-12-14T04:00:00Z';
+  const monthReset = '2027-01-01T00:00:00Z';
+
+  // 1. Weekly bucket clamped to tiny remainder (11 cr = 11_000_000 micro-KRW) -> MUST return weekly_limit + weeklyResetsAt, NEVER monthly_limit
+  const weeklyTightHandler = createHandler(makeEnv(), async (url) => {
+    const href = String(url);
+    if (href.endsWith('/auth/v1/user')) {
+      return Response.json({ id: USER_ID, email: 'week@example.com', identities: [{ provider: 'google' }] });
+    }
+    if (href.endsWith('/rest/v1/rpc/yogi_reserve_step')) {
+      return Response.json({
+        allowed: true,
+        plan: 'pro',
+        isPaid: true,
+        unit: 'credits',
+        reservedMicroKrw: 5_000_000, // below MIN_OUTPUT_TOKENS cost (7,170,800)
+        limitingBucket: 'week',
+        usagePeriod: 'week',
+        resetsAt: weekReset,
+        weeklyResetsAt: weekReset,
+        monthlyResetsAt: monthReset,
+        weeklyRemainingMicroKrw: 5_000_000,
+        monthlyRemainingMicroKrw: 6_000_000_000,
+      });
+    }
+    if (href.endsWith('/rest/v1/rpc/yogi_rollback_step')) return Response.json(true);
+    throw new Error('Unexpected fetch: ' + href);
+  });
+
+  const weekRes = await weeklyTightHandler(new Request('https://zozcmydtvlqinyvevigs.supabase.co/functions/v1/yogi-api', {
+    method: 'POST',
+    headers: { origin: EXT_ORIGIN, authorization: 'Bearer valid.jwt', 'content-type': 'application/json' },
+    body: JSON.stringify({
+      action: 'agent_step',
+      taskId: TASK_ID,
+      observationId: OBS_ID,
+      observation: { goal: '검색해줘', locale: 'ko', mode: 'auto', ariaTree: '- button "검색" [ref=e1]' },
+    }),
+  }));
+  assert.equal(weekRes.status, 429);
+  const weekErr = await weekRes.json();
+  assert.equal(weekErr.code, 'weekly_limit');
+  assert.equal(weekErr.reason, 'weekly_limit');
+  assert.equal(weekErr.usagePeriod, 'week');
+  assert.equal(weekErr.resetsAt, weekReset);
+  assert.match(weekErr.message, /이번 주/);
+  assert.doesNotMatch(weekErr.message, /이번 달/);
+
+  // 2. web_search weekly clamp -> weekly_limit
+  const weekSearchRes = await weeklyTightHandler(new Request('https://zozcmydtvlqinyvevigs.supabase.co/functions/v1/yogi-api', {
+    method: 'POST',
+    headers: { origin: EXT_ORIGIN, authorization: 'Bearer valid.jwt', 'content-type': 'application/json' },
+    body: JSON.stringify({
+      action: 'web_search',
+      taskId: TASK_ID,
+      observationId: '88888888-8888-4888-8888-888888888881',
+      goal: '날씨 검색',
+      query: '서울 날씨',
+      locale: 'ko',
+    }),
+  }));
+  assert.equal(weekSearchRes.status, 429);
+  const weekSearchErr = await weekSearchRes.json();
+  assert.equal(weekSearchErr.code, 'weekly_limit');
+  assert.equal(weekSearchErr.usagePeriod, 'week');
+  assert.equal(weekSearchErr.resetsAt, weekReset);
+
+  // 3. Genuine monthly exhaustion -> monthly_limit + monthlyResetsAt
+  const monthlyTightHandler = createHandler(makeEnv(), async (url) => {
+    const href = String(url);
+    if (href.endsWith('/auth/v1/user')) {
+      return Response.json({ id: USER_ID, email: 'month@example.com', identities: [{ provider: 'google' }] });
+    }
+    if (href.endsWith('/rest/v1/rpc/yogi_reserve_step')) {
+      return Response.json({
+        allowed: true,
+        plan: 'pro',
+        isPaid: true,
+        unit: 'credits',
+        reservedMicroKrw: 5_000_000,
+        limitingBucket: 'month',
+        usagePeriod: 'month',
+        resetsAt: monthReset,
+        weeklyResetsAt: weekReset,
+        monthlyResetsAt: monthReset,
+        weeklyRemainingMicroKrw: 1_500_000_000,
+        monthlyRemainingMicroKrw: 5_000_000,
+      });
+    }
+    if (href.endsWith('/rest/v1/rpc/yogi_rollback_step')) return Response.json(true);
+    throw new Error('Unexpected fetch: ' + href);
+  });
+
+  const monthRes = await monthlyTightHandler(new Request('https://zozcmydtvlqinyvevigs.supabase.co/functions/v1/yogi-api', {
+    method: 'POST',
+    headers: { origin: EXT_ORIGIN, authorization: 'Bearer valid.jwt', 'content-type': 'application/json' },
+    body: JSON.stringify({
+      action: 'agent_step',
+      taskId: TASK_ID,
+      observationId: OBS_ID,
+      observation: { goal: '검색해줘', locale: 'ko', mode: 'auto', ariaTree: '- button "검색" [ref=e1]' },
+    }),
+  }));
+  assert.equal(monthRes.status, 429);
+  const monthErr = await monthRes.json();
+  assert.equal(monthErr.code, 'monthly_limit');
+  assert.equal(monthErr.usagePeriod, 'month');
+  assert.equal(monthErr.resetsAt, monthReset);
+
+  // 4. yogi_bound_step denial returning weekly_limit propagates accurately
+  const boundDenyHandler = createHandler(makeEnv(), async (url) => {
+    const href = String(url);
+    if (href.endsWith('/auth/v1/user')) {
+      return Response.json({ id: USER_ID, email: 'bound@example.com', identities: [{ provider: 'google' }] });
+    }
+    if (href.endsWith('/rest/v1/rpc/yogi_reserve_step')) {
+      return Response.json({
+        allowed: true,
+        plan: 'pro',
+        isPaid: true,
+        unit: 'credits',
+        reservedMicroKrw: 200_000_000,
+        limitingBucket: 'week',
+        usagePeriod: 'week',
+        resetsAt: weekReset,
+        weeklyResetsAt: weekReset,
+        monthlyResetsAt: monthReset,
+      });
+    }
+    if (href.endsWith('/rest/v1/rpc/yogi_bound_step')) {
+      return Response.json({
+        allowed: false,
+        reason: 'weekly_limit',
+        limitingBucket: 'week',
+        usagePeriod: 'week',
+        resetsAt: weekReset,
+        weeklyResetsAt: weekReset,
+        monthlyResetsAt: monthReset,
+      });
+    }
+    if (href.endsWith('/rest/v1/rpc/yogi_rollback_step')) return Response.json(true);
+    throw new Error('Unexpected fetch: ' + href);
+  });
+
+  const boundRes = await boundDenyHandler(new Request('https://zozcmydtvlqinyvevigs.supabase.co/functions/v1/yogi-api', {
+    method: 'POST',
+    headers: { origin: EXT_ORIGIN, authorization: 'Bearer valid.jwt', 'content-type': 'application/json' },
+    body: JSON.stringify({
+      action: 'agent_step',
+      taskId: TASK_ID,
+      observationId: OBS_ID,
+      observation: { goal: '확인', locale: 'ko', mode: 'auto', ariaTree: '- button "확인" [ref=e1]' },
+    }),
+  }));
+  assert.equal(boundRes.status, 429);
+  const boundErr = await boundRes.json();
+  assert.equal(boundErr.code, 'weekly_limit');
+  assert.equal(boundErr.resetsAt, weekReset);
+
+  // 5. POST /v1/onboarding/bonus grants +300 credits once and is idempotent on repeat
+  let claimed = false;
+  const bonusHandler = createHandler(makeEnv(), async (url) => {
+    const href = String(url);
+    if (href.endsWith('/auth/v1/user')) {
+      return Response.json({ id: USER_ID, email: 'newbie@example.com', identities: [{ provider: 'google' }] });
+    }
+    if (href.endsWith('/rest/v1/rpc/yogi_claim_onboarding_bonus')) {
+      if (!claimed) {
+        claimed = true;
+        return Response.json({ granted: true, bonusCredits: 300, bonusMicroKrw: 300_000_000, alreadyClaimed: false });
+      }
+      return Response.json({ granted: false, bonusCredits: 0, alreadyClaimed: true });
+    }
+    throw new Error('Unexpected fetch: ' + href);
+  });
+
+  const firstBonus = await bonusHandler(new Request('https://zozcmydtvlqinyvevigs.supabase.co/functions/v1/yogi-api/v1/onboarding/bonus', {
+    method: 'POST',
+    headers: { origin: EXT_ORIGIN, authorization: 'Bearer valid.jwt', 'content-type': 'application/json' },
+    body: JSON.stringify({}),
+  }));
+  assert.equal(firstBonus.status, 200);
+  assert.deepEqual(await firstBonus.json(), { ok: true, granted: true, bonusCredits: 300 });
+
+  const secondBonus = await bonusHandler(new Request('https://zozcmydtvlqinyvevigs.supabase.co/functions/v1/yogi-api/v1/onboarding/bonus', {
+    method: 'POST',
+    headers: { origin: EXT_ORIGIN, authorization: 'Bearer valid.jwt', 'content-type': 'application/json' },
+    body: JSON.stringify({}),
+  }));
+  assert.equal(secondBonus.status, 200);
+  assert.deepEqual(await secondBonus.json(), { ok: true, granted: false, bonusCredits: 0, alreadyClaimed: true });
+});
+
+test('v2.10 token efficiency: byte-stable static prefix, prompt_cache_key, tool subsetting, slim payload without elements/effectHint, and OPENAI_FAST_MODEL routing', () => {
+  const envWithFast = makeEnv({ OPENAI_FAST_MODEL: 'gpt-5.4-mini' });
+  const cfg = resolveOpenAIConfig(envWithFast, 'pro');
+  assert.equal(cfg.fastModel, 'gpt-5.4-mini');
+
+  const payloadA = buildResponsesInput({
+    goal: '다음 버튼 눌러줘',
+    locale: 'ko',
+    mode: 'auto',
+    stepNumber: 2,
+    stepHistory: [{ tool: 'click', ref: 'e1', outcome: 'changed' }],
+    ariaTree: '- button "다음" [ref=e2] [effect=navigates]\n- link "홈" [ref=e3] href=example.com/',
+    elements: Array.from({ length: 20 }, (_, i) => ({ ref: `e${i + 1}`, role: 'button', label: `Btn ${i}`, effectHint: 'navigates' })),
+    character: { name: '요기', speechStyle: 'polite', customBio: '친절하게' },
+  }, null, cfg, { env: envWithFast });
+
+  const payloadB = buildResponsesInput({
+    goal: '검색 결과 열어줘',
+    locale: 'ko',
+    mode: 'auto',
+    stepNumber: 3,
+    stepHistory: [{ tool: 'type', ref: 'e5', outcome: 'changed' }],
+    ariaTree: '- link "결과 1" [ref=e9]',
+    elements: [{ ref: 'e9', role: 'link', label: '결과 1', effectHint: 'navigates' }],
+    character: { name: '거기', speechStyle: 'casual', customBio: '반말 친구 톤' },
+  }, null, cfg, { env: envWithFast });
+
+  // Static instructions & cache key are 100% byte-identical across different characters/bios/speechStyles
+  assert.equal(payloadA.instructions, payloadB.instructions);
+  assert.equal(payloadA.prompt_cache_key, 'yogi-agent-v210:ko:auto:browser_core');
+  assert.equal(payloadB.prompt_cache_key, 'yogi-agent-v210:ko:auto:browser_core');
+  assert.doesNotMatch(payloadA.instructions, /요기야|거기|친절하게|반말 친구 톤/);
+
+  // Tool subsetting: browser_core omits generate_image, generate_rich_file, draw_canvas; guide omits click/type
+  const coreNames = new Set(payloadA.tools.map((t) => t.name));
+  assert.ok(coreNames.has('click') && coreNames.has('batch_actions') && coreNames.has('fill_vault_credential'));
+  assert.ok(!coreNames.has('generate_image') && !coreNames.has('generate_rich_file') && !coreNames.has('draw_canvas'));
+  const guideNames = new Set(getToolsForBucket(resolveToolsetBucket({ mode: 'guide' })).map((t) => t.name));
+  assert.ok(guideNames.has('annotate') && guideNames.has('highlight') && guideNames.has('finish'));
+  assert.ok(!guideNames.has('click') && !guideNames.has('type') && !guideNames.has('navigate'));
+
+  // Wire payload strips redundant elements array & effectHint
+  const obsJsonA = JSON.parse(payloadA.input[0].content[0].text);
+  assert.equal(obsJsonA.elements, undefined);
+  assert.doesNotMatch(obsJsonA.ariaTree, /\[effect=/);
+  // Dynamic context carries character name & speechStyle after cached prefix
+  assert.match(payloadA.input[0].content[1].text, /Name: 요기/);
+  assert.match(payloadB.input[0].content[1].text, /Name: 거기[\s\S]*Speech style \(casual\)/);
+
+  // Tiered model routing: clean follow-up uses fast model, step 1 / error / canvas / attachments escalate to flagship
+  assert.equal(payloadA.model, 'gpt-5.4-mini');
+  assert.equal(resolveStepModel(envWithFast, cfg, { stepNumber: 1, goal: '검색해줘' }), 'gpt-6.2-sol');
+  assert.equal(resolveStepModel(envWithFast, cfg, { stepNumber: 2, stepHistory: [{ outcome: 'error' }], goal: '클릭' }), 'gpt-6.2-sol');
+  assert.equal(resolveStepModel(envWithFast, cfg, { stepNumber: 2, hasCanvas: true, goal: '그려줘' }), 'gpt-6.2-sol');
+  assert.equal(resolveStepModel(envWithFast, cfg, { stepNumber: 2, attachments: [{ kind: 'pdf', name: 'a.pdf' }], goal: '읽어줘' }), 'gpt-6.2-sol');
+  // Unpriced fast model falls back safely to flagship
+  const unpricedEnv = makeEnv({ OPENAI_FAST_MODEL: 'gpt-unpriced-experimental' });
+  assert.equal(resolveStepModel(unpricedEnv, resolveOpenAIConfig(unpricedEnv, 'pro'), { stepNumber: 2, stepHistory: [{ outcome: 'changed' }], goal: '클릭' }), 'gpt-6.2-sol');
+  assert.equal(buildPromptCacheKey('en', 'guide', 'guide'), 'yogi-agent-v210:en:guide:guide');
+});
+
+test('v2.10 interrogate regressions: PDF zero-overage remote token count, 400 reasoning fallback settlement, invalid bound 409, month+week=0 monthly_limit, and onboarding bonus task guard', async () => {
+  // 1. When both monthly and weekly remaining are 0, classify as monthly_limit (never weekly_limit)
+  const monthlyExhausted = buildCreditLimitProblem({
+    plan: 'pro',
+    reason: 'insufficient_credits',
+    weeklyRemainingMicroKrw: 0,
+    monthlyRemainingMicroKrw: 0,
+    weeklyResetsAt: '2026-12-14T00:00:00Z',
+    monthlyResetsAt: '2026-12-31T00:00:00Z',
+    extraCreditsMicroKrw: 0,
+  }, { locale: 'en' });
+  assert.equal(monthlyExhausted.status, 429);
+  assert.equal(monthlyExhausted.code, 'monthly_limit');
+  assert.equal(monthlyExhausted.usagePeriod, 'month');
+
+  // 2. Migration SQL enforces month_avail <= week_avail priority AND first_task_required check on onboarding bonus
+  const migSql = fs.readFileSync(
+    path.join(__dirname, '..', 'migrations', '202612070008_yogi_v2_10_weekly_limit_and_welcome_bonus.sql'),
+    'utf8',
+  );
+  assert.match(migSql, /month_avail\s*<=\s*week_avail/);
+  assert.match(migSql, /from\s+yogi\.tasks\s+where\s+user_id\s*=\s*p_user_id/i);
+  assert.match(migSql, /'first_task_required'/);
+
+  // 3. Binary input_file PDF forces /responses/input_tokens call (zero overage bypass prevented) & 400 reasoning fallback settles usage
+  let remoteCountCalls = 0;
+  let openAiRespCalls = 0;
+  const rpcNames = [];
+  const env = makeEnv();
+  const handler = createHandler(env, async (url, init) => {
+    const href = typeof url === 'string' ? url : url.url;
+    if (href.includes('/auth/v1/user')) {
+      return Response.json({ id: USER_ID, email: 'test@example.com', identities: [{ provider: 'google' }] });
+    }
+    if (href.includes('/rest/v1/rpc/')) {
+      const fn = href.split('/rest/v1/rpc/')[1];
+      rpcNames.push(fn);
+      if (fn === 'yogi_reserve_step') {
+        return Response.json({
+          allowed: true,
+          reservationId: 'res_reg_1',
+          plan: 'pro',
+          isPaid: true,
+          unit: 'credits',
+          windowKey: 'paid/m_1/w/0',
+          reservedMicroKrw: 500_000_000,
+          remainingMicroKrw: 500_000_000,
+          weeklyRemainingMicroKrw: 500_000_000,
+          monthlyRemainingMicroKrw: 500_000_000,
+          maxSteps: 256,
+          maxModelCalls: 515,
+        });
+      }
+      if (fn === 'yogi_bound_step') return Response.json({ allowed: true });
+      if (fn === 'yogi_settle_step') return Response.json({ ok: true });
+      if (fn === 'yogi_rollback_step') return Response.json({ ok: true });
+      return Response.json({ ok: true });
+    }
+    if (href === 'https://api.openai.com/v1/responses/input_tokens') {
+      remoteCountCalls += 1;
+      return Response.json({ object: 'response.input_tokens', input_tokens: 1500 });
+    }
+    if (href === 'https://api.openai.com/v1/responses') {
+      openAiRespCalls += 1;
+      if (openAiRespCalls === 1) {
+        return Response.json({ error: { message: 'Unsupported parameter: reasoning' } }, { status: 400 });
+      }
+      return Response.json({
+        id: 'resp_fallback_ok',
+        status: 'completed',
+        usage: { input_tokens: 1500, output_tokens: 40 },
+        output: [{ type: 'function_call', call_id: 'c1', name: 'click', arguments: JSON.stringify({ ref: 'e1' }) }],
+      });
+    }
+    throw new Error('Unexpected URL: ' + href);
+  });
+
+  const res = await handler(new Request('https://zozcmydtvlqinyvevigs.supabase.co/functions/v1/yogi-api', {
+    method: 'POST',
+    headers: { origin: EXT_ORIGIN, authorization: 'Bearer valid.jwt', 'content-type': 'application/json' },
+    body: JSON.stringify({
+      action: 'agent_step',
+      taskId: TASK_ID,
+      observationId: OBS_ID,
+      observation: {
+        goal: 'Read this PDF and click e1',
+        locale: 'en',
+        mode: 'auto',
+        url: 'https://example.com',
+        attachments: [{ id: 'p1', name: 'doc.pdf', mimeType: 'application/pdf', kind: 'pdf', sizeBytes: 1024, dataUrl: 'data:application/pdf;base64,JVBERi0xLjQK' }],
+        elements: [{ ref: 'e1', role: 'button', label: 'Submit' }],
+      },
+    }),
+  }));
+  assert.equal(res.status, 200);
+  assert.equal(remoteCountCalls, 1, 'PDF input_file must call /responses/input_tokens');
+  assert.equal(openAiRespCalls, 2, '400 reasoning error retries without reasoning');
+  assert.deepEqual(rpcNames, ['yogi_reserve_step', 'yogi_bound_step', 'yogi_settle_step'], '400 reasoning retry must settle without premature rollback');
 });

@@ -103,7 +103,7 @@ Hey everyone — I’m researching how college students actually use AI during r
 
 ### Minute 8–10 · Terminology Check & Optional Live Reaction (Q4)
 - *"Last terminology check—no right or wrong answer: have you ever heard the phrase **‘Agentic AI’** (에이전틱 AI)? If yes, what pops into your head when you hear it?"*
-- *(Optional only at the very end)* Show Yogi on `/study` for 60 seconds: *"Here’s a Chrome friend we’re testing—don't be polite, what looks confusing or unnecessary here?"*
+- *(Optional only at the very end)* Show Yogi live on a real browser tab for 60 seconds: *"Here’s a Chrome friend we’re testing—don't be polite, what looks confusing or unnecessary here?"*
 
 ---
 
@@ -113,5 +113,5 @@ Hey everyone — I’m researching how college students actually use AI during r
 | --- | --- |
 | **>60% unaware AI can control Chrome** | Lead with concrete visual outcomes (*"drops PDFs, drafts your Google Doc, plots on canvas"*), NEVER jargon. |
 | **>70% don't know "Agentic AI"** | Keep *"Agentic AI"* strictly out of consumer UI, CWS listing, and landing hero; say *"AI friend in Chrome"*. |
-| **Top friction = PDF → summary → Doc formatting** | Prioritize `/study` demo + 1-click PDF drop → Docs draft flow in onboarding and promo creatives. |
+| **Top friction = PDF → summary → Doc formatting** | Prioritize 1-click PDF drop → Docs draft flow in onboarding and promo creatives. |
 | **Trust concern around login/submit** | Highlight local-only AES-GCM Vault & *"always pauses before submit/payment"* front and center. |

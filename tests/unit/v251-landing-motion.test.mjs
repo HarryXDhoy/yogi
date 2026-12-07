@@ -123,7 +123,7 @@ test('v2.5.1 landing mobile + clean motion: 480px breakpoint and zero legacy wor
 
 test('manifest: version >= 2.5.1 (2.9.0) and zero alarms', () => {
   const manifest = JSON.parse(read('extension/manifest.json'));
-  assert.equal(manifest.version, '2.9.0');
+  assert.equal(manifest.version, '2.10.0');
   assert.ok((manifest.permissions || []).includes('unlimitedStorage'));
   assert.ok(!(manifest.permissions || []).includes('alarms'));
   assert.ok(!(manifest.optional_permissions || []).includes('alarms'));

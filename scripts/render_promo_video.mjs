@@ -67,7 +67,7 @@ const COPY = {
     // Scene 1: Graph + Derivative sketching
     s1Eyebrow: 'SCENE 1 · GRAPH & DERIVATIVE SKETCHING',
     s1Title: '함수 설명부터 도함수 곡선 작도까지 화면 위에서 바로',
-    s1Url: 'yogi-yogi.vercel.app/study',
+    s1Url: 'yogi-yogi.vercel.app',
     s1GraphTitle: '함수 그래프 · f(x) = x³ − 3x',
     s1DerivTag: "f'(x) = 3x² − 3 작도 중",
     s1CritLeft: 'x = -1 · 기울기 0 (극대)',
@@ -121,7 +121,7 @@ const COPY = {
     // Scene 1
     s1Eyebrow: 'SCENE 1 · GRAPH & DERIVATIVE SKETCHING',
     s1Title: 'Explains functions and sketches derivatives right on canvas',
-    s1Url: 'yogi-yogi.vercel.app/study',
+    s1Url: 'yogi-yogi.vercel.app',
     s1GraphTitle: 'Function Graph · f(x) = x³ − 3x',
     s1DerivTag: "Sketching f'(x) = 3x² − 3",
     s1CritLeft: 'x = -1 · slope 0 (local max)',

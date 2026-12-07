@@ -587,11 +587,11 @@ test('v2.9 Corner Pet Fix, Overlay Pill Removal, Yogi-Color HeyClicky Drawings, 
 
   // 4. Version manifest, compareSemver, zero new permissions, zero hardcoded local paths
   const versionJson = JSON.parse(read('landing/version.json'));
-  assert.equal(versionJson.latestVersion, '2.9.0');
+  assert.equal(versionJson.latestVersion, '2.10.0');
   assert.match(versionJson.updateUrl, /klhgppkgfeldolidgodhgfnchoakdbol/);
 
   const manifest = JSON.parse(read('extension/manifest.json'));
-  assert.equal(manifest.version, '2.9.0');
+  assert.equal(manifest.version, '2.10.0');
   assert.deepEqual(manifest.permissions, [
     'activeTab',
     'sidePanel',

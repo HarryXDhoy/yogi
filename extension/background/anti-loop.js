@@ -145,8 +145,52 @@ export function detectDuplicateQuestion(askedQuestions, newQuestion) {
   };
 }
 
+export function buildErrorSignature(step) {
+  if (!step || typeof step !== 'object') return '';
+  if (step.outcome !== 'error' && !step.errorCode) return '';
+  const tool = String(step.tool || '').trim().toLowerCase();
+  if (!tool) return '';
+  const target = String(step.ref || normalizeUrlKey(step.url || '') || '').trim().toLowerCase();
+  const rawErr = String(step.errorCode || step.detail || step.outcome || '')
+    .toLowerCase()
+    .replace(/\d+/g, '#')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 64);
+  return `${tool}|${target}|${rawErr}`;
+}
+
+// Identical-Error 2-Retry Circuit Breaker (v2.10, Pickle-style):
+// Halts immediately when the exact same normalized (tool, targetRefOrUrl, errorCode) occurs 2 consecutive times.
+export function evaluateIdenticalErrorBreaker(stepHistory, currentUrl, locale = 'ko') {
+  const relevant = (stepHistory || []).filter((s) => s && !NON_PROGRESS_IGNORED_TOOLS.has(s.tool));
+  if (relevant.length < 2) return { circuitOpen: false };
+  const [prev, last] = relevant.slice(-2);
+  const sigPrev = buildErrorSignature(prev);
+  const sigLast = buildErrorSignature(last);
+  if (!sigPrev || sigPrev !== sigLast) return { circuitOpen: false };
+
+  const isKo = locale !== 'en';
+  const targetName = last.refLabel || last.ref || last.tool;
+  const errSummary = String(last.detail || last.errorCode || last.outcome || '').slice(0, 90);
+  return {
+    circuitOpen: true,
+    reason: 'identical_error_2_retries',
+    signature: sigLast,
+    needsUserHandoff: true,
+    pauseQuestion: isKo
+      ? `‘${targetName}’ 단계에서 같은 문제가 2번 연속 생겨서 잠시 멈췄어요${errSummary ? ` (${errSummary})` : ''}. 직접 한 번 진행하신 뒤 ‘다 했어요’를 눌러 주시면 바로 이어갈게요.`
+      : `Paused after the same error occurred twice in a row on "${targetName}"${errSummary ? ` (${errSummary})` : ''}. Take over once, then tap "I'm done" to resume.`,
+  };
+}
+
 // Checks after a step whether the no-progress circuit breaker should pause and ask user.
 export function evaluateCircuitBreaker(stepHistory, currentUrl, locale = 'ko') {
+  const identical = evaluateIdenticalErrorBreaker(stepHistory, currentUrl, locale);
+  if (identical.circuitOpen) {
+    return identical;
+  }
+
   const relevant = (stepHistory || []).filter((s) => !NON_PROGRESS_IGNORED_TOOLS.has(s.tool));
   const urlKey = normalizeUrlKey(currentUrl);
   const isNoProgressOnUrl = (s) => Boolean(

@@ -15,26 +15,13 @@
       <!-- Left Sticky ChatGPT-Style Sidebar -->
       <aside class="settings-sidebar" id="settingsSidebar" aria-label="Settings navigation">
         <div class="settings-sidebar-brand">
-          <svg class="yogi-brand-mark" width="28" height="28" viewBox="0 0 32 32" fill="none" role="img" aria-label="Yogi" style="flex:none;filter:drop-shadow(0 4px 10px var(--gb-accent-yogi-glow))">
-            <defs>
-              <linearGradient id="yogiBrandGradSettings" x1="15%" y1="10%" x2="85%" y2="92%">
-                <stop offset="0%" style="stop-color:var(--gb-accent-yogi, #9b76f7)" stop-opacity="0.92"/>
-                <stop offset="55%" style="stop-color:var(--gb-accent-yogi, #885cf5)"/>
-                <stop offset="100%" style="stop-color:var(--gb-accent-yogi-hover, #754fd3)"/>
-              </linearGradient>
-              <radialGradient id="yogiBrandSheenSettings" cx="9" cy="8" r="15" gradientUnits="userSpaceOnUse">
-                <stop offset="0%" stop-color="#ffffff" stop-opacity="0.45"/>
-                <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
-              </radialGradient>
-            </defs>
-            <path d="M 6.2 5.0 C 5.2 4.6 4.4 5.4 4.8 6.4 L 11.4 26.2 C 11.9 27.5 13.7 27.6 14.4 26.4 L 17.6 19.8 C 18.0 19.0 18.7 18.4 19.6 18.0 L 26.4 14.9 C 27.7 14.3 27.6 12.4 26.3 11.9 Z" fill="url(#yogiBrandGradSettings)" stroke="rgba(255,255,255,0.42)" stroke-width="0.5"/>
-            <path d="M 6.2 5.0 C 5.2 4.6 4.4 5.4 4.8 6.4 L 11.4 26.2 C 11.9 27.5 13.7 27.6 14.4 26.4 L 17.6 19.8 C 18.0 19.0 18.7 18.4 19.6 18.0 L 26.4 14.9 C 27.7 14.3 27.6 12.4 26.3 11.9 Z" fill="url(#yogiBrandSheenSettings)"/>
-            <rect x="10.35" y="10.55" width="2.5" height="4.85" rx="1.25" fill="var(--gb-accent-on-yogi, #ffffff)"/>
-            <rect x="14.7" y="10.55" width="2.5" height="4.85" rx="1.25" fill="var(--gb-accent-on-yogi, #ffffff)"/>
+          <svg class="yogi-brand-mark" width="26" height="26" viewBox="0 0 28 28" fill="none" role="img" aria-label="Yogi" style="flex:none;color:var(--gb-ink-primary)">
+            <path d="M5.8 5.2C4.9 4.8 4.1 5.6 4.5 6.5L10.3 22.8C10.8 24.0 12.5 24.1 13.2 22.9L16.1 17.4C16.5 16.7 17.1 16.1 17.9 15.8L23.4 13.1C24.6 12.5 24.5 10.8 23.3 10.3L5.8 5.2Z" stroke="currentColor" stroke-width="2.7" stroke-linejoin="round"/>
+            <circle cx="12.2" cy="12.1" r="1.45" fill="currentColor"/>
           </svg>
           <div class="settings-sidebar-title">
             <h1 data-i18n="settingsTitle">요기 설정</h1>
-            <p data-i18n="settingsSubtitle">요기 설정과 이용권을 깔끔하게 관리해요.</p>
+            <p data-i18n="settingsSubtitle">말투, 기억, 보안, 요금제를 한곳에서 관리해요.</p>
           </div>
         </div>
 
@@ -57,13 +44,17 @@
             <span class="settings-nav-dot" aria-hidden="true"></span>
             <span data-i18n="settingsTabVoice">음성</span>
           </button>
+          <button type="button" class="settings-nav-btn" role="tab" data-settings-tab="memory" aria-selected="false">
+            <span class="settings-nav-dot" aria-hidden="true"></span>
+            <span data-i18n="settingsTabMemory">기억</span>
+          </button>
           <button type="button" class="settings-nav-btn" role="tab" data-settings-tab="vault" aria-selected="false">
             <span class="settings-nav-dot" aria-hidden="true"></span>
-            <span data-i18n="settingsTabVault">요기 Vault</span>
+            <span data-i18n="settingsTabVault">보안 및 사용 기록</span>
           </button>
           <button type="button" class="settings-nav-btn" role="tab" data-settings-tab="billing" aria-selected="false">
             <span class="settings-nav-dot" aria-hidden="true"></span>
-            <span data-i18n="settingsTabBilling">결제 및 크레딧</span>
+            <span data-i18n="settingsTabBilling">이용권</span>
           </button>
           <button type="button" class="settings-nav-btn" role="tab" data-settings-tab="help" aria-selected="false">
             <span class="settings-nav-dot" aria-hidden="true"></span>
@@ -84,6 +75,19 @@
 
       <!-- Right Content Pane -->
       <div class="settings-content">
+        <!-- Quiet Top Weekly % Usage Summary (v2.10: zero raw credits, zero monthly meter) -->
+        <section class="quiet-usage-card" id="settingsQuietUsageCard" hidden>
+          <div class="quiet-usage-top">
+            <div class="quiet-usage-meta">
+              <span class="quiet-plan-badge" id="quietPlanBadge">무료</span>
+              <span class="quiet-usage-pct" id="quietUsagePct">주간 0% 사용</span>
+            </div>
+            <button type="button" id="quietUsageActionBtn" class="gb-btn gb-btn-sm gb-btn-secondary">업그레이드</button>
+          </div>
+          <div class="allowance-bar quiet-usage-bar"><div class="allowance-fill" id="quietUsageFill" style="width: 0%"></div></div>
+          <p class="quiet-usage-reset" id="quietUsageReset"></p>
+        </section>
+
         <div id="settingsTrialBannerSlot" style="margin-bottom:14px;border-radius:16px;overflow:hidden" hidden></div>
         <div id="legacyProUpgradeBanner" style="margin-bottom:14px;border-radius:16px;overflow:hidden" hidden></div>
         <div id="settingsSearchEmpty" class="settings-search-empty" hidden data-i18n="settingsSearchEmpty">일치하는 설정 항목이 없어요.</div>
@@ -193,6 +197,35 @@
               </div>
             </div>
 
+            <div class="pref-row" id="speechStyleRow" data-settings-row data-search-keywords="speech style polite casual tone banmal jondaetmal 말투 존댓말 반말 친근하게">
+              <div class="pref-meta">
+                <span class="pref-label" data-i18n="speechStyleLabel">요기 말투</span>
+                <span class="pref-hint" data-i18n="speechStyleHint">채팅에서도 "반말로 말해줘", "존댓말로 해줘"라고 바로 바꿀 수 있어요.</span>
+                <div class="speech-preview" id="speechStylePreview">
+                  <span class="speech-preview-bubble speech-preview-user" id="speechPreviewUser">오늘 날씨 알려줘</span>
+                  <span class="speech-preview-bubble speech-preview-agent" id="speechPreviewAgent">네, 지금 바로 확인해 드릴게요!</span>
+                </div>
+              </div>
+              <div class="seg-group" id="speechStyleGroup" role="group" aria-label="Speech style">
+                <button type="button" class="seg-btn" data-speech-val="polite" aria-pressed="true" data-i18n="speechStylePolite">존댓말</button>
+                <button type="button" class="seg-btn" data-speech-val="casual" aria-pressed="false" data-i18n="speechStyleCasual">반말</button>
+              </div>
+            </div>
+
+            <div class="pref-row" id="bubbleColorRow" data-settings-row data-search-keywords="chat bubble color theme imessage 말풍선 색상 컬러">
+              <div class="pref-meta">
+                <span class="pref-label" data-i18n="bubbleColorLabel">내 말풍선 색상</span>
+                <span class="pref-hint" data-i18n="bubbleColorHint">사이드 패널에서 내가 보낸 말풍선 색상을 골라요.</span>
+              </div>
+              <div class="bubble-color-swatches" id="bubbleColorGroup" role="group" aria-label="Chat bubble color">
+                <button type="button" class="bubble-swatch" data-bubble-val="default" aria-pressed="true" title="기본" aria-label="기본"></button>
+                <button type="button" class="bubble-swatch" data-bubble-val="black" aria-pressed="false" title="블랙" aria-label="블랙"></button>
+                <button type="button" class="bubble-swatch" data-bubble-val="cream" aria-pressed="false" title="크림" aria-label="크림"></button>
+                <button type="button" class="bubble-swatch" data-bubble-val="lavender" aria-pressed="false" title="라벤더" aria-label="라벤더"></button>
+                <button type="button" class="bubble-swatch" data-bubble-val="teal" aria-pressed="false" title="틸" aria-label="틸"></button>
+              </div>
+            </div>
+
             <div class="pref-row" id="confettiRow" data-settings-row data-search-keywords="confetti celebration finish effect 축하 효과">
               <div class="pref-meta">
                 <div class="pref-label-row">
@@ -203,6 +236,18 @@
               </div>
               <label class="gb-switch">
                 <input type="checkbox" id="confettiToggle" checked aria-label="Confetti">
+                <span class="gb-switch-track"><span class="gb-switch-thumb"></span></span>
+              </label>
+            </div>
+
+            <div class="pref-row" id="soundEffectsRow" data-settings-row data-search-keywords="sound effects chime audio mute confetti guide onboarding 효과음 소리 음소거 알림음">
+              <div class="pref-meta">
+                <label for="soundEffectsToggle" class="pref-label" data-i18n="soundEffectsLabel">효과음</label>
+                <span class="pref-hint" data-i18n="soundEffectsHint">축하 효과와 첫 사용 안내 전환에만 가볍게 울려요.</span>
+                <span class="pref-status" id="soundEffectsStatusLabel" data-i18n="confettiOn">켜짐</span>
+              </div>
+              <label class="gb-switch">
+                <input type="checkbox" id="soundEffectsToggle" checked aria-label="Sound effects">
                 <span class="gb-switch-track"><span class="gb-switch-thumb"></span></span>
               </label>
             </div>
@@ -267,17 +312,90 @@
             </div>
           </section>
 
-          <!-- Tab 4: Yogi Vault (Local-Only Encrypted Logins) -->
-          <section class="settings-card" id="vaultSection" data-settings-panel="vault" data-active="false" hidden data-search-keywords="vault password login credential domain account encrypt local security 볼트 비밀번호 로그인 계정 도메인 암호화 로컬">
+          <!-- Tab 3.5: Memory (Inspectable & Editable Local Memories) -->
+          <section class="settings-card" id="memorySection" data-settings-panel="memory" data-active="false" hidden data-search-keywords="memory note remember site preference edit delete clear 기억 메모 사이트 선호 편집 삭제 초기화">
+            <div class="card-head">
+              <div>
+                <h2 data-i18n="memoryTitle">기억</h2>
+                <p class="card-sub-line" data-i18n="memorySubtitle">요기가 기억하는 내 선호와 사이트 메모를 직접 보고 고치거나 지울 수 있어요.</p>
+              </div>
+              <div style="display:flex;gap:6px;align-items:center">
+                <button type="button" id="memoryClearAllBtn" class="gb-btn gb-btn-sm gb-btn-ghost" data-i18n="memoryClearAllBtn">모두 지우기</button>
+              </div>
+            </div>
+            <div class="gb-divider"></div>
+
+            <form id="memoryAddForm" class="memory-add-form" data-settings-row data-search-keywords="add memory note 추가 기억 메모">
+              <input type="hidden" id="memoryEditId" value="">
+              <input type="text" id="memoryNoteInput" class="cs-input memory-note-input" maxlength="280" autocomplete="off" placeholder="예: 표는 항상 한국어로 요약해 줘, 이메일 서명은 '감사합니다'">
+              <button type="submit" id="memorySaveBtn" class="gb-btn gb-btn-sm gb-btn-primary" data-i18n="memoryAddBtn">기억 추가</button>
+              <button type="button" id="memoryCancelEditBtn" class="gb-btn gb-btn-sm gb-btn-ghost" hidden data-i18n="vaultCancelBtn">취소</button>
+            </form>
+
+            <div class="memory-group" data-settings-row data-search-keywords="personal memory notes 내 메모">
+              <h3 class="memory-group-title" data-i18n="memoryPersonalHeading">내가 알려준 기억</h3>
+              <div id="memoryNotesList" class="memory-list"></div>
+              <p id="memoryNotesEmpty" class="memory-empty" data-i18n="memoryPersonalEmpty">아직 저장된 개인 메모가 없어요.</p>
+            </div>
+
+            <div class="memory-group" data-settings-row data-search-keywords="site memory domain 사이트별 기억">
+              <h3 class="memory-group-title" data-i18n="memorySitesHeading">사이트별 기억</h3>
+              <div id="memorySitesList" class="memory-list"></div>
+              <p id="memorySitesEmpty" class="memory-empty" data-i18n="memorySitesEmpty">아직 기록된 사이트 기억이 없어요.</p>
+            </div>
+          </section>
+
+          <!-- Tab 4: Security, Local Access Log & Yogi Vault -->
+          <section class="settings-card" id="vaultSection" data-settings-panel="vault" data-active="false" hidden data-search-keywords="security activity access log audit lock auto-lock vault password login credential domain account encrypt local 보안 사용 기록 활동 로그 자동 잠금 볼트 금고 비밀번호 로그인 계정 도메인 암호화 로컬">
             <div class="card-head">
               <div>
                 <div class="card-title-row">
-                  <h2 data-i18n="vaultTitle">요기 Vault</h2>
+                  <h2 data-i18n="securityActivityTitle">보안 및 사용 기록</h2>
                   <button type="button" class="gb-info-btn" data-info-key="vaultEncryption" aria-label="Details">?</button>
                 </div>
-                <p class="card-sub-line" data-i18n="vaultSubtitle">로그인 정보를 이 기기에만 암호화해 보관해요.</p>
+                <p class="card-sub-line" data-i18n="securityActivitySubtitle">요기가 무엇을 읽고 입력했는지 기기 안에서 직접 확인하고, 금고 접근을 바로 잠글 수 있어요.</p>
               </div>
               <button type="button" id="vaultAddBtn" class="gb-btn gb-btn-sm gb-btn-primary" data-i18n="vaultAddBtn">+ 로그인 추가</button>
+            </div>
+
+            <!-- 7-Day Activity Summary Strip -->
+            <div class="access-log-summary" id="accessLogSummary7d" data-settings-row data-search-keywords="7 day summary read fill send delete activity 7일 요약 읽음 입력 전송 삭제">
+              <div class="access-stat">
+                <span class="access-stat-label" data-i18n="accessLogRead">읽음</span>
+                <strong class="access-stat-num" id="accessStatRead">0</strong>
+              </div>
+              <div class="access-stat">
+                <span class="access-stat-label" data-i18n="accessLogFillSend">입력·전송</span>
+                <strong class="access-stat-num" id="accessStatFillSend">0</strong>
+              </div>
+              <div class="access-stat">
+                <span class="access-stat-label" data-i18n="accessLogDelete">삭제</span>
+                <strong class="access-stat-num" id="accessStatDelete">0</strong>
+              </div>
+              <span class="access-stat-window" data-i18n="accessLog7dLabel">최근 7일</span>
+            </div>
+
+            <!-- Vault Auto-Lock & Instant Lock Controls -->
+            <div class="vault-lock-card" id="vaultLockControls" data-settings-row data-search-keywords="vault lock auto-lock days keep unlocked turn off 금고 잠금 유지 기간 자동 잠금">
+              <div class="vault-lock-row">
+                <div class="pref-meta">
+                  <span class="pref-label" data-i18n="vaultAutoLockLabel">금고 접근 유지 기간</span>
+                  <span class="pref-hint" data-i18n="vaultAutoLockHint">요기를 열 때마다 기간이 갱신되고, 쓰지 않으면 자동으로 잠겨요.</span>
+                </div>
+                <div class="seg-group" id="vaultAutoLockGroup" role="group" aria-label="Vault auto-lock duration">
+                  <button type="button" class="seg-btn" data-lock-days="1" aria-pressed="false">1일</button>
+                  <button type="button" class="seg-btn" data-lock-days="7" aria-pressed="true">7일</button>
+                  <button type="button" class="seg-btn" data-lock-days="14" aria-pressed="false">14일</button>
+                  <button type="button" class="seg-btn" data-lock-days="30" aria-pressed="false">30일</button>
+                </div>
+              </div>
+              <div class="vault-lock-row vault-lock-instant-row">
+                <div class="pref-meta">
+                  <span class="pref-label" id="vaultLockStatusBadge">금고 사용 가능</span>
+                  <span class="pref-hint" data-i18n="vaultInstantLockHint">잠그면 내가 다시 풀기 전까지 어떤 사이트에서도 자동 입력이 실행되지 않아요.</span>
+                </div>
+                <button type="button" id="vaultInstantLockBtn" class="gb-btn gb-btn-sm gb-btn-secondary" data-locked="false">지금 금고 잠그기</button>
+              </div>
             </div>
 
             <div class="vault-badge-bar" data-settings-row data-search-keywords="vault encrypt local security 로컬 암호화">
@@ -319,6 +437,16 @@
               <h3 class="vault-excluded-title" data-i18n="vaultExcludedTitle">저장 제외된 사이트</h3>
               <div id="vaultExcludedList" class="vault-excluded-list"></div>
               <p id="vaultExcludedEmpty" class="vault-excluded-empty" data-i18n="vaultExcludedEmpty">자동 저장에서 제외된 사이트가 없어요.</p>
+            </div>
+
+            <!-- Day-Grouped Local Access Log Timeline -->
+            <div class="access-log-section" id="accessLogSection" data-settings-row data-search-keywords="access log timeline history domain 사용 기록 타임라인">
+              <div class="access-log-head">
+                <h3 class="vault-excluded-title" data-i18n="accessLogTimelineTitle">사용 기록</h3>
+                <button type="button" id="accessLogClearBtn" class="gb-btn gb-btn-sm gb-btn-ghost" data-i18n="accessLogClearBtn">기록 지우기</button>
+              </div>
+              <div id="accessLogTimeline" class="access-log-timeline"></div>
+              <p id="accessLogEmpty" class="vault-excluded-empty" data-i18n="accessLogEmpty">아직 기록된 사용 내역이 없어요.</p>
             </div>
           </section>
 
@@ -366,6 +494,10 @@
                     <span class="sw-discount-pill" data-i18n="extraCreditsRollover">이월 유지</span>
                   </span>
                 </div>
+
+                <div class="billing-quiet-cta-row" id="billingQuietCtaRow">
+                  <button type="button" id="billingUpgradeToggleBtn" class="gb-btn gb-btn-sm gb-btn-secondary" aria-expanded="false">업그레이드 · 플랜 보기</button>
+                </div>
               </div>
 
               <!-- Monthly <-> Annual Billing Cycle Switch UI (active paid non-trial users) -->
@@ -391,7 +523,7 @@
                 </div>
               </div>
 
-              <div class="topup-box" id="topupSection" data-settings-row data-search-keywords="topup extra credits one-time pack 추가 크레딧 충전">
+              <div class="topup-box" id="topupSection" hidden data-settings-row data-search-keywords="topup extra credits one-time pack 추가 크레딧 충전">
                 <div class="topup-head">
                   <strong data-i18n="topupSectionTitle">1회성 추가 크레딧 충전</strong>
                   <span class="sw-discount-pill" id="topupFreeHint" data-i18n="freeTopupValueBadge" hidden>Pro 구독이 크레딧당 최대 3배+ 더 알뜰해요</span>
@@ -403,7 +535,7 @@
                 </div>
               </div>
 
-              <div id="plansSection" data-settings-row data-search-keywords="plans pricing pro max free krw usd annual monthly 요금제 가격 프로 맥스 무료 원화 달러 연간 월간">
+              <div id="plansSection" hidden data-settings-row data-search-keywords="plans pricing pro max free krw usd annual monthly 요금제 가격 프로 맥스 무료 원화 달러 연간 월간">
                 <div class="sw-toggles" style="margin-bottom:12px">
                   <div class="seg-group" id="settingsCurrGroup">
                     <button type="button" class="seg-btn" data-curr-val="KRW" aria-pressed="true" data-i18n="currencyKrw">한국 원화 (₩)</button>
@@ -524,9 +656,12 @@
               <button type="button" id="openWelcomeBtn" class="gb-btn gb-btn-sm gb-btn-secondary" data-i18n="openWelcomeBtn">온보딩 체험 다시 보기</button>
             </div>
 
-            <footer class="settings-footer" data-settings-row data-search-keywords="website privacy feedback 홈페이지 개인정보처리방침 개선 의견">
+            <footer class="settings-footer" data-settings-row data-search-keywords="website help privacy docs terms feedback 홈페이지 도움말 개인정보 기술 문서 이용약관 개선 의견">
               <a href="https://yogi-yogi.vercel.app/" target="_blank" rel="noopener noreferrer" class="gb-btn gb-btn-sm gb-btn-ghost" data-i18n="websiteBtn">요기 홈페이지</a>
-              <a href="https://yogi-yogi.vercel.app/privacy.html" target="_blank" rel="noopener noreferrer" class="gb-btn gb-btn-sm gb-btn-ghost" data-i18n="privacyBtn">개인정보처리방침</a>
+              <a href="https://yogi-yogi.vercel.app/help" target="_blank" rel="noopener noreferrer" class="gb-btn gb-btn-sm gb-btn-ghost" data-i18n="helpDocsBtn">도움말 (Q&amp;A)</a>
+              <a href="https://yogi-yogi.vercel.app/privacy" target="_blank" rel="noopener noreferrer" class="gb-btn gb-btn-sm gb-btn-ghost" data-i18n="privacyBtn">개인정보 보호</a>
+              <a href="https://yogi-yogi.vercel.app/docs" target="_blank" rel="noopener noreferrer" class="gb-btn gb-btn-sm gb-btn-ghost" data-i18n="techDocsBtn">보안 기술 문서</a>
+              <a href="https://yogi-yogi.vercel.app/terms" target="_blank" rel="noopener noreferrer" class="gb-btn gb-btn-sm gb-btn-ghost" data-i18n="termsBtn">이용약관</a>
               <a href="https://yogi-yogi.vercel.app/feedback" target="_blank" rel="noopener noreferrer" class="gb-btn gb-btn-sm gb-btn-ghost" data-i18n="feedbackBtn">개선 의견 보내기</a>
             </footer>
           </section>

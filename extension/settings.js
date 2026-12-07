@@ -3,9 +3,11 @@
 // local encrypted Yogi Vault CRUD, Monthly<->Annual billing cycle switch, and Character Studio.
 (() => {
   const i18n = globalThis.YogiI18n;
-  const VALID_TABS = new Set(['general', 'character', 'voice', 'vault', 'billing', 'help']);
+  const VALID_TABS = new Set(['general', 'character', 'voice', 'memory', 'vault', 'billing', 'help']);
   const VALID_VOICES = ['gentle', 'calm', 'bright', 'warm', 'sage', 'verse', 'shimmer', 'alloy'];
   const VALID_FADE_MS = [2000, 4000, 8000, 0];
+  const VALID_BUBBLE_COLORS = ['default', 'black', 'cream', 'lavender', 'teal'];
+  const VALID_LOCK_DAYS = [1, 7, 14, 30];
 
   let locale = 'ko';
   let currentStatus = null;
@@ -19,6 +21,17 @@
   let micPermissionState = 'unknown';
   let wakeWordFocusedFromHash = false;
   let confettiEnabled = true;
+  let soundEffectsEnabled = true;
+  let speechStyle = 'polite';
+  let chatBubbleColor = 'default';
+  let plansExpanded = false;
+  let plansUserOverride = null;
+  let plansCurrentlyVisible = false;
+  let lastWeekPct = 0;
+  let memoryData = { userNotes: [], siteMemories: [] };
+  let accessLogData = { entries: [], summary7d: { read: 0, fill_send: 0, delete: 0, total: 0 }, days: [] };
+  let vaultLockState = { autoLockDays: 7, manualLocked: false, locked: false };
+  const expandedAccessLogIds = new Set();
   let turboMode = false;
   let annotationAutoFadeMs = 4000;
   let referralSummary = null;
@@ -38,6 +51,13 @@
   const panelEls = [...(document.querySelectorAll?.('[data-settings-panel]') || [])];
 
   const savedToast = document.getElementById('savedToast');
+  const quietUsageCard = document.getElementById('settingsQuietUsageCard');
+  const quietPlanBadge = document.getElementById('quietPlanBadge');
+  const quietUsagePct = document.getElementById('quietUsagePct');
+  const quietUsageFill = document.getElementById('quietUsageFill');
+  const quietUsageReset = document.getElementById('quietUsageReset');
+  const quietUsageActionBtn = document.getElementById('quietUsageActionBtn');
+  const billingUpgradeToggleBtn = document.getElementById('billingUpgradeToggleBtn');
   const trialBannerSlot = document.getElementById('settingsTrialBannerSlot');
   const legacyProUpgradeBanner = document.getElementById('legacyProUpgradeBanner');
   const signedOutCard = document.getElementById('signedOutCard');
@@ -86,9 +106,39 @@
   const wakeWordGrantBtn = document.getElementById('wakeWordGrantBtn');
   const confettiToggle = document.getElementById('confettiToggle');
   const confettiStatusLabel = document.getElementById('confettiStatusLabel');
+  const soundEffectsToggle = document.getElementById('soundEffectsToggle');
+  const soundEffectsStatusLabel = document.getElementById('soundEffectsStatusLabel');
+  const speechBtns = [...(document.querySelectorAll?.('[data-speech-val]') || [])];
+  const speechPreviewUser = document.getElementById('speechPreviewUser');
+  const speechPreviewAgent = document.getElementById('speechPreviewAgent');
+  const bubbleColorBtns = [...(document.querySelectorAll?.('[data-bubble-val]') || [])];
   const turboRow = document.getElementById('turbo');
   const turboModeToggle = document.getElementById('turboModeToggle');
   const turboModeStatusLabel = document.getElementById('turboModeStatusLabel');
+
+  // Memory section refs
+  const memorySection = document.getElementById('memorySection');
+  const memoryAddForm = document.getElementById('memoryAddForm');
+  const memoryEditId = document.getElementById('memoryEditId');
+  const memoryNoteInput = document.getElementById('memoryNoteInput');
+  const memorySaveBtn = document.getElementById('memorySaveBtn');
+  const memoryCancelEditBtn = document.getElementById('memoryCancelEditBtn');
+  const memoryClearAllBtn = document.getElementById('memoryClearAllBtn');
+  const memoryNotesList = document.getElementById('memoryNotesList');
+  const memoryNotesEmpty = document.getElementById('memoryNotesEmpty');
+  const memorySitesList = document.getElementById('memorySitesList');
+  const memorySitesEmpty = document.getElementById('memorySitesEmpty');
+
+  // Access Log & Vault Lock refs
+  const accessStatRead = document.getElementById('accessStatRead');
+  const accessStatFillSend = document.getElementById('accessStatFillSend');
+  const accessStatDelete = document.getElementById('accessStatDelete');
+  const vaultAutoLockBtns = [...(document.querySelectorAll?.('[data-lock-days]') || [])];
+  const vaultLockStatusBadge = document.getElementById('vaultLockStatusBadge');
+  const vaultInstantLockBtn = document.getElementById('vaultInstantLockBtn');
+  const accessLogTimeline = document.getElementById('accessLogTimeline');
+  const accessLogEmpty = document.getElementById('accessLogEmpty');
+  const accessLogClearBtn = document.getElementById('accessLogClearBtn');
 
   const vaultSection = document.getElementById('vaultSection');
   const vaultAddBtn = document.getElementById('vaultAddBtn');
@@ -218,6 +268,10 @@
     if (nextTab === 'vault') {
       void loadVaultEntries();
       void loadVaultExcludedDomains();
+      void loadAccessLog();
+      void loadVaultLockState();
+    } else if (nextTab === 'memory') {
+      void loadMemories();
     } else if (nextTab === 'billing' && currentStatus?.state === 'signed_in') {
       void loadReferralSummary();
     }
@@ -391,6 +445,76 @@
     if (!confettiStatusLabel) return;
     confettiStatusLabel.dataset.state = confettiEnabled ? 'on' : 'off';
     confettiStatusLabel.textContent = confettiEnabled ? t('confettiOn') : t('confettiOff');
+  }
+
+  function renderSoundEffectsStatus(enabled = soundEffectsEnabled) {
+    soundEffectsEnabled = Boolean(enabled);
+    if (soundEffectsToggle) soundEffectsToggle.checked = soundEffectsEnabled;
+    if (!soundEffectsStatusLabel) return;
+    soundEffectsStatusLabel.dataset.state = soundEffectsEnabled ? 'on' : 'off';
+    soundEffectsStatusLabel.textContent = soundEffectsEnabled ? t('confettiOn') : t('confettiOff');
+  }
+
+  function applySpeechStyle(style = speechStyle) {
+    speechStyle = style === 'casual' ? 'casual' : 'polite';
+    speechBtns.forEach((btn) => btn.setAttribute('aria-pressed', String(btn.dataset.speechVal === speechStyle)));
+    if (speechPreviewUser) {
+      speechPreviewUser.textContent = locale === 'en' ? 'Check the weather today' : '오늘 날씨 알려줘';
+    }
+    if (speechPreviewAgent) {
+      if (locale === 'en') {
+        speechPreviewAgent.textContent = speechStyle === 'casual'
+          ? 'Sure thing! Checking it right now.'
+          : 'Of course, let me check that for you right away.';
+      } else {
+        speechPreviewAgent.textContent = speechStyle === 'casual'
+          ? '응, 지금 바로 확인해 줄게!'
+          : '네, 지금 바로 확인해 드릴게요!';
+      }
+    }
+  }
+
+  function applyChatBubbleColor(preset = chatBubbleColor) {
+    chatBubbleColor = VALID_BUBBLE_COLORS.includes(preset) ? preset : 'default';
+    if (document.documentElement?.dataset) {
+      document.documentElement.dataset.bubbleColor = chatBubbleColor;
+    }
+    document.documentElement?.setAttribute?.('data-bubble-color', chatBubbleColor);
+    bubbleColorBtns.forEach((btn) => btn.setAttribute('aria-pressed', String(btn.dataset.bubbleVal === chatBubbleColor)));
+  }
+
+  function formatWeeklyPctText(pct, { weekly = true } = {}) {
+    const clean = Math.max(0, Math.min(100, Math.round(Number(pct) || 0)));
+    if (!weekly) {
+      return locale === 'en' ? `${clean}% used` : `${clean}% 사용`;
+    }
+    return locale === 'en' ? `${clean}% used this week` : `주간 ${clean}% 사용`;
+  }
+
+  function syncBillingPlansVisibility(weekPct = lastWeekPct) {
+    lastWeekPct = Number(weekPct) || 0;
+    const isPaidMax = Boolean(currentStatus?.state === 'signed_in' && currentStatus.plan === 'max' && currentStatus.isPaid && !currentStatus.trial);
+    const autoReveal = lastWeekPct >= 100;
+    const showDetails = plansUserOverride !== null ? plansUserOverride : (plansExpanded || autoReveal);
+    plansCurrentlyVisible = showDetails;
+    if (plansSection) {
+      plansSection.hidden = isPaidMax || !showDetails;
+    }
+    if (topupSection) {
+      topupSection.hidden = !showDetails;
+    }
+    if (billingUpgradeToggleBtn) {
+      billingUpgradeToggleBtn.setAttribute('aria-expanded', String(showDetails));
+      if (isPaidMax) {
+        billingUpgradeToggleBtn.textContent = showDetails
+          ? (locale === 'en' ? 'Hide extra packs' : '추가 팩 접기')
+          : (locale === 'en' ? 'Manage Plan · Extra Packs' : '플랜 관리 · 추가 팩');
+      } else {
+        billingUpgradeToggleBtn.textContent = showDetails
+          ? (locale === 'en' ? 'Hide plans' : '플랜 접기')
+          : (locale === 'en' ? 'Upgrade · View Plans' : '업그레이드 · 플랜 보기');
+      }
+    }
   }
 
   function renderTurboModeStatus(enabled = turboMode) {
@@ -577,10 +701,16 @@
     syncVoiceLabel(voiceSelect?.value || 'gentle');
     renderWakeWordStatus();
     renderConfettiStatus();
+    renderSoundEffectsStatus();
+    applySpeechStyle(speechStyle);
+    applyChatBubbleColor(chatBubbleColor);
     renderTurboModeStatus();
     applyAnnotationAutoFade(annotationAutoFadeMs);
     renderVaultList();
     renderVaultExcludedList();
+    renderVaultLockState();
+    renderAccessLog();
+    renderMemories();
     if (currentStatus) renderAccount(currentStatus);
     renderReferralCard();
     studioCtrl?.update({ locale });
@@ -756,6 +886,7 @@
     }
 
     if (!data || data.state !== 'signed_in') {
+      if (quietUsageCard) quietUsageCard.hidden = true;
       if (signedOutCard) signedOutCard.hidden = false;
       if (signedInCard) signedInCard.hidden = true;
       if (openBillingPortalBtn) openBillingPortalBtn.hidden = true;
@@ -778,17 +909,16 @@
     const extraCredits = Math.max(0, Number(data.usage?.extraCredits ?? data.extraCredits ?? 0));
     const unitCredits = t('creditsUnit');
 
+    let planBadgeText = t('planFreeName');
+    let weekPct = Math.min(100, Math.round((used / limit) * 100));
+    let resetLine = '';
+    const isPaidMax = data.plan === 'max' && data.isPaid === true && !data.trial;
+
     if (data.trial) {
-      const pct = Math.min(100, Math.round((used / limit) * 100));
-      if (allowanceFill) allowanceFill.style.width = `${pct}%`;
-      if (activePlanLabel) activePlanLabel.textContent = locale === 'en' ? 'Yogi Pro (7-Day Trial)' : '요기 Pro (7일 무료 체험)';
-      if (allowanceNumbers) allowanceNumbers.textContent = locale === 'en' ? `${used} / ${limit} tasks` : `${used} / ${limit}건`;
-      if (allowanceReset) {
-        allowanceReset.textContent = data.usage?.resetsAt
-          ? t('resetsAtLabel', null, { date: i18n.formatResetDate(data.usage.resetsAt, locale) })
-          : '';
-      }
-      if (plansSection) plansSection.hidden = false;
+      planBadgeText = locale === 'en' ? 'Yogi Pro (7-Day Trial)' : '요기 Pro (7일 무료 체험)';
+      resetLine = data.usage?.resetsAt
+        ? t('resetsAtLabel', null, { date: i18n.formatResetDate(data.usage.resetsAt, locale) })
+        : '';
     } else if (data.plan === 'max' || data.plan === 'pro') {
       const isMax = data.plan === 'max';
       const defaultWeekly = isMax ? 4725 : 2225;
@@ -797,32 +927,41 @@
         limit: data.usage?.unit === 'credits' ? limit : defaultWeekly,
         resetsAt: data.usage?.resetsAt || null,
       };
-      const weekPct = Math.min(100, Math.round((Number(weekly.used || 0) / Math.max(1, Number(weekly.limit || 1))) * 100));
-      if (allowanceFill) allowanceFill.style.width = `${weekPct}%`;
-
-      const planTitle = isMax
+      weekPct = Math.min(100, Math.round((Number(weekly.used || 0) / Math.max(1, Number(weekly.limit || 1))) * 100));
+      planBadgeText = isMax
         ? (data.billingMonths === 12 ? t('planMaxAnnualName') : t('planMaxMonthlyName'))
         : (data.billingMonths === 12 ? t('planProAnnualName') : t('planProMonthlyName'));
-      if (activePlanLabel) activePlanLabel.textContent = `${planTitle} · ${t('weeklyCreditsLabel')}`;
-      if (allowanceNumbers) allowanceNumbers.textContent = `${formatCreditsNum(weekly.used)} / ${formatCreditsNum(weekly.limit)} ${unitCredits}`;
-      if (allowanceReset) {
-        allowanceReset.textContent = weekly.resetsAt
-          ? t('weeklyResetLabel', null, { date: i18n.formatResetDate(weekly.resetsAt, locale) })
-          : '';
-      }
-      if (plansSection) plansSection.hidden = isMax && data.isPaid === true;
+      resetLine = weekly.resetsAt
+        ? t('weeklyResetLabel', null, { date: i18n.formatResetDate(weekly.resetsAt, locale) })
+        : '';
     } else {
-      const pct = Math.min(100, Math.round((used / limit) * 100));
-      if (allowanceFill) allowanceFill.style.width = `${pct}%`;
-      if (activePlanLabel) activePlanLabel.textContent = t('planFreeName');
-      if (allowanceNumbers) allowanceNumbers.textContent = locale === 'en' ? `${used} / ${limit} tasks` : `${used} / ${limit}건`;
-      if (allowanceReset) {
-        allowanceReset.textContent = data.usage?.resetsAt
-          ? t('resetsAtLabel', null, { date: i18n.formatResetDate(data.usage.resetsAt, locale) })
-          : '';
-      }
-      if (plansSection) plansSection.hidden = false;
+      planBadgeText = t('planFreeName');
+      resetLine = data.usage?.resetsAt
+        ? t('resetsAtLabel', null, { date: i18n.formatResetDate(data.usage.resetsAt, locale) })
+        : '';
     }
+
+    const isWeeklyPlan = !data.trial && (data.plan === 'max' || data.plan === 'pro');
+    const pctLabel = formatWeeklyPctText(weekPct, { weekly: isWeeklyPlan });
+    if (allowanceFill) allowanceFill.style.width = `${weekPct}%`;
+    if (activePlanLabel) activePlanLabel.textContent = planBadgeText;
+    if (allowanceNumbers) allowanceNumbers.textContent = pctLabel;
+    if (allowanceReset) allowanceReset.textContent = resetLine;
+
+    if (quietUsageCard) {
+      quietUsageCard.hidden = false;
+      if (quietPlanBadge) quietPlanBadge.textContent = planBadgeText;
+      if (quietUsagePct) quietUsagePct.textContent = pctLabel;
+      if (quietUsageFill) quietUsageFill.style.width = `${weekPct}%`;
+      if (quietUsageReset) quietUsageReset.textContent = resetLine;
+      if (quietUsageActionBtn) {
+        quietUsageActionBtn.textContent = isPaidMax
+          ? (locale === 'en' ? 'Manage Plan' : '플랜 관리')
+          : (locale === 'en' ? 'Upgrade' : '업그레이드');
+      }
+    }
+
+    syncBillingPlansVisibility(weekPct);
 
     if (extraCreditsRow) {
       extraCreditsRow.hidden = extraCredits <= 0;
@@ -1174,6 +1313,328 @@
     } catch {}
   }
 
+  // ==================== v2.10 Local Access Log & Vault Auto-Lock ====================
+  function formatClockTime(ts) {
+    const d = new Date(Number(ts) || Date.now());
+    const hh = String(d.getHours()).padStart(2, '0');
+    const mm = String(d.getMinutes()).padStart(2, '0');
+    return `${hh}:${mm}`;
+  }
+
+  function formatDayHeading(dayKey) {
+    const now = new Date();
+    const toKey = (dt) => `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+    const todayKey = toKey(now);
+    const yesterdayKey = toKey(new Date(now.getTime() - 86_400_000));
+    if (dayKey === todayKey) return locale === 'en' ? 'Today' : '오늘';
+    if (dayKey === yesterdayKey) return locale === 'en' ? 'Yesterday' : '어제';
+    return dayKey;
+  }
+
+  function renderVaultLockState() {
+    const days = VALID_LOCK_DAYS.includes(Number(vaultLockState?.autoLockDays)) ? Number(vaultLockState.autoLockDays) : 7;
+    vaultAutoLockBtns.forEach((btn) => {
+      const v = Number(btn.dataset.lockDays);
+      btn.setAttribute('aria-pressed', String(v === days));
+      btn.textContent = locale === 'en' ? `${v}d` : `${v}일`;
+    });
+    const isLocked = Boolean(vaultLockState?.locked || vaultLockState?.manualLocked);
+    if (vaultLockStatusBadge) {
+      vaultLockStatusBadge.textContent = isLocked
+        ? (locale === 'en' ? 'Vault locked · Autofill paused' : '금고 잠김 · 자동 입력 꺼짐')
+        : (locale === 'en' ? `Vault active · Auto-locks after ${days}d idle` : `금고 사용 가능 · ${days}일 미사용 시 자동 잠금`);
+    }
+    if (vaultInstantLockBtn) {
+      vaultInstantLockBtn.dataset.locked = String(isLocked);
+      vaultInstantLockBtn.setAttribute('data-locked', String(isLocked));
+      vaultInstantLockBtn.textContent = isLocked
+        ? (locale === 'en' ? 'Turn Vault access back on' : '금고 잠금 해제')
+        : (locale === 'en' ? 'Turn off Vault access' : '지금 금고 잠그기');
+    }
+  }
+
+  async function loadVaultLockState() {
+    if (!vaultInstantLockBtn && !vaultAutoLockBtns.length) return;
+    try {
+      const resp = await chrome.runtime.sendMessage({ type: 'YOGI_VAULT_LOCK_GET' });
+      if (resp?.ok && resp.data) {
+        vaultLockState = resp.data;
+        renderVaultLockState();
+      }
+    } catch {}
+  }
+
+  function renderAccessLog() {
+    const sum = accessLogData?.summary7d || { read: 0, fill_send: 0, delete: 0 };
+    if (accessStatRead) accessStatRead.textContent = String(sum.read || 0);
+    if (accessStatFillSend) accessStatFillSend.textContent = String(sum.fill_send || 0);
+    if (accessStatDelete) accessStatDelete.textContent = String(sum.delete || 0);
+
+    if (!accessLogTimeline) return;
+    accessLogTimeline.innerHTML = '';
+    const days = Array.isArray(accessLogData?.days) ? accessLogData.days : [];
+    if (accessLogEmpty) accessLogEmpty.hidden = days.length > 0;
+    if (!days.length) return;
+
+    const catText = (cat) => {
+      if (cat === 'fill_send') return locale === 'en' ? 'Fill / Send' : '입력·전송';
+      if (cat === 'delete') return locale === 'en' ? 'Delete' : '삭제';
+      return locale === 'en' ? 'Read' : '읽음';
+    };
+
+    for (const grp of days) {
+      const dayWrap = document.createElement('div');
+      dayWrap.className = 'access-day-group';
+      const head = document.createElement('div');
+      head.className = 'access-day-label';
+      head.textContent = grp.label || formatDayHeading(grp.day);
+      dayWrap.appendChild(head);
+
+      for (const item of grp.items || []) {
+        const expanded = expandedAccessLogIds.has(item.id);
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'access-row-btn';
+        btn.setAttribute('aria-expanded', String(expanded));
+
+        const top = document.createElement('div');
+        top.className = 'access-row-top';
+
+        const left = document.createElement('div');
+        left.className = 'access-row-left';
+
+        const catPill = document.createElement('span');
+        catPill.className = 'access-cat-pill';
+        catPill.dataset.cat = item.category || 'read';
+        catPill.textContent = catText(item.category);
+
+        const lbl = document.createElement('span');
+        lbl.className = 'access-row-label';
+        lbl.textContent = item.label || item.rawAction || '';
+
+        left.append(catPill, lbl);
+
+        const dom = document.createElement('span');
+        dom.className = 'access-row-domain';
+        dom.textContent = item.domain || '';
+
+        const tm = document.createElement('span');
+        tm.className = 'access-row-time';
+        tm.textContent = formatClockTime(item.ts);
+
+        top.append(left, dom, tm);
+        btn.appendChild(top);
+
+        if (expanded) {
+          const det = document.createElement('div');
+          det.className = 'access-row-detail';
+          det.textContent = `${item.rawAction || ''} · ${item.tabUrl || item.domain || ''}`;
+          btn.appendChild(det);
+        }
+
+        btn.addEventListener('click', () => {
+          if (expandedAccessLogIds.has(item.id)) expandedAccessLogIds.delete(item.id);
+          else expandedAccessLogIds.add(item.id);
+          renderAccessLog();
+        });
+        dayWrap.appendChild(btn);
+      }
+      accessLogTimeline.appendChild(dayWrap);
+    }
+  }
+
+  async function loadAccessLog() {
+    if (!accessLogTimeline && !accessStatRead) return;
+    try {
+      const resp = await chrome.runtime.sendMessage({ type: 'YOGI_ACCESS_LOG_LIST', locale });
+      if (resp?.ok) {
+        const payload = resp.data || {
+          entries: resp.entries || [],
+          summary7d: resp.summary7d || { read: 0, fill_send: 0, delete: 0, total: 0 },
+          days: resp.grouped || [],
+        };
+        accessLogData = payload;
+        renderAccessLog();
+      }
+    } catch {}
+  }
+
+  // ==================== v2.10 Inspectable & Editable Memory ====================
+  function renderMemories() {
+    const notes = Array.isArray(memoryData?.userNotes)
+      ? memoryData.userNotes
+      : (Array.isArray(memoryData?.notes) ? memoryData.notes : []);
+    const sites = Array.isArray(memoryData?.siteMemories)
+      ? memoryData.siteMemories
+      : (Array.isArray(memoryData?.sites) ? memoryData.sites : []);
+
+    if (memoryNotesList) {
+      memoryNotesList.innerHTML = '';
+      if (memoryNotesEmpty) memoryNotesEmpty.hidden = notes.length > 0;
+      for (const note of notes) {
+        const row = document.createElement('div');
+        row.className = 'memory-row';
+        row.dataset.memoryId = note.id;
+
+        const copy = document.createElement('div');
+        copy.className = 'memory-row-copy';
+        const textEl = document.createElement('span');
+        textEl.className = 'memory-row-text';
+        textEl.textContent = note.text || '';
+        copy.appendChild(textEl);
+
+        const acts = document.createElement('div');
+        acts.className = 'memory-row-actions';
+        const editBtn = document.createElement('button');
+        editBtn.type = 'button';
+        editBtn.className = 'gb-btn gb-btn-sm gb-btn-ghost';
+        editBtn.textContent = locale === 'en' ? 'Edit' : '수정';
+        editBtn.addEventListener('click', () => {
+          if (memoryEditId) memoryEditId.value = note.id;
+          if (memoryNoteInput) {
+            memoryNoteInput.value = note.text || '';
+            memoryNoteInput.focus?.();
+          }
+          if (memorySaveBtn) memorySaveBtn.textContent = locale === 'en' ? 'Save' : '저장';
+          if (memoryCancelEditBtn) memoryCancelEditBtn.hidden = false;
+        });
+
+        const delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'gb-btn gb-btn-sm gb-btn-ghost';
+        delBtn.textContent = locale === 'en' ? 'Delete' : '삭제';
+        delBtn.addEventListener('click', async () => {
+          await chrome.runtime.sendMessage({ type: 'YOGI_MEMORY_DELETE_NOTE', id: note.id }).catch(() => {});
+          await loadMemories();
+          flashSaved();
+        });
+
+        acts.append(editBtn, delBtn);
+        row.append(copy, acts);
+        memoryNotesList.appendChild(row);
+      }
+    }
+
+    if (memorySitesList) {
+      memorySitesList.innerHTML = '';
+      if (memorySitesEmpty) memorySitesEmpty.hidden = sites.length > 0;
+      for (const site of sites) {
+        const hostVal = site.host || site.domain || '';
+        const summaryVal = site.summary || site.notes || (Array.isArray(site.workflows) && site.workflows[0]?.summary) || '';
+        const row = document.createElement('div');
+        row.className = 'memory-row';
+        row.dataset.memoryDomain = hostVal;
+
+        const copy = document.createElement('div');
+        copy.className = 'memory-row-copy';
+        const domEl = document.createElement('span');
+        domEl.className = 'memory-row-domain';
+        domEl.textContent = hostVal;
+        const textEl = document.createElement('span');
+        textEl.className = 'memory-row-text';
+        textEl.textContent = summaryVal;
+        copy.append(domEl, textEl);
+
+        const acts = document.createElement('div');
+        acts.className = 'memory-row-actions';
+
+        const editBtn = document.createElement('button');
+        editBtn.type = 'button';
+        editBtn.className = 'gb-btn gb-btn-sm gb-btn-ghost';
+        editBtn.textContent = locale === 'en' ? 'Edit' : '수정';
+        editBtn.addEventListener('click', () => {
+          if (row.dataset.editing === 'true') return;
+          row.dataset.editing = 'true';
+          const input = document.createElement('input');
+          input.type = 'text';
+          input.className = 'gb-input memory-site-edit-input';
+          input.value = summaryVal;
+          input.setAttribute('aria-label', hostVal);
+          textEl.hidden = true;
+          copy.appendChild(input);
+          input.focus?.();
+
+          editBtn.hidden = true;
+          delBtn.hidden = true;
+
+          const saveBtn = document.createElement('button');
+          saveBtn.type = 'button';
+          saveBtn.className = 'gb-btn gb-btn-sm gb-btn-primary';
+          saveBtn.textContent = locale === 'en' ? 'Save' : '저장';
+
+          const cancelBtn = document.createElement('button');
+          cancelBtn.type = 'button';
+          cancelBtn.className = 'gb-btn gb-btn-sm gb-btn-ghost';
+          cancelBtn.textContent = locale === 'en' ? 'Cancel' : '취소';
+
+          const finishInline = () => {
+            row.dataset.editing = 'false';
+            input.remove();
+            saveBtn.remove();
+            cancelBtn.remove();
+            textEl.hidden = false;
+            editBtn.hidden = false;
+            delBtn.hidden = false;
+          };
+
+          const commitSiteEdit = async () => {
+            const nextText = String(input.value || '').trim();
+            if (!nextText) {
+              finishInline();
+              return;
+            }
+            await chrome.runtime.sendMessage({
+              type: 'YOGI_MEMORY_UPDATE_SITE',
+              host: hostVal,
+              domain: hostVal,
+              summary: nextText,
+              notes: nextText,
+            }).catch(() => {});
+            await loadMemories();
+            flashSaved();
+          };
+
+          saveBtn.addEventListener('click', () => { void commitSiteEdit(); });
+          cancelBtn.addEventListener('click', finishInline);
+          input.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              void commitSiteEdit();
+            } else if (e.key === 'Escape') {
+              e.preventDefault();
+              finishInline();
+            }
+          });
+          acts.append(saveBtn, cancelBtn);
+        });
+
+        const delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'gb-btn gb-btn-sm gb-btn-ghost';
+        delBtn.textContent = locale === 'en' ? 'Delete' : '삭제';
+        delBtn.addEventListener('click', async () => {
+          await chrome.runtime.sendMessage({ type: 'YOGI_MEMORY_DELETE_SITE', host: hostVal, domain: hostVal }).catch(() => {});
+          await loadMemories();
+          flashSaved();
+        });
+        acts.append(editBtn, delBtn);
+        row.append(copy, acts);
+        memorySitesList.appendChild(row);
+      }
+    }
+  }
+
+  async function loadMemories() {
+    if (!memorySection && !memoryNotesList) return;
+    try {
+      const resp = await chrome.runtime.sendMessage({ type: 'YOGI_MEMORY_LIST' });
+      if (resp?.ok) {
+        memoryData = resp.data || { userNotes: resp.notes || [], siteMemories: resp.sites || [] };
+        renderMemories();
+      }
+    } catch {}
+  }
+
   // ==================== Event Bindings ====================
   tabBtns.forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -1238,6 +1699,10 @@
       const resp = await chrome.runtime.sendMessage({ type: 'YOGI_VAULT_SAVE', entry });
       if (!resp?.ok) {
         throw new Error(resp?.error || t('vaultErrSave', locale === 'en' ? 'Check your fields.' : '입력값을 확인해 주세요.'));
+      }
+      if (resp.entry && resp.entry.id) {
+        vaultEntries = [resp.entry, ...vaultEntries.filter((x) => x && x.id !== resp.entry.id)];
+        renderVaultList();
       }
       closeVaultForm();
       await loadVaultEntries();
@@ -1413,6 +1878,119 @@
     flashSaved();
   });
 
+  soundEffectsToggle?.addEventListener('change', async () => {
+    const enable = Boolean(soundEffectsToggle.checked);
+    renderSoundEffectsStatus(enable);
+    await chrome.storage.sync.set({ soundEffectsEnabled: enable }).catch(() => {});
+    flashSaved();
+  });
+
+  speechBtns.forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const next = btn.dataset.speechVal === 'casual' ? 'casual' : 'polite';
+      applySpeechStyle(next);
+      await chrome.storage.sync.set({ speechStyle: next }).catch(() => {});
+      flashSaved();
+    });
+  });
+
+  bubbleColorBtns.forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const next = btn.dataset.bubbleVal || 'default';
+      applyChatBubbleColor(next);
+      await chrome.storage.sync.set({ chatBubbleColor: next }).catch(() => {});
+      flashSaved();
+    });
+  });
+
+  quietUsageActionBtn?.addEventListener('click', () => {
+    const isPaidMax = Boolean(currentStatus?.state === 'signed_in' && currentStatus.plan === 'max' && currentStatus.isPaid && !currentStatus.trial);
+    if (isPaidMax) {
+      void openBillingPortal(quietUsageActionBtn);
+      return;
+    }
+    if (settingsSearchInput && settingsSearchInput.value) {
+      settingsSearchInput.value = '';
+      applySettingsSearch('');
+    } else if (searchQuery) {
+      applySettingsSearch('');
+    }
+    plansExpanded = true;
+    plansUserOverride = true;
+    setActiveSettingsTab('billing');
+    syncBillingPlansVisibility(lastWeekPct);
+    plansSection?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+  });
+
+  billingUpgradeToggleBtn?.addEventListener('click', () => {
+    const nextShow = !plansCurrentlyVisible;
+    plansExpanded = nextShow;
+    plansUserOverride = nextShow;
+    syncBillingPlansVisibility(lastWeekPct);
+    if (nextShow) {
+      plansSection?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
+    }
+  });
+
+  vaultAutoLockBtns.forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const days = Number(btn.dataset.lockDays);
+      if (!VALID_LOCK_DAYS.includes(days)) return;
+      const resp = await chrome.runtime.sendMessage({ type: 'YOGI_VAULT_LOCK_SET_DAYS', days }).catch(() => null);
+      if (resp?.ok && resp.data) {
+        vaultLockState = resp.data;
+        renderVaultLockState();
+        flashSaved();
+      }
+    });
+  });
+
+  vaultInstantLockBtn?.addEventListener('click', async () => {
+    const currentlyLocked = Boolean(vaultLockState?.locked || vaultLockState?.manualLocked);
+    const resp = await chrome.runtime.sendMessage({
+      type: 'YOGI_VAULT_LOCK_SET_MANUAL',
+      locked: !currentlyLocked,
+    }).catch(() => null);
+    if (resp?.ok && resp.data) {
+      vaultLockState = resp.data;
+      renderVaultLockState();
+      flashSaved();
+    }
+  });
+
+  accessLogClearBtn?.addEventListener('click', async () => {
+    await chrome.runtime.sendMessage({ type: 'YOGI_ACCESS_LOG_CLEAR' }).catch(() => {});
+    await loadAccessLog();
+    flashSaved();
+  });
+
+  memoryAddForm?.addEventListener('submit', async (e) => {
+    e?.preventDefault?.();
+    const text = String(memoryNoteInput?.value || '').trim();
+    if (!text) return;
+    const id = String(memoryEditId?.value || '').trim() || undefined;
+    await chrome.runtime.sendMessage({ type: 'YOGI_MEMORY_UPSERT_NOTE', id, text }).catch(() => {});
+    if (memoryEditId) memoryEditId.value = '';
+    if (memoryNoteInput) memoryNoteInput.value = '';
+    if (memorySaveBtn) memorySaveBtn.textContent = t('memoryAddBtn', locale === 'en' ? 'Add memory' : '기억 추가');
+    if (memoryCancelEditBtn) memoryCancelEditBtn.hidden = true;
+    await loadMemories();
+    flashSaved();
+  });
+
+  memoryCancelEditBtn?.addEventListener('click', () => {
+    if (memoryEditId) memoryEditId.value = '';
+    if (memoryNoteInput) memoryNoteInput.value = '';
+    if (memorySaveBtn) memorySaveBtn.textContent = t('memoryAddBtn', locale === 'en' ? 'Add memory' : '기억 추가');
+    memoryCancelEditBtn.hidden = true;
+  });
+
+  memoryClearAllBtn?.addEventListener('click', async () => {
+    await chrome.runtime.sendMessage({ type: 'YOGI_MEMORY_CLEAR_ALL' }).catch(() => {});
+    await loadMemories();
+    flashSaved();
+  });
+
   turboModeToggle?.addEventListener('change', async () => {
     const enable = Boolean(turboModeToggle.checked);
     renderTurboModeStatus(enable);
@@ -1579,6 +2157,15 @@
     if (changes.confettiEnabled && changes.confettiEnabled.newValue !== undefined) {
       renderConfettiStatus(changes.confettiEnabled.newValue !== false);
     }
+    if (changes.soundEffectsEnabled && changes.soundEffectsEnabled.newValue !== undefined) {
+      renderSoundEffectsStatus(changes.soundEffectsEnabled.newValue !== false);
+    }
+    if (changes.speechStyle?.newValue) {
+      applySpeechStyle(changes.speechStyle.newValue);
+    }
+    if (changes.chatBubbleColor?.newValue) {
+      applyChatBubbleColor(changes.chatBubbleColor.newValue);
+    }
     if (changes.wakeWordEnabled && changes.wakeWordEnabled.newValue !== undefined) {
       renderWakeWordStatus({ enabled: Boolean(changes.wakeWordEnabled.newValue) });
     }
@@ -1633,16 +2220,24 @@
     } else if (route === 'character-studio' || route === 'character') {
       setActiveSettingsTab('character');
       document.getElementById('character-studio')?.scrollIntoView?.({ behavior: 'smooth' });
-    } else if (route === 'vault' || route === 'vaultsection') {
+    } else if (route === 'memory' || route === 'memorysection') {
+      setActiveSettingsTab('memory');
+      memorySection?.scrollIntoView?.({ behavior: 'smooth' });
+    } else if (route === 'vault' || route === 'vaultsection' || route === 'security' || route === 'accesslog') {
       setActiveSettingsTab('vault');
       vaultSection?.scrollIntoView?.({ behavior: 'smooth' });
-    } else if (route === 'billing' || route === 'billingsection' || route === 'planssection' || route === 'topup' || route === 'topupsection' || route === 'referral' || route === 'invite' || route === 'referralcard') {
+    } else if (route === 'upgrade' || route === 'billing' || route === 'billingsection' || route === 'planssection' || route === 'topup' || route === 'topupsection' || route === 'referral' || route === 'invite' || route === 'referralcard') {
+      if (route === 'upgrade' || route === 'planssection' || route === 'topup' || route === 'topupsection') {
+        plansExpanded = true;
+        plansUserOverride = true;
+        syncBillingPlansVisibility(lastWeekPct);
+      }
       setActiveSettingsTab('billing');
       const targetId = route === 'referral' || route === 'invite' || route === 'referralcard'
         ? 'referralCard'
         : (route === 'topup' || route === 'topupsection'
           ? 'topupSection'
-          : (route === 'planssection' ? 'plansSection' : 'billingSection'));
+          : (route === 'planssection' || route === 'upgrade' ? 'plansSection' : 'billingSection'));
       document.getElementById(targetId)?.scrollIntoView?.({ behavior: 'smooth' });
     } else if (route === 'help' || route === 'helpsection') {
       setActiveSettingsTab('help');
@@ -1665,6 +2260,9 @@
           'yogiCharacter',
           'wakeWordEnabled',
           'confettiEnabled',
+          'soundEffectsEnabled',
+          'speechStyle',
+          'chatBubbleColor',
           'turboMode',
           'annotationAutoFadeMs',
         ]),
@@ -1683,6 +2281,9 @@
       applyAnnotationAutoFade(prefs?.annotationAutoFadeMs !== undefined ? prefs.annotationAutoFadeMs : 4000);
       applySubtitles(prefs?.subtitlesEnabled !== false);
       renderConfettiStatus(prefs?.confettiEnabled !== false);
+      renderSoundEffectsStatus(prefs?.soundEffectsEnabled !== false);
+      applySpeechStyle(prefs?.speechStyle || 'polite');
+      applyChatBubbleColor(prefs?.chatBubbleColor || 'default');
       renderTurboModeStatus(Boolean(prefs?.turboMode));
       renderWakeWordStatus({
         enabled: Boolean(prefs?.wakeWordEnabled),
@@ -1731,6 +2332,9 @@
     await loadAccount();
     await loadVaultEntries();
     await loadVaultExcludedDomains();
+    await loadAccessLog();
+    await loadVaultLockState();
+    await loadMemories();
     focusWakeWordSectionIfRequested();
   })();
 })();

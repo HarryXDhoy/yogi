@@ -2,7 +2,9 @@
 // Stored strictly in chrome.storage.local under 'yogiSiteMemory'.
 
 export const SITE_MEMORY_KEY = 'yogiSiteMemory';
+export const USER_MEMORY_NOTES_KEY = 'yogiUserMemoryNotes';
 const MAX_HOSTS = 60;
+const MAX_USER_NOTES = 40;
 const MAX_RECORD_BYTES = 800;
 const MAX_PROMPT_CHARS = 600;
 const MAX_LANDMARKS = 6;
@@ -282,5 +284,92 @@ export async function clearSiteMemory(host = null) {
     const next = records.filter((r) => r.host !== targetHost);
     await writeAllRecords(next);
     return next.length !== records.length;
+  });
+}
+
+// ==================== v2.10 Inspectable & Editable Memory CRUD ====================
+
+async function readUserMemoryNotes() {
+  try {
+    const res = await globalThis.chrome?.storage?.local?.get?.(USER_MEMORY_NOTES_KEY);
+    const list = res?.[USER_MEMORY_NOTES_KEY];
+    return Array.isArray(list) ? list.filter((n) => n && typeof n === 'object' && typeof n.id === 'string' && typeof n.text === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function listAllMemories() {
+  const [notes, sites] = await Promise.all([readUserMemoryNotes(), readAllRecords()]);
+  return {
+    notes: notes.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)),
+    sites: sites.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)),
+  };
+}
+
+export async function upsertUserMemoryNote({ id = null, text = '', category = 'preference' } = {}) {
+  const cleaned = scrubMemoryText(text, 220);
+  if (!cleaned) return null;
+  return serializeOp(async () => {
+    const notes = await readUserMemoryNotes();
+    const now = Date.now();
+    const targetId = typeof id === 'string' && id.trim() ? id.trim() : `mem_${now}_${Math.random().toString(16).slice(2, 7)}`;
+    const idx = notes.findIndex((n) => n.id === targetId);
+    const nextNote = {
+      id: targetId,
+      text: cleaned,
+      category: ['preference', 'site', 'fact'].includes(category) ? category : 'preference',
+      updatedAt: now,
+    };
+    const next = idx >= 0
+      ? notes.map((n, i) => (i === idx ? nextNote : n))
+      : [nextNote, ...notes].slice(0, MAX_USER_NOTES);
+    await globalThis.chrome?.storage?.local?.set?.({ [USER_MEMORY_NOTES_KEY]: next });
+    return nextNote;
+  });
+}
+
+export async function deleteUserMemoryNote(id) {
+  const targetId = typeof id === 'string' ? id.trim() : '';
+  if (!targetId) return false;
+  return serializeOp(async () => {
+    const notes = await readUserMemoryNotes();
+    const next = notes.filter((n) => n.id !== targetId);
+    if (next.length === notes.length) return false;
+    await globalThis.chrome?.storage?.local?.set?.({ [USER_MEMORY_NOTES_KEY]: next });
+    return true;
+  });
+}
+
+export async function updateSiteMemoryNote(host, summary) {
+  const raw = String(host || '').trim().toLowerCase();
+  const targetHost = raw.includes('://') ? normalizeHost(raw) : raw.replace(/^www\./, '').replace(/\.+$/, '');
+  const cleanSummary = scrubMemoryText(summary, 140);
+  if (!targetHost || !cleanSummary) return null;
+  return serializeOp(async () => {
+    const records = await readAllRecords();
+    const existing = records.find((r) => r.host === targetHost) || {
+      host: targetHost,
+      updatedAt: Date.now(),
+      landmarks: [],
+      workflows: [],
+    };
+    const updatedRecord = enforceRecordBudget({
+      ...existing,
+      updatedAt: Date.now(),
+      workflows: [{ goalKind: 'user_note', summary: cleanSummary, hits: 1 }, ...(existing.workflows || []).filter((w) => w.goalKind !== 'user_note')].slice(0, MAX_WORKFLOWS),
+    });
+    const next = [updatedRecord, ...records.filter((r) => r.host !== targetHost)];
+    await writeAllRecords(next);
+    return updatedRecord;
+  });
+}
+
+export async function clearAllMemories() {
+  return serializeOp(async () => {
+    try {
+      await globalThis.chrome?.storage?.local?.remove?.([SITE_MEMORY_KEY, USER_MEMORY_NOTES_KEY]);
+    } catch {}
+    return true;
   });
 }

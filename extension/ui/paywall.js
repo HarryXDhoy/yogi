@@ -1059,10 +1059,48 @@
     return { close: () => overlay.remove() };
   }
 
+  function classifyQuotaPeriod({
+    reason = '',
+    code = '',
+    usagePeriod = '',
+    limitingBucket = '',
+  } = {}) {
+    const normReason = String(reason || '').toLowerCase();
+    const normCode = String(code || '').toLowerCase();
+    const normPeriod = String(usagePeriod || '').toLowerCase();
+    const normBucket = String(limitingBucket || '').toLowerCase();
+    const isMonthlyLimit =
+      normReason === 'monthly_limit' ||
+      normCode === 'monthly_limit' ||
+      normPeriod === 'month' ||
+      normBucket === 'month';
+    const isWeeklyLimit = !isMonthlyLimit && (
+      normReason === 'weekly_limit' ||
+      normCode === 'weekly_limit' ||
+      normPeriod === 'week' ||
+      normBucket === 'week'
+    );
+    const effectivePeriod = isMonthlyLimit ? 'month' : (isWeeklyLimit ? 'week' : 'allowance');
+    const effectiveReason = isMonthlyLimit
+      ? 'monthly_limit'
+      : (isWeeklyLimit ? 'weekly_limit' : (reason || code || 'quota_exhausted'));
+    return {
+      isMonthlyLimit,
+      isWeeklyLimit,
+      effectivePeriod,
+      effectiveReason,
+    };
+  }
+
   function openQuotaExhaustedModal({
     status = null,
     reason = '',
     code = '',
+    usagePeriod = '',
+    limitingBucket = '',
+    resetsAt = '',
+    weeklyResetsAt = '',
+    monthlyResetsAt = '',
     message = '',
     locale = null,
     i18n = global.YogiI18n,
@@ -1071,9 +1109,6 @@
     onTopupStarted = null,
     onClose = null,
   } = {}) {
-    void reason;
-    void code;
-    void message;
     const existing = document.getElementById('yogiQuotaExhaustedOverlay');
     if (existing) existing.remove();
 
@@ -1086,8 +1121,29 @@
         const val = i18n.t(loc, key, vars);
         if (val && val !== key) return val;
       }
-      return fallback;
+      let out = fallback;
+      if (vars && typeof vars === 'object') {
+        for (const [k, v] of Object.entries(vars)) {
+          out = out.replaceAll(`{${k}}`, String(v));
+        }
+      }
+      return out;
     };
+
+    const { isMonthlyLimit, isWeeklyLimit, effectivePeriod } = classifyQuotaPeriod({
+      reason,
+      code,
+      usagePeriod,
+      limitingBucket,
+    });
+    const effectiveResetsAt = isWeeklyLimit
+      ? (weeklyResetsAt || resetsAt || status?.usage?.weekly?.resetsAt || status?.usage?.resetsAt || '')
+      : (isMonthlyLimit
+        ? (monthlyResetsAt || resetsAt || status?.usage?.monthly?.resetsAt || status?.usage?.resetsAt || '')
+        : (resetsAt || status?.usage?.resetsAt || ''));
+    const formattedReset = effectiveResetsAt
+      ? (i18n?.formatResetDate?.(effectiveResetsAt, loc) || String(effectiveResetsAt).slice(0, 16))
+      : '';
 
     let liveStatus = status;
     let currency = liveStatus?.currency === 'USD'
@@ -1327,18 +1383,30 @@
       const variant = resolveVariant(liveStatus);
       overlay.dataset.quotaVariant = variant;
       overlay.setAttribute?.('data-quota-variant', variant);
+      overlay.dataset.usagePeriod = effectivePeriod;
+      overlay.setAttribute?.('data-usage-period', effectivePeriod);
       dialog.dataset.quotaVariant = variant;
       dialog.setAttribute?.('data-quota-variant', variant);
+      dialog.dataset.usagePeriod = effectivePeriod;
+      dialog.setAttribute?.('data-usage-period', effectivePeriod);
       dialog.className = `sw-modal sw-quota-modal ${variant === 'signed_out' ? 'sw-modal-sm' : ''} gb-enter`;
       dialog.innerHTML = '';
 
       let headline = '';
       if (variant === 'signed_out') {
         headline = isEn ? 'Sign in to keep going' : '계속하려면 로그인해 주세요';
+      } else if (isWeeklyLimit) {
+        headline = isEn
+          ? "You've reached this week's usage limit"
+          : '이번 주 사용량을 모두 사용했어요';
+      } else if (isMonthlyLimit) {
+        headline = isEn
+          ? "You've reached this month's usage limit"
+          : '이번 달 사용량을 모두 사용했어요';
       } else if (variant === 'paid_pro') {
-        headline = isEn ? "You've used your Pro credits" : 'Pro 크레딧을 모두 사용했어요';
+        headline = isEn ? "You've used your Pro allowance" : 'Pro 사용량을 모두 사용했어요';
       } else if (variant === 'paid_max') {
-        headline = isEn ? "You've used your Max credits" : 'Max 크레딧을 모두 사용했어요';
+        headline = isEn ? "You've used your Max allowance" : 'Max 사용량을 모두 사용했어요';
       } else {
         headline = isEn
           ? "You've used your allowance — subscribe to keep going"
@@ -1385,13 +1453,25 @@
       } else if (variant === 'paid_pro' || variant === 'paid_max') {
         const sub = document.createElement('p');
         sub.className = 'sw-sub';
-        sub.textContent = variant === 'paid_pro'
-          ? (isEn
-            ? 'Top up rollover credits in one click or upgrade to Max for 18,900 cr/mo and 6 parallel tabs.'
-            : '추가 크레딧을 바로 충전하거나 Max(월 18,900 cr · 6탭)로 업그레이드해 이어서 작업하세요.')
-          : (isEn
-            ? 'Add a one-time rollover extra credit pack to continue right away.'
-            : '1회성 추가 크레딧 팩을 충전하면 바로 이어서 사용할 수 있어요.');
+        if (isWeeklyLimit) {
+          const resetBit = formattedReset
+            ? (isEn ? `Next reset: ${formattedReset} · No automatic overage.` : `다음 초기화: ${formattedReset} · 자동 초과 요금 없음.`)
+            : (isEn ? 'Resets automatically next week · No automatic overage.' : '다음 주에 자동으로 초기화돼요 · 자동 초과 요금 없음.');
+          sub.textContent = `${resetBit} ${isEn ? 'Keep going now without waiting.' : '기다리지 않고 이어서 사용할 수 있어요.'}`;
+        } else if (isMonthlyLimit) {
+          const resetBit = formattedReset
+            ? (isEn ? `Next reset: ${formattedReset} · No automatic overage.` : `다음 초기화: ${formattedReset} · 자동 초과 요금 없음.`)
+            : (isEn ? 'Resets next billing cycle · No automatic overage.' : '다음 결제 주기에 초기화돼요 · 자동 초과 요금 없음.');
+          sub.textContent = `${resetBit} ${isEn ? 'Add a one-time rollover pack or upgrade to continue right away.' : '기다리지 않고 추가 크레딧 팩이나 업그레이드로 바로 이어가세요.'}`;
+        } else {
+          sub.textContent = message || (variant === 'paid_pro'
+            ? (isEn
+              ? 'Top up rollover credits in one click or upgrade to Max for higher headroom and 6 parallel tabs.'
+              : '기다리지 않고 추가 크레딧을 충전하거나 Max(동시 6탭)로 업그레이드해 이어서 작업하세요.')
+            : (isEn
+              ? 'Add a one-time rollover extra credit pack to continue right away.'
+              : '1회성 추가 크레딧 팩을 충전하면 기다리지 않고 바로 이어서 사용할 수 있어요.'));
+        }
 
         const toggles = document.createElement('div');
         toggles.className = 'sw-toggles';
@@ -1402,18 +1482,24 @@
         if (variant === 'paid_pro') {
           const upgradeBar = document.createElement('div');
           upgradeBar.className = 'sw-quota-upgrade-bar';
+          const upgradeHeadline = isWeeklyLimit
+            ? (isEn ? 'Want more weekly headroom without waiting?' : '매주 더 넉넉하게 사용하고 싶으신가요?')
+            : (isEn ? 'Want higher headroom for longer runs?' : '더 넉넉한 사용량이 필요하신가요?');
+          const upgradeSub = isWeeklyLimit
+            ? (isEn ? '2×+ weekly headroom · 6 parallel tabs' : '주간 한도 2배+ · 동시 6탭')
+            : (isEn ? 'Higher headroom · 6 parallel tabs' : '더 넉넉한 한도 · 동시 6탭');
           upgradeBar.innerHTML = `
             <div class="sw-quota-upgrade-copy">
-              <strong>${isEn ? 'Need more monthly headroom?' : '매달 더 넉넉한 크레딧이 필요하신가요?'}</strong>
-              <span>${isEn ? '18,900 cr/mo · 6 parallel tabs' : '18,900 cr/월 · 동시 6탭'}</span>
+              <strong>${upgradeHeadline}</strong>
+              <span>${upgradeSub}</span>
             </div>
             <button type="button" class="gb-btn gb-btn-secondary" data-qe-upgrade="max"></button>
           `;
           const upBtn = upgradeBar.querySelector('[data-qe-upgrade="max"]');
           upBtn.disabled = busy;
           upBtn.textContent = isEn
-            ? 'Upgrade to Max (18,900 cr/mo · 6 tabs)'
-            : 'Max로 업그레이드 (18,900 cr/월 · 6탭)';
+            ? 'Upgrade to Max (6 parallel tabs)'
+            : 'Max로 업그레이드 (동시 6탭)';
           upBtn.addEventListener('click', () => handleSubscriptionCheckout('max', 1));
           body.appendChild(upgradeBar);
         }
@@ -1549,6 +1635,7 @@
   }
 
   global.YogiPaywall = Object.freeze({
+    classifyQuotaPeriod,
     shouldShowTrialExpiryBanner,
     renderTrialExpiryBanner,
     shouldShowLegacyProUpgradeBanner,

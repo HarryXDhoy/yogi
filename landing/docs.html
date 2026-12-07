@@ -1,0 +1,739 @@
+<!doctype html>
+<html lang="ko" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>요기 기술 및 보안 문서 · Yogi 2.10</title>
+  <meta name="description" content="개발자와 보안 검토자를 위한 Yogi v2.10 기술 문서. WebCrypto AES-GCM 256-bit 로컬 금고, 스크린샷 차단, 선기록 사용 기록 스키마, Chrome MV3 권한 매핑, 무초과 정산 아키텍처.">
+  <meta property="og:title" content="요기 기술 및 보안 문서 · Yogi 2.10">
+  <meta property="og:description" content="Yogi v2.10 암호화 아키텍처, 출력 마스킹, Chrome MV3 권한 표, OpenAI 및 Supabase 무초과 정산 기술 명세.">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="ko_KR">
+  <link rel="icon" type="image/png" href="assets/logo.png">
+  <link rel="stylesheet" href="site.css">
+  <script>
+    (() => {
+      const root = document.documentElement;
+      try {
+        const savedTheme = localStorage.getItem('yogi.theme');
+        if (savedTheme === 'dark' || savedTheme === 'light') root.dataset.theme = savedTheme;
+      } catch {}
+      let lang = 'ko';
+      try {
+        const q = new URLSearchParams(location.search).get('lang');
+        if (q === 'en' || q === 'ko') {
+          lang = q;
+          try { localStorage.setItem('yogi.language', lang); } catch {}
+        } else {
+          const savedLang = localStorage.getItem('yogi.language');
+          if (savedLang === 'en' || savedLang === 'ko') {
+            lang = savedLang;
+          } else {
+            const navLang = (Array.isArray(navigator.languages) && navigator.languages[0]) || navigator.language || '';
+            if (navLang && !String(navLang).toLowerCase().startsWith('ko')) lang = 'en';
+          }
+        }
+      } catch {}
+      root.lang = lang;
+    })();
+  </script>
+  <style>
+    html[lang="ko"] [data-lang="en"],
+    html[lang="en"] [data-lang="ko"] {
+      display: none !important;
+    }
+
+    .doc-mobile-nav {
+      display: none;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin: 0 0 24px;
+    }
+
+    .doc-mobile-nav a {
+      display: inline-flex;
+      align-items: center;
+      height: 32px;
+      padding: 0 11px;
+      border-radius: var(--radius-pill);
+      border: 1px solid var(--border);
+      background: var(--bg-card);
+      color: var(--ink-muted);
+      font-size: 12.5px;
+      font-weight: 600;
+    }
+
+    .doc-mobile-nav a[aria-current="page"] {
+      background: var(--btn-bg);
+      color: var(--btn-fg);
+      border-color: transparent;
+    }
+
+    .inline-code {
+      overflow-wrap: anywhere;
+      word-break: break-word;
+    }
+
+    .code-block {
+      max-width: 100%;
+    }
+
+    .doc-toc {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin: 0 0 32px;
+      padding: 0;
+      list-style: none;
+    }
+
+    .doc-toc a {
+      display: inline-flex;
+      align-items: center;
+      min-height: 34px;
+      padding: 0 13px;
+      border-radius: var(--radius-pill);
+      border: 1px solid var(--border);
+      background: var(--bg-card);
+      color: var(--ink-muted);
+      font-size: 13px;
+      font-weight: 600;
+      transition: background 150ms ease, color 150ms ease, border-color 150ms ease;
+    }
+
+    .doc-toc a:hover {
+      background: var(--bg-subtle);
+      color: var(--ink);
+      border-color: var(--border-strong);
+    }
+
+    .spec-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px;
+      margin: 16px 0;
+    }
+
+    .spec-card {
+      background: var(--bg-subtle);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 16px 18px;
+    }
+
+    .spec-card-label {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--ink-muted);
+      margin-bottom: 6px;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+    }
+
+    .spec-card-value {
+      font-size: 14px;
+      line-height: 1.55;
+      color: var(--ink);
+      font-weight: 600;
+    }
+
+    .doc-table td:first-child {
+      font-weight: 650;
+      color: var(--ink);
+    }
+
+    .doc-section {
+      scroll-margin-top: 76px;
+    }
+
+    .doc-cta-card {
+      margin-top: 44px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    .doc-cta-copy h2 {
+      margin: 0 0 4px;
+      font-size: 18px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+
+    .doc-cta-copy p {
+      margin: 0;
+      font-size: 14px;
+      color: var(--ink-muted);
+    }
+
+    .doc-cta-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .num-tabular {
+      font-variant-numeric: tabular-nums;
+    }
+
+    @media (max-width: 720px) {
+      .doc-mobile-nav {
+        display: flex;
+      }
+      .spec-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    @media (max-width: 420px) {
+      .site-nav {
+        padding: 10px 12px;
+        gap: 6px;
+      }
+      .site-nav-tools {
+        gap: 6px;
+      }
+      .site-nav-tools .pill-btn {
+        padding: 0 11px;
+        font-size: 12.5px;
+      }
+      .lang-toggle {
+        padding: 0 9px;
+        font-size: 12px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="site-nav-wrap">
+    <header class="site-nav">
+      <a class="site-brand" href="/">
+        <svg class="yogi-brand-mark" width="22" height="22" viewBox="0 0 28 28" fill="none" role="img" aria-label="Yogi">
+          <path d="M5.8 5.2C4.9 4.8 4.1 5.6 4.5 6.5L10.3 22.8C10.8 24.0 12.5 24.1 13.2 22.9L16.1 17.4C16.5 16.7 17.1 16.1 17.9 15.8L23.4 13.1C24.6 12.5 24.5 10.8 23.3 10.3L5.8 5.2Z" stroke="currentColor" stroke-width="2.7" stroke-linejoin="round"/>
+          <circle cx="12.2" cy="12.1" r="1.45" fill="currentColor"/>
+        </svg>
+        <span>Yogi</span>
+      </a>
+      <nav class="site-nav-links" aria-label="Primary navigation">
+        <a class="site-nav-link" href="/"><span data-lang="ko">홈</span><span data-lang="en">Home</span></a>
+        <a class="site-nav-link" href="/privacy"><span data-lang="ko">보안</span><span data-lang="en">Privacy</span></a>
+        <a class="site-nav-link" href="/help"><span data-lang="ko">도움말</span><span data-lang="en">Help</span></a>
+        <a class="site-nav-link" href="/docs" aria-current="page"><span data-lang="ko">기술 문서</span><span data-lang="en">Docs</span></a>
+        <a class="site-nav-link" href="/terms"><span data-lang="ko">이용약관</span><span data-lang="en">Terms</span></a>
+      </nav>
+      <div class="site-nav-tools">
+        <button type="button" class="lang-toggle" id="langToggle">English</button>
+        <button type="button" class="icon-toggle" id="themeToggle" aria-label="테마 전환" data-aria-ko="테마 전환" data-aria-en="Toggle theme" title="테마 전환">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l1.41 1.41"/></svg>
+        </button>
+        <a class="pill-btn pill-btn-primary" href="https://chromewebstore.google.com/detail/klhgppkgfeldolidgodhgfnchoakdbol" target="_blank" rel="noopener noreferrer">
+          <span data-lang="ko">Chrome에 추가</span>
+          <span data-lang="en">Add to Chrome</span>
+        </a>
+      </div>
+    </header>
+  </div>
+
+  <main class="doc-container">
+    <nav class="doc-mobile-nav" aria-label="Documentation links">
+      <a href="/"><span data-lang="ko">홈</span><span data-lang="en">Home</span></a>
+      <a href="/privacy"><span data-lang="ko">보안</span><span data-lang="en">Privacy</span></a>
+      <a href="/help"><span data-lang="ko">도움말</span><span data-lang="en">Help</span></a>
+      <a href="/docs" aria-current="page"><span data-lang="ko">기술 문서</span><span data-lang="en">Docs</span></a>
+      <a href="/terms"><span data-lang="ko">이용약관</span><span data-lang="en">Terms</span></a>
+    </nav>
+
+    <div class="doc-kicker">
+      <span data-lang="ko">기술 및 보안 문서 · Yogi v2.10.0 · Chrome MV3</span>
+      <span data-lang="en">Technical &amp; Security Specification · Yogi v2.10.0 · Chrome MV3</span>
+    </div>
+
+    <h1 class="doc-h1">
+      <span data-lang="ko">Yogi 보안·아키텍처 기술 명세</span>
+      <span data-lang="en">Yogi Technical &amp; Security Documentation</span>
+    </h1>
+    <p class="doc-lead">
+      <span data-lang="ko">개발자와 보안 검토자를 위해 로컬 암호화 금고, 스크린샷 차단 및 출력 마스킹, 선기록(Write-Before-Action) 감사 로그, 결제 금액 변동 재확인, Chrome MV3 권한 경계, OpenAI·Supabase 무초과 정산 구조를 정확히 문서화했습니다.</span>
+      <span data-lang="en">Engineering specification for developers and security reviewers covering on-device Vault cryptography, secret-safe screenshot refusal, write-before-action access logging, checkout price-drift re-confirmation, Chrome MV3 permissions, and zero-overage API settlement.</span>
+    </p>
+
+    <!-- Section Jump Navigation -->
+    <ul class="doc-toc" aria-label="문서 목차" data-aria-ko="문서 목차" data-aria-en="Table of contents">
+      <li><a href="#vault-crypto"><span data-lang="ko">1. 로컬 금고 암호화</span><span data-lang="en">1. Local Vault Crypto</span></a></li>
+      <li><a href="#secret-screenshots"><span data-lang="ko">2. 스크린샷 차단·마스킹</span><span data-lang="en">2. Screenshot Refusal</span></a></li>
+      <li><a href="#access-log"><span data-lang="ko">3. 로컬 사용 기록 스키마</span><span data-lang="en">3. Access Log Schema</span></a></li>
+      <li><a href="#checkout-breaker"><span data-lang="ko">4. 결제 재확인·차단기</span><span data-lang="en">4. Price Guard &amp; Breaker</span></a></li>
+      <li><a href="#mv3-permissions"><span data-lang="ko">5. MV3 권한 매핑</span><span data-lang="en">5. MV3 Permissions</span></a></li>
+      <li><a href="#api-settlement"><span data-lang="ko">6. API 경계·무초과 정산</span><span data-lang="en">6. API &amp; Settlement</span></a></li>
+    </ul>
+
+    <!-- 1. Cryptographic Architecture (Local Vault) -->
+    <section class="doc-section" id="vault-crypto">
+      <h2>
+        <span data-lang="ko">1. 로컬 금고 암호화 아키텍처 (Local Vault)</span>
+        <span data-lang="en">1. Cryptographic Architecture (Local Vault)</span>
+      </h2>
+      <div class="spec-grid">
+        <div class="spec-card">
+          <div class="spec-card-label">
+            <span data-lang="ko">암호화 및 키 저장소</span>
+            <span data-lang="en">Cipher &amp; Key Storage</span>
+          </div>
+          <div class="spec-card-value">
+            <span data-lang="ko">WebCrypto <span class="inline-code">AES-GCM</span> 256-bit · IndexedDB 비추출 <span class="inline-code">CryptoKey</span> (<span class="inline-code">yogi-v2-vault-db</span>)</span>
+            <span data-lang="en">WebCrypto <span class="inline-code">AES-GCM</span> 256-bit · non-extractable <span class="inline-code">CryptoKey</span> in IndexedDB (<span class="inline-code">yogi-v2-vault-db</span>)</span>
+          </div>
+        </div>
+        <div class="spec-card">
+          <div class="spec-card-label">
+            <span data-lang="ko">IV 및 암호문 저장 위치</span>
+            <span data-lang="en">IV &amp; Ciphertext Store</span>
+          </div>
+          <div class="spec-card-value">
+            <span data-lang="ko">항목별 96비트 랜덤 IV (<span class="inline-code">crypto.getRandomValues(12)</span>) · <span class="inline-code">chrome.storage.local</span> 내 <span class="inline-code">yogiVaultEntries</span></span>
+            <span data-lang="en">96-bit random IV per credential (<span class="inline-code">crypto.getRandomValues(12)</span>) · <span class="inline-code">yogiVaultEntries</span> in <span class="inline-code">chrome.storage.local</span></span>
+          </div>
+        </div>
+      </div>
+
+      <div data-lang="ko">
+        <ul>
+          <li><strong>비추출(Non-Extractable) 대칭 키:</strong> 확장 프로그램 서비스 워커가 <span class="inline-code">crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt'])</span>로 생성한 키를 IndexedDB(<span class="inline-code">yogi-v2-vault-db</span> / <span class="inline-code">keys</span> / <span class="inline-code">vault_aes_gcm_key</span>)에 보관합니다. 평문 키 바이트는 JavaScript로 내보낼 수 없습니다.</li>
+          <li><strong>항목별 96비트 랜덤 IV:</strong> 자격 증명을 저장하거나 갱신할 때마다 새 12바이트 무작위 IV를 생성하여 <span class="inline-code">{ username, password }</span> JSON을 암호화하고, Base64 인코딩된 <span class="inline-code">iv</span> 및 <span class="inline-code">ciphertext</span>만 <span class="inline-code">chrome.storage.local.yogiVaultEntries</span>에 기록합니다.</li>
+          <li><strong>엄격한 eTLD+1 및 서브도메인 범위 제한 (<span class="inline-code">normalizeVaultDomain</span> / <span class="inline-code">domainsMatch</span>):</strong> <span class="inline-code">https:</span>(또는 로컬 개발용 <span class="inline-code">http://localhost</span> · <span class="inline-code">127.0.0.1</span>)만 허용하며, IPv4 리터럴, <span class="inline-code">javascript:</span>/<span class="inline-code">data:</span>/<span class="inline-code">file:</span> 스킴, 그리고 <span class="inline-code">co.kr</span>·<span class="inline-code">co.uk</span>·<span class="inline-code">co.jp</span> 같은 다중 공용 접미사(public suffix) 자체는 거부합니다. 복호화는 현재 탭 호스트가 저장된 도메인과 정확히 일치하거나 하위 서브도메인(<span class="inline-code">host === entry || host.endsWith('.' + entry)</span>)일 때만 허용됩니다.</li>
+          <li><strong>서버·LLM 전송 0%:</strong> 모델 컨텍스트와 UI 목록에는 오직 메타데이터(<span class="inline-code">{ id, label, domain, usernameHint }</span>, 예: <span class="inline-code">al***@example.com</span>)만 전달됩니다. 평문은 승인된 도메인 일치 <span class="inline-code">fill_vault_credential</span> 실행 시점에만 서비스 워커 메모리에서 일시 복호화되어 대상 탭 입력 필드로 직접 주입됩니다.</li>
+          <li><strong>자동 잠금 및 즉시 잠금 (<span class="inline-code">yogiVaultLockState</span>):</strong> 유휴 만료 기간은 <span class="inline-code">1 | 7 | 14 | 30</span>일(기본값 <span class="inline-code">7</span>일)로 설정할 수 있으며, 요기를 열 때마다 <span class="inline-code">lastOpenedAt</span>이 갱신됩니다. 만료되거나 사용자가 즉시 잠금(<span class="inline-code">manualLocked: true</span>)을 켜면 <span class="inline-code">decryptVaultEntryForDomain</span>이 <span class="inline-code">vault_locked</span> 오류로 모든 자동 입력을 차단합니다.</li>
+        </ul>
+      </div>
+
+      <div data-lang="en">
+        <ul>
+          <li><strong>Non-extractable 256-bit key:</strong> The MV3 service worker generates an <span class="inline-code">AES-GCM</span> 256-bit <span class="inline-code">CryptoKey</span> with <span class="inline-code">extractable: false</span> and stores it in IndexedDB (<span class="inline-code">yogi-v2-vault-db</span> / store <span class="inline-code">keys</span> / id <span class="inline-code">vault_aes_gcm_key</span>). Raw key bytes cannot be exported via WebCrypto.</li>
+          <li><strong>Per-credential 96-bit random IV:</strong> Every save or update generates a fresh 12-byte IV via <span class="inline-code">crypto.getRandomValues(new Uint8Array(12))</span>, encrypts <span class="inline-code">{ username, password }</span>, and persists only Base64 <span class="inline-code">iv</span> and <span class="inline-code">ciphertext</span> inside <span class="inline-code">chrome.storage.local.yogiVaultEntries</span>.</li>
+          <li><strong>Strict eTLD+1 &amp; subdomain scoping (<span class="inline-code">normalizeVaultDomain</span> / <span class="inline-code">domainsMatch</span>):</strong> Enforces <span class="inline-code">https:</span> (or loopback <span class="inline-code">http://localhost</span> / <span class="inline-code">127.0.0.1</span>), rejects raw IPv4 hosts, dangerous URL schemes, and bare multi-part public suffixes (<span class="inline-code">co.kr</span>, <span class="inline-code">co.uk</span>, <span class="inline-code">co.jp</span>, etc.), and permits decryption solely when <span class="inline-code">canonicalHost === entryDomain || canonicalHost.endsWith('.' + entryDomain)</span>.</li>
+          <li><strong>Zero server or LLM transmission:</strong> Only non-sensitive metadata (<span class="inline-code">{ id, label, domain, usernameHint }</span>) is exposed to UI lists or task observations. Plaintext credentials are decrypted exclusively inside the Service Worker at approved autofill time and never touch Supabase, OpenAI, or saved chat history.</li>
+          <li><strong>Auto-lock timer &amp; instant lock (<span class="inline-code">yogiVaultLockState</span>):</strong> Supports <span class="inline-code">autoLockDays ∈ {1, 7, 14, 30}</span> (default <span class="inline-code">7</span>; refreshed on extension open) plus 1-tap <span class="inline-code">manualLocked: true</span>. When locked, <span class="inline-code">decryptVaultEntryForDomain</span> fails closed with <span class="inline-code">vault_locked</span> (<span class="inline-code">manual_locked</span> or <span class="inline-code">auto_lock_expired</span>).</li>
+        </ul>
+      </div>
+
+      <pre class="code-block"><code>// chrome.storage.local -> yogiVaultLockState
+{
+  "autoLockDays": 7,          // allowed: 1 | 7 | 14 | 30 (default: 7)
+  "lastOpenedAt": 1765100400000,
+  "manualLocked": false       // true blocks all Vault decryption immediately
+}</code></pre>
+    </section>
+
+    <!-- 2. Secret-Safe Screenshot Refusal & Output Scrubbing -->
+    <section class="doc-section" id="secret-screenshots">
+      <h2>
+        <span data-lang="ko">2. 비밀번호 노출 시 스크린샷 차단 및 출력 마스킹</span>
+        <span data-lang="en">2. Secret-Safe Screenshot Refusal &amp; Output Scrubbing</span>
+      </h2>
+      <div data-lang="ko">
+        <p>Yogi는 시각 모델(LLM Vision) 입력과 사이드 패널의 Tier B 라이브 브라우저 카드 썸네일 모두에서 <span class="inline-code">chrome.tabs.captureVisibleTab</span> 호출 직전에 2단계 노출 검사를 실행합니다.</p>
+        <ul>
+          <li><strong>사전 캡처 차단 조건 (<span class="inline-code">isSecretExposedOnTab</span>):</strong>
+            (1) 해당 탭에서 금고 자동 입력이 진행 중인 경우(<span class="inline-code">vaultFillInFlight</span> / <span class="inline-code">activeTabSecrets.get(tabId).inFlight === true</span>), 또는
+            (2) 콘텐츠 스크립트 프로브 <span class="inline-code">YOGI_CHECK_SECRET_EXPOSED</span>가 화면에 노출된 텍스트 입력 필드나 표시(revealed) 상태의 비밀번호 필드에서 최근 주입된 금고 비밀값을 감지한 경우, 캡처를 즉시 거부합니다.</li>
+          <li><strong>완전 차단 동작:</strong> 노출이 감지되면 LLM 관측 이미지와 브라우저 카드 미리보기 썸네일 모두 <span class="inline-code">screenshot = null</span>을 반환하고 로컬 로그에 <span class="inline-code">screenshot_blocked_secret_exposed</span>를 기록합니다.</li>
+          <li><strong>DOM·추출 텍스트·도구 출력 마스킹 (<span class="inline-code">scrubSecretsFromText</span>):</strong> 탭별 단기 메모리(<span class="inline-code">activeTabSecrets</span>)에 추적된 비밀 문자열은 <span class="inline-code">snapshot.ariaTree</span>, <span class="inline-code">snapshot.pageText</span>, <span class="inline-code">extractedData</span>, 도구 실행 결과(<span class="inline-code">execRes.detail</span>) 및 오류 메시지에서 모두 <span class="inline-code">[vault-secret-redacted]</span>로 치환된 뒤에야 <span class="inline-code">yogi-api</span> / OpenAI로 전송됩니다.</li>
+        </ul>
+      </div>
+
+      <div data-lang="en">
+        <p>Before every <span class="inline-code">chrome.tabs.captureVisibleTab</span> call—both for LLM vision observations and for Tier B Live Browser Card thumbnails—the orchestrator executes a two-part exposure guard.</p>
+        <ul>
+          <li><strong>Pre-capture refusal (<span class="inline-code">isSecretExposedOnTab</span>):</strong> Blocks screenshot capture whenever either (1) a Vault autofill is actively executing on the tab (<span class="inline-code">vaultFillInFlight</span> / <span class="inline-code">inFlight === true</span>), or (2) the content-script probe <span class="inline-code">YOGI_CHECK_SECRET_EXPOSED</span> finds any visible text or revealed-password input matching a freshly filled Vault secret on that tab.</li>
+          <li><strong>Hard refusal contract:</strong> Returns <span class="inline-code">{ screenshot: null, somActive: false, blockedReason: 'screenshot_blocked_secret_exposed' }</span> and logs <span class="inline-code">screenshot_blocked_secret_exposed</span> locally—never capturing an exposed credential for vision or UI previews.</li>
+          <li><strong>Output &amp; DOM scrubbing (<span class="inline-code">scrubSecretsFromText</span>):</strong> Ephemeral per-tab secrets tracked in memory are scrubbed to <span class="inline-code">[vault-secret-redacted]</span> across <span class="inline-code">ariaTree</span>, <span class="inline-code">pageText</span>, <span class="inline-code">extractedData</span>, tool output strings, and error details before any payload leaves the extension.</li>
+        </ul>
+      </div>
+
+      <pre class="code-block"><code>captureVisibleTab(tabId)
+  ├─ check vaultFillInFlight(tabId) || sendMessage(tabId, { type: "YOGI_CHECK_SECRET_EXPOSED" })
+  │   └─ if exposed -> return { screenshot: null, blockedReason: "screenshot_blocked_secret_exposed" }
+  └─ outbound payload pipeline
+      └─ scrubSecretsFromText(ariaTree | pageText | extractedData | detail, tabSecrets)
+         -> replaces any matched secret with "[vault-secret-redacted]"</code></pre>
+    </section>
+
+    <!-- 3. Write-Before-Action Local Access Log Schema -->
+    <section class="doc-section" id="access-log">
+      <h2>
+        <span data-lang="ko">3. 선기록(Write-Before-Action) 로컬 사용 기록 스키마</span>
+        <span data-lang="en">3. Write-Before-Action Local Access Log Schema</span>
+      </h2>
+      <div data-lang="ko">
+        <p>로컬 감사 로그는 <span class="inline-code">chrome.storage.local.yogiAccessLog</span>에만 저장되며 외부 서버로 동기화되지 않습니다. 쓰기 연산은 <span class="inline-code">serializeLogOp</span> 뮤텍스로 직렬화되며, <strong>365일 롤링 보존</strong> 및 <strong>최대 2,000건 상한</strong>(최신순 정렬)을 유지합니다.</p>
+        <ul>
+          <li><strong>Fail-Closed 선기록 규칙:</strong> <span class="inline-code">appendAccessLog()</span>는 금고 자동 입력, 주요 폼 전송·제출, 삭제 작업을 실행하기 <strong>직전에</strong> 디스크에 기록합니다. 스토리지 기록에 실패하면 금고 자동 입력을 즉시 중단(abort)하여 미기록 실행을 방지합니다.</li>
+          <li><strong>사용자 가시성:</strong> 설정의 <em>보안 및 사용 기록</em> 화면에서 최근 7일 집계(<span class="inline-code">read</span> · <span class="inline-code">fill_send</span> · <span class="inline-code">delete</span>), 날짜별 타임라인, 항목 클릭 시 <span class="inline-code">rawAction</span> 상세 보기 및 원클릭 전체 삭제(<span class="inline-code">clearAccessLog</span>)를 제공합니다.</li>
+        </ul>
+      </div>
+
+      <div data-lang="en">
+        <p>The local audit trail lives exclusively in <span class="inline-code">chrome.storage.local.yogiAccessLog</span> with zero server sync. Writes are serialized through a mutex, enforcing a <strong>365-day rolling retention window</strong> and a strict <strong>2,000-entry cap</strong> (newest first).</p>
+        <ul>
+          <li><strong>Fail-closed write-before-action:</strong> <span class="inline-code">appendAccessLog()</span> commits the structured entry <strong>before</strong> executing Vault autofills, consequential sends/submits, or deletes. If writing the log fails, Vault autofill aborts rather than running unlogged.</li>
+          <li><strong>Local review controls:</strong> Settings → <em>Security &amp; Activity</em> renders a 7-day breakdown (<span class="inline-code">read</span>, <span class="inline-code">fill_send</span>, <span class="inline-code">delete</span>), day-grouped timeline rows expandable to inspect exact <span class="inline-code">rawAction</span> details, and 1-tap <span class="inline-code">clearAccessLog()</span>.</li>
+        </ul>
+      </div>
+
+      <pre class="code-block"><code>// chrome.storage.local -> yogiAccessLog[] (max 2,000 entries, 365-day rolling retention)
+{
+  "id": "alog_1765100400000_a3f91c",
+  "ts": 1765100400000,
+  "category": "fill_send",                      // "read" | "fill_send" | "delete"
+  "domain": "example.com",
+  "label": "Saved login autofilled",
+  "rawAction": "fill_vault_credential (vault_9a12bc34)",
+  "tabUrl": "https://example.com/login"
+}</code></pre>
+    </section>
+
+    <!-- 4. Checkout Price-Increase Re-Confirmation & 2-Retry Circuit Breaker -->
+    <section class="doc-section" id="checkout-breaker">
+      <h2>
+        <span data-lang="ko">4. 결제 금액 인상 재확인 및 2회 동일 오류 차단기</span>
+        <span data-lang="en">4. Checkout Price-Increase Re-Confirmation &amp; 2-Retry Circuit Breaker</span>
+      </h2>
+      <div data-lang="ko">
+        <h3>결제 금액 변동 감지 (<span class="inline-code">extension/background/safety.js</span>)</h3>
+        <ul>
+          <li>결제·예약 등 되돌리기 어려운 동작에 대해 승인 카드를 띄울 때 <span class="inline-code">extractCheckoutSnapshot(observation)</span>으로 현재 페이지의 명시적 총액(<span class="inline-code">최종 결제 금액</span>, <span class="inline-code">합계</span>, <span class="inline-code">Order Total</span>, <span class="inline-code">Amount Due</span> 등 KRW·USD 금액)을 구조화해 저장합니다.</li>
+          <li>승인 후 최종 결제 버튼을 누르기 직전에 최신 관측 스냅샷과 비교하여 <span class="inline-code">detectCheckoutPriceIncrease(approvedMeta, currentSnapshot, locale)</span>가 실행됩니다. 배송비·세금·팁 등으로 금액이 조금이라도 상승(<span class="inline-code">curr &gt; prev</span>)하면 즉시 새 승인 카드를 강제 표시합니다(예: <span class="inline-code">예정 ₩25,000 → 최종 ₩31,000 (+₩6,000) · 진행할까요?</span>).</li>
+          <li>결제 도중 연결 오류나 페이지 이탈이 발생하면 주문 내역 확인 없이 자동 재결제하지 않도록 차단하며, <span class="inline-code">batch_actions</span>(최대 6단계) 내부의 모든 하위 단계는 터보 모드에서도 <span class="inline-code">isSafeHttpUrl</span>(<span class="inline-code">http:</span>/<span class="inline-code">https:</span>) 및 안전 규칙 검증을 통과해야 합니다.</li>
+        </ul>
+
+        <h3>2회 연속 동일 오류 차단기 (<span class="inline-code">extension/background/anti-loop.js</span>)</h3>
+        <ul>
+          <li><span class="inline-code">buildErrorSignature(step)</span>는 각 실패 단계를 정규화된 <span class="inline-code">tool|targetRefOrUrl|errorCode</span> 시그니처로 변환합니다.</li>
+          <li><span class="inline-code">evaluateIdenticalErrorBreaker()</span>는 동일한 정규화 실패 시그니처가 <strong>2회 연속</strong> 발생하면 즉시 루프를 중단하고(<span class="inline-code">reason: 'identical_error_2_retries'</span>, <span class="inline-code">needsUserHandoff: true</span>), 라이브 브라우저 카드를 사용자 인계 상태(<strong>직접 하기</strong> → <strong>다 했어요</strong>)로 전환해 불필요한 재시도와 토큰 낭비를 방지합니다.</li>
+        </ul>
+      </div>
+
+      <div data-lang="en">
+        <h3>Checkout Price-Drift Guard (<span class="inline-code">extension/background/safety.js</span>)</h3>
+        <ul>
+          <li>When proposing a purchase, booking, or paid checkout, <span class="inline-code">extractCheckoutSnapshot(observation)</span> captures structured total metadata (prioritizing explicit total labels in KRW and USD over incidental item prices) alongside the Approval Card.</li>
+          <li>Right before clicking final checkout after prior approval, <span class="inline-code">detectCheckoutPriceIncrease(approvedMeta, currentSnapshot, locale)</span> compares the approved total against the current page snapshot. Any upward drift (<span class="inline-code">curr &gt; prev</span>, e.g., added shipping, tax, or tip) <strong>forces a fresh re-confirmation card</strong> displaying the exact previous total, new total, and delta.</li>
+          <li>Mid-payment errors prohibit blind automatic retries until order confirmation history is checked first. Every sub-step inside <span class="inline-code">batch_actions</span> (up to 6 atomic actions) is validated individually, enforcing <span class="inline-code">http:</span>/<span class="inline-code">https:</span> URL safety even in Turbo Mode.</li>
+        </ul>
+
+        <h3>2-Consecutive Identical-Error Circuit Breaker (<span class="inline-code">extension/background/anti-loop.js</span>)</h3>
+        <ul>
+          <li><span class="inline-code">buildErrorSignature(step)</span> normalizes every error step into <span class="inline-code">tool|targetRefOrUrl|errorCode</span>.</li>
+          <li>When the exact same normalized signature repeats <strong>2 consecutive times</strong>, <span class="inline-code">evaluateIdenticalErrorBreaker()</span> immediately opens the circuit (<span class="inline-code">reason: 'identical_error_2_retries'</span>, <span class="inline-code">needsUserHandoff: true</span>) and transitions cleanly to user handoff (<strong>Take Over</strong> → <strong>I'm done</strong>) rather than looping blindly.</li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- 5. Chrome MV3 Permission Map -->
+    <section class="doc-section" id="mv3-permissions">
+      <h2>
+        <span data-lang="ko">5. Chrome MV3 권한 매핑 (<span class="inline-code">manifest.json</span> v2.10.0)</span>
+        <span data-lang="en">5. Chrome MV3 Permission Map (<span class="inline-code">manifest.json</span> v2.10.0)</span>
+      </h2>
+      <p data-lang="ko">Yogi는 <strong><span class="inline-code">chrome_url_overrides</span>(새 탭 덮어쓰기)를 선언하지 않으며</strong>, <strong><span class="inline-code">alarms</span> 권한도 사용하지 않습니다</strong>(백그라운드 예약 작업 없음). 모든 브라우저 제어는 사용자 요청에 의해 시작됩니다.</p>
+      <p data-lang="en">Yogi declares <strong>NO <span class="inline-code">chrome_url_overrides</span></strong> (Chrome's New Tab remains untouched) and <strong>NO <span class="inline-code">alarms</span> permission</strong> (zero scheduled background routines; all actions are user-initiated).</p>
+
+      <div class="table-wrap" data-lang="ko">
+        <table class="doc-table">
+          <thead>
+            <tr>
+              <th>권한 / 선언</th>
+              <th>범위 및 사용 목적</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><span class="inline-code">activeTab</span></td>
+              <td>사용자가 요기를 호출한 활성 탭의 구조화 스냅샷을 읽고 승인된 동작을 실행합니다.</td>
+            </tr>
+            <tr>
+              <td><span class="inline-code">host_permissions</span></td>
+              <td><span class="inline-code">https://*/*</span>, <span class="inline-code">http://*/*</span>(일반 웹페이지 코너 아이콘·선택 인용·즉시 작업 지원; <span class="inline-code">chrome://</span> 및 웹 스토어 제외), <span class="inline-code">https://api.openai.com/*</span>(실시간 음성 WebRTC), <span class="inline-code">https://zozcmydtvlqinyvevigs.supabase.co/*</span>(인증·API), <span class="inline-code">https://yogi-yogi.vercel.app/*</span>. <strong><span class="inline-code">chrome_url_overrides</span> 없음.</strong></td>
+            </tr>
+            <tr>
+              <td><span class="inline-code">debugger</span></td>
+              <td>표준 DOM 이벤트를 무시하는 커스텀 위젯·캔버스 제어 시 신뢰 입력(trusted input) 폴백으로만 일시 연결하며, 동작 완료 즉시 분리(detach)합니다.</td>
+            </tr>
+            <tr>
+              <td><span class="inline-code">tabGroups</span></td>
+              <td>실제 브라우저 조작 작업(Tier B) 중에만 작업 탭을 자동 색상 탭 그룹으로 묶어 시각화하고, 완료 시 임시 탭 정리와 함께 그룹을 해제합니다(단순 검색 Tier A에서는 미사용).</td>
+            </tr>
+            <tr>
+              <td><span class="inline-code">offscreen</span></td>
+              <td>실시간 음성(Live Voice)이 켜진 동안에만 격리된 WebRTC 오디오 세션을 호스팅하며, 통화 종료 즉시 닫아 마이크를 해제합니다.</td>
+            </tr>
+            <tr>
+              <td><span class="inline-code">identity</span></td>
+              <td>비민감 Google OpenID Connect 범위(<span class="inline-code">openid email profile</span>)로 요기 계정에 로그인합니다.</td>
+            </tr>
+            <tr>
+              <td><span class="inline-code">scripting</span></td>
+              <td>Shadow DOM으로 격리된 코너 런처·하이라이트 오버레이와 DOM 관측/실행 스크립트를 주입합니다.</td>
+            </tr>
+            <tr>
+              <td><span class="inline-code">sidePanel</span></td>
+              <td>웹페이지 레이아웃을 훼손하지 않는 Chrome 기본 사이드 패널에 채팅·라이브 브라우저 카드·승인 UI를 렌더링합니다.</td>
+            </tr>
+            <tr>
+              <td><span class="inline-code">storage</span> · <span class="inline-code">unlimitedStorage</span></td>
+              <td>로컬 AES-GCM 암호화 금고(<span class="inline-code">yogiVaultEntries</span>), 잠금 상태(<span class="inline-code">yogiVaultLockState</span>), 사용 기록(<span class="inline-code">yogiAccessLog</span>), 비-PII 사이트 메모(<span class="inline-code">yogiSiteMemory</span>), 커스텀 캐릭터 및 설정을 기기에 저장합니다.</td>
+            </tr>
+            <tr>
+              <td><span class="inline-code">tabs</span> (선택 권한)</td>
+              <td>멀티 탭 작업 조율, <em>탭 열기</em> 포커스 전환, 작업 종료 후 임시 탭 자동 정리에 사용합니다.</td>
+            </tr>
+            <tr>
+              <td><span class="inline-code">webNavigation</span></td>
+              <td>작업 중 리다이렉트 및 정확한 <span class="inline-code">documentId</span> 추적, 일반 페이지 내 코너 런처 멱등 마운트, 로그인 직후 리다이렉트 시 일시적 로컬 금고 저장 제안 유지에 사용합니다.</td>
+            </tr>
+            <tr>
+              <td><span class="inline-code">notifications</span> · <span class="inline-code">downloads</span></td>
+              <td>백그라운드 작업 완료 알림(선택)과 사용자가 요청해 생성한 파일·이미지의 로컬 저장에 사용합니다.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="table-wrap" data-lang="en">
+        <table class="doc-table">
+          <thead>
+            <tr>
+              <th>Permission / Field</th>
+              <th>Scope &amp; Purpose</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><span class="inline-code">activeTab</span></td>
+              <td>Reads the structured ARIA snapshot of the active user-invoked tab and performs permitted actions.</td>
+            </tr>
+            <tr>
+              <td><span class="inline-code">host_permissions</span></td>
+              <td><span class="inline-code">https://*/*</span>, <span class="inline-code">http://*/*</span> (renders corner icon, selection quote, and immediate tasks on normal sites; ignores <span class="inline-code">chrome://</span> and Web Store URLs), <span class="inline-code">https://api.openai.com/*</span> (Realtime WebRTC), <span class="inline-code">https://zozcmydtvlqinyvevigs.supabase.co/*</span> (auth/API), and <span class="inline-code">https://yogi-yogi.vercel.app/*</span>. <strong>Zero <span class="inline-code">chrome_url_overrides</span>.</strong></td>
+            </tr>
+            <tr>
+              <td><span class="inline-code">debugger</span></td>
+              <td>Short-lived CDP trusted-input fallback only when custom web controls or canvases ignore synthetic DOM events; detaches immediately after the action completes.</td>
+            </tr>
+            <tr>
+              <td><span class="inline-code">tabGroups</span></td>
+              <td>Groups temporary browser-task tabs into an auto-colored Chrome tab group exclusively during Tier B browser tasks, and ungroups/cleans them up upon completion (unused on Tier A searches).</td>
+            </tr>
+            <tr>
+              <td><span class="inline-code">offscreen</span></td>
+              <td>Hosts the isolated WebRTC audio session strictly while Live Voice is active; torn down immediately when voice stops to release the microphone.</td>
+            </tr>
+            <tr>
+              <td><span class="inline-code">identity</span></td>
+              <td>Google OpenID Connect authentication using non-sensitive scopes (<span class="inline-code">openid email profile</span>).</td>
+            </tr>
+            <tr>
+              <td><span class="inline-code">scripting</span></td>
+              <td>Injects Shadow DOM-isolated UI overlays (corner launcher, highlights, selection quote) and page observer/executor scripts.</td>
+            </tr>
+            <tr>
+              <td><span class="inline-code">sidePanel</span></td>
+              <td>Renders the persistent chat, Live Browser Card, and Approval UI natively beside webpages.</td>
+            </tr>
+            <tr>
+              <td><span class="inline-code">storage</span> · <span class="inline-code">unlimitedStorage</span></td>
+              <td>Stores encrypted local Vault entries (<span class="inline-code">yogiVaultEntries</span>), Vault lock state (<span class="inline-code">yogiVaultLockState</span>), local Access Log (<span class="inline-code">yogiAccessLog</span>), non-PII site memory (<span class="inline-code">yogiSiteMemory</span>), custom pets, and preferences on-device.</td>
+            </tr>
+            <tr>
+              <td><span class="inline-code">tabs</span> (optional)</td>
+              <td>Coordinates multi-tab tasks, focuses task tabs on <em>Open Tab</em>, and closes temporary Yogi-opened tabs after completion.</td>
+            </tr>
+            <tr>
+              <td><span class="inline-code">webNavigation</span></td>
+              <td>Attributes task-initiated redirects and exact <span class="inline-code">documentId</span> transitions, mounts the corner launcher idempotently, and preserves ephemeral post-login Vault save prompts across redirects.</td>
+            </tr>
+            <tr>
+              <td><span class="inline-code">notifications</span> · <span class="inline-code">downloads</span></td>
+              <td>Optional background task completion notifications and saving user-requested generated files or images.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- 6. API Boundary & Zero-Overage Settlement -->
+    <section class="doc-section" id="api-settlement">
+      <h2>
+        <span data-lang="ko">6. OpenAI API 경계 및 서버 측 무초과 정산 구조</span>
+        <span data-lang="en">6. API Boundary &amp; Zero-Overage Settlement</span>
+      </h2>
+      <div data-lang="ko">
+        <ul>
+          <li><strong>100% OpenAI API 경계:</strong> <span class="inline-code">supabase/functions/yogi-api/</span>는 오직 OpenAI 공식 API(에이전트 스텝·검색·비전용 <strong>Responses API</strong> 및 단기 서버 발급 세션 토큰 기반 <strong>Realtime WebRTC API</strong>)만 호출하며, 비공개 제3자 LLM으로 라우팅하지 않습니다.</li>
+          <li><strong>프롬프트 접두사 캐싱 및 경량 스냅샷:</strong> 시스템 <span class="inline-code">instructions</span>는 <span class="inline-code">(locale, mode, toolsetBucket)</span> 조합에 대해 바이트 단위로 고정되며, 결정론적 도구 순서(<span class="inline-code">guide</span> / <span class="inline-code">browser_core</span> / <span class="inline-code">browser_full</span>)와 함께 <span class="inline-code">prompt_cache_key</span>(<span class="inline-code">yogi-agent-v210:{locale}:{mode}:{toolsetBucket}</span>, 검색용 <span class="inline-code">yogi-search-v210:{locale}</span>)를 전달합니다. 캐릭터·메모리·페이지 스냅샷 등 동적 컨텍스트는 캐시된 접두사 뒤쪽 턴에만 배치되며, 중복된 <span class="inline-code">elements</span> JSON 배열 대신 단일 경량 <span class="inline-code">ariaTree</span>와 DOM 우선 적응형 비전(<span class="inline-code">detail: 'low'</span> 기본)을 사용합니다.</li>
+          <li><strong>Supabase SQL 3단계 원자적 무초과 정산 (<span class="inline-code">service_role</span> 전용 RPC):</strong> 모든 비용은 <span class="inline-code">micro-KRW</span>(<span class="num-tabular">1 credit = 1,000,000 micro-KRW</span>) 정수로 계산됩니다.
+            <ol style="margin:8px 0 0;padding-left:20px;display:flex;flex-direction:column;gap:6px;">
+              <li><span class="inline-code">public.yogi_reserve_step</span>: 계정 행을 잠그고(<span class="inline-code">FOR UPDATE</span>) 동시 실행 상한(Free 1 / Pro 2 / Max 6)과 <strong>주간·월간 이중 버킷</strong>(<span class="inline-code">yogi.usage_periods</span>) 및 이월 추가 크레딧(<span class="inline-code">extra_credit_micro</span>)을 검사해 보증금(hold)을 잡습니다. 제한 버킷(<span class="inline-code">limitingBucket: 'week' | 'month'</span>)과 정확한 <span class="inline-code">weeklyResetsAt</span> / <span class="inline-code">monthlyResetsAt</span>을 반환합니다.</li>
+              <li><span class="inline-code">public.yogi_bound_step</span>: OpenAI 호출 직전 실제 프롬프트 크기와 최대 출력 상한에 맞춰 보증금을 조이며, 잔여량이 부족하면 주간·월간 버킷을 정확히 구분한 <span class="inline-code">HTTP 429</span>(<span class="inline-code">weekly_limit</span> vs <span class="inline-code">monthly_limit</span>)로 거절합니다.</li>
+              <li><span class="inline-code">public.yogi_settle_step</span>: 응답 수신 후 실제 사용 토큰 비용만 확정 차감하고 남은 보증금은 즉시 주간·월간·추가 크레딧 버킷으로 반환합니다.</li>
+            </ol>
+          </li>
+          <li><strong>5xx 자동 롤백 및 결제 웹훅 멱등성:</strong> OpenAI 호출이 네트워크 오류·타임아웃·5xx로 실패하면 보증금이 자동 롤백되어 실패한 호출에 대한 차감이 발생하지 않습니다. Groble·Polar 결제 웹훅과 1회성 온보딩 환영 보너스(<span class="inline-code">POST /v1/onboarding/bonus</span> → <span class="inline-code">yogi_claim_onboarding_bonus</span>)는 DB 고유 제약으로 중복 지급·이중 과금을 원천 차단합니다.</li>
+        </ul>
+      </div>
+
+      <div data-lang="en">
+        <ul>
+          <li><strong>100% OpenAI API boundary:</strong> <span class="inline-code">supabase/functions/yogi-api/</span> communicates strictly with OpenAI APIs—the <strong>Responses API</strong> for agent turns, web search, and multimodal analysis, and the <strong>Realtime WebRTC API</strong> via short-lived server-minted session tokens for Live Voice. Zero third-party LLM drift.</li>
+          <li><strong>Prompt prefix caching &amp; slim observations:</strong> System <span class="inline-code">instructions</span> are byte-stable per <span class="inline-code">(locale, mode, toolsetBucket)</span> with deterministic tool ordering (<span class="inline-code">guide</span>, <span class="inline-code">browser_core</span>, <span class="inline-code">browser_full</span>) and explicit <span class="inline-code">prompt_cache_key</span> (<span class="inline-code">yogi-agent-v210:{locale}:{mode}:{toolsetBucket}</span>; <span class="inline-code">yogi-search-v210:{locale}</span> for web search). Dynamic context sits strictly after the cached prefix, sending a single slim <span class="inline-code">ariaTree</span> (no redundant <span class="inline-code">elements</span> JSON) with DOM-first adaptive vision (<span class="inline-code">detail: 'low'</span> default).</li>
+          <li><strong>Three-phase server-side zero-overage settlement (Supabase PostgreSQL RPCs, <span class="inline-code">service_role</span> only):</strong> All metering runs in integer <span class="inline-code">micro-KRW</span> (<span class="num-tabular">1 credit = 1,000,000 micro-KRW</span>):
+            <ol style="margin:8px 0 0;padding-left:20px;display:flex;flex-direction:column;gap:6px;">
+              <li><span class="inline-code">public.yogi_reserve_step</span>: Locks the account row (<span class="inline-code">FOR UPDATE</span>), enforces tier concurrency caps (1 Free / 2 Pro / 6 Max), inspects both <strong>weekly and monthly</strong> <span class="inline-code">yogi.usage_periods</span> buckets plus rollover <span class="inline-code">extra_credit_micro</span>, places an atomic hold, and returns explicit <span class="inline-code">limitingBucket</span> (<span class="inline-code">'week'</span> vs <span class="inline-code">'month'</span>) with exact <span class="inline-code">weeklyResetsAt</span> / <span class="inline-code">monthlyResetsAt</span>.</li>
+              <li><span class="inline-code">public.yogi_bound_step</span>: Tightens the hold to exact prompt + output ceiling before invoking OpenAI, returning accurate <span class="inline-code">HTTP 429</span> (<span class="inline-code">weekly_limit</span> vs <span class="inline-code">monthly_limit</span>) when headroom is insufficient—never mislabeling weekly limits as monthly.</li>
+              <li><span class="inline-code">public.yogi_settle_step</span>: Settles exact actual token usage post-response and immediately releases any unused reservation back to weekly, monthly, and rollover extra-credit buckets.</li>
+            </ol>
+          </li>
+          <li><strong>Automatic 5xx rollback &amp; billing idempotency:</strong> Upstream OpenAI errors, timeouts, or 5xx responses release the reservation automatically (zero charge on failed calls). Groble and Polar webhooks verify signatures with idempotent order/event deduplication, and the one-time onboarding bonus (<span class="inline-code">POST /v1/onboarding/bonus</span> → <span class="inline-code">yogi_claim_onboarding_bonus</span>) enforces atomic <span class="inline-code">PRIMARY KEY (user_id)</span> idempotency.</li>
+        </ul>
+      </div>
+
+      <pre class="code-block"><code>Client (MV3 Extension)
+  └─ POST /v1/agent/step (JWT + slim ariaTree + scrubbed context)
+       └─ Supabase Edge Function (yogi-api)
+            ├─ 1. RPC yogi_reserve_step()   -> FOR UPDATE dual-bucket hold (week + month + extra)
+            ├─ 2. RPC yogi_bound_step()     -> tighten hold; 429 weekly_limit | monthly_limit if short
+            ├─ 3. OpenAI Responses API      -> prompt_cache_key: "yogi-agent-v210:{loc}:{mode}:{bucket}"
+            │     └─ on 5xx / network fail  -> rollback reservation (0 charged)
+            └─ 4. RPC yogi_settle_step()    -> settle exact micro-KRW &amp; release unused hold</code></pre>
+    </section>
+
+    <section class="bento-card doc-cta-card">
+      <div class="doc-cta-copy">
+        <h2>
+          <span data-lang="ko">일상 언어로 쉽게 읽고 싶으신가요?</span>
+          <span data-lang="en">Prefer the plain-language summary?</span>
+        </h2>
+        <p>
+          <span data-lang="ko">개인정보 보호 안내와 도움말 페이지에서 전문 용어 없이 핵심 약속만 빠르게 살펴보실 수 있어요.</span>
+          <span data-lang="en">Read our everyday Privacy Guide or browse searchable answers in the Help Center.</span>
+        </p>
+      </div>
+      <div class="doc-cta-actions">
+        <a class="pill-btn pill-btn-primary" href="/privacy">
+          <span data-lang="ko">쉬운 개인정보 보호 보기</span>
+          <span data-lang="en">Plain-Language Privacy</span>
+        </a>
+        <a class="pill-btn pill-btn-secondary" href="/help">
+          <span data-lang="ko">도움말 보기</span>
+          <span data-lang="en">Help &amp; Q&amp;A</span>
+        </a>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="site-footer-inner">
+      <div class="site-footer-row">
+        <a class="site-brand" href="/">
+          <svg class="yogi-brand-mark" width="20" height="20" viewBox="0 0 28 28" fill="none" role="img" aria-label="Yogi">
+            <path d="M5.8 5.2C4.9 4.8 4.1 5.6 4.5 6.5L10.3 22.8C10.8 24.0 12.5 24.1 13.2 22.9L16.1 17.4C16.5 16.7 17.1 16.1 17.9 15.8L23.4 13.1C24.6 12.5 24.5 10.8 23.3 10.3L5.8 5.2Z" stroke="currentColor" stroke-width="2.7" stroke-linejoin="round"/>
+            <circle cx="12.2" cy="12.1" r="1.45" fill="currentColor"/>
+          </svg>
+          <span>Yogi</span>
+        </a>
+        <nav class="site-footer-links" aria-label="Footer navigation">
+          <a href="/"><span data-lang="ko">홈</span><span data-lang="en">Home</span></a>
+          <a href="/help"><span data-lang="ko">도움말</span><span data-lang="en">Help</span></a>
+          <a href="/privacy"><span data-lang="ko">개인정보 보호</span><span data-lang="en">Privacy</span></a>
+          <a href="/docs"><span data-lang="ko">기술 문서</span><span data-lang="en">Technical Docs</span></a>
+          <a href="/terms"><span data-lang="ko">이용약관</span><span data-lang="en">Terms</span></a>
+          <a href="/feedback"><span data-lang="ko">의견 보내기</span><span data-lang="en">Feedback</span></a>
+        </nav>
+      </div>
+      <div class="site-footer-copy">
+        <span data-lang="ko">© Yogi · 내 크롬에 사는 AI 친구</span>
+        <span data-lang="en">© Yogi · Your personal AI friend in Chrome</span>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    (() => {
+      const root = document.documentElement;
+      const TITLES = {
+        ko: '요기 기술 및 보안 문서 · Yogi 2.10',
+        en: 'Yogi Technical & Security Documentation · Yogi 2.10',
+      };
+      const DESCS = {
+        ko: '개발자와 보안 검토자를 위한 Yogi v2.10 기술 문서. WebCrypto AES-GCM 256-bit 로컬 금고, 스크린샷 차단, 선기록 사용 기록 스키마, Chrome MV3 권한 매핑, 무초과 정산 아키텍처.',
+        en: 'Developer and security reviewer documentation for Yogi v2.10: AES-GCM 256-bit local Vault, screenshot refusal, write-before-action access logs, MV3 permissions, and zero-overage OpenAI/Supabase settlement.',
+      };
+      const langBtn = document.getElementById('langToggle');
+      const themeBtn = document.getElementById('themeToggle');
+
+      function syncThemeIcon() {
+        if (!themeBtn) return;
+        const isDark = root.dataset.theme === 'dark';
+        themeBtn.setAttribute('aria-pressed', String(isDark));
+        themeBtn.innerHTML = isDark
+          ? '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>'
+          : '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l1.41 1.41"/></svg>';
+      }
+
+      function applyLang(lang, { persist = false, updateUrl = false } = {}) {
+        const safe = lang === 'en' ? 'en' : 'ko';
+        root.lang = safe;
+        if (persist) {
+          try { localStorage.setItem('yogi.language', safe); } catch {}
+        }
+        if (updateUrl) {
+          try {
+            const u = new URL(location.href);
+            u.searchParams.set('lang', safe);
+            history.replaceState(null, '', u.pathname + u.search + u.hash);
+          } catch {}
+        }
+        document.title = TITLES[safe];
+        const descMeta = document.querySelector('meta[name="description"]');
+        if (descMeta) descMeta.setAttribute('content', DESCS[safe]);
+        const ogLocale = document.querySelector('meta[property="og:locale"]');
+        if (ogLocale) ogLocale.setAttribute('content', safe === 'en' ? 'en_US' : 'ko_KR');
+
+        document.querySelectorAll('[data-lang]').forEach((el) => {
+          el.hidden = el.dataset.lang !== safe;
+        });
+        document.querySelectorAll('[data-aria-ko]').forEach((el) => {
+          const val = safe === 'en' ? el.dataset.ariaEn : el.dataset.ariaKo;
+          if (val) {
+            el.setAttribute('aria-label', val);
+            if (el.hasAttribute('title')) el.setAttribute('title', val);
+          }
+        });
+        if (langBtn) {
+          langBtn.textContent = safe === 'en' ? '한국어' : 'English';
+          langBtn.setAttribute('aria-label', safe === 'en' ? '한국어로 전환' : 'Switch to English');
+        }
+      }
+
+      themeBtn?.addEventListener('click', () => {
+        const next = root.dataset.theme === 'dark' ? 'light' : 'dark';
+        root.dataset.theme = next;
+        try { localStorage.setItem('yogi.theme', next); } catch {}
+        syncThemeIcon();
+      });
+
+      langBtn?.addEventListener('click', () => {
+        const next = root.lang === 'en' ? 'ko' : 'en';
+        applyLang(next, { persist: true, updateUrl: true });
+      });
+
+      syncThemeIcon();
+      applyLang(root.lang === 'en' ? 'en' : 'ko');
+    })();
+  </script>
+  <script src="analytics.js" defer></script>
+</body>
+</html>

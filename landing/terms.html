@@ -1,0 +1,436 @@
+<!doctype html>
+<html lang="ko" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>요기 이용약관</title>
+  <meta name="description" content="쉽게 읽는 요기 이용약관. 서비스 범위, 무료·Pro·Max 요금제와 환불, 안전한 웹 자동화 원칙, 콘텐츠 소유권을 한눈에 확인하세요.">
+  <meta property="og:title" content="요기 이용약관">
+  <meta property="og:description" content="쉽게 읽는 요기(Yogi) 서비스 이용약관 안내.">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="ko_KR">
+  <link rel="icon" type="image/png" href="assets/logo.png">
+  <link rel="stylesheet" href="site.css">
+  <script>
+    (() => {
+      const root = document.documentElement;
+      try {
+        const savedTheme = localStorage.getItem('yogi.theme');
+        if (savedTheme === 'dark' || savedTheme === 'light') root.dataset.theme = savedTheme;
+      } catch {}
+      let lang = 'ko';
+      try {
+        const q = new URLSearchParams(location.search).get('lang');
+        if (q === 'en' || q === 'ko') {
+          lang = q;
+          try { localStorage.setItem('yogi.language', lang); } catch {}
+        } else {
+          const savedLang = localStorage.getItem('yogi.language');
+          if (savedLang === 'en' || savedLang === 'ko') {
+            lang = savedLang;
+          } else {
+            const navLang = (Array.isArray(navigator.languages) && navigator.languages[0]) || navigator.language || '';
+            if (navLang && !String(navLang).toLowerCase().startsWith('ko')) lang = 'en';
+          }
+        }
+      } catch {}
+      root.lang = lang;
+    })();
+  </script>
+  <style>
+    html[lang="ko"] [data-lang="en"],
+    html[lang="en"] [data-lang="ko"] {
+      display: none !important;
+    }
+
+    .doc-mobile-nav {
+      display: none;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin: 0 0 24px;
+    }
+
+    .doc-mobile-nav a {
+      display: inline-flex;
+      align-items: center;
+      height: 32px;
+      padding: 0 11px;
+      border-radius: var(--radius-pill);
+      border: 1px solid var(--border);
+      background: var(--bg-card);
+      color: var(--ink-muted);
+      font-size: 12.5px;
+      font-weight: 600;
+    }
+
+    .doc-mobile-nav a[aria-current="page"] {
+      background: var(--btn-bg);
+      color: var(--btn-fg);
+      border-color: transparent;
+    }
+
+    .doc-link {
+      color: var(--ink);
+      text-decoration: underline;
+      text-underline-offset: 3px;
+      text-decoration-color: var(--border-strong);
+    }
+
+    .doc-link:hover {
+      text-decoration-color: var(--ink);
+    }
+
+    .doc-cta-card {
+      margin-top: 44px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    .doc-cta-copy h2 {
+      margin: 0 0 4px;
+      font-size: 18px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+
+    .doc-cta-copy p {
+      margin: 0;
+      font-size: 14px;
+      color: var(--ink-muted);
+    }
+
+    .doc-cta-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .num-tabular {
+      font-variant-numeric: tabular-nums;
+    }
+
+    @media (max-width: 720px) {
+      .doc-mobile-nav {
+        display: flex;
+      }
+    }
+
+    @media (max-width: 420px) {
+      .site-nav {
+        padding: 10px 12px;
+        gap: 6px;
+      }
+      .site-nav-tools {
+        gap: 6px;
+      }
+      .site-nav-tools .pill-btn {
+        padding: 0 11px;
+        font-size: 12.5px;
+      }
+      .lang-toggle {
+        padding: 0 9px;
+        font-size: 12px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="site-nav-wrap">
+    <header class="site-nav">
+      <a class="site-brand" href="/">
+        <svg class="yogi-brand-mark" width="22" height="22" viewBox="0 0 28 28" fill="none" role="img" aria-label="Yogi">
+          <path d="M5.8 5.2C4.9 4.8 4.1 5.6 4.5 6.5L10.3 22.8C10.8 24.0 12.5 24.1 13.2 22.9L16.1 17.4C16.5 16.7 17.1 16.1 17.9 15.8L23.4 13.1C24.6 12.5 24.5 10.8 23.3 10.3L5.8 5.2Z" stroke="currentColor" stroke-width="2.7" stroke-linejoin="round"/>
+          <circle cx="12.2" cy="12.1" r="1.45" fill="currentColor"/>
+        </svg>
+        <span>Yogi</span>
+      </a>
+      <nav class="site-nav-links" aria-label="Primary navigation">
+        <a class="site-nav-link" href="/"><span data-lang="ko">홈</span><span data-lang="en">Home</span></a>
+        <a class="site-nav-link" href="/privacy"><span data-lang="ko">보안</span><span data-lang="en">Privacy</span></a>
+        <a class="site-nav-link" href="/help"><span data-lang="ko">도움말</span><span data-lang="en">Help</span></a>
+        <a class="site-nav-link" href="/docs"><span data-lang="ko">기술 문서</span><span data-lang="en">Docs</span></a>
+        <a class="site-nav-link" href="/terms" aria-current="page"><span data-lang="ko">이용약관</span><span data-lang="en">Terms</span></a>
+      </nav>
+      <div class="site-nav-tools">
+        <button type="button" class="lang-toggle" id="langToggle">English</button>
+        <button type="button" class="icon-toggle" id="themeToggle" aria-label="테마 전환" data-aria-ko="테마 전환" data-aria-en="Toggle theme" title="테마 전환">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l1.41 1.41"/></svg>
+        </button>
+        <a class="pill-btn pill-btn-primary" href="https://chromewebstore.google.com/detail/klhgppkgfeldolidgodhgfnchoakdbol" target="_blank" rel="noopener noreferrer">
+          <span data-lang="ko">Chrome에 추가</span>
+          <span data-lang="en">Add to Chrome</span>
+        </a>
+      </div>
+    </header>
+  </div>
+
+  <main class="doc-container">
+    <nav class="doc-mobile-nav" aria-label="Documentation links">
+      <a href="/"><span data-lang="ko">홈</span><span data-lang="en">Home</span></a>
+      <a href="/privacy"><span data-lang="ko">보안</span><span data-lang="en">Privacy</span></a>
+      <a href="/help"><span data-lang="ko">도움말</span><span data-lang="en">Help</span></a>
+      <a href="/docs"><span data-lang="ko">기술 문서</span><span data-lang="en">Docs</span></a>
+      <a href="/terms" aria-current="page"><span data-lang="ko">이용약관</span><span data-lang="en">Terms</span></a>
+    </nav>
+
+    <div class="doc-kicker">
+      <span data-lang="ko">이용약관 · 2026년 12월 7일 시행 · Yogi 2.10</span>
+      <span data-lang="en">Terms of Service · Effective December 7, 2026 · Yogi 2.10</span>
+    </div>
+
+    <h1 class="doc-h1">
+      <span data-lang="ko">요기 이용약관</span>
+      <span data-lang="en">Terms of Service</span>
+    </h1>
+    <p class="doc-lead">
+      <span data-lang="ko">요기를 편하고 안전하게 쓰실 수 있도록 서비스 약속과 요금·책임 범위를 쉬운 말로 정리했어요.</span>
+      <span data-lang="en">Plain, straightforward terms explaining what Yogi does, how plans and refunds work, and how we keep web automation safe together.</span>
+    </p>
+
+    <!-- Top 6-Bullet Plain Summary -->
+    <section class="summary-box" aria-labelledby="termsBriefTitle">
+      <h2 id="termsBriefTitle">
+        <span data-lang="ko">한눈에 보기</span>
+        <span data-lang="en">In brief</span>
+      </h2>
+      <ul class="summary-list" data-lang="ko">
+        <li><strong>요기는 내 요청에 따라 크롬을 돕는 AI 친구예요.</strong> 내가 부탁하지 않은 일은 백그라운드에서 혼자 실행하지 않아요.</li>
+        <li><strong>자동 초과 요금은 없어요.</strong> 무료·Pro·Max 모든 플랜에서 한도에 도달하면 추가 과금 없이 깔끔하게 멈춥니다.</li>
+        <li><strong>유료 구독은 언제든 해지할 수 있어요.</strong> 원화(Groble)와 달러(Polar) 결제를 통해 관리되며, 해지해도 결제 기간 끝까지 계속 쓸 수 있어요.</li>
+        <li><strong>결제·전송·삭제 전에는 직접 확인해 주세요.</strong> 요기가 먼저 멈춰 물어보지만, 최종 승인 전에 금액과 받는 사람을 꼭 살펴봐 주세요.</li>
+        <li><strong>내가 만든 결과물은 내 것이에요.</strong> 요기와 함께 만든 요약, 문서, 이미지는 사용자가 자유롭게 활용할 수 있어요.</li>
+        <li><strong>타인 피해나 불법 자동화에는 쓸 수 없어요.</strong> 스팸, 무단 접근, 보안 우회 등 악용이 확인되면 이용이 제한될 수 있어요.</li>
+      </ul>
+      <ul class="summary-list" data-lang="en">
+        <li><strong>Yogi acts only when you ask.</strong> Yogi is an interactive AI friend in Chrome and never runs unattended background routines.</li>
+        <li><strong>Zero automatic overage fees.</strong> Across Free, Pro, and Max plans, reaching your usage limit pauses cleanly with no surprise charges.</li>
+        <li><strong>Cancel anytime.</strong> Paid plans are processed through Groble (KRW) or Polar (USD), and canceling lets you keep using your plan through the end of the billing period.</li>
+        <li><strong>You stay responsible for final approvals.</strong> Yogi pauses before payments, sends, or deletions, so please double-check amounts and recipients before approving.</li>
+        <li><strong>You own what you create.</strong> Notes, summaries, files, and images you generate with Yogi are yours to use.</li>
+        <li><strong>No abuse or unlawful automation.</strong> Don't use Yogi for spam, unauthorized account access, bypassing security checks, or breaking other sites' rules.</li>
+      </ul>
+    </section>
+
+    <!-- 1. Service Overview -->
+    <section class="doc-section">
+      <h2>
+        <span data-lang="ko">1. 서비스 소개</span>
+        <span data-lang="en">1. What Yogi is</span>
+      </h2>
+      <div data-lang="ko">
+        <p>요기(Yogi)는 Chrome 확장 프로그램과 공식 웹사이트(yogi-yogi.vercel.app)를 통해 채팅, 실시간 음성 대화, 화면 안내, 웹페이지 검색·정리·입력 작업을 도와주는 AI 어시스턴트 서비스입니다. 본 서비스는 운영자(HarryXDhoy)가 제공합니다.</p>
+        <p>요기는 사용자가 직접 요청할 때만 동작하며, Chrome의 기본 새 탭 페이지를 바꾸거나 예약된 자동 작업을 몰래 실행하지 않습니다. 요기를 설치하거나 로그인하여 이용하시면 본 약관과 <a class="doc-link" href="/privacy">개인정보 보호 안내</a>에 동의하신 것으로 봅니다.</p>
+      </div>
+      <div data-lang="en">
+        <p>Yogi is an AI assistant service offered through the Yogi Chrome extension and its official website (yogi-yogi.vercel.app), operated by HarryXDhoy. It helps you chat, talk via live voice, get visual guidance, and complete everyday browsing tasks like searching, summarizing, and filling forms.</p>
+        <p>Yogi runs strictly at your request—it never overrides Chrome's default New Tab page and never runs hidden scheduled tasks. By installing or signing in to Yogi, you agree to these Terms and our <a class="doc-link" href="/privacy">Privacy Policy</a>.</p>
+      </div>
+    </section>
+
+    <!-- 2. Accounts, Plans & Refunds -->
+    <section class="doc-section">
+      <h2>
+        <span data-lang="ko">2. 계정, 이용권 및 환불 안내</span>
+        <span data-lang="en">2. Accounts, Plans &amp; Refunds</span>
+      </h2>
+      <div data-lang="ko">
+        <p><strong>계정 관리:</strong> 요기는 Google 로그인을 통해 계정을 확인합니다. 본인의 Google 계정과 기기 접근 권한을 안전하게 관리해 주세요.</p>
+        <p><strong>요금제와 주간 사용량:</strong> 무료 플랜(월 10건 및 첫 작업 환영 보너스), Pro(월간 <span class="num-tabular">₩9,900/월</span> 또는 연간 <span class="num-tabular">₩99,000/년</span>), Max(월간 <span class="num-tabular">₩19,900/월</span> 또는 연간 <span class="num-tabular">₩199,000/년</span>) 중 선택해 이용하실 수 있어요. 모든 유료 결제는 기본적으로 월간 주기로 표시되며, 연간 전환 시 2개월 무료(17% 할인)가 적용됩니다. 사용량은 설정에서 주간 사용 비율(%)로 편하게 확인할 수 있으며, 한도에 도달해도 <strong>자동 초과 요금이 절대 청구되지 않습니다.</strong></p>
+        <p><strong>추가 크레딧 팩과 보너스:</strong> 필요할 때 구매하는 1회성 추가 크레딧 팩, 첫 작업 환영 보너스, 친구 초대 보너스는 유효기간 없이 이월되어 계속 쓸 수 있습니다.</p>
+        <p><strong>결제, 해지 및 환불 (Groble · Polar):</strong> 원화(₩) 결제는 <strong>Groble</strong>, 해외 달러($) 결제는 <strong>Polar</strong>를 통해 처리됩니다. 구독 자동 갱신은 설정 또는 각 결제 대행사 관리 페이지에서 언제든 해지할 수 있으며, 해지 후에도 이미 결제된 기간이 끝날 때까지 정상 이용 가능합니다. 환불은 최초 결제 후 7일 이내 미사용 구독, 중복 결제 또는 확인된 결제 오류 등 관련 법령과 Groble·Polar의 결제 정책에 따라 처리해 드립니다.</p>
+      </div>
+      <div data-lang="en">
+        <p><strong>Your account:</strong> Yogi uses Google sign-in to identify your account and sync plan status. Please keep your Google account and Chrome profile secure.</p>
+        <p><strong>Plans and weekly usage pacing:</strong> Choose between Free (10 free tasks/month plus a one-time first-task welcome bonus), Pro (<span class="num-tabular">$7.99/mo</span> monthly or <span class="num-tabular">$79.90/yr</span> annually), and Max (<span class="num-tabular">$15.99/mo</span> monthly or <span class="num-tabular">$159.90/yr</span> annually). Monthly billing is selected by default everywhere, with 2 months free (17% off) when switching to Annual. Settings displays a clean weekly usage percentage, and reaching 100% pauses cleanly with <strong>zero automatic overage billing.</strong></p>
+        <p><strong>Extra credit packs &amp; bonuses:</strong> Optional one-time Extra Credit Packs, first-task welcome bonuses, and friend referral credits roll over without expiring.</p>
+        <p><strong>Billing, cancellation &amp; refunds (Groble · Polar):</strong> Korean Won (₩) checkouts are processed by <strong>Groble</strong> and US Dollar ($) checkouts are processed by <strong>Polar</strong>. You can cancel auto-renewal anytime in Settings or via your checkout provider's billing portal, and your plan remains active through the end of the paid period. Refunds follow Groble/Polar policies and applicable consumer protection laws, including unused subscriptions requested within 7 days of initial purchase or verified duplicate/billing errors.</p>
+      </div>
+    </section>
+
+    <!-- 3. Safe Automation & User Responsibility -->
+    <section class="doc-section">
+      <h2>
+        <span data-lang="ko">3. 안전한 웹 자동화 및 사용자 책임</span>
+        <span data-lang="en">3. Safe Web Automation &amp; Your Responsibilities</span>
+      </h2>
+      <div data-lang="ko">
+        <ul>
+          <li><strong>결제·전송·삭제 전 직접 확인:</strong> 일반 모드에서 요기는 결제, 예약 확정, 이메일·메시지 전송, 게시, 삭제, 비밀번호 입력 전에 반드시 멈춰 승인을 받으며, 최종 결제 금액이 올라가면 다시 물어봅니다. 다만 AI가 화면 문맥을 잘못 읽을 가능성이 전혀 없는 것은 아니므로, 최종 승인 버튼을 누르기 전에 금액·내용·수신자를 꼭 확인해 주세요.</li>
+          <li><strong>터보 모드 사용 시 유의:</strong> 사용자가 직접 터보 모드를 켜면 빠른 진행을 위해 일반 확인 카드 없이 동작합니다. 터보 모드는 화면을 지켜볼 수 있는 안전한 작업에서만 사용해 주시고, 언제든 <span class="inline-code">Esc</span> 키나 중지 버튼으로 즉시 멈출 수 있어요.</li>
+          <li><strong>타 사이트 약관 준수 및 금지 행위:</strong> 요기를 이용해 방문하는 웹사이트의 이용약관을 존중해 주세요. 타인 계정 무단 로그인, 스팸 발송, 자동화 봇 차단(CAPTCHA 등) 우회 시도, 불법 콘텐츠 생성, 타 서비스에 과부하를 주는 행위는 금지됩니다.</li>
+        </ul>
+      </div>
+      <div data-lang="en">
+        <ul>
+          <li><strong>Review before approving consequential actions:</strong> In standard mode, Yogi pauses for your explicit approval before payments, bookings, message/email sends, posts, deletions, or Vault autofills—and re-confirms if checkout totals rise. Because AI can still misread fast-changing webpages, please double-check totals, recipients, and details before clicking Approve.</li>
+          <li><strong>Using Turbo Mode responsibly:</strong> If you explicitly turn on Turbo Mode, Yogi skips routine confirmation cards to move faster (while still blocking unsafe URL schemes). Use Turbo Mode only on low-risk tasks you are actively watching, and press <span class="inline-code">Esc</span> or Stop anytime to halt immediately.</li>
+          <li><strong>Respecting third-party sites:</strong> You are responsible for following the terms of the websites you visit with Yogi. Never use Yogi for unauthorized access, spam, bypassing CAPTCHAs or access controls, unlawful activity, or abusive automated traffic.</li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- 4. IP & Content Ownership -->
+    <section class="doc-section">
+      <h2>
+        <span data-lang="ko">4. 지식재산권 및 콘텐츠 소유권</span>
+        <span data-lang="en">4. Content Ownership &amp; Intellectual Property</span>
+      </h2>
+      <div data-lang="ko">
+        <p>사용자가 요기에 입력한 질문, 첨부 파일, 개인 메모, 직접 올린 커스텀 캐릭터 이미지, 그리고 요기와 함께 만든 글·표·문서·이미지 결과물의 권리는 사용자에게 있습니다. 다만 외부 웹사이트의 저작물이나 OpenAI 이용 정책 등 관련 법령·권리는 함께 지켜 주세요.</p>
+        <p>요기의 브랜드 로고, 기본 캐릭터 디자인, 소프트웨어 코드, 웹사이트 디자인과 문서는 운영자에게 권리가 있으며, 사전 허가 없이 복제·재배포하거나 유사 서비스 제작에 도용할 수 없습니다.</p>
+      </div>
+      <div data-lang="en">
+        <p>You keep ownership of your prompts, attached files, saved memories, custom character uploads, and the summaries, documents, and images Yogi creates for you—subject to third-party rights in source websites and applicable OpenAI usage policies.</p>
+        <p>Yogi's brand mark, default characters, source code, and site content belong to the Yogi operator and may not be copied, resold, or redistributed without permission.</p>
+      </div>
+    </section>
+
+    <!-- 5. Disclaimers & Changes -->
+    <section class="doc-section">
+      <h2>
+        <span data-lang="ko">5. 서비스 변경·중단, 책임 범위 및 문의</span>
+        <span data-lang="en">5. Service Changes, Liability &amp; Contact</span>
+      </h2>
+      <div data-lang="ko">
+        <p><strong>서비스 변경 및 안정성:</strong> 외부 웹사이트 구조 변경이나 AI 제공사 점검 등에 따라 일부 기능이 일시적으로 달라지거나 중단될 수 있습니다. 요금은 이미 결제된 기간에 소급 적용되지 않으며, 약관이나 요금 정책에 중요한 변경이 있을 때는 적용 최소 7일 전(사용자에게 불리한 변경은 30일 전) 웹사이트나 앱 안내를 통해 미리 알려드려요.</p>
+        <p><strong>책임의 범위:</strong> 요기는 현재 상태 그대로 최선을 다해 제공되지만, 외부 사이트 장애나 사용자가 직접 승인한(또는 터보 모드로 실행한) 작업 결과에 따른 간접 손해에 대해서는 관련 법령이 허용하는 범위 내에서 책임을 제한합니다. 본 조항은 법률상 소비자의 필수 권리를 축소하지 않습니다.</p>
+        <p><strong>문의 및 지원:</strong> 약관, 결제·환불, 서비스 개선 의견은 <a class="doc-link" href="/feedback">의견 보내기</a> 또는 <a class="doc-link" href="https://github.com/HarryXDhoy/yogi/issues" target="_blank" rel="noopener noreferrer">GitHub 이슈</a>로 보내주시면 빠르게 확인해 드려요. 개인정보 처리에 관한 상세 내용은 <a class="doc-link" href="/privacy">개인정보 보호 안내</a>와 <a class="doc-link" href="/docs">기술 문서</a>를 참고해 주세요.</p>
+      </div>
+      <div data-lang="en">
+        <p><strong>Updates and availability:</strong> Because third-party websites and AI providers evolve continuously, parts of Yogi may change or experience brief interruptions. Price changes never apply retroactively to an already-paid cycle, and we will give reasonable advance notice (at least 7 days, or 30 days for material changes that negatively affect users) before significant updates take effect.</p>
+        <p><strong>Limitation of liability:</strong> Yogi is provided "as is." To the fullest extent permitted by law, the operator is not liable for third-party site outages, indirect damages, or outcomes from actions you explicitly approved (or executed in Turbo Mode). Nothing here limits non-waivable statutory consumer rights.</p>
+        <p><strong>Questions &amp; support:</strong> Reach out anytime for billing, refund, or terms inquiries via <a class="doc-link" href="/feedback">Feedback</a> or <a class="doc-link" href="https://github.com/HarryXDhoy/yogi/issues" target="_blank" rel="noopener noreferrer">GitHub Issues</a>. For how data is handled, see our <a class="doc-link" href="/privacy">Privacy Policy</a> and <a class="doc-link" href="/docs">Technical Docs</a>.</p>
+      </div>
+    </section>
+
+    <section class="bento-card doc-cta-card">
+      <div class="doc-cta-copy">
+        <h2>
+          <span data-lang="ko">궁금한 점이 남으셨나요?</span>
+          <span data-lang="en">Still have questions?</span>
+        </h2>
+        <p>
+          <span data-lang="ko">개인정보 보호 약속과 자주 묻는 질문에서 더 쉽게 확인하거나 직접 의견을 보내실 수 있어요.</span>
+          <span data-lang="en">Browse our plain-language Privacy guide and searchable Help Center, or send us a note directly.</span>
+        </p>
+      </div>
+      <div class="doc-cta-actions">
+        <a class="pill-btn pill-btn-primary" href="/privacy">
+          <span data-lang="ko">개인정보 보호 보기</span>
+          <span data-lang="en">Read Privacy Guide</span>
+        </a>
+        <a class="pill-btn pill-btn-secondary" href="/feedback">
+          <span data-lang="ko">의견 보내기</span>
+          <span data-lang="en">Send Feedback</span>
+        </a>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="site-footer-inner">
+      <div class="site-footer-row">
+        <a class="site-brand" href="/">
+          <svg class="yogi-brand-mark" width="20" height="20" viewBox="0 0 28 28" fill="none" role="img" aria-label="Yogi">
+            <path d="M5.8 5.2C4.9 4.8 4.1 5.6 4.5 6.5L10.3 22.8C10.8 24.0 12.5 24.1 13.2 22.9L16.1 17.4C16.5 16.7 17.1 16.1 17.9 15.8L23.4 13.1C24.6 12.5 24.5 10.8 23.3 10.3L5.8 5.2Z" stroke="currentColor" stroke-width="2.7" stroke-linejoin="round"/>
+            <circle cx="12.2" cy="12.1" r="1.45" fill="currentColor"/>
+          </svg>
+          <span>Yogi</span>
+        </a>
+        <nav class="site-footer-links" aria-label="Footer navigation">
+          <a href="/"><span data-lang="ko">홈</span><span data-lang="en">Home</span></a>
+          <a href="/help"><span data-lang="ko">도움말</span><span data-lang="en">Help</span></a>
+          <a href="/privacy"><span data-lang="ko">개인정보 보호</span><span data-lang="en">Privacy</span></a>
+          <a href="/docs"><span data-lang="ko">기술 문서</span><span data-lang="en">Technical Docs</span></a>
+          <a href="/terms"><span data-lang="ko">이용약관</span><span data-lang="en">Terms</span></a>
+          <a href="/feedback"><span data-lang="ko">의견 보내기</span><span data-lang="en">Feedback</span></a>
+        </nav>
+      </div>
+      <div class="site-footer-copy">
+        <span data-lang="ko">© Yogi · 내 크롬에 사는 AI 친구</span>
+        <span data-lang="en">© Yogi · Your personal AI friend in Chrome</span>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    (() => {
+      const root = document.documentElement;
+      const TITLES = {
+        ko: '요기 이용약관',
+        en: 'Yogi Terms of Service',
+      };
+      const DESCS = {
+        ko: '쉽게 읽는 요기 이용약관. 서비스 범위, 무료·Pro·Max 요금제와 환불, 안전한 웹 자동화 원칙, 콘텐츠 소유권을 한눈에 확인하세요.',
+        en: 'Plain-language Terms of Service for Yogi: plans, zero-overage guarantee, refunds via Groble and Polar, safe web automation, and content ownership.',
+      };
+      const langBtn = document.getElementById('langToggle');
+      const themeBtn = document.getElementById('themeToggle');
+
+      function syncThemeIcon() {
+        if (!themeBtn) return;
+        const isDark = root.dataset.theme === 'dark';
+        themeBtn.setAttribute('aria-pressed', String(isDark));
+        themeBtn.innerHTML = isDark
+          ? '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>'
+          : '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l1.41 1.41"/></svg>';
+      }
+
+      function applyLang(lang, { persist = false, updateUrl = false } = {}) {
+        const safe = lang === 'en' ? 'en' : 'ko';
+        root.lang = safe;
+        if (persist) {
+          try { localStorage.setItem('yogi.language', safe); } catch {}
+        }
+        if (updateUrl) {
+          try {
+            const u = new URL(location.href);
+            u.searchParams.set('lang', safe);
+            history.replaceState(null, '', u.pathname + u.search + u.hash);
+          } catch {}
+        }
+        document.title = TITLES[safe];
+        const descMeta = document.querySelector('meta[name="description"]');
+        if (descMeta) descMeta.setAttribute('content', DESCS[safe]);
+        const ogLocale = document.querySelector('meta[property="og:locale"]');
+        if (ogLocale) ogLocale.setAttribute('content', safe === 'en' ? 'en_US' : 'ko_KR');
+
+        document.querySelectorAll('[data-lang]').forEach((el) => {
+          el.hidden = el.dataset.lang !== safe;
+        });
+        document.querySelectorAll('[data-aria-ko]').forEach((el) => {
+          const val = safe === 'en' ? el.dataset.ariaEn : el.dataset.ariaKo;
+          if (val) {
+            el.setAttribute('aria-label', val);
+            if (el.hasAttribute('title')) el.setAttribute('title', val);
+          }
+        });
+        if (langBtn) {
+          langBtn.textContent = safe === 'en' ? '한국어' : 'English';
+          langBtn.setAttribute('aria-label', safe === 'en' ? '한국어로 전환' : 'Switch to English');
+        }
+      }
+
+      themeBtn?.addEventListener('click', () => {
+        const next = root.dataset.theme === 'dark' ? 'light' : 'dark';
+        root.dataset.theme = next;
+        try { localStorage.setItem('yogi.theme', next); } catch {}
+        syncThemeIcon();
+      });
+
+      langBtn?.addEventListener('click', () => {
+        const next = root.lang === 'en' ? 'ko' : 'en';
+        applyLang(next, { persist: true, updateUrl: true });
+      });
+
+      syncThemeIcon();
+      applyLang(root.lang === 'en' ? 'en' : 'ko');
+    })();
+  </script>
+  <script src="analytics.js" defer></script>
+</body>
+</html>

@@ -289,14 +289,71 @@ export function resolveOpenAIConfig(env, plan = 'free') {
   const imageModel = (rawImageModel && rawImageModel.length <= 180 && !/[\x00-\x1f\x7f]/.test(rawImageModel))
     ? rawImageModel
     : V24_MEDIA_PRICING.DEFAULT_IMAGE_MODEL;
+  const rawFastModel = trimEnv(env, 'OPENAI_FAST_MODEL');
+  const fastModel = (rawFastModel && rawFastModel.length <= 180 && !/[\x00-\x1f\x7f]/.test(rawFastModel))
+    ? rawFastModel
+    : null;
   return {
     apiKey,
     model: planModel,
+    fastModel,
     searchModel,
     imageModel,
     baseUrl: 'https://api.openai.com/v1',
     vision,
   };
+}
+
+export function buildCreditLimitProblem(reservation = null, fallbackContext = {}, env = null) {
+  const res = reservation && typeof reservation === 'object' ? reservation : {};
+  const ctx = fallbackContext && typeof fallbackContext === 'object' ? fallbackContext : {};
+  const monthlyExhausted = Boolean(
+    (Number.isFinite(res.monthlyRemainingMicroKrw) && res.monthlyRemainingMicroKrw <= 0) ||
+    res.reason === 'monthly_limit' ||
+    res.limitingBucket === 'month' ||
+    res.usagePeriod === 'month'
+  );
+  const isWeekly = !monthlyExhausted && Boolean(
+    res.limitingBucket === 'week' ||
+    res.usagePeriod === 'week' ||
+    res.reason === 'weekly_limit' ||
+    ctx.limitingBucket === 'week' ||
+    ctx.usagePeriod === 'week' ||
+    ctx.reason === 'weekly_limit'
+  );
+  const code = isWeekly ? 'weekly_limit' : 'monthly_limit';
+  const usagePeriod = isWeekly ? 'week' : 'month';
+  const weeklyResetsAt = res.weeklyResetsAt || ctx.weeklyResetsAt || res.usage?.weekly?.resetsAt || null;
+  const monthlyResetsAt = res.monthlyResetsAt || ctx.monthlyResetsAt || res.usage?.monthly?.resetsAt || null;
+  const resetsAt = isWeekly
+    ? (weeklyResetsAt || res.resetsAt || ctx.resetsAt || null)
+    : (monthlyResetsAt || res.resetsAt || ctx.resetsAt || null);
+  const isEn = ctx.locale === 'en';
+  const message = isWeekly
+    ? (isEn
+        ? "You've reached this week's usage limit. Paused with zero extra charges."
+        : '이번 주 사용량에 도달했어요. 추가 요금 없이 멈췄어요.')
+    : (isEn
+        ? "You've reached this month's credit limit. Paused with zero extra charges."
+        : '이번 달 크레딧을 모두 사용했어요. 추가 요금 없이 멈췄어요.');
+
+  const plan = res.plan || ctx.plan || 'pro';
+  const trial = Boolean(res.trial ?? ctx.trial ?? (res.usagePeriod === 'trial' || res.usage?.period === 'trial'));
+  const isPaid = Boolean(res.isPaid ?? ctx.isPaid ?? ((plan === 'pro' || plan === 'max') && !trial));
+  const extra = {
+    quotaState: 'insufficient_credits',
+    reason: code,
+    usagePeriod,
+    limitingBucket: usagePeriod,
+    resetsAt,
+    ...(weeklyResetsAt ? { weeklyResetsAt } : {}),
+    ...(monthlyResetsAt ? { monthlyResetsAt } : {}),
+    plan,
+    isPaid,
+    trial,
+    ...(typeof env === 'function' ? { topupPacks: getTopupPacksCatalog({ plan, isPaid, trial }, env) } : {}),
+  };
+  return problem(429, code, message, extra);
 }
 
 export function resolveImageGenCostMicro(env) {

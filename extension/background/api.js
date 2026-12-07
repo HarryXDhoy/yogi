@@ -43,6 +43,8 @@ function makeApiError(code, message, status = null, data = null) {
   if (data && typeof data === 'object') {
     if (data.quotaState !== undefined) err.quotaState = data.quotaState;
     if (data.reason !== undefined) err.reason = data.reason;
+    if (data.usagePeriod !== undefined) err.usagePeriod = data.usagePeriod;
+    if (data.limitingBucket !== undefined) err.limitingBucket = data.limitingBucket;
     if (data.plan !== undefined) err.plan = data.plan;
     if (data.isPaid !== undefined) err.isPaid = Boolean(data.isPaid);
     if (data.trial !== undefined) err.trial = Boolean(data.trial);
@@ -53,6 +55,8 @@ function makeApiError(code, message, status = null, data = null) {
     if (data.used !== undefined) err.used = data.used;
     if (data.limit !== undefined) err.limit = data.limit;
     if (data.resetsAt !== undefined) err.resetsAt = data.resetsAt;
+    if (data.weeklyResetsAt !== undefined) err.weeklyResetsAt = data.weeklyResetsAt;
+    if (data.monthlyResetsAt !== undefined) err.monthlyResetsAt = data.monthlyResetsAt;
     if (data.weekly !== undefined) err.weekly = data.weekly;
     if (data.monthly !== undefined) err.monthly = data.monthly;
     if (data.extraCredits !== undefined) err.extraCredits = data.extraCredits;
@@ -150,10 +154,14 @@ async function authenticatedApiRequest(path, { method = 'POST', body = undefined
           type: 'YOGI_QUOTA_LIMIT',
           code,
           reason: data?.reason || code,
+          usagePeriod: data?.usagePeriod || (code === 'weekly_limit' ? 'week' : 'month'),
+          limitingBucket: data?.limitingBucket || (code === 'weekly_limit' ? 'week' : 'month'),
           plan: data?.plan || null,
           quotaState: data?.quotaState || null,
           message,
           resetsAt: data?.resetsAt || null,
+          weeklyResetsAt: data?.weeklyResetsAt || null,
+          monthlyResetsAt: data?.monthlyResetsAt || null,
           weekly: data?.weekly || null,
           monthly: data?.monthly || null,
           extraCredits: data?.extraCredits ?? 0,
@@ -550,6 +558,27 @@ export async function claimReferral(codeOrOpts, { signal } = {}) {
         method: 'POST',
         body: { action: 'referral_claim', code: cleanCode },
         signal: resolvedSignal,
+        timeout: 15_000,
+      });
+    }
+    throw err;
+  }
+}
+
+export async function claimOnboardingBonus({ signal } = {}) {
+  try {
+    return await authenticatedApiRequest(`${API_PATH}/v1/onboarding/bonus`, {
+      method: 'POST',
+      body: { action: 'onboarding_bonus' },
+      signal,
+      timeout: 15_000,
+    });
+  } catch (err) {
+    if (err?.status === 404) {
+      return authenticatedApiRequest(API_PATH, {
+        method: 'POST',
+        body: { action: 'onboarding_bonus' },
+        signal,
         timeout: 15_000,
       });
     }

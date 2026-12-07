@@ -671,6 +671,18 @@
       return false;
     }
 
+    if (msg.type === 'YOGI_CHECK_SECRET_EXPOSED') {
+      try {
+        const exposed = typeof Observer.hasExposedSecretField === 'function'
+          ? Boolean(Observer.hasExposedSecretField(msg.secrets || []))
+          : false;
+        sendResponse({ ok: true, exposed });
+      } catch {
+        sendResponse({ ok: true, exposed: false });
+      }
+      return false;
+    }
+
     if (msg.type === 'YOGI_SOM_SHOW') {
       const items = Observer.getSomItems();
       const count = SomOverlay ? SomOverlay.show(items) : 0;

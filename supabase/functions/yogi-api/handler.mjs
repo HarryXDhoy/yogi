@@ -7,6 +7,7 @@ import {
   PRESERVED_PRICING,
   V22_PRICING,
   actualCostMicro,
+  buildCreditLimitProblem,
   buildOfferCatalog,
   createPolarCheckoutSession,
   createPolarCustomerPortalSession,
@@ -34,7 +35,7 @@ import { mintRealtimeSession, runVoicePreview } from './realtime.mjs';
 import { normalizePreferredTool } from './tools.mjs';
 
 const EXTENSION_ORIGIN = 'chrome-extension://pkdhonmhnimkehmfdklgkgjieaeiiolc';
-const DEFAULT_LATEST_EXTENSION_VERSION = '2.9.0';
+const DEFAULT_LATEST_EXTENSION_VERSION = '2.10.0';
 const CHROME_WEB_STORE_URL = 'https://chromewebstore.google.com/detail/klhgppkgfeldolidgodhgfnchoakdbol';
 const REFERRAL_CODE_RE = /^[A-Z2-9]{6,16}$/;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -111,13 +112,15 @@ function sanitizeCharacter(raw) {
   const persona = ['warm_polite', 'friendly_casual', 'concise_pro', 'energetic_coach'].includes(raw.persona)
     ? raw.persona
     : 'warm_polite';
+  const speechStyle = raw.speechStyle === 'casual' || raw.speechStyle === 'polite' ? raw.speechStyle : null;
   const customBio = typeof raw.customBio === 'string' ? raw.customBio.trim().replace(/[\r\n]+/g, ' ').slice(0, 160) : '';
   const role = typeof raw.role === 'string' ? raw.role.trim().replace(/[\r\n]+/g, ' ').slice(0, 80) : '';
   const instructions = typeof raw.instructions === 'string' ? raw.instructions.trim().replace(/[\r\n]+/g, ' ').slice(0, 300) : '';
-  if (!name && persona === 'warm_polite' && !customBio && !role && !instructions) return null;
+  if (!name && persona === 'warm_polite' && !speechStyle && !customBio && !role && !instructions) return null;
   return {
     name,
     persona,
+    ...(speechStyle ? { speechStyle } : {}),
     customBio,
     ...(role ? { role } : {}),
     ...(instructions ? { instructions } : {}),
@@ -488,6 +491,8 @@ function validateObservation(obs) {
   const attachments = sanitizeAttachments(obs.attachments, { allowPdfBinary: true, maxItems: MAX_ATTACHMENTS });
   const preferredTool = normalizePreferredTool(obs.preferredTool);
   const pageQuote = sanitizePageQuote(obs.pageQuote);
+  const speechStyle = obs.speechStyle === 'casual' || obs.speechStyle === 'polite' ? obs.speechStyle : null;
+  const interactiveCount = sanitizeBoundedNonNegativeInt(obs.interactiveCount, 1000);
   const scrollPercent = (typeof obs.scrollPercent === 'number' && Number.isFinite(obs.scrollPercent))
     ? Math.max(0, Math.min(100, Math.round(obs.scrollPercent)))
     : null;
@@ -496,6 +501,8 @@ function validateObservation(obs) {
     goal,
     locale,
     mode,
+    ...(speechStyle ? { speechStyle } : {}),
+    ...(interactiveCount !== null ? { interactiveCount } : {}),
     url: typeof obs.url === 'string' ? obs.url.slice(0, 1024) : '',
     title: typeof obs.title === 'string' ? obs.title.slice(0, 300) : '',
     isRestrictedPage: Boolean(obs.isRestrictedPage),
@@ -651,10 +658,14 @@ function throwReservationError(reservation, duplicateMessage = '이미 처리한
     throw problem(429, reason, info.message, {
       quotaState: info.quotaState,
       reason,
+      usagePeriod: reason === 'weekly_limit' ? 'week' : (reservation.usagePeriod || 'month'),
+      limitingBucket: reason === 'weekly_limit' ? 'week' : (reservation.limitingBucket || 'month'),
       plan,
       isPaid,
       trial,
       resetsAt,
+      ...(reservation.weeklyResetsAt ? { weeklyResetsAt: reservation.weeklyResetsAt } : {}),
+      ...(reservation.monthlyResetsAt ? { monthlyResetsAt: reservation.monthlyResetsAt } : {}),
       weekly: reservation.usage?.weekly || null,
       monthly: reservation.usage?.monthly || null,
       extraCredits,
@@ -748,6 +759,7 @@ export function createHandler(env, send = fetch) {
     } else if (request.method === 'POST') {
       if (/(?:^|\/)v1\/referral\/claim$/.test(pathname)) routeAction = 'referral_claim';
       else if (/(?:^|\/)v1\/referral$/.test(pathname)) routeAction = 'referral';
+      else if (/(?:^|\/)v1\/onboarding\/bonus$/.test(pathname)) routeAction = 'onboarding_bonus';
       else if (/(?:^|\/)v1\/status$/.test(pathname)) routeAction = 'status';
     } else {
       return json({ code: 'invalid', message: 'POST 요청이 필요해요.' }, 405);
@@ -756,8 +768,8 @@ export function createHandler(env, send = fetch) {
     try {
       const user = await db.googleUser(request.headers.get('authorization'));
       const body = request.method === 'POST' ? await readJsonBody(request) : {};
-      const action = routeAction === 'referral_claim'
-        ? 'referral_claim'
+      const action = (routeAction === 'referral_claim' || routeAction === 'onboarding_bonus')
+        ? routeAction
         : (body.action || routeAction);
 
       switch (action) {
@@ -888,6 +900,21 @@ export function createHandler(env, send = fetch) {
             },
             aiReady,
             voiceReady: Boolean(env('YOGI_MODEL_API_KEY')?.trim()),
+          });
+        }
+
+        case 'onboarding_bonus': {
+          const result = await db.rpc('yogi_claim_onboarding_bonus', { p_user_id: user.userId });
+          if (result?.reason === 'first_task_required') {
+            throw problem(409, 'first_task_required', '첫 작업을 마친 뒤에 환영 보너스를 받을 수 있어요.');
+          }
+          const granted = Boolean(result?.granted);
+          const bonusCredits = Number.isFinite(result?.bonusCredits) ? Number(result.bonusCredits) : (granted ? 300 : 0);
+          return json({
+            ok: true,
+            granted,
+            bonusCredits,
+            ...(result?.alreadyClaimed ? { alreadyClaimed: true } : {}),
           });
         }
 
@@ -1582,14 +1609,7 @@ export function createHandler(env, send = fetch) {
               if (costFor(PRESERVED_PRICING.MIN_OUTPUT_TOKENS) > reservation.reservedMicroKrw) {
                 await db.rpc('yogi_rollback_step', { p_user_id: user.userId, p_observation_id: observationId }).catch(() => {});
                 const { plan, isPaid, trial } = resolveReservationAccountState(reservation);
-                throw problem(429, 'monthly_limit', '남은 크레딧으로 이번 검색을 진행하기 어려워요. 추가 요금 없이 멈췄어요.', {
-                  quotaState: 'insufficient_credits',
-                  reason: 'insufficient_credits',
-                  plan,
-                  isPaid,
-                  trial,
-                  topupPacks: getTopupPacksCatalog({ plan, isPaid, trial }, env),
-                });
+                throw buildCreditLimitProblem(reservation, { plan, isPaid, trial, locale }, env);
               }
               let lo = PRESERVED_PRICING.MIN_OUTPUT_TOKENS;
               let hi = searchMaxOutputTokens;
@@ -1730,6 +1750,7 @@ export function createHandler(env, send = fetch) {
                 screenshot,
                 turboMode,
                 availableMicroKrw: reservation.reservedMicroKrw,
+                reservation,
                 signal: request.signal,
               });
               const bounded = await db.rpc('yogi_bound_step', {
@@ -1738,24 +1759,26 @@ export function createHandler(env, send = fetch) {
                 p_bound_micro_krw: counted.boundMicroKrw,
               });
               if (bounded?.allowed !== true) {
+                if (bounded?.reason === 'invalid') {
+                  throw problem(409, 'reservation_invalid', '요청 예약을 확인할 수 없어 다시 시도해 주세요.');
+                }
                 const { plan, isPaid, trial } = resolveReservationAccountState(reservation);
-                throw problem(429, 'monthly_limit', '남은 크레딧으로 이번 단계를 진행하기 어려워요. 추가 요금 없이 멈췄어요.', {
-                  quotaState: 'insufficient_credits',
-                  reason: 'insufficient_credits',
-                  plan,
-                  isPaid,
-                  trial,
-                  topupPacks: getTopupPacksCatalog({ plan, isPaid, trial }, env),
-                });
+                throw buildCreditLimitProblem(
+                  { ...reservation, ...bounded },
+                  { plan, isPaid, trial, locale: observation.locale },
+                  env
+                );
               }
             } catch (err) {
               await rollback();
-              if (err?.status === 429 && (err?.quotaState === 'insufficient_credits' || err?.code === 'monthly_limit')) {
+              if (err?.status === 429 && (err?.quotaState === 'insufficient_credits' || err?.code === 'weekly_limit' || err?.code === 'monthly_limit')) {
                 const { plan, isPaid, trial } = resolveReservationAccountState(reservation);
                 if (!err.plan) err.plan = plan;
                 if (err.isPaid === undefined) err.isPaid = isPaid;
                 if (err.trial === undefined) err.trial = trial;
-                if (!err.reason) err.reason = 'insufficient_credits';
+                if (!err.reason) err.reason = err.code || (reservation.limitingBucket === 'week' ? 'weekly_limit' : 'monthly_limit');
+                if (!err.usagePeriod) err.usagePeriod = reservation.usagePeriod || (err.code === 'weekly_limit' ? 'week' : 'month');
+                if (!err.resetsAt) err.resetsAt = err.code === 'weekly_limit' ? (reservation.weeklyResetsAt || reservation.resetsAt || null) : (reservation.monthlyResetsAt || reservation.resetsAt || null);
                 if (!err.quotaState) err.quotaState = 'insufficient_credits';
                 if (!Array.isArray(err.topupPacks)) err.topupPacks = getTopupPacksCatalog({ plan, isPaid, trial }, env);
               }
@@ -1803,10 +1826,14 @@ export function createHandler(env, send = fetch) {
         if (err.error) out.error = err.error;
         if (err.quotaState) out.quotaState = err.quotaState;
         if (err.reason) out.reason = err.reason;
+        if (err.usagePeriod) out.usagePeriod = err.usagePeriod;
+        if (err.limitingBucket) out.limitingBucket = err.limitingBucket;
         if (err.plan) out.plan = err.plan;
         if (err.isPaid !== undefined) out.isPaid = Boolean(err.isPaid);
         if (err.trial !== undefined) out.trial = Boolean(err.trial);
         if (err.resetsAt !== undefined) out.resetsAt = err.resetsAt;
+        if (err.weeklyResetsAt !== undefined) out.weeklyResetsAt = err.weeklyResetsAt;
+        if (err.monthlyResetsAt !== undefined) out.monthlyResetsAt = err.monthlyResetsAt;
         if (err.weekly !== undefined) out.weekly = err.weekly;
         if (err.monthly !== undefined) out.monthly = err.monthly;
         if (err.extraCredits !== undefined) out.extraCredits = err.extraCredits;

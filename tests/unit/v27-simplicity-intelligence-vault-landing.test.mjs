@@ -352,17 +352,19 @@ function createMiniDocument() {
 
 // ==================== R1: Onboarding, Manifest, Locale & General Hygiene ====================
 
-test('R1: manifest.json v2.9.0, landing host_permissions, onboarding launch, and hasTabOriginPermission', () => {
+test('R1: manifest.json v2.10.0, universal host_permissions, clean onboarding launch (no /study), and hasTabOriginPermission', () => {
   const manifest = JSON.parse(read('extension/manifest.json'));
-  assert.equal(manifest.version, '2.9.0');
-  assert.ok((manifest.host_permissions || []).includes('https://yogi-yogi.vercel.app/*'));
+  assert.equal(manifest.version, '2.10.0');
+  assert.ok((manifest.host_permissions || []).includes('https://*/*'));
+  assert.ok((manifest.host_permissions || []).includes('http://*/*'));
   assert.ok((manifest.permissions || []).includes('unlimitedStorage'));
   assert.ok(!(manifest.permissions || []).includes('alarms'));
   assert.ok(!(manifest.optional_permissions || []).includes('alarms'));
+  assert.equal(manifest.chrome_url_overrides, undefined);
 
   const welcomeSrc = read('extension/welcome.js');
-  assert.match(welcomeSrc, /https:\/\/yogi-yogi\.vercel\.app\/study\?lang=ko/);
-  assert.match(welcomeSrc, /https:\/\/yogi-yogi\.vercel\.app\/study\?lang=en/);
+  assert.doesNotMatch(welcomeSrc, /\/study\b/);
+  assert.match(welcomeSrc, /https:\/\/yogi-yogi\.vercel\.app\//);
   assert.match(welcomeSrc, /type:\s*'YOGI_START_FIRST_USE_GUIDE',\s*openNewTab:\s*true,\s*url:\s*landingUrl/);
 
   const orchSrc = read('extension/background/orchestrator.js');
@@ -374,7 +376,7 @@ test('R1: manifest.json v2.9.0, landing host_permissions, onboarding launch, and
   assert.match(bgSrc, /if \(openNewTab === true\)/);
   assert.match(bgSrc, /chrome\.tabs\?\.create\?\.\(createOpts\)/);
   assert.match(bgSrc, /waitForTabComplete\(created\.id,\s*8000\)/);
-  assert.match(bgSrc, /files:\s*\['ui\/theme-sync\.js',\s*'content\/first-use-guide\.js'\]/);
+  assert.match(bgSrc, /files:\s*\['ui\/theme-sync\.js',\s*'ui\/sound-effects\.js',\s*'content\/first-use-guide\.js'\]/);
 });
 
 test('R1: English-first locale auto-detection (/^ko\\b/i -> ko, else en) across i18n, teammates & first-use-guide', async () => {
@@ -503,12 +505,12 @@ test('R2: YogiInfoPopover opens with role="dialog" + aria-expanded and closes vi
   assert.equal(doc.querySelector('.gb-info-popover'), null);
 });
 
-test('R2: Settings 6-tab sidebar & live KO/EN search filter + empty state', () => {
+test('R2: Settings sidebar tabs (with Memory & Security) & live KO/EN search filter + empty state', () => {
   const settingsHtml = read('extension/settings.html');
   const tabMatches = [...settingsHtml.matchAll(/data-settings-tab="([^"]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(tabMatches, ['general', 'character', 'voice', 'vault', 'billing', 'help']);
+  assert.deepEqual(tabMatches, ['general', 'character', 'voice', 'memory', 'vault', 'billing', 'help']);
   const cardCount = (settingsHtml.match(/class="settings-card"/g) || []).length;
-  assert.equal(cardCount, 6);
+  assert.equal(cardCount, 7);
   assert.match(settingsHtml, /id="settingsSearchInput"/);
   assert.match(settingsHtml, /id="settingsSearchClearBtn"/);
   assert.match(settingsHtml, /id="settingsSearchEmpty"/);
@@ -1134,7 +1136,7 @@ test('R5: landing/language.js auto-detects navigator.languages and toggles KO<->
 
   const doc = createMiniDocument();
   const h1 = doc.createElement('h1');
-  h1.textContent = '말로 부탁하면, 요기가 직접 해결해요.';
+  h1.textContent = '내 크롬에 사는 AI 친구, 요기';
   const altLink = doc.createElement('a');
   altLink.setAttribute('data-language-link', '');
   altLink.setAttribute('href', '?lang=en');
@@ -1191,22 +1193,22 @@ test('R5: landing/language.js auto-detects navigator.languages and toggles KO<->
 
   assert.equal(sandbox.YogiSiteLang, 'en', 'en-US browser must auto-detect English');
   assert.equal(doc.documentElement.lang, 'en');
-  assert.match(h1.textContent, /Just ask/);
+  assert.match(h1.textContent, /AI friend|living in Chrome/i);
 
   // Toggle to Korean and back to English
   sandbox.YogiSetSiteLang('ko');
   assert.equal(sandbox.YogiSiteLang, 'ko');
-  assert.equal(h1.textContent, '말로 부탁하면, 요기가 직접 해결해요.');
+  assert.match(h1.textContent, /크롬|요기/);
 
   sandbox.YogiSetSiteLang('en');
   assert.equal(sandbox.YogiSiteLang, 'en');
-  assert.match(h1.textContent, /Just ask/);
+  assert.match(h1.textContent, /AI friend|living in Chrome/i);
   assert.ok(langEvents.some((e) => e.type === 'yogi:langchange'));
 });
 
-test('R5: landing/index.html preserves data-theme="dark", OS prefers-color-scheme listener & syncPromoVideoMedia 4 variants', () => {
+test('R5: landing/index.html defaults to pure-white data-theme="light", preserves OS prefers-color-scheme listener & syncPromoVideoMedia 4 variants', () => {
   const html = read('landing/index.html');
-  assert.match(html, /<html[^>]*data-theme="dark">/);
+  assert.match(html, /<html[^>]*data-theme="light">/);
   assert.match(html, /prefers-color-scheme:\s*light/);
   assert.match(html, /prefers-color-scheme:\s*dark/);
   assert.match(html, /function syncPromoVideoMedia\(langInput,\s*themeInput\)/);

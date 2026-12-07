@@ -4,11 +4,20 @@ import { problem } from '../_shared/supabase.mjs';
 import {
   PRESERVED_PRICING,
   actualCostMicro,
+  buildCreditLimitProblem,
   pricingSchedule,
   reserveCostMicro,
   trimEnv,
 } from './billing.mjs';
-import { AGENT_TOOLS, TOOL_NAMES, buildAgentInstructions, normalizePreferredTool } from './tools.mjs';
+import {
+  AGENT_TOOLS,
+  TOOL_NAMES,
+  buildDynamicTurnContext,
+  buildStaticAgentInstructions,
+  getToolsForBucket,
+  normalizePreferredTool,
+  resolveToolsetBucket,
+} from './tools.mjs';
 
 const MAX_RESPONSE_BYTES = 256 * 1024;
 const MAX_IMAGE_RESPONSE_BYTES = 12 * 1024 * 1024;
@@ -117,20 +126,82 @@ function sleepAbortable(ms, signal) {
   });
 }
 
+function countAriaInteractiveRefs(ariaTree) {
+  if (typeof ariaTree !== 'string' || !ariaTree) return 0;
+  const matches = ariaTree.match(/\[ref=[a-z0-9_]+\]/gi);
+  return matches ? matches.length : 0;
+}
+
 export function resolveVisionDetail(observation) {
   const raw = observation?.screenshotDetail;
   if (raw === 'high' || raw === 'low' || raw === 'auto') return raw;
+  const interactiveCount = Number.isFinite(observation?.interactiveCount)
+    ? observation.interactiveCount
+    : (countAriaInteractiveRefs(observation?.ariaTree) || (observation?.elements?.length || 0));
   if (
     observation?.recoveryHint ||
     observation?.loopWarning ||
     observation?.hasCanvas ||
     Boolean(observation?.activeModal) ||
     Number(observation?.viewportElementCount) > 30 ||
-    (observation?.elements?.length || 0) < 4
+    interactiveCount < 4
   ) {
-    return 'high';
+    return 'auto';
   }
-  return 'auto';
+  return 'low';
+}
+
+const COMPLEX_GOAL_RE = /(?:비교|정리해|요약해|표로|분석|예약|결제|송금|보고서|엑셀|워드|차트|그래프|그려|compare|analyz|summariz|table|report|book|checkout|excel|chart|canvas|draw|sketch)/i;
+
+export function resolveStepModel(env, config, observation, { turboMode = false } = {}) {
+  const flagship = config?.model || PRESERVED_PRICING.DEFAULT_MODEL;
+  const fastCandidate = config?.fastModel || (typeof env === 'function' ? trimEnv(env, 'OPENAI_FAST_MODEL') : '');
+  if (!fastCandidate || fastCandidate === flagship) return flagship;
+  if (typeof env !== 'function' || !pricingSchedule(env, fastCandidate)) return flagship;
+
+  const stepNumber = observation?.stepNumber;
+  const isFirstStep =
+    stepNumber === 1 ||
+    (
+      !(Number.isInteger(stepNumber) && stepNumber > 1) &&
+      (!Array.isArray(observation?.stepHistory) || observation.stepHistory.length === 0)
+    );
+  const lastStep = Array.isArray(observation?.stepHistory) && observation.stepHistory.length > 0
+    ? observation.stepHistory[observation.stepHistory.length - 1]
+    : null;
+  const prevFailed = Boolean(
+    observation?.recoveryHint ||
+    observation?.loopWarning ||
+    lastStep?.outcome === 'error' ||
+    lastStep?.outcome === 'no_change' ||
+    lastStep?.outcome === 'blocked_loop'
+  );
+  const hasAttachments = Array.isArray(observation?.attachments) && observation.attachments.length > 0;
+  const isMultiTab = Array.isArray(observation?.openTabs) && observation.openTabs.length > 3;
+  const complexFirstGoal = isFirstStep && typeof observation?.goal === 'string' && COMPLEX_GOAL_RE.test(observation.goal);
+
+  if (
+    isFirstStep ||
+    complexFirstGoal ||
+    prevFailed ||
+    Boolean(observation?.hasCanvas) ||
+    Boolean(observation?.activeModal) ||
+    hasAttachments ||
+    isMultiTab ||
+    Boolean(turboMode && observation?.needsDeepReasoning)
+  ) {
+    return flagship;
+  }
+  return fastCandidate;
+}
+
+export function buildPromptCacheKey(locale = 'ko', mode = 'auto', toolsetBucket = 'browser_full', { turboMode = false } = {}) {
+  const safeLocale = locale === 'en' ? 'en' : 'ko';
+  const safeMode = ['auto', 'ask', 'guide'].includes(mode) ? mode : 'auto';
+  const safeBucket = ['guide', 'browser_core', 'browser_full'].includes(toolsetBucket) ? toolsetBucket : 'browser_full';
+  return turboMode
+    ? `yogi-agent-v210:${safeLocale}:${safeMode}:${safeBucket}:turbo`
+    : `yogi-agent-v210:${safeLocale}:${safeMode}:${safeBucket}`;
 }
 
 export function resolveReasoningEffort(observation) {
@@ -141,13 +212,16 @@ export function resolveReasoningEffort(observation) {
       !(Number.isInteger(stepNumber) && stepNumber > 1) &&
       (!Array.isArray(observation?.stepHistory) || observation.stepHistory.length === 0)
     );
+  const interactiveCount = Number.isFinite(observation?.interactiveCount)
+    ? observation.interactiveCount
+    : (countAriaInteractiveRefs(observation?.ariaTree) || (observation?.elements?.length || 0));
   const needsEscalation = Boolean(
     isFirstStep ||
     observation?.recoveryHint ||
     observation?.loopWarning ||
     observation?.hasCanvas ||
     observation?.activeModal ||
-    (observation?.elements?.length || 0) < 4
+    interactiveCount < 4
   );
   return needsEscalation ? 'medium' : 'low';
 }
@@ -174,7 +248,8 @@ export function estimateInputTokensLocal(basePayload) {
         // 480 only when detail === 'low', and 2200 when detail is 'auto' or 'high'.
         imageTokens += (p.detail === 'low' ? 480 : 2200);
       } else if (p.type === 'input_file') {
-        fileTokens += 4000;
+        const b64Len = typeof p.file_data === 'string' ? p.file_data.length : 0;
+        fileTokens += Math.max(4000, Math.ceil(b64Len / 6));
         if (p.filename) textInput.push({ type: 'input_file_ref', filename: p.filename });
       } else {
         textInput.push(p);
@@ -447,9 +522,50 @@ export function sanitizeObservation(observation) {
   return out;
 }
 
-function buildResponsesInput(observation, screenshot, config, { turboMode = false } = {}) {
+function formatElementsAsSlimAria(elements) {
+  if (!Array.isArray(elements) || elements.length === 0) return '';
+  const lines = [];
+  for (const el of elements.slice(0, 80)) {
+    if (!el || typeof el !== 'object') continue;
+    const ref = typeof el.ref === 'string' && el.ref.trim() ? el.ref.trim() : '';
+    const role = typeof el.role === 'string' && el.role.trim() ? el.role.trim() : (el.tag || 'control');
+    const name = typeof el.label === 'string'
+      ? el.label.trim().slice(0, 80)
+      : (typeof el.name === 'string' ? el.name.trim().slice(0, 80) : '');
+    const attrs = [];
+    if (ref) attrs.push(`[ref=${ref}]`);
+    if (typeof el.value === 'string' && el.value.trim()) attrs.push(`value="${el.value.trim().slice(0, 40)}"`);
+    if (typeof el.href === 'string' && el.href.trim()) attrs.push(`href=${el.href.trim().slice(0, 90)}`);
+    if (el.newTab) attrs.push('[newTab]');
+    if (el.checked) attrs.push('[checked]');
+    if (el.expanded) attrs.push('[expanded]');
+    if (el.disabled) attrs.push('[disabled]');
+    if (el.selected) attrs.push('[selected]');
+    if (el.required) attrs.push('[required]');
+    const labelPart = name ? ` "${name}"` : '';
+    lines.push(`- ${role}${labelPart}${attrs.length ? ' ' + attrs.join(' ') : ''}`);
+  }
+  return lines.join('\n').slice(0, 6500);
+}
+
+function stripEffectHintsFromText(raw) {
+  if (typeof raw !== 'string') return raw;
+  return raw.replace(/\s*\[effect=[a-z_]+\]/gi, '');
+}
+
+export function buildResponsesInput(observation, screenshot, config, { turboMode = false, env = null } = {}) {
   const safeObs = sanitizeObservation(observation);
   const effectiveTurbo = Boolean(turboMode || safeObs?.turboMode);
+  const locale = safeObs?.locale === 'en' ? 'en' : 'ko';
+  const mode = ['auto', 'ask', 'guide'].includes(safeObs?.mode) ? safeObs.mode : 'auto';
+  const toolsetBucket = resolveToolsetBucket({
+    mode,
+    preferredTool: safeObs?.preferredTool || null,
+    hasCanvas: Boolean(safeObs?.hasCanvas),
+    attachments: safeObs?.attachments || null,
+    goal: safeObs?.goal || '',
+  });
+  const effectiveModel = resolveStepModel(env, config, safeObs, { turboMode: effectiveTurbo });
 
   const priorTurns = [];
   if (Array.isArray(safeObs?.conversationHistory) && safeObs.conversationHistory.length > 0) {
@@ -470,6 +586,21 @@ function buildResponsesInput(observation, screenshot, config, { turboMode = fals
   const sanitizedAttachments = Array.isArray(safeObs?.attachments) ? safeObs.attachments : [];
   if (obsForPayload && typeof obsForPayload === 'object' && !Array.isArray(obsForPayload)) {
     delete obsForPayload.conversationHistory;
+    // v2.10: Never serialize redundant 140-object elements array or synthetic effectHint guesses
+    if (!obsForPayload.ariaTree && Array.isArray(obsForPayload.elements) && obsForPayload.elements.length > 0) {
+      const fallbackAria = formatElementsAsSlimAria(obsForPayload.elements);
+      if (fallbackAria) obsForPayload.ariaTree = fallbackAria;
+    }
+    delete obsForPayload.elements;
+    if (typeof obsForPayload.ariaTree === 'string') {
+      obsForPayload.ariaTree = stripEffectHintsFromText(obsForPayload.ariaTree).slice(0, 6500);
+    }
+    if (obsForPayload.siteMemory && typeof obsForPayload.siteMemory === 'object' && Array.isArray(obsForPayload.siteMemory.landmarks)) {
+      obsForPayload.siteMemory = {
+        ...obsForPayload.siteMemory,
+        landmarks: obsForPayload.siteMemory.landmarks.map(({ effectHint: _drop, ...rest }) => rest),
+      };
+    }
     if (sanitizedAttachments.length > 0) {
       obsForPayload.attachments = sanitizedAttachments.map((a) => ({
         ...(a.id ? { id: a.id } : {}),
@@ -482,6 +613,17 @@ function buildResponsesInput(observation, screenshot, config, { turboMode = fals
   }
 
   const content = [{ type: 'input_text', text: JSON.stringify(obsForPayload) }];
+
+  const dynamicContext = buildDynamicTurnContext({
+    locale,
+    character: safeObs?.character || null,
+    speechStyle: safeObs?.speechStyle || safeObs?.character?.speechStyle || null,
+    preferredTool: safeObs?.preferredTool || null,
+    siteMemory: obsForPayload?.siteMemory || null,
+  });
+  if (dynamicContext) {
+    content.push({ type: 'input_text', text: dynamicContext });
+  }
 
   if (safeObs?.pageQuote) {
     content.push({ type: 'input_text', text: formatPageQuoteBlock(safeObs.pageQuote) });
@@ -535,19 +677,19 @@ function buildResponsesInput(observation, screenshot, config, { turboMode = fals
   }
 
   return {
-    model: config.model,
-    instructions: buildAgentInstructions(safeObs.locale, safeObs.mode, safeObs.character || null, {
+    model: effectiveModel,
+    instructions: buildStaticAgentInstructions(locale, mode, toolsetBucket, {
       turboMode: effectiveTurbo,
-      preferredTool: safeObs?.preferredTool || null,
     }),
+    prompt_cache_key: buildPromptCacheKey(locale, mode, toolsetBucket, { turboMode: effectiveTurbo }),
     input: [...priorTurns, { role: 'user', content }],
-    tools: AGENT_TOOLS,
+    tools: getToolsForBucket(toolsetBucket),
     tool_choice: 'required',
     parallel_tool_calls: false,
   };
 }
 
-async function postOpenAI(send, url, apiKey, payload, { signal, counting = false, billing }) {
+async function postOpenAI(send, url, apiKey, payload, { signal, counting = false, billing, defer400Rollback = false }) {
   const options = {
     method: 'POST',
     redirect: 'error',
@@ -603,7 +745,7 @@ async function postOpenAI(send, url, apiKey, payload, { signal, counting = false
 
     if (billing) {
       if (detail?.usage) await billing.settle(detail.usage);
-      else if (rejectedWithoutOutput || (res.status >= 500 && !detail?.output?.length)) {
+      else if ((rejectedWithoutOutput && !(defer400Rollback && res.status === 400)) || (res.status >= 500 && !detail?.output?.length)) {
         await billing.rollback();
       }
     }
@@ -614,31 +756,34 @@ async function postOpenAI(send, url, apiKey, payload, { signal, counting = false
   }
 }
 
-export async function countAndBoundStep({ env, send, config, observation, screenshot, turboMode = false, availableMicroKrw, signal }) {
-  const basePayload = buildResponsesInput(observation, screenshot, config, { turboMode });
-  const minCost = reserveCostMicro(env, config.model, 1, PRESERVED_PRICING.MIN_OUTPUT_TOKENS);
+export async function countAndBoundStep({ env, send, config, observation, screenshot, turboMode = false, availableMicroKrw, reservation = null, signal }) {
+  const basePayload = buildResponsesInput(observation, screenshot, config, { turboMode, env });
+  const effectiveModel = basePayload.model || config.model;
+  const minCost = reserveCostMicro(env, effectiveModel, 1, PRESERVED_PRICING.MIN_OUTPUT_TOKENS);
   if (minCost > availableMicroKrw) {
-    throw problem(429, 'monthly_limit', '남은 크레딧으로 이번 단계를 진행하기 어려워요. 추가 요금 없이 멈췄어요.', {
-      quotaState: 'insufficient_credits',
-    });
+    throw buildCreditLimitProblem(reservation, { locale: observation?.locale }, env);
   }
 
-  const schedule = pricingSchedule(env, config.model);
+  const schedule = pricingSchedule(env, effectiveModel);
   if (!schedule) {
     throw problem(503, 'setup', 'AI 모델의 크레딧 단가 설정을 확인해 주세요.');
   }
 
+  const hasBinaryInputFile = Array.isArray(basePayload?.input) && basePayload.input.some(
+    (msg) => Array.isArray(msg?.content) && msg.content.some((p) => p?.type === 'input_file')
+  );
   const estimatedInputTokens = estimateInputTokensLocal(basePayload);
   const estimatedUpperCost = reserveCostMicro(
     env,
-    config.model,
+    effectiveModel,
     Math.min(schedule.context, estimatedInputTokens),
     PRESERVED_PRICING.MAX_OUTPUT_TOKENS
   );
 
-  if (estimatedUpperCost <= availableMicroKrw && estimatedInputTokens <= schedule.context) {
+  if (!hasBinaryInputFile && estimatedUpperCost <= availableMicroKrw && estimatedInputTokens <= schedule.context) {
     return {
       basePayload,
+      effectiveModel,
       boundMicroKrw: estimatedUpperCost,
       maxOutputTokens: PRESERVED_PRICING.MAX_OUTPUT_TOKENS,
       inputTokens: estimatedInputTokens,
@@ -672,11 +817,9 @@ export async function countAndBoundStep({ env, send, config, observation, screen
     throw problem(502, 'network', '이번 단계의 사용량을 확인하지 못했어요.');
   }
 
-  const costFor = (outTokens) => reserveCostMicro(env, config.model, inputTokens, outTokens);
+  const costFor = (outTokens) => reserveCostMicro(env, effectiveModel, inputTokens, outTokens);
   if (costFor(PRESERVED_PRICING.MIN_OUTPUT_TOKENS) > availableMicroKrw) {
-    throw problem(429, 'monthly_limit', '남은 크레딧으로 이번 단계를 진행하기 어려워요. 추가 요금 없이 멈췄어요.', {
-      quotaState: 'insufficient_credits',
-    });
+    throw buildCreditLimitProblem(reservation, { locale: observation?.locale }, env);
   }
 
   let lo = PRESERVED_PRICING.MIN_OUTPUT_TOKENS;
@@ -689,6 +832,7 @@ export async function countAndBoundStep({ env, send, config, observation, screen
 
   return {
     basePayload,
+    effectiveModel,
     boundMicroKrw: costFor(lo),
     maxOutputTokens: lo,
     inputTokens,
@@ -745,17 +889,19 @@ export function extractToolAction(reply) {
 }
 
 export async function runAgentStep({ env, send, config, observation, screenshot, turboMode = false, counted, billing, signal }) {
-  const basePayload = counted?.basePayload || buildResponsesInput(observation, screenshot, config, { turboMode });
+  const basePayload = counted?.basePayload || buildResponsesInput(observation, screenshot, config, { turboMode, env });
+  const effectiveModel = counted?.effectiveModel || basePayload.model || config.model;
   const maxOutputTokens = counted?.maxOutputTokens || PRESERVED_PRICING.MAX_OUTPUT_TOKENS;
   const requestBody = {
     ...basePayload,
+    model: effectiveModel,
     max_output_tokens: maxOutputTokens,
     service_tier: 'default',
     store: false,
     stream: false,
   };
 
-  if (REASONING_MODEL_RE.test(config.model)) {
+  if (REASONING_MODEL_RE.test(effectiveModel)) {
     requestBody.reasoning = { effort: resolveReasoningEffort(observation) };
   }
 
@@ -767,6 +913,7 @@ export async function runAgentStep({ env, send, config, observation, screenshot,
     {
       signal: AbortSignal.any([signal, AbortSignal.timeout(60_000)]),
       billing,
+      defer400Rollback: Boolean(requestBody.reasoning),
     }
   );
 
@@ -802,7 +949,7 @@ export async function runAgentStep({ env, send, config, observation, screenshot,
   }
 
   if (billing && reply?.usage) {
-    const cost = actualCostMicro(env, config.model, reply.usage);
+    const cost = actualCostMicro(env, effectiveModel, reply.usage);
     await billing.settle(reply.usage, cost);
   }
 
@@ -847,14 +994,10 @@ function normalizeSearchContextSize(raw) {
   return raw === 'medium' || raw === 'high' ? raw : 'low';
 }
 
-function webSearchInstructions(locale = 'ko', { hasPageQuote = false } = {}) {
-  const base = locale !== 'en'
-    ? '최신 웹 검색 결과와 대화 맥락·첨부 자료를 바탕으로 핵심 사실과 정확한 공식 URL을 간결한 한국어로 정리해 주세요.'
-    : 'Using live web search results along with prior conversation context and attached materials, concisely summarize the key facts and exact official URLs in English.';
-  if (!hasPageQuote) return base;
+function webSearchInstructions(locale = 'ko') {
   return locale !== 'en'
-    ? `${base} 사용자가 웹페이지에서 드래그해 인용한 텍스트가 포함되어 있으므로 그 인용 내용을 직접 반영해 답변하세요.`
-    : `${base} Directly address the user-highlighted webpage quote included in the input.`;
+    ? '최신 웹 검색 결과와 대화 맥락·첨부 자료·인용 텍스트를 바탕으로 핵심 사실과 정확한 공식 URL을 친근하고 간결한 한국어로 정리해 주세요.'
+    : 'Using live web search results along with prior conversation context, attached materials, and any highlighted quote, concisely summarize the key facts and exact official URLs in warm, plain English.';
 }
 
 export function buildWebSearchInput({
@@ -950,10 +1093,8 @@ export async function runWebSearch({
   const searchConfig = { ...config, model: effectiveModel };
   const normalizedContextSize = normalizeSearchContextSize(searchContextSize);
   const cleanPageQuote = sanitizePageQuote(pageQuote);
-  const instructions = webSearchInstructions(locale, {
-    hasPageQuote: Boolean(cleanPageQuote),
-    preferredTool: normalizePreferredTool(preferredTool),
-  });
+  const safeLocale = locale === 'en' ? 'en' : 'ko';
+  const instructions = webSearchInstructions(safeLocale);
   const searchInput = buildWebSearchInput({
     query,
     conversationHistory,
@@ -969,6 +1110,7 @@ export async function runWebSearch({
     const payload = {
       model: searchConfig.model,
       instructions,
+      prompt_cache_key: `yogi-search-v210:${safeLocale}`,
       input: searchInput,
       tools: [tool],
       max_output_tokens: Math.min(Math.max(1, Math.floor(maxOutputTokens)), PRESERVED_PRICING.MAX_OUTPUT_TOKENS),

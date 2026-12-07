@@ -100,10 +100,13 @@
           </button>
           <button type="button" class="sp-avatar-btn" id="spAvatarBtn" title="Character Studio" aria-label="Character Studio"></button>
           <span class="pk-live-dot sp-presence-dot" id="spPresenceDot" data-live="false" aria-hidden="true"></span>
-          <span class="sp-title" id="spBrandTitle" data-i18n="brand">요기</span>
+          <div class="sp-brand-copy">
+            <span class="sp-title" id="spBrandTitle" data-i18n="brand">요기</span>
+            <span class="sp-live-subline" id="spLiveSubline" hidden></span>
+          </div>
         </div>
         <div class="sp-actions">
-          <button type="button" class="sp-plan-pill" id="spPlanBtn" title="Plan" hidden></button>
+          <button type="button" class="sp-plan-pill" id="spPlanBtn" title="Plan" hidden aria-hidden="true"></button>
           <button type="button" class="gb-icon-btn" id="spHistoryBtn" title="History" aria-label="History">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/></svg>
           </button>
@@ -181,13 +184,17 @@
         </div>
       </div>
 
-      <!-- Live Voice Bar with Mic Energy Meter & Mute Toggle -->
-      <div class="yogi-voice-bar" id="spVoiceBar" hidden>
-        <div style="display:flex;align-items:center;gap:10px;min-width:0;flex:1">
+      <!-- Onboarding Welcome Bonus Toast -->
+      <div class="sp-onboarding-toast gb-enter" id="spOnboardingToast" role="status" aria-live="polite" hidden></div>
+
+      <!-- Live Voice Bar with Mic Energy Meter, Minimize/Expand & Mute Toggle -->
+      <div class="yogi-voice-bar sp-voice-bar" id="spVoiceBar" data-minimized="false" hidden>
+        <div class="sp-voice-bar-left">
           <span class="yogi-waveform" id="spVoiceWave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
-          <span id="spVoiceBarText" style="font-size:12.5px;color:var(--gb-ink-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span>
+          <span id="spVoiceBarText" class="sp-voice-bar-text"></span>
         </div>
-        <div style="display:flex;align-items:center;gap:6px;flex:none">
+        <div class="sp-voice-bar-actions">
+          <button type="button" class="gb-btn gb-btn-sm gb-btn-ghost sp-voice-min-btn" id="spVoiceMinimizeBtn" aria-label="음성 배너 접기">접기</button>
           <button type="button" class="gb-btn gb-btn-sm gb-btn-secondary" id="spMuteVoiceBtn" data-i18n="voiceMute">음소거</button>
           <button type="button" class="gb-btn gb-btn-sm gb-btn-danger" id="spStopVoiceBtn" data-i18n="voiceStop">음성 종료</button>
         </div>
@@ -305,11 +312,11 @@
           </button>
           <input type="file" id="spFileInput" multiple accept="image/*,.pdf,.docx,.txt,.md,.csv,.json,.html,.js,.ts,.py,.css,.xml" hidden>
           <textarea id="spInput" rows="1" autocomplete="off"></textarea>
-          <button type="button" class="yogi-pill-mic" id="spVoiceBtn" aria-label="Voice">
+          <button type="button" class="yogi-pill-mic" id="spVoiceBtn" aria-label="Voice" hidden aria-hidden="true">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>
           </button>
-          <button type="submit" class="yogi-send-btn" id="spSendBtn" aria-label="Send">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+          <button type="submit" class="yogi-send-btn" id="spSendBtn" data-mode="voice" aria-label="실시간 음성 시작">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4"/></svg>
           </button>
         </div>
       </form>
@@ -406,6 +413,7 @@
   <script src="ui/markdown.js"></script>
   <script src="ui/theme-sync.js"></script>
   <script src="ui/info-popover.js"></script>
+  <script src="ui/sound-effects.js"></script>
   <script src="content/confetti.js"></script>
   <script src="content/pet-renderer.js"></script>
   <script src="ui/paywall.js"></script>

@@ -994,7 +994,7 @@ test('v2.5 Side Panel Live Voice non-flicker: micLevel/interim transcript update
       },
     });
   }
-  const firstLiveCard = timelineEl.querySelector('.yogi-step-live');
+  const firstLiveCard = timelineEl.querySelector('.sp-tier-a, .sp-tier-b, .yogi-step-live');
   assert.ok(firstLiveCard);
   assert.match(firstLiveCard.className, /\bgb-enter\b/, 'First mount of live task card should animate with .gb-enter');
 
@@ -1014,7 +1014,7 @@ test('v2.5 Side Panel Live Voice non-flicker: micLevel/interim transcript update
       },
     });
   }
-  const updatedLiveCard = timelineEl.querySelector('.yogi-step-live');
+  const updatedLiveCard = timelineEl.querySelector('.sp-tier-a, .sp-tier-b, .yogi-step-live');
   assert.ok(updatedLiveCard);
   assert.doesNotMatch(updatedLiveCard.className, /\bgb-enter\b/, 'Mounted live card for same taskId must suppress .gb-enter');
   assert.equal(updatedLiveCard.dataset.noReenter, 'true');

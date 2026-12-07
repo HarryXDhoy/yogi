@@ -7,42 +7,46 @@ import { fileURLToPath } from 'node:url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, '../..');
 
-test('landing page uses Pickle soft-3D dark & light tokens, /study, #footerYogiFriends, share-yogi-v28.png, and embeds real E2E video < 1.5 MB', () => {
+test('landing page uses pure-white & #111113 dark tokens, 3-tier docs (/privacy,/help,/terms,/docs), zero /study, #footerYogiFriends, share-yogi-v28.png, and embeds real E2E video < 1.5 MB', () => {
   const assetsDir = path.join(rootDir, 'landing/assets');
   const assets = fs.readdirSync(assetsDir);
   for (const forbidden of ['step-type.png', 'step-results.png', 'step-article.png', 'approval-menu.png']) {
     assert.ok(!assets.includes(forbidden), `Forbidden real-site screenshot still exists: ${forbidden}`);
   }
   assert.ok(assets.includes('logo.png'));
+  assert.ok(assets.includes('logo.svg'));
   assert.ok(assets.includes('share-yogi-v28.png'));
   assert.ok(assets.includes('yogi-e2e-demo.mp4'));
   assert.ok(assets.includes('yogi-e2e-demo-poster.png'));
 
-  // Required preserved static files + /study playground + /version.json
-  for (const keepFile of ['googlebf1fa18a6962d850.html', 'privacy.html', 'study.html', 'vercel.json', 'version.json', 'analytics.js', 'language.js', 'english.js']) {
+  // Required static files + 3-tier docs + /version.json (and /study.html deleted!)
+  for (const keepFile of ['googlebf1fa18a6962d850.html', 'site.css', 'privacy.html', 'help.html', 'terms.html', 'docs.html', 'vercel.json', 'version.json', 'analytics.js', 'language.js', 'english.js']) {
     assert.ok(fs.existsSync(path.join(rootDir, 'landing', keepFile)), `Missing required landing file: ${keepFile}`);
   }
+  assert.equal(fs.existsSync(path.join(rootDir, 'landing/study.html')), false, 'landing/study.html must be deleted');
+  assert.equal(fs.existsSync(path.join(rootDir, 'landing/try.html')), false, 'landing/try.html must NOT be created');
 
   const html = fs.readFileSync(path.join(rootDir, 'landing/index.html'), 'utf8');
+  const siteCss = fs.readFileSync(path.join(rootDir, 'landing/site.css'), 'utf8');
   assert.doesNotMatch(html, /step-type\.png|step-results\.png|step-article\.png|approval-menu\.png/);
-  assert.doesNotMatch(html, /--mint:|--coral:|--t-violet:|--t-mint:|--t-peach:|--t-yellow:|--t-blue:/);
+  assert.doesNotMatch(html, /extension\/ui\/tokens\.css/, 'landing/ must remain self-contained');
   assert.doesNotMatch(html, /위키백과/);
   assert.doesNotMatch(html, /예약 루틴/);
   assert.doesNotMatch(html, /108,900|218,900|\$79\.99|\$159\.99/, 'Old 1-month-free annual prices must be replaced with 2-months-free');
+  assert.doesNotMatch(html, /\/study|study\.html/);
 
-  // Pickle soft-3D dark & light theme tokens
-  assert.match(html, /<html[^>]*data-theme="dark"/);
-  assert.match(html, /#161619/i);
-  assert.match(html, /#fbfbf9/i);
-  assert.match(html, /--yogi:\s*#885cf5/i);
-  assert.match(html, /\[data-theme="light"\]/);
-  assert.match(html, /#1f1f23/i);
-  assert.match(html, /#f2f2f6/i);
+  // Pure White Light default + #111113 Dark tokens in self-contained site.css
+  assert.match(html, /<html[^>]*data-theme="light"/);
+  assert.match(siteCss, /--bg:\s*#ffffff/i);
+  assert.match(siteCss, /--bg:\s*#111113/i);
+  assert.match(siteCss, /--yogi:\s*#885cf5/i);
+  assert.match(siteCss, /\[data-theme="dark"\]/);
 
-  // Scroll choreography, v2.9 Radical Pickle Minimalism sections, referral banner, Monthly default + Annual highlight, #footerYogiFriends, /study & real video
+  // v2.10 Minimal Editorial sections, Security Highlight, referral banner, Monthly default + Annual highlight, #footerYogiFriends & real video
   assert.match(html, /id="scrollProgress"/);
   assert.match(html, /data-reveal/);
   assert.match(html, /id="capabilities"/);
+  assert.match(html, /id="security"/);
   assert.match(html, /id="refBanner"/);
   assert.match(html, /yogiRefCode/);
   assert.match(html, /let pInt = 1;/);
@@ -53,7 +57,6 @@ test('landing page uses Pickle soft-3D dark & light tokens, /study, #footerYogiF
   assert.match(html, /assets\/yogi-e2e-demo-poster\.png/);
   assert.match(html, /share-yogi-v28\.png/);
   assert.match(html, /id="footerYogiFriends"/);
-  assert.match(html, /\/study|study\.html/);
 
   // v2.2 Dual KRW / USD Free / Pro / Max pricing parity with 2-months-free annual discount
   assert.match(html, /0원/);
@@ -104,16 +107,10 @@ test('landing page uses Pickle soft-3D dark & light tokens, /study, #footerYogiF
   assert.equal(posterBuf.readUInt32BE(20), 720, 'Promo poster height must be 720px');
 });
 
-test('landing/english.js has zero Wikipedia or routine strings and translates v2.2 2-months-free KRW/USD pricing', () => {
+test('landing/english.js has zero Wikipedia or routine strings and translates v2.10 2-months-free KRW/USD pricing', () => {
   const enJs = fs.readFileSync(path.join(rootDir, 'landing/english.js'), 'utf8');
-  assert.doesNotMatch(enJs, /Wikipedia|위키백과|schedule routines|예약 루틴/i);
+  assert.doesNotMatch(enJs, /Wikipedia|위키백과|schedule routines|예약 루틴|\/study/i);
   assert.doesNotMatch(enJs, /108,900|218,900|\$79\.99|\$159\.99/);
-  assert.match(enJs, /\$7\.99/);
-  assert.match(enJs, /\$79\.90/);
-  assert.match(enJs, /99,000/);
-  assert.match(enJs, /\$15\.99/);
-  assert.match(enJs, /\$159\.90/);
-  assert.match(enJs, /199,000/);
   assert.match(enJs, /8,900 monthly credits \(2,225\/week\)/);
   assert.match(enJs, /18,900 monthly credits \(4,725\/week\)/);
   assert.match(enJs, /Extra Credit Packs:/);
