@@ -1,4 +1,4 @@
-name: Offline Tests
+name: Tests & Chrome E2E
 
 on:
   push:
@@ -7,7 +7,9 @@ on:
 
 jobs:
   test:
+    name: Offline Unit & Backend Tests
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
 
@@ -19,5 +21,46 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Run offline extension and packaging tests
+      - name: Run offline extension, backend, and packaging tests
         run: ./run-tests.sh
+
+  chrome-e2e:
+    name: Real Chrome E2E (Gates A–L)
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Verify Google Chrome binary
+        id: chrome
+        run: |
+          CHROME_PATH="$(command -v google-chrome || command -v google-chrome-stable || true)"
+          if [ -z "$CHROME_PATH" ]; then
+            echo "Google Chrome not preinstalled on runner" >&2
+            exit 1
+          fi
+          "$CHROME_PATH" --version
+          echo "bin=$CHROME_PATH" >> "$GITHUB_OUTPUT"
+
+      - name: Run headless Chrome E2E suite (Gates A–L)
+        env:
+          CHROME_BIN: ${{ steps.chrome.outputs.bin }}
+          YOGI_E2E_SCREENSHOT_DIR: ${{ runner.temp }}/yogi-e2e-shots
+          YOGI_SHOTS_DIR: ${{ runner.temp }}/yogi-e2e-shots
+        run: |
+          mkdir -p "$YOGI_E2E_SCREENSHOT_DIR"
+          node tests/chrome-e2e/verify-chrome.mjs
+
+      - name: Upload Chrome E2E visual screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: chrome-e2e-screenshots
+          path: ${{ runner.temp }}/yogi-e2e-shots/**/*.png
+          if-no-files-found: ignore
+          retention-days: 7
